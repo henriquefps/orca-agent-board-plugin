@@ -195,7 +195,10 @@ async function open(workspaceId: string, agentId?: string, label?: string): Prom
   set(openNotice, null)
   try {
     const r = await plugin.request('board.open', agentId ? { workspaceId, agentId } : { workspaceId })
-    if (r.ok) return
+    if (r.ok) {
+      if (r.notice) set(openNotice, { tone: 'warning', text: r.notice })
+      return
+    }
     if (r.code === 'floating-closed') set(openNotice, { tone: 'warning', text: FLOATING_CLOSED })
     else set(openNotice, { tone: 'danger', text: `Could not open ${label ?? 'it'}: ${r.error ?? 'unknown error'}` })
   } catch (e) {

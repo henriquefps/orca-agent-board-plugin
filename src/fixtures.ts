@@ -269,7 +269,10 @@ export function cliAnswers(now = Date.now()): (args: readonly string[]) => unkno
       const w = ws.find((x) => obj(x.address).worktree === sel)
       const terms = ((w?.agents as Record<string, unknown>[] | undefined) ?? [])
         .filter((a) => typeof a.address === 'string' && a.address.startsWith('term_'))
-        .map((a) => ({ handle: a.address, connected: true, agentIdentity: { agent: a.agentType } }))
+        .map((a) => {
+          const [tabId, leafId] = String(a.paneKey).split(':')
+          return { handle: a.address, connected: true, tabId, leafId, agentIdentity: { agent: a.agentType } }
+        })
       return { terminals: terms }
     }
     if (args[0] === 'terminal' && args[1] === 'switch') return { focus: { navigated: true } }

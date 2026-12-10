@@ -6,6 +6,8 @@ export type OpenResult = {
   /** How it was shown: `workspace.open`, `terminal.focus`, `worktree activate`, … */
   how: string
   error?: string
+  /** Shown as a warning although it opened: it opened somewhere other than this window. */
+  notice?: string
   /** `floating-closed`: the floating workspace is not open, and a plugin cannot open it. */
   code?: 'floating-closed'
 }
