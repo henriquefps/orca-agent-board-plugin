@@ -2,6 +2,7 @@
 // plugin host API otherwise), answers the panel, opens workspaces and keeps the status bar item.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { writeClipboard, type CopyAnswer } from './clipboard.ts'
+import { localRevealer, splitPaneKey, type Revealer } from './reveal.ts'
 import { cliRunner, floatingReader, resolveCli, type CliAnswer, type CliRunner, type FloatingReader } from './cli.ts'
 import {
   needsMeCount,
@@ -11,6 +12,7 @@ import {
   noticeRemoteNoAddress,
   noticeRemoteNoTerminal,
   noticeRemoteNotNavigated,
+  noticeRevealFallback,
   noticeRemoteSwitchFailed,
   TEMP_TERMINAL_TITLE,
   type BoardAgent,
@@ -53,6 +55,8 @@ export const deps: {
   floating?: FloatingReader | null
   /** The clipboard writer (`writeClipboard`); tests swap in a fake. */
   copy?: (text: string) => Promise<CopyAnswer>
+  /** `terminal.reveal` on this computer's runtime; the default talks to its socket. */
+  reveal?: Revealer
   now?: () => number
   debounceMs?: number
 } = {}
@@ -323,7 +327,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  type TerminalRow = { handle?: string; connected?: boolean; agentIdentity?: unknown }
+  type TerminalRow = { handle?: string; connected?: boolean; agentIdentity?: unknown; tabId?: string; leafId?: string }
   const terminalRows = (r: CliAnswer): TerminalRow[] =>
     ((r.result as { terminals?: TerminalRow[] } | undefined)?.terminals ?? []).filter((t) => t.connected !== false && !!t.handle)
 
@@ -362,21 +366,55 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ok: false, how, error: noticeRemoteNotNavigated(w.host, notNavigatedReason(r.result)) }
   }
 
+  /** The server-side worktree id of a CLI-sourced board workspace (`<host>|<worktree id>`). */
+  const worktreeIdOf = (w: BoardWorkspace): string => w.id.slice(w.host.length + 1)
+
   /**
-   * A paired server's workspace in this window: `terminal switch` to the agent's live terminal or
-   * one of the workspace's connected terminals; with none, a temporary terminal (create, switch,
-   * close). Only the terminal the board created is ever closed, also when the switch fails.
+   * Shows a pane in this computer's window with the local runtime's `terminal.reveal`.
+   * `host` is `local` or `runtime:<environment id>`; true only when the local runtime says it navigated.
+   */
+  async function reveal(w: BoardWorkspace, host: string, tabId: string, leafId: string): Promise<{ ok: boolean; error?: string }> {
+    const r = await (deps.reveal ?? (revealer ??= localRevealer()))({ worktreeId: worktreeIdOf(w), tabId, leafId, executionHostId: host })
+    if (!r.ok) return { ok: false, error: r.error }
+    return r.navigated ? { ok: true } : { ok: false, error: 'Orca did not navigate' }
+  }
+  let revealer: Revealer | undefined
+
+  /**
+   * A paired server's workspace in this window. First `terminal.reveal` on this computer's own
+   * runtime: the agent's own pane (chat or terminal), else one of the workspace's terminals. When
+   * that fails, the CLI's `terminal switch` (which moves the server's own window, so the result
+   * says so), and with no terminal at all a temporary one: create, switch, close. Only the
+   * terminal the board created is ever closed.
    */
   async function openRemote(run: CliRunner, w: BoardWorkspace, a: BoardAgent | undefined): Promise<OpenResult> {
     if (!w.selector) return { ok: false, how: 'none', error: noticeRemoteNoAddress(w.host) }
     const list = await run(['terminal', 'list', '--environment', w.env, '--worktree', w.selector])
     const terms = terminalRows(list)
+    const host = w.hostId && w.hostId.startsWith('runtime:') ? w.hostId : null
+
+    let revealError: string | null = null
+    if (host) {
+      const own = splitPaneKey(a?.paneKey)
+      const pane = own ?? terms.map((t) => (t.tabId && t.leafId ? { tabId: t.tabId, leafId: t.leafId } : null)).find((x) => x) ?? null
+      if (pane) {
+        const r = await reveal(w, host, pane.tabId, pane.leafId).catch((e: Error) => ({ ok: false, error: e.message }))
+        if (r.ok) return { ok: true, how: 'terminal.reveal' }
+        revealError = r.error ?? 'unknown error'
+      }
+    }
+    const fell = await openRemoteByCli(run, w, a, list, terms)
+    return fell.ok ? { ...fell, notice: noticeRevealFallback(w.host, revealError) } : fell
+  }
+
+  async function openRemoteByCli(run: CliRunner, w: BoardWorkspace, a: BoardAgent | undefined, list: CliAnswer, terms: TerminalRow[]): Promise<OpenResult> {
+    const selector = w.selector ?? ''
     const own = a?.kind === 'terminal' && a.terminal && (list.error || terms.some((t) => t.handle === a.terminal)) ? a.terminal : null
     const existing = own ?? (terms.find((t) => t.agentIdentity) ?? terms[0])?.handle ?? null
     if (existing) return switchRemote(run, w, existing, 'terminal switch')
 
     const how = 'temporary terminal'
-    const made = await run(['terminal', 'create', '--environment', w.env, '--worktree', w.selector, '--title', TEMP_TERMINAL_TITLE])
+    const made = await run(['terminal', 'create', '--environment', w.env, '--worktree', selector, '--title', TEMP_TERMINAL_TITLE])
     const temp = createdHandle(made.result)
     if (!temp) return { ok: false, how, error: noticeRemoteNoTerminal(w.host, made.error ?? 'Orca did not give a terminal handle') }
     try {
@@ -406,6 +444,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     // A paired Orca server: only the CLI can show it here.
     if (s.source === 'cli' && w.env !== 'local') {
       return cli ? openRemote(cli, w, a) : { ok: false, how: 'none', error: noticeRemoteNeedsCli(w.host) }
+    }
+    // A chat of this computer: focus its own tab (the same local RPC), else the workspace as below.
+    if (s.source === 'cli' && a?.kind === 'chat') {
+      const pane = splitPaneKey(a.paneKey)
+      const r = pane ? await reveal(w, 'local', pane.tabId, pane.leafId).catch(() => null) : null
+      if (r?.ok) return { ok: true, how: 'terminal.reveal' }
     }
     const remote = s.source === 'host' && !!w.hostId && w.hostId !== 'local'
     const row = await hostRowOf(s, w)

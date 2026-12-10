@@ -16,7 +16,7 @@ work back. The built-in sidebar shows workspaces; Agent Board shows **agents**:
   machine, parent, last reply, status label, children, agent kind, time, subagents, terminal tag).
 - **Card actions.** The ⋯ button on each card copies the agent's Orca session id
   (`orca_session_id:…`, ready to message it), marks its workspace read, or copies the workspace's folder.
-- **Click to open.** An agent on this computer opens in Orca's window (agents on other machines: see
+- **Click to open.** An agent opens in this computer's Orca window, also one on another machine (see
   [Known limits](#known-limits)).
 - **Three views:** List (agents by last activity), Projects (grouped by repository, children nested under
   their parent) and Tree (the full parent/child chain across hosts and projects).
@@ -133,11 +133,13 @@ card elements, collapsed groups) is kept by Orca for the plugin and needs no `st
 - **Click** an agent or workspace to show it in Orca.
   - This computer: it opens in this window: `terminal.focus` for a terminal agent, else
     `workspace.open`, else `orca worktree activate`.
-  - A paired Orca server: it **cannot** open in this window (see Known limits). The board runs the CLI's
-    `orca terminal switch --environment <server>` to the agent's terminal or one of the workspace's
-    terminals; a workspace with only chats gets a temporary terminal titled "Agent Board" that the board
-    creates, switches to and closes again right away (also when the switch fails). What moves is the Orca
-    window **on that machine**, when it runs the desktop app; nothing changes in this window.
+  - This computer's chat: its own tab is focused with Orca's local `terminal.reveal`, else the workspace.
+  - A paired Orca server: since 0.1.7 it opens **in this window**, chats included: the board asks this
+    computer's own Orca (over its local socket, the same call the Orca CLI falls back to) to reveal the
+    agent's pane, or one of the workspace's terminals. If that fails, it falls back to the CLI's
+    `orca terminal switch --environment <server>` (a workspace with only chats gets a temporary
+    terminal titled "Agent Board", closed again right away) and says so: that moves the Orca window **on
+    that machine**, not this one.
 - **Floating workspace:** a click on one of its chats maximizes it. When it is closed, Orca does not let
   plugins open it, so the panel says: "The floating workspace is closed. Press ⌘⌥A (Ctrl+Alt+A on
   Windows/Linux) to open it, then click the chat again." (dismissible).
@@ -174,28 +176,21 @@ minutes). [docs/orca-data-sources.md](docs/orca-data-sources.md) lists what each
 
 ## Known limits
 
-- **No chat-tab focus.** Orca has no API to focus one chat tab: clicking a chat opens its workspace, with
-  whatever tab was last active there, and a terminal agent focuses its terminal.
 - **Floating workspace chats** are listed on this computer only. Neither the CLI nor the host API lists
   them, so the worker reads their ids from Orca's local session store (`agent-session-domain.db` in Orca's
   user data folder, read-only, with the `sqlite3` command) and asks `orca agent show` for each. Without
   `sqlite3` or the file, the floating workspace is left out silently. Clicking one shows the floating
   workspace if it is open; plugins cannot open it, so when it is closed the panel tells you its shortcut.
-- **Agents on other machines cannot be opened in this window.** The board lists them, but a click cannot
-  show a paired Orca server's workspace in the window you are using:
-  - the host API's `workspace.list` leaves paired servers out (`hostScope.omittedHostIds`), so
-    `workspace.open` cannot reach them;
-  - the CLI commands that take `--environment <server>` (`worktree activate`, `terminal switch`) act on
-    **that server's** Orca: when the other machine runs the Orca desktop app, its own window moves to the
-    workspace, and this one does not. `terminal switch` still answers `navigated: true`, about that
-    window.
-
-  Checked on Orca 1.4.278. Use the board to see what runs elsewhere, and open those agents from Orca's
-  sidebar or on that machine. Agents on this computer open here as usual. A chat-only remote workspace
-  briefly gets a temporary "Agent Board" terminal; if a crash ever leaves one behind, its title says where
-  it came from and you can close it.
-- **No chat-tab focus.** Orca has no API to focus one chat tab: the window shows the agent's workspace
-  with whatever tab was last active there.
+- **Agents on other machines open here through a local Orca call that is not part of the plugin API.**
+  The host API's `workspace.list` leaves paired servers out, and the CLI's `--environment <server>`
+  commands move **that server's** window, so the board uses `terminal.reveal` on this computer's own Orca
+  runtime (it reads the socket file in Orca's user data folder; the token is never logged). It needs Orca's
+  window to be running here, and a later Orca may change it. When it fails, the board falls back to
+  `terminal switch` and tells you the agent opened on the other machine. Checked on Orca 1.4.304. In that
+  fallback a chat-only remote workspace may briefly get a temporary "Agent Board" terminal; if a crash
+  ever leaves one behind, its title says where it came from and you can close it.
+- **Chat-tab focus** uses the same call; when it fails, the window shows the agent's workspace with
+  whatever tab was last active there.
 - **Windows:** Orca starts plugin workers without `APPDATA`/`LOCALAPPDATA`, which the Orca CLI needs. Since 0.1.6
   the board derives them from your user profile folder for the CLI and clipboard tools (see
   [docs/orca-data-sources.md](docs/orca-data-sources.md)).

@@ -103,6 +103,10 @@ export const noticeRemoteSwitchFailed = (host: string, error: string): string =>
 export const noticeRemoteNotNavigated = (host: string, reason: string | null): string =>
   `Orca did not move this window to the ${host} workspace${reason ? ` (${reason})` : ''}.`
 
+/** The reveal on this computer failed, so the CLI opened it on the server's own machine. */
+export const noticeRevealFallback = (host: string, why: string | null): string =>
+  `Opened on ${host}'s own screen, not in this window${why ? ` (this window could not show it: ${why})` : ''}.`
+
 // ---------------------------------------------------------------------------------------------
 // Status: one per agent card, most urgent first.
 

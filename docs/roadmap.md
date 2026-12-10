@@ -54,8 +54,15 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
   desktop: it moves the other machine's own window, not this one, so opening a paired server's agent in
   this window stays a known limit (README). Same capabilities as v0.1.3.
 
+## v0.1.7 (done)
+
+- Paired servers' agents, chats included, open in **this** computer's Orca window: the worker calls the
+  local runtime's `terminal.reveal` over its socket (`src/reveal.ts`), falling back to `terminal switch`
+  with a notice that it opened on the other machine. Chats on this computer focus their own tab with the
+  same call. Same capabilities as v0.1.6.
+
 ## Later
 
 - Drop the CLI and the session-store read as Orca's host API grows (see the gaps in
   [orca-data-sources.md](orca-data-sources.md)).
-- Focus a chat tab directly once Orca has an API for it.
+- Replace the local socket call with a plugin host API for revealing a pane when Orca has one.
