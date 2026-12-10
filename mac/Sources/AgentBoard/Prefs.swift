@@ -5,7 +5,9 @@ import AgentBoardCore
 @MainActor
 final class Prefs: ObservableObject {
     static let shared = Prefs()
-    private let d = UserDefaults.standard
+    /// Demo mode keeps its own settings, so screenshots start from the defaults and never touch the real ones.
+    private static let store = BoardStore.demo ? UserDefaults(suiteName: "dev.hfps.agent-board.demo")! : UserDefaults.standard
+    private let d = Prefs.store
 
     @Published var defaultView: ViewName { didSet { d.set(defaultView.rawValue, forKey: "defaultView") } }
     @Published var refreshSeconds: Int { didSet { d.set(refreshSeconds, forKey: "refreshSeconds") } }
@@ -15,6 +17,7 @@ final class Prefs: ObservableObject {
     @Published var alwaysOnTop: Bool { didSet { d.set(alwaysOnTop, forKey: "alwaysOnTop") } }
     @Published var aeroWidth: Bool { didSet { d.set(aeroWidth, forKey: "aeroWidth") } }
     @Published var aeroPath: String { didSet { d.set(aeroPath, forKey: "aeroPath") } }
+    @Published var appearance: AppearanceChoice { didSet { d.set(appearance.rawValue, forKey: "appearance") } }
     @Published var cliPath: String { didSet { d.set(cliPath, forKey: "cliPath") } }
     @Published var bringOrcaToFront: Bool { didSet { d.set(bringOrcaToFront, forKey: "bringOrcaToFront") } }
 
@@ -28,7 +31,7 @@ final class Prefs: ObservableObject {
     static let widthRange: ClosedRange<Double> = 300...1400
 
     init() {
-        let d = UserDefaults.standard
+        let d = Prefs.store
         defaultView = ViewName(rawValue: d.string(forKey: "defaultView") ?? "") ?? .list
         let r = d.integer(forKey: "refreshSeconds")
         refreshSeconds = r == 0 ? 15 : min(600, max(5, r))
@@ -39,6 +42,7 @@ final class Prefs: ObservableObject {
         alwaysOnTop = d.bool(forKey: "alwaysOnTop")
         aeroWidth = d.object(forKey: "aeroWidth") as? Bool ?? true
         aeroPath = d.string(forKey: "aeroPath") ?? ""
+        appearance = AppearanceChoice(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
         cliPath = d.string(forKey: "cliPath") ?? ""
         bringOrcaToFront = d.object(forKey: "bringOrcaToFront") as? Bool ?? true
         host = d.string(forKey: "host") ?? ""

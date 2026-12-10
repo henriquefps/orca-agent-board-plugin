@@ -1,0 +1,26 @@
+# Phosphor icons used by Agent Board (regular weight). Regenerate:
+#   python3 scripts/icons/generate_icons.py --names scripts/icons/icons.txt --out Sources/AgentBoard/Theme/PhosphorIcons.swift
+hand-palm
+warning-circle
+circle-notch
+bell-simple
+check-circle
+dots-three
+git-branch
+magnifying-glass
+x-circle
+arrows-clockwise
+desktop
+sliders-horizontal
+caret-down
+caret-right
+house
+push-pin
+check
+gear
+sun
+moon
+circle-half
+kanban
+arrow-up-right
+folder

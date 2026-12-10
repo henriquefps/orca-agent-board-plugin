@@ -22,5 +22,10 @@ let package = Package(
             dependencies: ["AgentBoardCore"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        .testTarget(
+            name: "AgentBoardAppTests",
+            dependencies: ["AgentBoard"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
