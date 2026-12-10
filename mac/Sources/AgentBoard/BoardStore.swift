@@ -126,28 +126,28 @@ final class BoardStore: ObservableObject {
             }
         }
         var snap = snapshotFromCli(results.map(\.0), extra: extra.map { [$0] } ?? [])
-        if envs.error != nil, hosts.count == 1 { snap.notices.append("Could not list paired servers: \(envs.error ?? "")") }
+        if envs.error != nil, hosts.count == 1 { snap.notices.append(L("Could not list paired servers: %@", envs.error ?? "")) }
         return snap
     }
 
     // MARK: Opening an agent in this Mac's Orca window
 
     func open(_ a: BoardAgent?, in w: BoardWorkspace) async {
-        if Self.demo { say("Demo data: nothing to open in Orca", .info); return }
+        if Self.demo { say(L("Demo data: nothing to open in Orca"), .info); return }
         if let target = revealTarget(workspace: w, agent: a) {
             let out = await reveal.reveal(target)
             lastReveal = out.summary
             if out.ok {
-                say("Opened in Orca: \(w.floating ? "floating workspace" : "\(w.repo)/\(w.name)")", .success)
+                say(L("Opened in Orca: %@", w.floating ? L("floating workspace") : "\(w.repo)/\(w.name)"), .success)
                 if prefs.bringOrcaToFront { Self.activateOrca() }
                 return
             }
             if w.env == "local", w.selector != nil, await activateLocal(w) { return }
-            say("Could not open \(w.host) agent in this window: \(out.summary)", .danger)
+            say(L("Could not open %@ agent in this window: %@", w.host, out.summary), .danger)
             return
         }
         if w.env == "local", w.selector != nil, await activateLocal(w) { return }
-        say(w.env == "local" ? "Orca could not open this workspace." : "\(w.host) workspace: open one of its agents to show it here.", .warning)
+        say(w.env == "local" ? L("Orca could not open this workspace.") : L("%@ workspace: open one of its agents to show it here.", w.host), .warning)
     }
 
     private func activateLocal(_ w: BoardWorkspace) async -> Bool {
@@ -155,7 +155,7 @@ final class BoardStore: ObservableObject {
         let r = await run.run(["worktree", "activate", "--environment", w.env, "--worktree", sel])
         if r.error == nil {
             lastReveal = "worktree activate"
-            say("Opened in Orca: \(w.repo)/\(w.name)", .success)
+            say(L("Opened in Orca: %@", "\(w.repo)/\(w.name)"), .success)
             if prefs.bringOrcaToFront { Self.activateOrca() }
             return true
         }
@@ -179,14 +179,14 @@ final class BoardStore: ObservableObject {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
-        say("Copied \(what)", .success)
+        say(L("Copied %@", what), .success)
     }
 
     func markRead(_ w: BoardWorkspace) async {
         guard let sel = w.selector, let run = runner else { return }
         let r = await run.run(["worktree", "set", "--environment", w.env, "--worktree", sel, "--read"])
-        if let e = r.error { say("Could not mark \(w.repo)/\(w.name) read: \(e)", .danger); return }
-        say("Marked \(w.repo)/\(w.name) read", .success)
+        if let e = r.error { say(L("Could not mark %@ read: %@", "\(w.repo)/\(w.name)", e), .danger); return }
+        say(L("Marked %@ read", "\(w.repo)/\(w.name)"), .success)
         await refresh()
     }
 

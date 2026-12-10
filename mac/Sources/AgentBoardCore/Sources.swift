@@ -78,7 +78,7 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
     for d in data {
         let h = d.host
         guard let ps = d.ps, d.error == nil else {
-            errors.append("\(h.label): \(d.error ?? "no answer")")
+            errors.append("\(h.label): \(d.error ?? L("no answer"))")
             continue
         }
         for w in ps["worktrees"].array {
@@ -138,7 +138,7 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
 
     for f in extra {
         workspaces.append(f)
-        names[f.project] = "Floating workspace"
+        names[f.project] = L("Floating workspace")
     }
     var snap = BoardSnapshot()
     snap.hosts = data.map(\.host.label)

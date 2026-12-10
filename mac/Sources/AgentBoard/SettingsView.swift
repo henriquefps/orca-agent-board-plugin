@@ -6,14 +6,14 @@ import AgentBoardCore
 enum SettingsScreen: String, CaseIterable, Identifiable {
     case appearance, board, window, orca
     var id: String { rawValue }
-    var title: String { switch self { case .appearance: "Appearance"; case .board: "Board"; case .window: "Window"; case .orca: "Orca" } }
+    var title: String { switch self { case .appearance: L("Appearance"); case .board: L("Board"); case .window: L("Window"); case .orca: "Orca" } }
     var icon: PhosphorIcon { switch self { case .appearance: .circleHalf; case .board: .kanban; case .window: .desktop; case .orca: .gitBranch } }
     var blurb: String {
         switch self {
-        case .appearance: "How Agent Board looks: light, dark, or the same as macOS."
-        case .board: "What the board reads and how often it refreshes."
-        case .window: "The window's width, where it sits, and how a tiling window manager treats it."
-        case .orca: "Where Agent Board finds Orca's command line, which it reads the agents from."
+        case .appearance: L("How Agent Board looks: light, dark, or the same as macOS.")
+        case .board: L("What the board reads and how often it refreshes.")
+        case .window: L("The window's width, where it sits, and how a tiling window manager treats it.")
+        case .orca: L("Where Agent Board finds Orca's command line, which it reads the agents from.")
         }
     }
 }
@@ -26,8 +26,8 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 18) {
-                group("Preferences", [.appearance, .board])
-                group("App", [.window, .orca])
+                group(L("Preferences"), [.appearance, .board])
+                group(L("App"), [.window, .orca])
                 Spacer()
             }
             .padding(14).frame(width: 260).background(Theme.background)
@@ -130,8 +130,8 @@ struct AppearanceScreen: View {
     @EnvironmentObject var prefs: Prefs
     var body: some View {
         SettingsCard {
-            SettingRow(title: "Theme", help: "System follows the macOS appearance and changes with it. Light and Dark keep Agent Board that way whatever macOS does. Applies at once.") {
-                Picker("Theme", selection: $prefs.appearance) {
+            SettingRow(title: L("Theme"), help: L("System follows the macOS appearance and changes with it. Light and Dark keep Agent Board that way whatever macOS does. Applies at once.")) {
+                Picker(L("Theme"), selection: $prefs.appearance) {
                     ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
             }
@@ -143,21 +143,21 @@ struct BoardScreen: View {
     @EnvironmentObject var prefs: Prefs
     var body: some View {
         SettingsCard {
-            SettingRow(title: "Default view", help: "The view the board opens on at launch. You can still switch at any time with the List, Projects and Tree control.") {
-                Picker("Default view", selection: $prefs.defaultView) {
+            SettingRow(title: L("Default view"), help: L("The view the board opens on at launch. You can still switch at any time with the List, Projects and Tree control.")) {
+                Picker(L("Default view"), selection: $prefs.defaultView) {
                     ForEach(ViewName.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.labelsHidden().frame(width: 130)
             }
             Hairline()
-            SettingRow(title: "Refresh every", help: "How often the board asks Orca for the agents of every machine. Shorter is fresher and asks Orca more often.") {
+            SettingRow(title: L("Refresh every"), help: L("How often the board asks Orca for the agents of every machine. Shorter is fresher and asks Orca more often.")) {
                 stepper("\(prefs.refreshSeconds) s", $prefs.refreshSeconds, 5...600, 5)
             }
             Hairline()
-            SettingRow(title: "Floating workspace chats", help: "Shows chats that Orca keeps outside any worktree. Off hides them from every view and from the menu bar count.") {
+            SettingRow(title: L("Floating workspace chats"), help: L("Shows chats that Orca keeps outside any worktree. Off hides them from every view and from the menu bar count.")) {
                 Toggle("", isOn: $prefs.floatingChats).labelsHidden().toggleStyle(.switch)
             }
             Hairline()
-            SettingRow(title: "Bring Orca to the front after opening", help: "When you press a card, Orca's window comes forward as well as selecting the agent. Off selects the agent and leaves Orca where it is.") {
+            SettingRow(title: L("Bring Orca to the front after opening"), help: L("When you press a card, Orca's window comes forward as well as selecting the agent. Off selects the agent and leaves Orca where it is.")) {
                 Toggle("", isOn: $prefs.bringOrcaToFront).labelsHidden().toggleStyle(.switch)
             }
         }
@@ -170,27 +170,27 @@ struct WindowScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             SettingsCard {
-                SettingRow(title: "Minimum width", help: "The window cannot be made narrower than this.") {
+                SettingRow(title: L("Minimum width"), help: L("The window cannot be made narrower than this.")) {
                     stepper("\(Int(prefs.minWidth)) pt", Binding(get: { Int(prefs.minWidth) }, set: { prefs.minWidth = Double($0) }), Int(Prefs.widthRange.lowerBound)...Int(Prefs.widthRange.upperBound), 20)
                 }
                 Hairline()
-                SettingRow(title: "Maximum width", help: "Dragging the window edge stops here. It is not a hard limit: full screen and tiling managers can go wider. Height is free.") {
+                SettingRow(title: L("Maximum width"), help: L("Dragging the window edge stops here. It is not a hard limit: full screen and tiling managers can go wider. Height is free.")) {
                     stepper("\(Int(prefs.maxWidth)) pt", Binding(get: { Int(prefs.maxWidth) }, set: { prefs.maxWidth = Double($0) }), Int(Prefs.widthRange.lowerBound)...Int(Prefs.widthRange.upperBound), 20)
                 }
                 Hairline()
-                SettingRow(title: "Always on top", help: "Keeps the board above other windows. It becomes a floating window, which tiling managers such as AeroSpace leave floating: keep it off to have the window tiled.") {
+                SettingRow(title: L("Always on top"), help: L("Keeps the board above other windows. It becomes a floating window, which tiling managers such as AeroSpace leave floating: keep it off to have the window tiled.")) {
                     Toggle("", isOn: $prefs.alwaysOnTop).labelsHidden().toggleStyle(.switch)
                 }
             }
             Eyebrow("AeroSpace")
             SettingsCard {
-                SettingRow(title: "Width in AeroSpace", help: aero == nil
-                    ? "AeroSpace was not found, so the window is a regular window and nothing else happens."
-                    : "When AeroSpace tiles the window, Agent Board asks it for a width between the minimum and the maximum (aerospace resize) at launch and when you change them. Using \(aero ?? "").") {
+                SettingRow(title: L("Width in AeroSpace"), help: aero == nil
+                    ? L("AeroSpace was not found, so the window is a regular window and nothing else happens.")
+                    : L("When AeroSpace tiles the window, Agent Board asks it for a width between the minimum and the maximum (aerospace resize) at launch and when you change them. Using %@.", aero ?? "")) {
                     Toggle("", isOn: $prefs.aeroWidth).labelsHidden().toggleStyle(.switch).disabled(aero == nil)
                 }
                 Hairline()
-                SettingRow(title: "AeroSpace path", help: "Empty looks in /opt/homebrew/bin and /usr/local/bin. Fill it in only if aerospace lives somewhere else.") {
+                SettingRow(title: L("AeroSpace path"), help: L("Empty looks in /opt/homebrew/bin and /usr/local/bin. Fill it in only if aerospace lives somewhere else.")) {
                     TextField("", text: $prefs.aeroPath, prompt: Text(AeroSpace.candidates[0])).textFieldStyle(.roundedBorder).frame(width: 240)
                 }
             }
@@ -205,7 +205,7 @@ struct OrcaScreen: View {
     @State private var resolved: String?
     var body: some View {
         SettingsCard {
-            SettingRow(title: "Orca CLI path", help: resolved.map { "Using \($0). Empty uses the command line inside Orca.app; fill it in to use another copy." } ?? "Orca CLI not found: the board stays empty until this points at the orca command.") {
+            SettingRow(title: L("Orca CLI path"), help: resolved.map { L("Using %@. Empty uses the command line inside Orca.app; fill it in to use another copy.", $0) } ?? L("Orca CLI not found: the board stays empty until this points at the orca command.")) {
                 TextField("", text: $prefs.cliPath, prompt: Text(OrcaCLI.defaultPath)).textFieldStyle(.roundedBorder).frame(width: 260)
             }
         }

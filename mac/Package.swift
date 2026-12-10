@@ -5,6 +5,7 @@ import PackageDescription
 // (the board rules, the Orca CLI and runtime-socket clients); `AgentBoard` is the SwiftUI app.
 let package = Package(
     name: "AgentBoard",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "AgentBoard", targets: ["AgentBoard"]),

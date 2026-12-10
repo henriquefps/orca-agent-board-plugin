@@ -23,6 +23,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             }
+            if env["AGENTBOARD_STATUS_FRAME"] == "1" {
+                // For the menu bar screenshot: prints the status item's frame in screen coordinates (top-left origin).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    if let f = self.status?.buttonFrame { print("statusitem \(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))"); fflush(stdout) }
+                }
+            }
+            if let wd = env["AGENTBOARD_WIDTH"].flatMap(Double.init) {
+                // For screenshots at a given width: waits for the window, then sizes it (float it in AeroSpace first).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
+                    if let w = WindowHub.shared.window { var sz = w.contentRect(forFrameRect: w.frame).size; sz.width = wd; w.setContentSize(sz) }
+                }
+            }
             if let mode = env["AGENTBOARD_SELFTEST"] { SelfTest.run(mode) }
         }
     }
@@ -49,10 +61,10 @@ struct AgentBoardApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .windowArrangement) {
-                Toggle("Always on Top", isOn: $prefs.alwaysOnTop).keyboardShortcut("t", modifiers: [.command, .option])
+                Toggle(L("Always on Top"), isOn: $prefs.alwaysOnTop).keyboardShortcut("t", modifiers: [.command, .option])
             }
             CommandGroup(after: .newItem) {
-                Button("Refresh") { Task { await store.refresh() } }.keyboardShortcut("r")
+                Button(L("Refresh")) { Task { await store.refresh() } }.keyboardShortcut("r")
             }
         }
         Settings { SettingsView().environmentObject(prefs) }

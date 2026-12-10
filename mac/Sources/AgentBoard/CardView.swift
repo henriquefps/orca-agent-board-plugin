@@ -1,9 +1,15 @@
 import SwiftUI
 import AgentBoardCore
 
+/// Where a card is drawn: the grouped views already show the project, the workspace and the parent in their headers.
+enum CardContext { case list, grouped }
+private struct CardContextKey: EnvironmentKey { static let defaultValue = CardContext.list }
+extension EnvironmentValues { var cardContext: CardContext { get { self[CardContextKey.self] } set { self[CardContextKey.self] = newValue } } }
+
 struct AgentCard: View {
     @EnvironmentObject var store: BoardStore
     @EnvironmentObject var prefs: Prefs
+    @Environment(\.cardContext) private var context
     let agent: BoardAgent
     let ws: BoardWorkspace
     /// The workspace's own agents, newest first (the card is "latest" when it is first).
@@ -17,17 +23,18 @@ struct AgentCard: View {
     var body: some View {
         let snap = store.snapshot, f = store.fam, w = self.w
         let st = cardStatus(agent, w)
-        let title = agent.title ?? agent.prompt ?? "(untitled)"
+        let title = agent.title ?? agent.prompt ?? L("(untitled)")
         let strong = st.status == .waiting || st.status == .unread || st.status == .failed
 
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 StatusIcon(status: st.status)
                 Text(title).font(strong || st.status == .working ? Theme.Fonts.cardTitle : Theme.Fonts.cardTitleCalm)
-                    .foregroundStyle(st.status == .done ? Theme.mutedForeground : Theme.foreground).lineLimit(1)
-                Spacer(minLength: 6)
-                if shows(.time) { Text(ago(agent.updatedAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground) }
-                CardMenu(agent: agent, ws: w)
+                    .foregroundStyle(st.status == .done ? Theme.mutedForeground : Theme.foreground)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if shows(.time) { Text(ago(agent.updatedAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20) }
+                CardMenu(agent: agent, ws: w).frame(height: 20)
             }
             if shows(.reply), let m = message {
                 Text(m).font(Theme.Fonts.reply).foregroundStyle(Theme.mutedForeground).lineSpacing(3)
@@ -41,34 +48,44 @@ struct AgentCard: View {
         .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .onHover { hover = $0 }
         .onTapGesture { Task { await store.open(agent, in: ws) } }
-        .help("Open in Orca")
+        .help(L("Open in Orca"))
         .animation(.easeOut(duration: 0.12), value: hover)
     }
 
     private var message: String? { agent.last ?? agent.prompt }
 
+    /// Two lines at most: where it is (project / workspace and host), then how it is (state, agent, children).
+    /// The parent line only in the flat list, and only if its switch is on.
     @ViewBuilder private func meta(st: (status: CardStatus, label: String), snap: BoardSnapshot, f: Family, w: BoardWorkspace) -> some View {
         let sum = childSummary(f, w)
         let showChildren = shows(.children) && isLatest(agent, w) && sum.count > 0
         let tail: [String] = [
-            shows(.agent) ? (agent.agent ?? "agent") : nil,
-            shows(.subagents) && agent.subagents > 0 ? "\(agent.subagents) subagent\(agent.subagents > 1 ? "s" : "")" : nil,
-            shows(.terminal) && agent.kind == .terminal ? "terminal" : nil,
+            shows(.agent) ? (agent.agent ?? L("agent")) : nil,
+            shows(.subagents) && agent.subagents > 0 ? L(agent.subagents > 1 ? "%d subagents" : "%d subagent", agent.subagents) : nil,
+            shows(.terminal) && agent.kind == .terminal ? L("terminal") : nil,
         ].compactMap { $0 }
-        let parent = shows(.parent) ? parentRef(snap, f, w) : nil
-        let hasRow = shows(.project) || shows(.host) || shows(.status) || showChildren || !tail.isEmpty
-        if hasRow || parent != nil {
+        let showProject = shows(.project) && context == .list
+        let parent = (shows(.parent) && context == .list) ? parentRef(snap, f, w) : nil
+        let showHost = shows(.host) && context == .list
+        let whereRow = showProject || showHost
+        let stateRow = shows(.status) || showChildren || !tail.isEmpty
+        if whereRow || stateRow || parent != nil {
             VStack(alignment: .leading, spacing: 4) {
-                if hasRow {
-                    FlowRow(spacing: 10) {
-                        if shows(.project) {
-                            Text(w.floating ? "Floating workspace" : "\(snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo) / \(w.name)")
-                                .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+                if whereRow {
+                    HStack(spacing: 8) {
+                        if showProject {
+                            Text(w.floating ? L("Floating workspace") : "\(snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo) / \(w.name)")
+                                .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
+                                .lineLimit(1).truncationMode(.middle).layoutPriority(0)
                         }
-                        if shows(.host) { HostBadge(host: w.host) }
-                        if showChildren { ChildrenSummary(sum: sum) }
+                        if showHost { HostBadge(host: w.host).layoutPriority(1) }
+                    }
+                }
+                if stateRow {
+                    FlowRow(spacing: 10) {
                         if shows(.status) { StateLabel(status: st.status, text: st.label) }
                         if !tail.isEmpty { Text(tail.joined(separator: " · ")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground) }
+                        if showChildren { ChildrenSummary(sum: sum) }
                     }
                 }
                 if let p = parent {
@@ -87,20 +104,20 @@ struct ChildrenSummary: View {
     let sum: ChildSummary
     var body: some View {
         let parts: [(CardStatus, String)] = [
-            sum.waiting > 0 ? (.waiting, "\(sum.waiting) need\(sum.waiting > 1 ? "" : "s") you") : nil,
-            sum.failed > 0 ? (.failed, "\(sum.failed) failed") : nil,
-            sum.working > 0 ? (.working, "\(sum.working) running") : nil,
-            sum.unread > 0 ? (.unread, "\(sum.unread) unread") : nil,
+            sum.waiting > 0 ? (.waiting, L(sum.waiting > 1 ? "%d need you" : "%d needs you", sum.waiting)) : nil,
+            sum.failed > 0 ? (.failed, L("%d failed", sum.failed)) : nil,
+            sum.working > 0 ? (.working, L("%d running", sum.working)) : nil,
+            sum.unread > 0 ? (.unread, L("%d unread", sum.unread)) : nil,
         ].compactMap { $0 }
         HStack(spacing: 5) {
             PhosphorIcon.gitBranch.image(14).foregroundStyle(Theme.mutedForeground)
-            Text("\(sum.count) \(sum.count > 1 ? "children" : "child")").font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+            Text(L(sum.count > 1 ? "%d children" : "%d child", sum.count)).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
             ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
                 Text("· \(p.1)").font(Theme.Fonts.metaMedium).foregroundStyle(Theme.tint(p.0))
             }
         }
         .lineLimit(1)
-        .help("\(sum.count) child workspaces: \(sum.working) running, \(sum.waiting) waiting, \(sum.failed) failed, \(sum.unread) unread")
+        .help(L("%d child workspaces: %d running, %d waiting, %d failed, %d unread", sum.count, sum.working, sum.waiting, sum.failed, sum.unread))
     }
 }
 
@@ -114,13 +131,13 @@ struct CardMenu: View {
     var body: some View {
         let ref = orcaSessionRef(agent)
         Menu {
-            Button("Copy Orca session id") { if let ref { store.copy(ref, what: ref) } }
+            Button(L("Copy Orca session id")) { if let ref { store.copy(ref, what: ref) } }
                 .disabled(ref == nil)
             if canMarkRead(agent, ws) {
-                Button("Mark workspace as read") { Task { await store.markRead(ws) } }
+                Button(L("Mark workspace as read")) { Task { await store.markRead(ws) } }
             }
-            if canCopyPath(ws) { Button("Copy workspace path") { store.copy(ws.path, what: "workspace path") } }
-            if ref == nil { Text(NO_ORCA_SESSION) }
+            if canCopyPath(ws) { Button(L("Copy workspace path")) { store.copy(ws.path, what: L("workspace path")) } }
+            if ref == nil { Text(verbatim: NO_ORCA_SESSION) }
         } label: {
             PhosphorIcon.dotsThree.image(18)
                 .foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
@@ -129,7 +146,7 @@ struct CardMenu: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .onHover { hover = $0 }
-        .help("Actions")
+        .help(L("Actions"))
     }
 }
 
