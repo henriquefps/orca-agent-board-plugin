@@ -89,7 +89,7 @@ terminal or chat tab **in the desktop window of the machine that makes the call*
 server's own id), `tabId` and `leafId` (from the agent's `paneKey`), `executionHostId` (`local` or
 `runtime:<environment id>`); `result.reveal.navigated` says whether it moved. Checked against Orca 1.4.304
 for this Mac's workspaces, a Winboat chat and the floating workspace. The macOS app uses it
-([mac/README.md](../mac/README.md)); a parallel change adds the same path to the plugin.
+([mac/README.md](../mac/README.md)); plugin v0.1.7 uses the same path.
 
 ## The plugin worker's environment
 
