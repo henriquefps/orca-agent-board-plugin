@@ -8,6 +8,7 @@ needs you first, parents and children, one project per Git remote) in its own wi
 | --- | --- | --- |
 | List | ![List, dark](docs/screenshots/list-dark.png) | ![List, light](docs/screenshots/list-light.png) |
 | Projects | ![Projects, dark](docs/screenshots/projects-dark.png) | ![Projects, light](docs/screenshots/projects-light.png) |
+| Projects, collapsed | ![Projects collapsed, dark](docs/screenshots/projects-collapsed-dark.png) | |
 | Tree | ![Tree, dark](docs/screenshots/tree-dark.png) | ![Tree, light](docs/screenshots/tree-light.png) |
 | Settings | ![Settings, dark](docs/screenshots/settings-dark.png) | ![Settings, light](docs/screenshots/settings-light.png) |
 
@@ -26,6 +27,18 @@ then project / workspace in mono, a neutral host badge, the children summary, th
 No coloured bars: the status icon colour and the small state label say what needs you. The List is one flat list by
 last activity; Projects groups by project (unified across hosts by Git remote); Tree keeps parents and children.
 Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`).
+
+## 0.3.2 notes
+
+- **Collapse all / Expand all** in Projects: a quiet button next to the "N agents · N workspaces" counts. If any
+  visible group is open it collapses them all, otherwise it expands them all; groups hidden by a filter or search
+  keep their state. The logic is `allCollapsed` / `toggleAll` in `AgentBoardCore/Model.swift`, with tests.
+- **Status counts in each project header**, collapsed or expanded: `2 [running] 1 [needs you] 1 [done]`, with the
+  cards' own icons and colours (static, no spinner), only for states with agents (failed and unread too, as the
+  cards show them). They replace the "N need you" text; each has a tooltip ("2 running"). Counting is
+  `statusCounts` in `AgentBoardCore`. On narrow windows the host badges give way first, then "N ws · age", and the
+  counts last.
+- No keyboard shortcut: the app has no View menu or view-switching commands, so none was added.
 
 ## 0.3.1 notes
 

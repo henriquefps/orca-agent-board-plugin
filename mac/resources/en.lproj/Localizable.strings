@@ -110,6 +110,9 @@
 "Search agents, projects or messages" = "Search agents, projects or messages";
 "Card elements · %d hidden" = "Card elements · %d hidden";
 "Show all" = "Show all";
+"%d finished" = "%d finished";
+"Collapse all" = "Collapse all";
+"Expand all" = "Expand all";
 "Done" = "Done";
 "The status icon and the title always show." = "The status icon and the title always show.";
 "%d agents · %d workspaces" = "%d agents · %d workspaces";
