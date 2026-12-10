@@ -64,6 +64,16 @@ cannot: see the CLI notes below.
 - Nothing focuses a specific **chat tab** yet: the board opens the agent's workspace.
 - Nothing in the host API shows a plugin's own panel: the status bar command uses `orca plugin open`.
 
+## Opening from outside Orca: `terminal.reveal` (macOS app)
+
+The desktop runtime listens on a Unix socket (`orca-runtime.json`: `transports[]`, `authToken`). Its
+`terminal.reveal` method, the one Orca's CLI calls after `terminal switch` on a paired server, shows a
+terminal or chat tab **in the desktop window of the machine that makes the call**: params `worktreeId` (the
+server's own id), `tabId` and `leafId` (from the agent's `paneKey`), `executionHostId` (`local` or
+`runtime:<environment id>`); `result.reveal.navigated` says whether it moved. Checked against Orca 1.4.304
+for this Mac's workspaces, a Winboat chat and the floating workspace. The macOS app uses it
+([mac/README.md](../mac/README.md)); a parallel change adds the same path to the plugin.
+
 ## The plugin worker's environment
 
 - Orca starts the worker with `child_process.fork` and no Node permission flags, so the worker can spawn
