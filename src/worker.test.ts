@@ -1,13 +1,23 @@
 // The worker against a mock Orca host and a fake CLI built from invented fixtures.
 import { afterEach, assert, hostError, mockHost, mountWorker, test, type TestWorker } from 'orca/testing'
 import type { CliRunner } from './cli.ts'
+import type { RevealAnswer, RevealParams, Revealer } from './reveal.ts'
 import { cliAnswers, hostApiFixture, workspaceRowsFixture } from './fixtures.ts'
-import { NOTICE_NO_CLI, TEMP_TERMINAL_TITLE } from './model.ts'
+import { NOTICE_NO_CLI, noticeRevealFallback, TEMP_TERMINAL_TITLE } from './model.ts'
 import * as main from './worker.ts'
 
 const NOW = 1_800_000_000_000
 let worker: TestWorker | undefined
+/** This computer's `terminal.reveal`: by default it cannot show anything, so the CLI path is what the old tests see. */
+const reveals: RevealParams[] = []
+let revealAnswer: RevealAnswer = { ok: false, error: 'no window' }
+main.deps.reveal = async (p) => {
+  reveals.push(p)
+  return revealAnswer
+}
 afterEach(async () => {
+  reveals.length = 0
+  revealAnswer = { ok: false, error: 'no window' }
   await worker?.deactivate()
   worker = undefined
   delete main.deps.cli
@@ -145,7 +155,7 @@ test('open routing: a terminal agent on another host → only terminal switch to
   assert.equal(term.agents[0]?.kind, 'terminal')
   const from = calls.length
   const r = await w.request('board.open', { workspaceId: term.id, agentId: term.agents[0]?.id })
-  assert.deepEqual(r, { ok: true, how: 'terminal switch' })
+  assert.deepEqual(r, { ok: true, how: 'terminal switch', notice: noticeRevealFallback('Build server', 'no window') })
   assert.deepEqual(remoteCalls(calls, from), [
     ['terminal', 'list', '--environment', 'Build server', '--worktree', 'identity:wt2:runtime:shop-mail'],
     ['terminal', 'switch', '--environment', 'Build server', '--terminal', 'term_receipt']
@@ -155,6 +165,78 @@ test('open routing: a terminal agent on another host → only terminal switch to
   assert.equal(w.host.callsOf('terminal.focus').length, 0)
   assert.equal(activateOn(calls, 'Build server').length, 0)
   assert.deepEqual(w.refusals, [])
+})
+
+test('open routing: a paired server’s chat and terminal agents are revealed in this window, no CLI switch', async () => {
+  const calls: string[][] = []
+  const { w, ws } = await pairedWorker({}, calls)
+  revealAnswer = { ok: true, navigated: true, runtimeId: 'local-rt' }
+  const chat = ws('flaky-tests')
+  const pane = chat.agents[0]?.paneKey ?? ''
+  const from = calls.length
+  const r = await w.request('board.open', { workspaceId: chat.id, agentId: chat.agents[0]?.id })
+  assert.deepEqual(r, { ok: true, how: 'terminal.reveal' })
+  assert.deepEqual(reveals.at(-1), {
+    worktreeId: 'repo-b-pay::/srv/work/workspaces/flaky-tests',
+    tabId: pane.split(':')[0],
+    leafId: pane.split(':')[1],
+    executionHostId: 'runtime:env-1'
+  })
+  const term = ws('receipt-email')
+  const r2 = await w.request('board.open', { workspaceId: term.id, agentId: term.agents[0]?.id })
+  assert.deepEqual(r2, { ok: true, how: 'terminal.reveal' })
+  assert.deepEqual(reveals.at(-1)?.tabId, 'tab-7')
+  assert.deepEqual(reveals.at(-1)?.leafId, 'pane-1')
+  const after = calls.slice(from)
+  assert.ok(!after.some((c) => c[0] === 'terminal' && ['switch', 'create', 'close'].includes(c[1] ?? '')), 'no CLI switch, no temporary terminal')
+})
+
+test('open routing: a reveal that does not navigate falls back to terminal switch with a notice', async () => {
+  const calls: string[][] = []
+  const { w, ws } = await pairedWorker({}, calls)
+  revealAnswer = { ok: true, navigated: false, runtimeId: 'local-rt' }
+  const term = ws('receipt-email')
+  const r = await w.request('board.open', { workspaceId: term.id, agentId: term.agents[0]?.id })
+  assert.equal(r.ok, true)
+  assert.equal(r.how, 'terminal switch')
+  assert.equal(r.notice, noticeRevealFallback('Build server', 'Orca did not navigate'))
+  assert.ok(calls.some((c) => c[0] === 'terminal' && c[1] === 'switch'))
+})
+
+test('open routing: a reveal that throws is a failed reveal, not a crash', async () => {
+  const { w, ws } = await pairedWorker()
+  main.deps.reveal = async () => {
+    throw new Error('socket exploded')
+  }
+  const term = ws('receipt-email')
+  const r = await w.request('board.open', { workspaceId: term.id, agentId: term.agents[0]?.id })
+  assert.equal(r.how, 'terminal switch')
+  assert.match(r.notice ?? '', /socket exploded/)
+  main.deps.reveal = async (p) => {
+    reveals.push(p)
+    return revealAnswer
+  }
+})
+
+test('open routing: a workspace without an agent pane reveals one of its terminals', async () => {
+  const { w, ws } = await pairedWorker()
+  revealAnswer = { ok: true, navigated: true, runtimeId: 'local-rt' }
+  const term = ws('receipt-email')
+  const r = await w.request('board.open', { workspaceId: term.id })
+  assert.deepEqual(r, { ok: true, how: 'terminal.reveal' })
+  assert.equal(reveals.at(-1)?.tabId, 'tab-7')
+})
+
+test('open routing: this computer’s chat tab is focused with the same RPC; a failing reveal falls through to workspace.open', async () => {
+  const { w, ws } = await pairedWorker()
+  const local = ws('key-rotation')
+  const chat = local.agents.find((x) => x.kind === 'chat')
+  if (!chat) return
+  revealAnswer = { ok: true, navigated: true, runtimeId: 'local-rt' }
+  assert.deepEqual(await w.request('board.open', { workspaceId: local.id, agentId: chat.id }), { ok: true, how: 'terminal.reveal' })
+  assert.equal(reveals.at(-1)?.executionHostId, 'local')
+  revealAnswer = { ok: false, error: 'no window' }
+  assert.deepEqual(await w.request('board.open', { workspaceId: local.id, agentId: chat.id }), { ok: true, how: 'workspace.open' })
 })
 
 test('open routing: a chat on another host whose workspace has a terminal → switch to that terminal', async () => {
@@ -175,7 +257,7 @@ test('open routing: a chat on another host whose workspace has a terminal → sw
   const remote = snap.workspaces.find((x) => x.name === 'flaky-tests')
   const from = calls.length
   const r = await worker.request('board.open', { workspaceId: remote?.id ?? '', agentId: remote?.agents[0]?.id })
-  assert.deepEqual(r, { ok: true, how: 'terminal switch' })
+  assert.equal(r.how, 'terminal switch')
   assert.deepEqual(remoteCalls(calls, from).map((c) => c.slice(0, 2).concat(c.at(-1) ?? '')), [
     ['terminal', 'list', 'identity:wt2:runtime:pay-flaky'],
     ['terminal', 'switch', 'term_shell']
@@ -188,7 +270,7 @@ test('open routing: a chat-only workspace on another host → create, switch, cl
   const remote = ws('flaky-tests')
   const from = calls.length
   const r = await w.request('board.open', { workspaceId: remote.id, agentId: remote.agents[0]?.id })
-  assert.deepEqual(r, { ok: true, how: 'temporary terminal' })
+  assert.deepEqual(r, { ok: true, how: 'temporary terminal', notice: noticeRevealFallback('Build server', 'no window') })
   assert.deepEqual(remoteCalls(calls, from), [
     ['terminal', 'list', '--environment', 'Build server', '--worktree', 'identity:wt2:runtime:pay-flaky'],
     ['terminal', 'create', '--environment', 'Build server', '--worktree', 'identity:wt2:runtime:pay-flaky', '--title', TEMP_TERMINAL_TITLE],
@@ -200,7 +282,7 @@ test('open routing: a chat-only workspace on another host → create, switch, cl
   const child = ws('payment-step')
   assert.equal(snap.workspaces.find((x) => x.id === child.parentId)?.host, 'Local')
   const r2 = await w.request('board.open', { workspaceId: child.id })
-  assert.deepEqual(r2, { ok: true, how: 'temporary terminal' })
+  assert.equal(r2.how, 'temporary terminal')
   assert.equal(w.host.callsOf('workspace.open').length, 0, 'workspace.list has no row for a paired server')
   assert.equal(activateOn(calls, 'Build server').length, 0, 'never worktree activate for another host')
   assert.deepEqual(w.refusals, [])

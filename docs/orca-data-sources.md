@@ -29,8 +29,8 @@ this computer maps to its `workspace.list` row by id (`identity:<key>` or the wo
 
 ## Opening an agent
 
-Only this computer's workspaces can be shown in the window you are using. A paired Orca server's workspace
-cannot: see the CLI notes below.
+This computer's workspaces open through the plugin API; a paired Orca server's agent opens in this window
+through the local runtime's `terminal.reveal`, with the CLI notes below as the fallback.
 
 - Plugin API: `workspace.open` with the `workspace.list` id shows a workspace here; a paired server's
   workspace has no row, so it cannot be opened this way. `terminal.focus` focuses a terminal (ids from `agents.list` on
@@ -50,18 +50,35 @@ cannot: see the CLI notes below.
   again (`result.close.ptyKilled: true`). Checked by hand against a paired server's chat-only workspace.
 - CLI: `worktree activate --worktree <selector> --environment <env>` opens the workspace in **that host's
   own window**: the board uses it only for this computer (`--environment local`), as a fallback.
+- **Local runtime RPC `terminal.reveal`** (not a CLI command, not in the plugin host API; checked on Orca
+  1.4.304): params `{ worktreeId, tabId, leafId, executionHostId }`, reply `result.reveal.navigated`,
+  `_meta.runtimeId`. It shows a pane **in this computer's window**, for this computer's own panes
+  (`executionHostId: 'local'`) and for a paired server's (`runtime:<environment id>`, the `id` from
+  `environment list`; `worktreeId` is the server's own). A chat's pane key is
+  `structured-agent-session-<orcaSessionId>:<leafId>`, a terminal's `<tabId>:<leafId>` (`worktree ps`
+  `agents[].paneKey`; `terminal list` also gives `tabId`/`leafId`). The handler refuses any caller with a
+  `clientKind`, so it must come over the local runtime transport, as the CLI does in
+  `cli/terminals/paired-terminal-desktop-reveal.js`. The transport: `orca-runtime.json` in Orca's user data
+  folder has `runtimeId`, `transports[]` (`unix` socket on macOS/Linux, `named-pipe` on Windows) and
+  `authToken`; one request is a JSON line `{id, authToken, method, params}\n`, the reply a JSON line
+  `{id, ok, result, _meta}` (keepalive frames `{_keepalive}` may come first). The board writes that itself
+  with `node:net` (`src/reveal.ts`): simpler and sturdier than spawning Orca with `ELECTRON_RUN_AS_NODE`
+  and requiring the CLI's `RuntimeClient` from the app bundle, whose paths move between releases. It
+  checks that the socket folder is private to the user and that `_meta.runtimeId` is the local runtime's;
+  the token is never logged.
 - The board's order, by host kind:
-  - **This computer** (`--environment local`): `terminal.focus` for a terminal agent, else
-    `workspace.open` with the `workspace.list` row, else `worktree activate`.
-  - **A paired Orca server** (`env` other than `local` in the CLI snapshot): `terminal list` for the
-    workspace; `terminal switch` to the agent's own terminal when it is live there, else to one of the
-    workspace's connected terminals (an agent's first); with none, a temporary terminal: create, switch,
-    then close it in a `finally`, so it is closed also when the switch fails. Only the handle the board
-    created is ever closed. Success only when `navigated` is true; otherwise the panel's notice says why.
-    Never `worktree activate`. Either way, what moves is the server's own window (when it has one), not
-    this one: a known limit, see the README.
+  - **This computer** (`--environment local`): a chat agent with a pane key → `terminal.reveal` (its own
+    tab); else `terminal.focus` for a terminal agent, else `workspace.open` with the `workspace.list` row,
+    else `worktree activate`.
+  - **A paired Orca server** (`env` other than `local` in the CLI snapshot): `terminal.reveal` on the local
+    runtime for the agent's own pane (chat or terminal), else one of the workspace's terminals (from
+    `terminal list`); success only when `navigated: true`. If that fails: `terminal switch` to the agent's
+    own terminal when live, else one of the workspace's connected terminals, else a temporary terminal
+    (create, switch, close in a `finally`; only a handle the board created is closed), with the notice
+    "Opened on <host>'s own screen, not in this window": that fallback moves the server's own window.
+    Never `worktree activate`.
   - **No CLI** (host API snapshot): only this computer's workspaces are listed, opened as above.
-- Nothing focuses a specific **chat tab** yet: the board opens the agent's workspace.
+- Focusing a chat tab: `terminal.reveal` does it, for this computer's chats and a paired server's.
 - Nothing in the host API shows a plugin's own panel: the status bar command uses `orca plugin open`.
 
 ## Opening from outside Orca: `terminal.reveal` (macOS app)
@@ -104,10 +121,10 @@ for this Mac's workspaces, a Winboat chat and the floating workspace. The macOS 
 1. Parent links, Git remote identity and linked PRs in `workspace.list` / `project.list`.
 2. Per-agent unread, outcome, last prompt and last reply in `agents.list`.
 3. Paired servers in the host API: `workspace.list` (and so `workspace.open`) leaves them out
-   (`hostScope.omittedHostIds`), and the CLI's `--environment <server>` commands move that server's window,
-   so nothing can show a paired server's workspace in the window you are using. A host API call (or CLI
-   flag) to show one here is needed.
+   (`hostScope.omittedHostIds`), and the CLI's `--environment <server>` commands move that server's window.
+   The board works around it with the local runtime's `terminal.reveal` over its socket, which is not a
+   plugin API: a host API call to show a pane here (any host) is needed.
 4. A way to list the floating workspace's chats.
-5. A host API (and CLI) call to focus a chat tab by session id, and one to show a plugin's own panel.
+5. A host API call to focus a chat tab by session id (today only `terminal.reveal`, above), and one to show a plugin's own panel.
 6. Expose `floatingTerminal.toggle` (or a "show the floating workspace" action that opens it when
    closed) to `commands.run`: `floatingWorkspace.maximize` fails while it is closed.
