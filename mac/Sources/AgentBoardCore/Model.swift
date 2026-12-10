@@ -1,0 +1,457 @@
+import Foundation
+
+// The board's data and rules: a port of the plugin's `src/model.ts`. Pure: no Orca, no UI.
+
+public enum AgentState: String, Sendable, Equatable { case working, waiting, blocked, done }
+public enum AgentKind: String, Sendable, Equatable { case chat, terminal }
+
+public struct BoardAgent: Identifiable, Equatable, Sendable {
+    /// Unique on the board: `<workspace id>|<session or pane>`.
+    public var id: String
+    public var sessionId: String?
+    /// Orca's own session id (`orcaSessionId`), without the `orca_session_id:` prefix.
+    public var orcaSessionId: String?
+    public var paneKey: String?
+    /// CLI terminal handle (`term_…`) when the agent runs in a terminal.
+    public var terminal: String?
+    public var kind: AgentKind
+    public var agent: String?
+    public var state: AgentState
+    public var outcome: String?
+    public var interrupted: Bool
+    public var title: String?
+    public var prompt: String?
+    public var last: String?
+    public var subagents: Int
+    /// Milliseconds since 1970.
+    public var updatedAt: Int64
+    public var unread: Bool
+
+    public init(id: String, sessionId: String? = nil, orcaSessionId: String? = nil, paneKey: String? = nil, terminal: String? = nil,
+                kind: AgentKind = .chat, agent: String? = nil, state: AgentState = .done, outcome: String? = nil,
+                interrupted: Bool = false, title: String? = nil, prompt: String? = nil, last: String? = nil,
+                subagents: Int = 0, updatedAt: Int64 = 0, unread: Bool = false) {
+        self.id = id; self.sessionId = sessionId; self.orcaSessionId = orcaSessionId; self.paneKey = paneKey
+        self.terminal = terminal; self.kind = kind; self.agent = agent; self.state = state; self.outcome = outcome
+        self.interrupted = interrupted; self.title = title; self.prompt = prompt; self.last = last
+        self.subagents = subagents; self.updatedAt = updatedAt; self.unread = unread
+    }
+}
+
+public struct BoardPr: Equatable, Sendable { public var number: Int; public var url: String
+    public init(number: Int, url: String) { self.number = number; self.url = url } }
+
+public struct BoardWorkspace: Identifiable, Equatable, Sendable {
+    /// `<host>|<worktree id>`
+    public var id: String
+    public var host: String
+    /// CLI `--environment` name for this host.
+    public var env: String
+    /// The server's own worktree id (what `terminal.reveal` wants).
+    public var worktreeId: String
+    /// The paired environment's id (nil for this computer): `terminal.reveal` addresses it as `runtime:<id>`.
+    public var environmentId: String?
+    /// CLI `--worktree` selector; nil when the CLI cannot address it (floating workspace).
+    public var selector: String?
+    public var project: String
+    public var repo: String
+    public var name: String
+    public var branch: String
+    public var path: String
+    public var kanban: String?
+    public var unread: Bool
+    public var pinned: Bool
+    public var isMain: Bool
+    public var floating: Bool
+    public var prs: [BoardPr]
+    public var parentId: String?
+    public var parentMissing: Bool
+    public var lastAt: Int64
+    /// Newest first.
+    public var agents: [BoardAgent]
+
+    public init(id: String, host: String = LOCAL_HOST, env: String = "local", worktreeId: String = "", environmentId: String? = nil,
+                selector: String? = nil, project: String = "", repo: String = "", name: String = "", branch: String = "",
+                path: String = "", kanban: String? = nil, unread: Bool = false, pinned: Bool = false, isMain: Bool = false,
+                floating: Bool = false, prs: [BoardPr] = [], parentId: String? = nil, parentMissing: Bool = false,
+                lastAt: Int64 = 0, agents: [BoardAgent] = []) {
+        self.id = id; self.host = host; self.env = env; self.worktreeId = worktreeId; self.environmentId = environmentId
+        self.selector = selector; self.project = project; self.repo = repo; self.name = name; self.branch = branch
+        self.path = path; self.kanban = kanban; self.unread = unread; self.pinned = pinned; self.isMain = isMain
+        self.floating = floating; self.prs = prs; self.parentId = parentId; self.parentMissing = parentMissing
+        self.lastAt = lastAt; self.agents = agents
+    }
+}
+
+public struct BoardSnapshot: Equatable, Sendable {
+    public var at: Int64 = 0
+    public var tookMs: Int = 0
+    /// Host labels, this computer first.
+    public var hosts: [String] = []
+    /// Project key -> display name.
+    public var projects: [String: String] = [:]
+    public var workspaces: [BoardWorkspace] = []
+    /// Per-host failures worth showing ("Build server: timed out").
+    public var errors: [String] = []
+    public var notices: [String] = []
+    public init() {}
+}
+
+public let LOCAL_HOST = "Local"
+public let NOTICE_NO_CLI = "Orca CLI not found: the board cannot read Orca. Set its path in Settings."
+
+// MARK: Status
+
+public enum CardStatus: String, CaseIterable, Sendable { case waiting, failed, working, unread, done }
+
+public func isWaiting(_ a: BoardAgent) -> Bool { a.state == .waiting || a.state == .blocked }
+public func isFailed(_ a: BoardAgent) -> Bool { a.state == .done && (a.outcome == "failure" || a.interrupted) }
+public func latestOf(_ w: BoardWorkspace) -> BoardAgent? { w.agents.first }
+public func isLatest(_ a: BoardAgent, _ w: BoardWorkspace) -> Bool { latestOf(w)?.id == a.id }
+public func agentUnread(_ a: BoardAgent, _ w: BoardWorkspace) -> Bool { a.unread || (w.unread && isLatest(a, w)) }
+
+public func cardStatus(_ a: BoardAgent, _ w: BoardWorkspace) -> (status: CardStatus, label: String) {
+    if isWaiting(a) { return (.waiting, a.state == .blocked ? "blocked: needs you" : "needs you") }
+    if isFailed(a) { return (.failed, a.interrupted ? "interrupted" : "failed") }
+    if a.state == .working { return (.working, "running") }
+    if agentUnread(a, w) { return (.unread, "unread") }
+    return (.done, "done")
+}
+
+// MARK: Parents and children
+
+public struct Family {
+    public var byId: [String: BoardWorkspace]
+    public var kids: [String: [BoardWorkspace]]
+    public init(byId: [String: BoardWorkspace] = [:], kids: [String: [BoardWorkspace]] = [:]) { self.byId = byId; self.kids = kids }
+}
+
+public func family(_ workspaces: [BoardWorkspace]) -> Family {
+    var byId: [String: BoardWorkspace] = [:]
+    for w in workspaces { byId[w.id] = w }
+    var kids: [String: [BoardWorkspace]] = [:]
+    for w in workspaces {
+        guard let p = w.parentId, byId[p] != nil else { continue }
+        kids[p, default: []].append(w)
+    }
+    return Family(byId: byId, kids: kids)
+}
+
+public func descendants(_ f: Family, _ w: BoardWorkspace) -> [BoardWorkspace] {
+    var out: [BoardWorkspace] = []
+    var seen: Set<String> = [w.id]
+    func walk(_ id: String) {
+        for c in f.kids[id] ?? [] where !seen.contains(c.id) {
+            seen.insert(c.id)
+            out.append(c)
+            walk(c.id)
+        }
+    }
+    walk(w.id)
+    return out
+}
+
+public struct ChildSummary: Equatable, Sendable { public var count = 0, working = 0, waiting = 0, failed = 0, unread = 0 }
+
+public func childSummary(_ f: Family, _ w: BoardWorkspace) -> ChildSummary {
+    let ds = descendants(f, w)
+    let agents = ds.flatMap(\.agents)
+    return ChildSummary(
+        count: ds.count,
+        working: agents.filter { $0.state == .working }.count,
+        waiting: agents.filter(isWaiting).count,
+        failed: agents.filter(isFailed).count,
+        unread: ds.filter { $0.unread || $0.agents.contains { $0.unread } }.count)
+}
+
+// MARK: Filters
+
+private func childAgents(_ f: Family, _ w: BoardWorkspace) -> [BoardAgent] { descendants(f, w).flatMap(\.agents) }
+
+public func agentRunning(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
+    a.state == .working || (isLatest(a, w) && childAgents(f, w).contains { $0.state == .working })
+}
+public func agentNeedsMe(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
+    isWaiting(a) || agentUnread(a, w) || (isLatest(a, w) && childAgents(f, w).contains(where: isWaiting))
+}
+/// The card is highlighted: a descendant waits for the person.
+public func childNeedsMe(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
+    isLatest(a, w) && childAgents(f, w).contains(where: isWaiting)
+}
+public func cardEmphasis(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> CardStatus {
+    childNeedsMe(f, a, w) ? .waiting : cardStatus(a, w).status
+}
+
+public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle }
+public enum ViewName: String, CaseIterable, Codable, Sendable { case list, projects, tree
+    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
+
+public struct Filters: Equatable, Codable, Sendable {
+    public var needsMe = false, running = false, unread = false, hideChildren = true, hideIdle = true
+    public init() {}
+    public subscript(key: FilterKey) -> Bool {
+        get { switch key { case .needsMe: needsMe; case .running: running; case .unread: unread; case .hideChildren: hideChildren; case .hideIdle: hideIdle } }
+        set { switch key { case .needsMe: needsMe = newValue; case .running: running = newValue; case .unread: unread = newValue
+            case .hideChildren: hideChildren = newValue; case .hideIdle: hideIdle = newValue } }
+    }
+}
+
+public enum AgentFilterKey: String, CaseIterable, Sendable { case needsMe, running, unread
+    public var label: String { switch self { case .needsMe: "Needs me"; case .running: "Running"; case .unread: "Unread" } }
+    public var filterKey: FilterKey { FilterKey(rawValue: rawValue)! }
+    public func test(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
+        switch self {
+        case .needsMe: agentNeedsMe(f, a, w)
+        case .running: agentRunning(f, a, w)
+        case .unread: agentUnread(a, w)
+        }
+    }
+}
+
+public struct BoardQuery: Equatable, Sendable {
+    public var view: ViewName = .list
+    public var host = ""
+    public var q = ""
+    public var filters = Filters()
+    public init(view: ViewName = .list, host: String = "", q: String = "", filters: Filters = Filters()) {
+        self.view = view; self.host = host; self.q = q; self.filters = filters
+    }
+}
+
+public func inScope(_ query: BoardQuery, _ w: BoardWorkspace) -> Bool {
+    if !query.host.isEmpty && w.host != query.host { return false }
+    if query.view == .list && query.filters.hideChildren && w.parentId != nil { return false }
+    return true
+}
+
+public struct VisibleWorkspace: Identifiable, Equatable, Sendable {
+    public var ws: BoardWorkspace
+    /// Only the agents that pass the filters and search.
+    public var agents: [BoardAgent]
+    public var allAgents: [BoardAgent]
+    public var id: String { ws.id }
+}
+
+public func visibleWorkspaces(_ snap: BoardSnapshot, _ f: Family, _ query: BoardQuery) -> [VisibleWorkspace] {
+    let q = query.q.trimmingCharacters(in: .whitespaces).lowercased()
+    let active = AgentFilterKey.allCases.filter { query.filters[$0.filterKey] }
+    var out: [VisibleWorkspace] = []
+    for w in snap.workspaces {
+        if !inScope(query, w) { continue }
+        let wsText = [snap.projects[w.project] ?? "", w.repo, w.name, w.branch].joined(separator: " ").lowercased()
+        let agents = w.agents.filter { a in
+            for x in active where !x.test(f, a, w) { return false }
+            if !q.isEmpty {
+                let text = [a.title, a.last, a.prompt].map { $0 ?? "" }.joined(separator: " ").lowercased()
+                if !(wsText.contains(q) || text.contains(q)) { return false }
+            }
+            return true
+        }
+        let filtering = !active.isEmpty || !q.isEmpty
+        if agents.isEmpty && (filtering || query.filters.hideIdle || !w.agents.isEmpty) { continue }
+        out.append(VisibleWorkspace(ws: w, agents: agents, allAgents: w.agents))
+    }
+    return out
+}
+
+public struct FilterCounts: Equatable, Sendable { public var needsMe = 0, running = 0, unread = 0 }
+
+public func filterCounts(_ snap: BoardSnapshot, _ f: Family, _ query: BoardQuery) -> FilterCounts {
+    var c = FilterCounts()
+    for w in snap.workspaces where inScope(query, w) {
+        for a in w.agents {
+            if AgentFilterKey.needsMe.test(f, a, w) { c.needsMe += 1 }
+            if AgentFilterKey.running.test(f, a, w) { c.running += 1 }
+            if AgentFilterKey.unread.test(f, a, w) { c.unread += 1 }
+        }
+    }
+    return c
+}
+
+/// The menu bar count: the List's "Needs me" chip with the default filters, on every host.
+public func needsMeCount(_ snap: BoardSnapshot) -> Int {
+    filterCounts(snap, family(snap.workspaces), BoardQuery()).needsMe
+}
+
+// MARK: Views
+
+public struct ListItem: Identifiable, Equatable, Sendable {
+    public var agent: BoardAgent
+    public var ws: VisibleWorkspace
+    public var id: String { agent.id }
+}
+
+public func listItems(_ ws: [VisibleWorkspace]) -> [ListItem] {
+    ws.flatMap { w in w.agents.map { ListItem(agent: $0, ws: w) } }.sorted { $0.agent.updatedAt > $1.agent.updatedAt }
+}
+
+public struct TreeNode: Identifiable, Equatable, Sendable {
+    public var ws: VisibleWorkspace
+    public var depth: Int
+    /// Label of a parent drawn elsewhere (another project, or filtered out).
+    public var foreignParent: String?
+    public var id: String { ws.id }
+}
+
+public func wsLabel(_ snap: BoardSnapshot, _ w: BoardWorkspace) -> String {
+    w.floating ? "Floating workspace" : "\(nonEmpty(snap.projects[w.project]) ?? w.repo)/\(w.name)"
+}
+private func nonEmpty(_ s: String?) -> String? { (s?.isEmpty ?? true) ? nil : s }
+
+/// Depth-first: roots newest first, each followed by its children (newest first).
+public func treeOf(_ snap: BoardSnapshot, _ f: Family, _ list: [VisibleWorkspace]) -> [TreeNode] {
+    let ids = Set(list.map(\.id))
+    var byParent: [String: [VisibleWorkspace]] = [:]
+    var roots: [VisibleWorkspace] = []
+    for w in list {
+        if let p = w.ws.parentId, ids.contains(p) { byParent[p, default: []].append(w) } else { roots.append(w) }
+    }
+    var out: [TreeNode] = []
+    var seen = Set<String>()
+    func walk(_ w: VisibleWorkspace, _ depth: Int) {
+        if seen.contains(w.id) { return }
+        seen.insert(w.id)
+        var foreign: String?
+        if depth == 0, let p = w.ws.parentId, !ids.contains(p), let parent = f.byId[p] { foreign = wsLabel(snap, parent) }
+        out.append(TreeNode(ws: w, depth: depth, foreignParent: foreign))
+        for c in (byParent[w.id] ?? []).sorted(by: { $0.ws.lastAt > $1.ws.lastAt }) { walk(c, depth + 1) }
+    }
+    for r in roots.sorted(by: { $0.ws.lastAt > $1.ws.lastAt }) { walk(r, 0) }
+    return out
+}
+
+public struct ProjectGroup: Identifiable, Equatable, Sendable {
+    public var key: String
+    public var name: String
+    public var hosts: [String]
+    public var lastAt: Int64
+    /// Workspaces with an agent that needs the person.
+    public var attention: Int
+    public var nodes: [TreeNode]
+    public var id: String { key }
+}
+
+public func projectGroups(_ snap: BoardSnapshot, _ f: Family, _ list: [VisibleWorkspace]) -> [ProjectGroup] {
+    var order: [String] = []
+    var groups: [String: [VisibleWorkspace]] = [:]
+    for w in list {
+        if groups[w.ws.project] == nil { order.append(w.ws.project) }
+        groups[w.ws.project, default: []].append(w)
+    }
+    return order.map { key in
+        let ws = groups[key]!
+        var hosts: [String] = []
+        for w in ws where !hosts.contains(w.ws.host) { hosts.append(w.ws.host) }
+        return ProjectGroup(
+            key: key,
+            name: nonEmpty(snap.projects[key]) ?? nonEmpty(ws.first?.ws.repo) ?? key,
+            hosts: hosts,
+            lastAt: ws.map(\.ws.lastAt).max() ?? 0,
+            attention: ws.filter { w in w.agents.contains { agentNeedsMe(f, $0, w.ws) } }.count,
+            nodes: treeOf(snap, f, ws))
+    }.sorted { $0.lastAt > $1.lastAt }
+}
+
+// MARK: Project names
+
+public struct RepoRow: Equatable, Sendable {
+    public var host: String, id: String, path: String
+    public var displayName: String?
+    public var canonicalKey: String?
+    public init(host: String, id: String, path: String, displayName: String? = nil, canonicalKey: String? = nil) {
+        self.host = host; self.id = id; self.path = path; self.displayName = displayName; self.canonicalKey = canonicalKey
+    }
+}
+
+public func folderOf(_ path: String) -> String {
+    var p = Substring(path)
+    while let l = p.last, l == "/" || l == "\\" { p = p.dropLast() }
+    return String(p.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? Substring(path))
+}
+
+public func projectKeyOf(_ r: RepoRow) -> String {
+    if let k = r.canonicalKey, !k.isEmpty { return k }
+    return "\(r.host):\(r.path)"
+}
+
+/// A name the person set in Orca (one that differs from the folder name) wins on any host; else this computer's.
+public func projectNames(_ repos: [RepoRow], localHost: String = LOCAL_HOST) -> [String: String] {
+    var best: [String: (name: String, custom: Bool, local: Bool)] = [:]
+    for r in repos {
+        let key = projectKeyOf(r)
+        let display = (r.displayName ?? "")
+        let name = display.isEmpty ? folderOf(r.path) : display
+        let custom = !display.isEmpty && display != folderOf(r.path)
+        let local = r.host == localHost
+        if let prev = best[key] {
+            if (custom && !prev.custom) || (custom == prev.custom && local && !prev.local) { best[key] = (name, custom, local) }
+        } else { best[key] = (name, custom, local) }
+    }
+    return best.mapValues(\.name)
+}
+
+// MARK: Parent line
+
+public struct ParentRef: Equatable, Sendable {
+    public var parent: BoardWorkspace
+    public var label: String
+    public var otherHost: String?
+    public var chat: String?
+}
+
+public func parentRef(_ snap: BoardSnapshot, _ f: Family, _ w: BoardWorkspace) -> ParentRef? {
+    guard let pid = w.parentId, let p = f.byId[pid] else { return nil }
+    let a = latestOf(p)
+    let chat = nonEmpty(a?.title) ?? nonEmpty(a?.prompt)
+    return ParentRef(parent: p, label: wsLabel(snap, p), otherHost: p.host != w.host ? p.host : nil, chat: chat)
+}
+
+/// `child of web-shop/main on Local · Checkout redesign`
+public func parentLineText(_ r: ParentRef) -> String {
+    let who = r.otherHost.map { "\(r.label) on \($0)" } ?? r.label
+    return "child of \(who)\(r.chat.map { " · \($0)" } ?? "")"
+}
+
+// MARK: Card elements
+
+public enum CardElement: String, CaseIterable, Codable, Sendable {
+    case project, host, parent, reply, status, children, agent, time, subagents, terminal
+    public var label: String {
+        switch self {
+        case .project: "Project / workspace"; case .host: "Machine"; case .parent: "Parent"; case .reply: "Last reply"
+        case .status: "Status label"; case .children: "Children summary"; case .agent: "Agent kind"; case .time: "Time"
+        case .subagents: "Subagents"; case .terminal: "Terminal tag"
+        }
+    }
+}
+
+/// What the person hid. Stored as hidden rather than shown, so an element added later shows by default.
+public typealias HiddenElements = Set<CardElement>
+public func hiddenCount(_ h: HiddenElements) -> Int { h.count }
+public func elementsTooltip(_ h: HiddenElements) -> String { h.isEmpty ? "Card elements" : "Card elements (\(h.count) hidden)" }
+
+// MARK: Card actions
+
+public let ORCA_SESSION_PREFIX = "orca_session_id:"
+public let NO_ORCA_SESSION = "This agent has no Orca session id yet"
+
+/// `orca_session_id:<id>`, never with the prefix twice; nil when the agent has none.
+public func orcaSessionRef(_ a: BoardAgent) -> String? {
+    guard let id = a.orcaSessionId?.trimmingCharacters(in: .whitespaces), !id.isEmpty else { return nil }
+    return id.hasPrefix(ORCA_SESSION_PREFIX) ? id : ORCA_SESSION_PREFIX + id
+}
+
+public func canMarkRead(_ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
+    !w.floating && w.selector != nil && (w.unread || cardStatus(a, w).status == .unread)
+}
+public func canCopyPath(_ w: BoardWorkspace) -> Bool { !w.floating && !w.path.isEmpty }
+
+/// "now", "5m", "3h", "2d"; "—" for no time.
+public func ago(_ ms: Int64, now: Int64) -> String {
+    if ms == 0 { return "—" }
+    let s = max(0, Double(now - ms) / 1000)
+    if s < 60 { return "now" }
+    if s < 3600 { return "\(Int(s / 60))m" }
+    if s < 86400 { return "\(Int(s / 3600))h" }
+    return "\(Int(s / 86400))d"
+}

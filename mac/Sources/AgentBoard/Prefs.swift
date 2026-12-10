@@ -1,0 +1,46 @@
+import SwiftUI
+import AgentBoardCore
+
+/// Settings and remembered UI state, in UserDefaults.
+@MainActor
+final class Prefs: ObservableObject {
+    static let shared = Prefs()
+    private let d = UserDefaults.standard
+
+    @Published var defaultView: ViewName { didSet { d.set(defaultView.rawValue, forKey: "defaultView") } }
+    @Published var refreshSeconds: Int { didSet { d.set(refreshSeconds, forKey: "refreshSeconds") } }
+    @Published var floatingChats: Bool { didSet { d.set(floatingChats, forKey: "floatingChats") } }
+    @Published var minWidth: Double { didSet { d.set(minWidth, forKey: "minWidth"); if maxWidth < minWidth { maxWidth = minWidth } } }
+    @Published var maxWidth: Double { didSet { d.set(maxWidth, forKey: "maxWidth"); if minWidth > maxWidth { minWidth = maxWidth } } }
+    @Published var alwaysOnTop: Bool { didSet { d.set(alwaysOnTop, forKey: "alwaysOnTop") } }
+    @Published var cliPath: String { didSet { d.set(cliPath, forKey: "cliPath") } }
+    @Published var bringOrcaToFront: Bool { didSet { d.set(bringOrcaToFront, forKey: "bringOrcaToFront") } }
+
+    // Remembered board state.
+    @Published var host: String { didSet { d.set(host, forKey: "host") } }
+    @Published var filters: Filters { didSet { if let e = try? JSONEncoder().encode(filters) { d.set(e, forKey: "filters") } } }
+    @Published var hidden: HiddenElements { didSet { d.set(hidden.map(\.rawValue).sorted(), forKey: "hiddenElements") } }
+    @Published var closedGroups: Set<String> { didSet { d.set(closedGroups.sorted(), forKey: "closedGroups") } }
+    @Published var elementsOpen: Bool { didSet { d.set(elementsOpen, forKey: "elementsOpen") } }
+
+    static let widthRange: ClosedRange<Double> = 300...1400
+
+    init() {
+        let d = UserDefaults.standard
+        defaultView = ViewName(rawValue: d.string(forKey: "defaultView") ?? "") ?? .list
+        let r = d.integer(forKey: "refreshSeconds")
+        refreshSeconds = r == 0 ? 15 : min(600, max(5, r))
+        floatingChats = d.object(forKey: "floatingChats") as? Bool ?? true
+        let lo = d.object(forKey: "minWidth") as? Double ?? 380
+        let hi = d.object(forKey: "maxWidth") as? Double ?? 520
+        minWidth = min(lo, hi); maxWidth = max(lo, hi)
+        alwaysOnTop = d.bool(forKey: "alwaysOnTop")
+        cliPath = d.string(forKey: "cliPath") ?? ""
+        bringOrcaToFront = d.object(forKey: "bringOrcaToFront") as? Bool ?? true
+        host = d.string(forKey: "host") ?? ""
+        filters = (d.data(forKey: "filters").flatMap { try? JSONDecoder().decode(Filters.self, from: $0) }) ?? Filters()
+        hidden = Set((d.stringArray(forKey: "hiddenElements") ?? []).compactMap(CardElement.init(rawValue:)))
+        closedGroups = Set(d.stringArray(forKey: "closedGroups") ?? [])
+        elementsOpen = d.bool(forKey: "elementsOpen")
+    }
+}

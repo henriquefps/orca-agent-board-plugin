@@ -1,0 +1,78 @@
+import SwiftUI
+import AppKit
+import AgentBoardCore
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var status: StatusItemController?
+    func applicationDidFinishLaunching(_ n: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        MainActor.assumeIsolated {
+            status = StatusItemController(store: .shared, prefs: .shared)
+            BoardStore.shared.start()
+            if let mode = ProcessInfo.processInfo.environment["AGENTBOARD_SELFTEST"] { SelfTest.run(mode) }
+        }
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MainActor.assumeIsolated { WindowHub.shared.show() }
+        return true
+    }
+}
+
+@main
+struct AgentBoardApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    @StateObject private var store = BoardStore.shared
+    @StateObject private var prefs = Prefs.shared
+
+    var body: some Scene {
+        Window("Agent Board", id: "main") {
+            ContentView().environmentObject(store).environmentObject(prefs)
+        }
+        .defaultSize(width: 470, height: 760)
+        .windowResizability(.contentSize)
+        .commands {
+            CommandGroup(after: .windowArrangement) {
+                Toggle("Always on Top", isOn: $prefs.alwaysOnTop).keyboardShortcut("t", modifiers: [.command, .option])
+            }
+            CommandGroup(after: .newItem) {
+                Button("Refresh") { Task { await store.refresh() } }.keyboardShortcut("r")
+            }
+        }
+        Settings { SettingsView().environmentObject(prefs) }
+    }
+}
+
+/// Launch-time checks driven by the environment, for the screenshots and the evidence in the README:
+/// `AGENTBOARD_SELFTEST=resize` tries to make the window far wider than the maximum and prints the result.
+@MainActor
+enum SelfTest {
+    static func run(_ mode: String) {
+        if mode.hasPrefix("open:") {
+            // `open:<orca session id>`: press that agent's card, print Orca's reply, quit.
+            let id = String(mode.dropFirst(5))
+            Task { @MainActor in
+                let s = BoardStore.shared
+                for _ in 0..<100 where !s.loaded { try? await Task.sleep(for: .milliseconds(200)) }
+                guard let (a, w) = s.agent(orcaSession: id) else { print("selftest open: agent \(id) not found among \(s.snapshot.workspaces.flatMap(\.agents).count) agents"); exit(1) }
+                print("selftest open: \(w.host) \(w.repo)/\(w.name) env=\(w.env) pane=\(a.paneKey ?? "-")")
+                await s.open(a, in: w)
+                print("selftest open: reveal reply = \(s.lastReveal ?? "none"); toast = \(s.toast?.text ?? "none")")
+                exit(0)
+            }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            guard mode.hasPrefix("resize"), let w = WindowHub.shared.window else { print("selftest: no window"); exit(1) }
+            let p = Prefs.shared
+            print("selftest: contentMax=\(w.contentMaxSize) contentMin=\(w.contentMinSize) max=\(w.maxSize) styleMask=\(w.styleMask.rawValue)")
+            let before = w.contentRect(forFrameRect: w.frame).width
+            w.setContentSize(NSSize(width: 2000, height: 700))
+            let wide = w.contentRect(forFrameRect: w.frame).width
+            w.setContentSize(NSSize(width: 50, height: 700))
+            let narrow = w.contentRect(forFrameRect: w.frame).width
+            print("selftest resize: setting min=\(Int(p.minWidth)) max=\(Int(p.maxWidth)); width before=\(Int(before)); asked 2000 -> \(Int(wide)); asked 50 -> \(Int(narrow))")
+            exit(0)
+        }
+    }
+}

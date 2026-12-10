@@ -61,6 +61,16 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
   with a notice that it opened on the other machine. Chats on this computer focus their own tab with the
   same call. Same capabilities as v0.1.6.
 
+## M4: macOS app (`mac/`)
+
+- A SwiftUI companion app, built with SwiftPM (`mac/scripts/build-app.sh`), becomes the main product; the plugin
+  stays in maintenance in the same repository.
+- Done: the board rules ported to Swift with tests, List / Projects / Tree, filters, search, card elements, card
+  actions, a window with a configurable minimum and maximum width, a menu bar count, always on top, Settings.
+- Opening an agent in this Mac's Orca window, also on paired servers, through the local runtime `terminal.reveal`
+  (the limit that v0.1.4 of the plugin could not get past).
+- Next: live updates over the runtime socket instead of polling, an app icon, notarized release builds.
+
 ## Later
 
 - Drop the CLI and the session-store read as Orca's host API grows (see the gaps in

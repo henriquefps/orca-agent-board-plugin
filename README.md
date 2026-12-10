@@ -33,6 +33,17 @@ Rendered by `orca plugin shot` from the invented fixtures in `src/fixtures.ts`.
 > to approve it before it loads; [What Orca asks you to approve](#what-orca-asks-you-to-approve) lists
 > everything it is granted and why.
 
+## Agent Board for macOS
+
+A native companion app lives in [`mac/`](mac/README.md): the same board in its own SwiftUI window, close to the
+look of the prototype, with a **configurable maximum window width**, a menu bar count of agents that need you,
+an always-on-top option, and **opening any agent, also one on a paired Orca server, in this Mac's Orca window**
+(through Orca's local runtime `terminal.reveal`). The plugin below stays in maintenance.
+
+| List | Projects | Tree |
+| --- | --- | --- |
+| ![List](mac/docs/screenshots/list.png) | ![Projects](mac/docs/screenshots/projects.png) | ![Tree](mac/docs/screenshots/tree.png) |
+
 ## Install
 
 Agent Board runs its own code (a worker), so Orca asks you to approve it before it loads. It needs Orca

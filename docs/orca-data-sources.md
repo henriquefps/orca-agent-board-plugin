@@ -81,6 +81,16 @@ through the local runtime's `terminal.reveal`, with the CLI notes below as the f
 - Focusing a chat tab: `terminal.reveal` does it, for this computer's chats and a paired server's.
 - Nothing in the host API shows a plugin's own panel: the status bar command uses `orca plugin open`.
 
+## Opening from outside Orca: `terminal.reveal` (macOS app)
+
+The desktop runtime listens on a Unix socket (`orca-runtime.json`: `transports[]`, `authToken`). Its
+`terminal.reveal` method, the one Orca's CLI calls after `terminal switch` on a paired server, shows a
+terminal or chat tab **in the desktop window of the machine that makes the call**: params `worktreeId` (the
+server's own id), `tabId` and `leafId` (from the agent's `paneKey`), `executionHostId` (`local` or
+`runtime:<environment id>`); `result.reveal.navigated` says whether it moved. Checked against Orca 1.4.304
+for this Mac's workspaces, a Winboat chat and the floating workspace. The macOS app uses it
+([mac/README.md](../mac/README.md)); plugin v0.1.7 uses the same path.
+
 ## The plugin worker's environment
 
 - Orca starts the worker with `child_process.fork` and no Node permission flags, so the worker can spawn
