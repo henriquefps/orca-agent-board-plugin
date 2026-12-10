@@ -17,24 +17,86 @@ struct WindowConfigurator: NSViewRepresentable {
     }
 }
 
+/// Keeps the user's own drags of the window edge inside the width limits, without a hard `contentMaxSize`
+/// (a max size makes the window "not full-screenable", which tiling managers such as AeroSpace answer by floating it).
+/// Programmatic resizes (a tiling manager, full screen) are not clamped: `windowWillResize` only runs for the
+/// user's drag, and the mouse-button check keeps full screen transitions out of it. Everything else goes to
+/// the delegate SwiftUI installed.
+final class ResizeClamp: NSObject, NSWindowDelegate {
+    weak var original: NSWindowDelegate?
+    var minWidth: CGFloat = 0
+    var maxWidth: CGFloat = .greatestFiniteMagnitude
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        var size = original?.windowWillResize?(sender, to: frameSize) ?? frameSize
+        if NSEvent.pressedMouseButtons & 1 != 0, !sender.styleMask.contains(.fullScreen) {
+            size.width = min(max(size.width, minWidth), maxWidth)
+        }
+        return size
+    }
+    override func responds(to aSelector: Selector!) -> Bool {
+        super.responds(to: aSelector) || (original?.responds(to: aSelector) ?? false)
+    }
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        (original?.responds(to: aSelector) ?? false) ? original : super.forwardingTarget(for: aSelector)
+    }
+}
+
 @MainActor
 final class WindowHub {
     static let shared = WindowHub()
+    nonisolated static let bundleID = "dev.hfps.agent-board"
     weak var window: NSWindow?
+    private let clamp = ResizeClamp()
+    private var lastAero: String?
 
     func adopt(_ w: NSWindow) {
-        if window !== w { window = w; w.identifier = NSUserInterfaceItemIdentifier("agent-board-main"); w.backgroundColor = NSColor(Theme.bg); w.titlebarAppearsTransparent = false }
+        guard window !== w else { return }
+        window = w
+        w.identifier = NSUserInterfaceItemIdentifier("agent-board-main")
+        w.backgroundColor = NSColor(Theme.bg)
+        w.titlebarAppearsTransparent = false
+        // A standard window: titled, closable, miniaturizable, resizable, able to go full screen.
+        w.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable])
+        w.collectionBehavior.remove(.fullScreenAuxiliary)
+        w.collectionBehavior.remove(.fullScreenNone)
+        w.collectionBehavior.insert(.fullScreenPrimary)
+        w.standardWindowButton(.zoomButton)?.isEnabled = true
+        if w.delegate !== clamp { clamp.original = w.delegate; w.delegate = clamp }
     }
 
     func apply(_ prefs: Prefs) {
         guard let w = window else { return }
         w.contentMinSize = NSSize(width: prefs.minWidth, height: 360)
-        w.contentMaxSize = NSSize(width: prefs.maxWidth, height: CGFloat.greatestFiniteMagnitude)
+        w.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        clamp.minWidth = prefs.minWidth; clamp.maxWidth = prefs.maxWidth
         var size = w.contentRect(forFrameRect: w.frame).size
-        let clamped = min(max(size.width, prefs.minWidth), prefs.maxWidth)
-        if clamped != size.width { size.width = clamped; w.setContentSize(size) }
+        let c = AeroSpace.clampWidth(size.width, min: prefs.minWidth, max: prefs.maxWidth)
+        if c != size.width, !w.styleMask.contains(.fullScreen), !isManagedByAeroSpace(prefs) { size.width = c; w.setContentSize(size) }
         w.level = prefs.alwaysOnTop ? .floating : .normal
-        w.collectionBehavior.insert(.fullScreenAuxiliary)
+        applyAeroSpaceWidth(prefs, window: w)
+    }
+
+    private func aeroPath(_ prefs: Prefs) -> String? { prefs.aeroWidth ? AeroSpace.resolve(override: prefs.aeroPath) : nil }
+    private func isManagedByAeroSpace(_ prefs: Prefs) -> Bool { aeroPath(prefs) != nil }
+
+    /// Asks AeroSpace for the preferred width once per change of the settings (and a few times after launch,
+    /// while it is still noticing the new window). Silent when AeroSpace is absent.
+    private func applyAeroSpaceWidth(_ prefs: Prefs, window w: NSWindow) {
+        guard let path = aeroPath(prefs) else { lastAero = nil; return }
+        let key = "\(path)|\(prefs.minWidth)|\(prefs.maxWidth)|\(prefs.alwaysOnTop)"
+        guard key != lastAero else { return }
+        lastAero = key
+        let lo = prefs.minWidth, hi = prefs.maxWidth
+        let current = w.contentRect(forFrameRect: w.frame).width
+        Task.detached {
+            for delay in [0.3, 1.0, 2.5] {
+                try? await Task.sleep(for: .seconds(delay))
+                // Current width as AeroSpace sees it is unknown from the CLI; clamp what the window has now.
+                let target = AeroSpace.targetWidth(current: current, min: lo, max: hi)
+                if AeroSpace.setWidth(target, bundleID: WindowHub.bundleID, path: path) > 0 { break }
+            }
+        }
     }
 
     func show() {

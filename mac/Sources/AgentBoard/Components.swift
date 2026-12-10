@@ -16,15 +16,35 @@ func statusSymbol(_ s: CardStatus) -> String {
 struct StatusIcon: View {
     let status: CardStatus
     var size: CGFloat = 13
-    @State private var spin = false
     var body: some View {
-        Image(systemName: statusSymbol(status))
-            .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(Theme.tint(status))
-            .rotationEffect(.degrees(status == .working && spin ? 360 : 0))
-            .animation(status == .working ? .linear(duration: 1.4).repeatForever(autoreverses: false) : .default, value: spin)
-            .onAppear { if status == .working { spin = true } }
-            .frame(width: 16)
+        // Two different views, so a working -> unread -> working cycle never reuses the spinner's state:
+        // the rotation lives only in `SpinningSymbol`, which exists only while the status is working.
+        Group {
+            if status == .working {
+                SpinningSymbol(name: statusSymbol(status), size: size).foregroundStyle(Theme.tint(status))
+            } else {
+                Image(systemName: statusSymbol(status))
+                    .font(.system(size: size, weight: .semibold))
+                    .foregroundStyle(Theme.tint(status))
+            }
+        }
+        .frame(width: 16)
+    }
+}
+
+/// Rotates from the angle of the current time, so it needs no state to start or stop.
+struct SpinningSymbol: View {
+    let name: String
+    let size: CGFloat
+    var body: some View {
+        TimelineView(.animation) { ctx in
+            Image(systemName: name)
+                .font(.system(size: size, weight: .semibold))
+                .rotationEffect(.degrees(SpinningSymbol.angle(at: ctx.date)))
+        }
+    }
+    static func angle(at date: Date, period: Double = 1.4) -> Double {
+        (date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)) / period * 360
     }
 }
 
