@@ -15,7 +15,7 @@ struct ContentView: View {
         .overlay(alignment: .bottom) {
             if let t = store.toast { ToastView(toast: t).padding(.bottom, 14).transition(.move(edge: .bottom).combined(with: .opacity)) }
         }
-        .frame(minWidth: prefs.minWidth, maxWidth: prefs.maxWidth, minHeight: 360)
+        .frame(minWidth: prefs.minWidth, maxWidth: .infinity, minHeight: 360, maxHeight: .infinity)
         .preferredColorScheme(.dark)
         .background(WindowConfigurator())
     }

@@ -13,6 +13,8 @@ final class Prefs: ObservableObject {
     @Published var minWidth: Double { didSet { d.set(minWidth, forKey: "minWidth"); if maxWidth < minWidth { maxWidth = minWidth } } }
     @Published var maxWidth: Double { didSet { d.set(maxWidth, forKey: "maxWidth"); if minWidth > maxWidth { minWidth = maxWidth } } }
     @Published var alwaysOnTop: Bool { didSet { d.set(alwaysOnTop, forKey: "alwaysOnTop") } }
+    @Published var aeroWidth: Bool { didSet { d.set(aeroWidth, forKey: "aeroWidth") } }
+    @Published var aeroPath: String { didSet { d.set(aeroPath, forKey: "aeroPath") } }
     @Published var cliPath: String { didSet { d.set(cliPath, forKey: "cliPath") } }
     @Published var bringOrcaToFront: Bool { didSet { d.set(bringOrcaToFront, forKey: "bringOrcaToFront") } }
 
@@ -35,6 +37,8 @@ final class Prefs: ObservableObject {
         let hi = d.object(forKey: "maxWidth") as? Double ?? 520
         minWidth = min(lo, hi); maxWidth = max(lo, hi)
         alwaysOnTop = d.bool(forKey: "alwaysOnTop")
+        aeroWidth = d.object(forKey: "aeroWidth") as? Bool ?? true
+        aeroPath = d.string(forKey: "aeroPath") ?? ""
         cliPath = d.string(forKey: "cliPath") ?? ""
         bringOrcaToFront = d.object(forKey: "bringOrcaToFront") as? Bool ?? true
         host = d.string(forKey: "host") ?? ""

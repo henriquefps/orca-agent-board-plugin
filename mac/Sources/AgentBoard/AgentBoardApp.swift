@@ -30,7 +30,7 @@ struct AgentBoardApp: App {
             ContentView().environmentObject(store).environmentObject(prefs)
         }
         .defaultSize(width: 470, height: 760)
-        .windowResizability(.contentSize)
+        .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .windowArrangement) {
                 Toggle("Always on Top", isOn: $prefs.alwaysOnTop).keyboardShortcut("t", modifiers: [.command, .option])
@@ -65,7 +65,7 @@ enum SelfTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             guard mode.hasPrefix("resize"), let w = WindowHub.shared.window else { print("selftest: no window"); exit(1) }
             let p = Prefs.shared
-            print("selftest: contentMax=\(w.contentMaxSize) contentMin=\(w.contentMinSize) max=\(w.maxSize) styleMask=\(w.styleMask.rawValue)")
+            print("selftest: contentMax=\(w.contentMaxSize) contentMin=\(w.contentMinSize) styleMask=\(w.styleMask.rawValue) fullScreen=\(w.collectionBehavior.contains(.fullScreenPrimary)) level=\(w.level.rawValue)")
             let before = w.contentRect(forFrameRect: w.frame).width
             w.setContentSize(NSSize(width: 2000, height: 700))
             let wide = w.contentRect(forFrameRect: w.frame).width

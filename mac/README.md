@@ -22,15 +22,42 @@ The screenshots use the invented data of demo mode (`AGENTBOARD_DEMO=1`), not an
 - **Press a card to open that agent in this Mac's Orca window**, also when it lives on a paired Orca server
   (CachyOS, Winboat): see [How opening works](#how-opening-works).
 - **⋯ on a card:** copy the Orca session id (`orca_session_id:…`), mark the workspace read, copy the workspace path.
-- **Window width you control.** Settings has a minimum and a maximum width (default 380 to 520 pt); the window
-  itself enforces them (`contentMinSize` / `contentMaxSize`, and the SwiftUI frame), height is free.
+- **Window width you control.** Settings has a minimum and a maximum width (default 380 to 520 pt). The window is
+  a standard resizable, full-screen-capable window (no hard `contentMaxSize`): the minimum is `contentMinSize`,
+  your own drags of the edge stop at the maximum (`ResizeClamp`, an `NSWindowDelegate`), the content always fills
+  the window, and height is free. See [AeroSpace](#aerospace).
 - **Menu bar item** with the number of agents that need you (the List's "Needs me" count with the default
   filters; a plain icon at zero). Left click shows and focuses the window; right click (or control-click) opens a
   menu with Show, Always on Top, Settings and Quit.
-- **Always on top**: a setting, a menu bar item and the Window menu (⌥⌘T); it uses the floating window level.
+- **Always on top**: a setting, a menu bar item and the Window menu (⌥⌘T); it uses the floating window level
+  (off by default; a floating window is left floating by tiling managers).
 - **No notifications:** Orca already notifies.
 - **Settings:** default view, refresh interval, floating workspace chats on/off, bring Orca to the front after
   opening, minimum and maximum width, always on top, Orca CLI path override.
+
+## AeroSpace
+
+Tiling managers float windows that are not standard (a hard max size or no full-screen support makes AeroSpace
+treat them as dialogs). Agent Board is a standard window, so AeroSpace tiles it:
+
+```sh
+aerospace list-windows --all --format '%{window-id} | %{app-name} | %{window-layout} | %{workspace}'
+# 130695 | Agent Board | h_tiles | 1
+```
+
+With **Width in AeroSpace** on (Settings, default on when `aerospace` is found; path override available) the app
+runs `aerospace resize --window-id <id> width <n>` for its tiled windows at launch and whenever the width
+settings change, `n` being the current width kept between the minimum and the maximum. Without AeroSpace nothing
+happens. Always on top makes the window floating, so it is not tiled while it is on. A rule like
+`[[on-window-detected]] if.app-id = 'dev.hfps.agent-board' run = 'move-node-to-workspace 1'` in
+`~/.aerospace.toml` keeps it on a workspace.
+
+## App icon
+
+`resources/glyph.svg` (three stacked cards, the glyph) and `resources/icon.svg` (hfps blue tile, glyph at 0.60 of
+the tile, made with hfps-kit's `build-icons.mjs`) are the sources; `scripts/make-icns.mjs` renders
+`resources/AppIcon.icns` (macOS grid: 824 px tile on a 1024 canvas, all sizes 16 to 1024). The menu bar item keeps
+its template glyph.
 
 ## Build and run
 
