@@ -4,7 +4,7 @@
 #   mac/scripts/build-app.sh [--debug] [--out <dir>]      -> <dir>/Agent Board.app (default mac/build)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CONFIG=release; OUT=build; VERSION=0.2.1
+CONFIG=release; OUT=build; VERSION=0.3.0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) CONFIG=debug ;;
@@ -19,6 +19,7 @@ APP="$OUT/Agent Board.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/AgentBoard"
+mkdir -p "$APP/Contents/Resources/Fonts" && cp resources/Fonts/*.ttf resources/Fonts/*LICENSE* "$APP/Contents/Resources/Fonts/"
 [[ -f resources/AppIcon.icns ]] && cp resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

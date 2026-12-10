@@ -9,7 +9,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             status = StatusItemController(store: .shared, prefs: .shared)
             BoardStore.shared.start()
-            if let mode = ProcessInfo.processInfo.environment["AGENTBOARD_SELFTEST"] { SelfTest.run(mode) }
+            let env = ProcessInfo.processInfo.environment
+            if let a = env["AGENTBOARD_APPEARANCE"].flatMap(AppearanceChoice.init(rawValue:)) { Prefs.shared.appearance = a }
+            if let v = env["AGENTBOARD_VIEW"].flatMap(ViewName.init(rawValue:)) { BoardStore.shared.view = v }
+            if let sc = env["AGENTBOARD_SETTINGS_SCREEN"].flatMap(SettingsScreen.init(rawValue:)) { SettingsView.initialScreen = sc }
+            if env["AGENTBOARD_OPEN_SETTINGS"] == "1" {
+                // For screenshots: open Settings, and with AGENTBOARD_SETTINGS_ONLY=1 close the board window.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    NSApp.activate(ignoringOtherApps: true)
+                    NotificationCenter.default.post(name: .openAgentBoardSettings, object: nil)
+                    if env["AGENTBOARD_SETTINGS_ONLY"] == "1" {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { WindowHub.shared.window?.orderOut(nil) }
+                    }
+                }
+            }
+            if let mode = env["AGENTBOARD_SELFTEST"] { SelfTest.run(mode) }
         }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
@@ -24,6 +38,8 @@ struct AgentBoardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var store = BoardStore.shared
     @StateObject private var prefs = Prefs.shared
+
+    init() { Theme.Fonts.register() }
 
     var body: some Scene {
         Window("Agent Board", id: "main") {
@@ -76,3 +92,5 @@ enum SelfTest {
         }
     }
 }
+
+extension Notification.Name { static let openAgentBoardSettings = Notification.Name("AgentBoardOpenSettings") }

@@ -4,15 +4,28 @@ A native SwiftUI companion to the Agent Board plugin: the same board (agents acr
 needs you first, parents and children, one project per Git remote) in its own window, drawn like
 [`prototype/index.html`](../prototype/index.html), with a window width you set yourself and a menu bar count.
 
-| List | Projects | Tree |
+| | Dark | Light |
 | --- | --- | --- |
-| ![List](docs/screenshots/list.png) | ![Projects](docs/screenshots/projects.png) | ![Tree](docs/screenshots/tree.png) |
+| List | ![List, dark](docs/screenshots/list-dark.png) | ![List, light](docs/screenshots/list-light.png) |
+| Projects | ![Projects, dark](docs/screenshots/projects-dark.png) | ![Projects, light](docs/screenshots/projects-light.png) |
+| Tree | ![Tree, dark](docs/screenshots/tree-dark.png) | ![Tree, light](docs/screenshots/tree-light.png) |
+| Settings | ![Settings, dark](docs/screenshots/settings-dark.png) | ![Settings, light](docs/screenshots/settings-light.png) |
 
-| Settings | Menu bar |
-| --- | --- |
-| ![Settings](docs/screenshots/settings.png) | ![Menu bar item with the count of agents that need you](docs/screenshots/menubar.png) |
+Menu bar item: ![Menu bar item with the count of agents that need you](docs/screenshots/menubar.png) (screenshot from 0.2; the glyph is now Phosphor's kanban).
 
 The screenshots use the invented data of demo mode (`AGENTBOARD_DEMO=1`), not anyone's chats.
+
+## Design (0.3)
+
+Roomier, with the [hfps kit](../README.md)'s macOS structure and Orca's own colours: dynamic light and dark colours
+from Orca 1.4.304's theme (`Theme/Theme.swift`; Light, Dark or System in Settings), Inter bundled and registered for
+the process (`resources/Fonts`, copied into the app by `build-app.sh`), Phosphor icons only (`scripts/icons/icons.txt`
+-> `Theme/PhosphorIcons.swift`, the menu bar glyph included), nothing under 12 pt. Each card is its own surface
+(hairline border, radius 12, 14x16 padding): status icon, title and time; the last reply (two lines, no prefix);
+then project / workspace in mono, a neutral host badge, the children summary, the parent line and the state label.
+No coloured bars: the status icon colour and the small state label say what needs you. The List is one flat list by
+last activity; Projects groups by project (unified across hosts by Git remote); Tree keeps parents and children.
+Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`).
 
 ## What it does
 
@@ -22,7 +35,7 @@ The screenshots use the invented data of demo mode (`AGENTBOARD_DEMO=1`), not an
 - **Press a card to open that agent in this Mac's Orca window**, also when it lives on a paired Orca server
   (CachyOS, Winboat): see [How opening works](#how-opening-works).
 - **⋯ on a card:** copy the Orca session id (`orca_session_id:…`), mark the workspace read, copy the workspace path.
-- **Window width you control.** Settings has a minimum and a maximum width (default 380 to 520 pt). The window is
+- **Window width you control.** Settings > Window has a minimum and a maximum width (default 380 to 520 pt). The window is
   a standard resizable, full-screen-capable window (no hard `contentMaxSize`): the minimum is `contentMinSize`,
   your own drags of the edge stop at the maximum (`ResizeClamp`, an `NSWindowDelegate`), the content always fills
   the window, and height is free. See [AeroSpace](#aerospace).
@@ -32,8 +45,9 @@ The screenshots use the invented data of demo mode (`AGENTBOARD_DEMO=1`), not an
 - **Always on top**: a setting, a menu bar item and the Window menu (⌥⌘T); it uses the floating window level
   (off by default; a floating window is left floating by tiling managers).
 - **No notifications:** Orca already notifies.
-- **Settings:** default view, refresh interval, floating workspace chats on/off, bring Orca to the front after
-  opening, minimum and maximum width, always on top, Orca CLI path override.
+- **Settings** (a list of screens, each explaining what it changes): Appearance (System, Light, Dark), Board
+  (default view, refresh, floating chats, bring Orca to the front), Window (width limits, always on top, AeroSpace
+  width and path), Orca (CLI path).
 
 ## AeroSpace
 
@@ -80,6 +94,8 @@ Environment switches, for screenshots and checks:
 | --- | --- |
 | `AGENTBOARD_DEMO=1` | Invented data (`AgentBoardCore/DemoData.swift`) instead of Orca's. Nothing opens. |
 | `AGENTBOARD_SELFTEST=open:<orca session id>` | Reads the board, "presses" that agent's card, prints Orca's reply and quits. |
+| `AGENTBOARD_APPEARANCE=light\|dark\|system`, `AGENTBOARD_VIEW=list\|projects\|tree` | Starts in that appearance (saved) and view, for screenshots. Demo mode keeps its own settings. |
+| `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
 | `AGENTBOARD_SELFTEST=resize` | Prints the window's width limits and what a programmatic resize ends up as, and quits. |
 
 ## How the data comes in

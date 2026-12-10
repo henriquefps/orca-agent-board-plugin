@@ -54,7 +54,7 @@ final class WindowHub {
         guard window !== w else { return }
         window = w
         w.identifier = NSUserInterfaceItemIdentifier("agent-board-main")
-        w.backgroundColor = NSColor(Theme.bg)
+        w.backgroundColor = Theme.Palette.background
         w.titlebarAppearsTransparent = false
         // A standard window: titled, closable, miniaturizable, resizable, able to go full screen.
         w.styleMask.formUnion([.titled, .closable, .miniaturizable, .resizable])
@@ -73,6 +73,7 @@ final class WindowHub {
         var size = w.contentRect(forFrameRect: w.frame).size
         let c = AeroSpace.clampWidth(size.width, min: prefs.minWidth, max: prefs.maxWidth)
         if c != size.width, !w.styleMask.contains(.fullScreen), !isManagedByAeroSpace(prefs) { size.width = c; w.setContentSize(size) }
+        NSApp.appearance = prefs.appearance.nsAppearance
         w.level = prefs.alwaysOnTop ? .floating : .normal
         applyAeroSpaceWidth(prefs, window: w)
     }
@@ -132,9 +133,7 @@ final class StatusItemController: NSObject {
     private func render() {
         count = store.needsMe
         guard let b = item.button else { return }
-        let img = NSImage(systemSymbolName: "rectangle.stack.fill", accessibilityDescription: "Agent Board")
-        img?.isTemplate = true
-        b.image = img
+        b.image = PhosphorIcon.kanban.nsImage(18)
         b.imagePosition = count > 0 ? .imageLeading : .imageOnly
         b.title = count > 0 ? " \(count)" : ""
         b.toolTip = count > 0 ? "Agent Board: \(count) need\(count == 1 ? "s" : "") you" : "Agent Board"
@@ -165,6 +164,6 @@ final class StatusItemController: NSObject {
     private func item(_ t: String, _ a: Selector, _ k: String = "") -> NSMenuItem { let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.target = self; return i }
     @objc private func show() { WindowHub.shared.show() }
     @objc private func toggleTop() { prefs.alwaysOnTop.toggle() }
-    @objc private func settings() { NSApp.activate(ignoringOtherApps: true); NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }
+    @objc private func settings() { NSApp.activate(ignoringOtherApps: true); NotificationCenter.default.post(name: .openAgentBoardSettings, object: nil) }
     @objc private func quit() { NSApp.terminate(nil) }
 }

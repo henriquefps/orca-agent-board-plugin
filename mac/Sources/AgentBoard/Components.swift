@@ -1,91 +1,75 @@
 import SwiftUI
 import AgentBoardCore
 
-// Small building blocks: badges, chips, the segmented control, icons.
+// Small building blocks: status icon, state label, host badge, pills, the segmented control, icon buttons.
 
-func statusSymbol(_ s: CardStatus) -> String {
+func statusIcon(_ s: CardStatus) -> PhosphorIcon {
     switch s {
-    case .waiting: "hand.raised.fill"
-    case .failed: "exclamationmark.circle"
-    case .working: "circle.dashed"
-    case .unread: "bell.fill"
-    case .done: "checkmark.circle"
+    case .waiting: .handPalm
+    case .failed: .warningCircle
+    case .working: .circleNotch
+    case .unread: .bellSimple
+    case .done: .checkCircle
     }
 }
 
 struct StatusIcon: View {
     let status: CardStatus
-    var size: CGFloat = 13
+    var size: CGFloat = 16
     var body: some View {
         // Two different views, so a working -> unread -> working cycle never reuses the spinner's state:
-        // the rotation lives only in `SpinningSymbol`, which exists only while the status is working.
+        // the rotation lives only in `SpinningIcon`, which exists only while the status is working.
         Group {
             if status == .working {
-                SpinningSymbol(name: statusSymbol(status), size: size).foregroundStyle(Theme.tint(status))
+                SpinningIcon(icon: statusIcon(status), size: size).foregroundStyle(Theme.tint(status))
             } else {
-                Image(systemName: statusSymbol(status))
-                    .font(.system(size: size, weight: .semibold))
-                    .foregroundStyle(Theme.tint(status))
+                statusIcon(status).image(size).foregroundStyle(Theme.tint(status))
             }
         }
-        .frame(width: 16)
+        .frame(width: 20, height: 20)
     }
 }
 
 /// Rotates from the angle of the current time, so it needs no state to start or stop.
-struct SpinningSymbol: View {
-    let name: String
+struct SpinningIcon: View {
+    let icon: PhosphorIcon
     let size: CGFloat
     var body: some View {
         TimelineView(.animation) { ctx in
-            Image(systemName: name)
-                .font(.system(size: size, weight: .semibold))
-                .rotationEffect(.degrees(SpinningSymbol.angle(at: ctx.date)))
+            icon.image(size).rotationEffect(.degrees(SpinningIcon.angle(at: ctx.date)))
         }
     }
-    static func angle(at date: Date, period: Double = 1.4) -> Double {
+    static func angle(at date: Date, period: Double = 1.1) -> Double {
         (date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)) / period * 360
     }
 }
 
-struct StatusBadge: View {
+/// Small state text in the status colour ("needs you", "running"): the only status emphasis besides the icon.
+struct StateLabel: View {
     let status: CardStatus
     let text: String
-    var symbol: String?
     var body: some View {
-        let c = Theme.badge(status)
-        HStack(spacing: 4) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 9.5, weight: .bold)) }
-            Text(text).font(.system(size: 11.5, weight: status == .done ? .regular : .semibold))
-        }
-        .foregroundStyle(c.fg)
-        .padding(.horizontal, status == .done ? 0 : 8).padding(.vertical, 1)
-        .background(Capsule().fill(c.bg))
+        Text(text).font(Theme.Fonts.metaMedium).foregroundStyle(Theme.tint(status)).lineLimit(1)
     }
 }
 
+/// Neutral host badge: raised background, muted text (never a colour per host).
 struct HostBadge: View {
     let host: String
-    let hosts: [String]
     var body: some View {
-        let c = Theme.host(hosts.firstIndex(of: host) ?? 0)
-        Text(host)
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(c.fg)
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4).fill(c.bg))
-            .lineLimit(1)
+        Text(host).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+            .padding(.horizontal, 7).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.muted))
     }
 }
 
 struct Tag: View {
     let text: String
-    var color: Color = Theme.faint
-    var border: Color = Theme.line
+    var color: Color = Theme.mutedForeground
     var body: some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(color).lineLimit(1)
-            .padding(.horizontal, 5)
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(border, lineWidth: 1))
+        Text(text).font(Theme.Fonts.meta).foregroundStyle(color).lineLimit(1)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
     }
 }
 
@@ -94,54 +78,56 @@ struct SegmentedControl: View {
     @Binding var selection: ViewName
     @Namespace private var ns
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             ForEach(items, id: \.self) { item in
                 Button { withAnimation(.easeOut(duration: 0.15)) { selection = item } } label: {
                     Text(item.title)
-                        .font(.system(size: 13))
-                        .foregroundStyle(selection == item ? Theme.text : Theme.muted)
-                        .frame(maxWidth: .infinity).padding(.vertical, 5)
+                        .font(selection == item ? Theme.Fonts.bodyMedium : Theme.Fonts.body)
+                        .foregroundStyle(selection == item ? Theme.foreground : Theme.mutedForeground)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
                         .background {
-                            if selection == item { RoundedRectangle(cornerRadius: 6).fill(Theme.selected).matchedGeometryEffect(id: "seg", in: ns) }
+                            if selection == item {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card)
+                                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                                    .matchedGeometryEffect(id: "seg", in: ns)
+                            }
                         }
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raised))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.muted))
     }
 }
 
-struct FilterChip: View {
+struct FilterPill: View {
     let label: String
-    var symbol: String?
-    var tint: Color = Theme.muted
+    var icon: PhosphorIcon?
+    var tint: Color = Theme.mutedForeground
     var count: Int?
     let on: Bool
     let action: () -> Void
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 3) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(on ? Theme.bg : tint) }
-                Text(label).font(.system(size: 12, weight: on ? .semibold : .regular))
-                if let count { Text("\(count)").font(.system(size: 12)).foregroundStyle(on ? hex(0x555555) : Theme.faint) }
+            HStack(spacing: 5) {
+                if let icon { icon.image(14).foregroundStyle(on ? Theme.primaryForeground : tint) }
+                Text(label).font(on ? Theme.Fonts.metaMedium : Theme.Fonts.meta)
+                if let count { Text("\(count)").font(Theme.Fonts.mono(12)).foregroundStyle(on ? Theme.primaryForeground : Theme.mutedForeground) }
             }
-            .foregroundStyle(on ? Theme.bg : Theme.muted)
-            .padding(.horizontal, 9).padding(.vertical, 2)
-            .background(Capsule().fill(on ? Theme.text : (hover ? Theme.hover : .clear)))
-            .overlay(Capsule().stroke(on ? Theme.text : Theme.line, lineWidth: 1))
+            .foregroundStyle(on ? Theme.primaryForeground : Theme.foreground)
+            .padding(.horizontal, 11).padding(.vertical, 4)
+            .background(Capsule().fill(on ? Theme.primary : (hover ? Theme.accent : Color.clear)))
+            .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.input, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
     }
-    private func hex(_ v: UInt32) -> Color { Theme.hex(v) }
 }
 
 struct IconButton: View {
-    let symbol: String
+    let icon: PhosphorIcon
     var help: String
     var on = false
     var tint: Color? = nil
@@ -149,10 +135,11 @@ struct IconButton: View {
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(tint ?? (on || hover ? Theme.text : Theme.muted))
-                .frame(width: 26, height: 24)
-                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.selected : (hover ? Theme.hover : .clear)))
+            icon.image(16)
+                .foregroundStyle(tint ?? (on || hover ? Theme.foreground : Theme.mutedForeground))
+                .frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Theme.accent : (hover ? Theme.muted : Color.clear)))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hover = $0 }.help(help)
     }
