@@ -98,7 +98,7 @@ public struct BoardSnapshot: Equatable, Sendable {
 }
 
 public let LOCAL_HOST = "Local"
-public let NOTICE_NO_CLI = "Orca CLI not found: the board cannot read Orca. Set its path in Settings."
+public var NOTICE_NO_CLI: String { L("Orca CLI not found: the board cannot read Orca. Set its path in Settings.") }
 
 // MARK: Status
 
@@ -111,11 +111,11 @@ public func isLatest(_ a: BoardAgent, _ w: BoardWorkspace) -> Bool { latestOf(w)
 public func agentUnread(_ a: BoardAgent, _ w: BoardWorkspace) -> Bool { a.unread || (w.unread && isLatest(a, w)) }
 
 public func cardStatus(_ a: BoardAgent, _ w: BoardWorkspace) -> (status: CardStatus, label: String) {
-    if isWaiting(a) { return (.waiting, a.state == .blocked ? "blocked: needs you" : "needs you") }
-    if isFailed(a) { return (.failed, a.interrupted ? "interrupted" : "failed") }
-    if a.state == .working { return (.working, "running") }
-    if agentUnread(a, w) { return (.unread, "unread") }
-    return (.done, "done")
+    if isWaiting(a) { return (.waiting, a.state == .blocked ? L("blocked: needs you") : L("needs you")) }
+    if isFailed(a) { return (.failed, a.interrupted ? L("interrupted") : L("failed")) }
+    if a.state == .working { return (.working, L("running")) }
+    if agentUnread(a, w) { return (.unread, L("unread")) }
+    return (.done, L("done"))
 }
 
 // MARK: Parents and children
@@ -171,8 +171,10 @@ private func childAgents(_ f: Family, _ w: BoardWorkspace) -> [BoardAgent] { des
 public func agentRunning(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
     a.state == .working || (isLatest(a, w) && childAgents(f, w).contains { $0.state == .working })
 }
+/// Needs the person: waiting or blocked on them, or the latest chat of a workspace whose child waits.
+/// Unread is NOT part of it here (the plugin's `src/model.ts` still counts unread); Unread is its own filter.
 public func agentNeedsMe(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
-    isWaiting(a) || agentUnread(a, w) || (isLatest(a, w) && childAgents(f, w).contains(where: isWaiting))
+    isWaiting(a) || (isLatest(a, w) && childAgents(f, w).contains(where: isWaiting))
 }
 /// The card is highlighted: a descendant waits for the person.
 public func childNeedsMe(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
@@ -184,7 +186,7 @@ public func cardEmphasis(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> C
 
 public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle }
 public enum ViewName: String, CaseIterable, Codable, Sendable { case list, projects, tree
-    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() } }
+    public var title: String { switch self { case .list: L("List"); case .projects: L("Projects"); case .tree: L("Tree") } } }
 
 public struct Filters: Equatable, Codable, Sendable {
     public var needsMe = false, running = false, unread = false, hideChildren = true, hideIdle = true
@@ -197,7 +199,7 @@ public struct Filters: Equatable, Codable, Sendable {
 }
 
 public enum AgentFilterKey: String, CaseIterable, Sendable { case needsMe, running, unread
-    public var label: String { switch self { case .needsMe: "Needs me"; case .running: "Running"; case .unread: "Unread" } }
+    public var label: String { switch self { case .needsMe: L("Needs you"); case .running: L("Running"); case .unread: L("Unread") } }
     public var filterKey: FilterKey { FilterKey(rawValue: rawValue)! }
     public func test(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
         switch self {
@@ -294,7 +296,7 @@ public struct TreeNode: Identifiable, Equatable, Sendable {
 }
 
 public func wsLabel(_ snap: BoardSnapshot, _ w: BoardWorkspace) -> String {
-    w.floating ? "Floating workspace" : "\(nonEmpty(snap.projects[w.project]) ?? w.repo)/\(w.name)"
+    w.floating ? L("Floating workspace") : "\(nonEmpty(snap.projects[w.project]) ?? w.repo)/\(w.name)"
 }
 private func nonEmpty(_ s: String?) -> String? { (s?.isEmpty ?? true) ? nil : s }
 
@@ -408,8 +410,8 @@ public func parentRef(_ snap: BoardSnapshot, _ f: Family, _ w: BoardWorkspace) -
 
 /// `child of web-shop/main on Local · Checkout redesign`
 public func parentLineText(_ r: ParentRef) -> String {
-    let who = r.otherHost.map { "\(r.label) on \($0)" } ?? r.label
-    return "child of \(who)\(r.chat.map { " · \($0)" } ?? "")"
+    let who = r.otherHost.map { L("%@ on %@", r.label, $0) } ?? r.label
+    return L("child of %@", who) + (r.chat.map { " · \($0)" } ?? "")
 }
 
 // MARK: Card elements
@@ -418,9 +420,9 @@ public enum CardElement: String, CaseIterable, Codable, Sendable {
     case project, host, parent, reply, status, children, agent, time, subagents, terminal
     public var label: String {
         switch self {
-        case .project: "Project / workspace"; case .host: "Machine"; case .parent: "Parent"; case .reply: "Last reply"
-        case .status: "Status label"; case .children: "Children summary"; case .agent: "Agent kind"; case .time: "Time"
-        case .subagents: "Subagents"; case .terminal: "Terminal tag"
+        case .project: L("Project / workspace"); case .host: L("Machine"); case .parent: L("Parent"); case .reply: L("Last reply")
+        case .status: L("Status label"); case .children: L("Children summary"); case .agent: L("Agent kind"); case .time: L("Time")
+        case .subagents: L("Subagents"); case .terminal: L("Terminal tag")
         }
     }
 }
@@ -428,12 +430,12 @@ public enum CardElement: String, CaseIterable, Codable, Sendable {
 /// What the person hid. Stored as hidden rather than shown, so an element added later shows by default.
 public typealias HiddenElements = Set<CardElement>
 public func hiddenCount(_ h: HiddenElements) -> Int { h.count }
-public func elementsTooltip(_ h: HiddenElements) -> String { h.isEmpty ? "Card elements" : "Card elements (\(h.count) hidden)" }
+public func elementsTooltip(_ h: HiddenElements) -> String { h.isEmpty ? L("Card elements") : L("Card elements (%d hidden)", h.count) }
 
 // MARK: Card actions
 
 public let ORCA_SESSION_PREFIX = "orca_session_id:"
-public let NO_ORCA_SESSION = "This agent has no Orca session id yet"
+public var NO_ORCA_SESSION: String { L("This agent has no Orca session id yet") }
 
 /// `orca_session_id:<id>`, never with the prefix twice; nil when the agent has none.
 public func orcaSessionRef(_ a: BoardAgent) -> String? {
@@ -450,8 +452,8 @@ public func canCopyPath(_ w: BoardWorkspace) -> Bool { !w.floating && !w.path.is
 public func ago(_ ms: Int64, now: Int64) -> String {
     if ms == 0 { return "—" }
     let s = max(0, Double(now - ms) / 1000)
-    if s < 60 { return "now" }
-    if s < 3600 { return "\(Int(s / 60))m" }
-    if s < 86400 { return "\(Int(s / 3600))h" }
-    return "\(Int(s / 86400))d"
+    if s < 60 { return L("now") }
+    if s < 3600 { return L("%dm", Int(s / 60)) }
+    if s < 86400 { return L("%dh", Int(s / 3600)) }
+    return L("%dd", Int(s / 86400))
 }

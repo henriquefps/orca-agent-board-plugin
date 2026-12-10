@@ -130,13 +130,20 @@ final class StatusItemController: NSObject {
         store.$snapshot.receive(on: RunLoop.main).sink { [weak self] _ in self?.render() }.store(in: &bag)
     }
 
+    /// The button's frame in global screen coordinates with a top-left origin.
+    var buttonFrame: CGRect? {
+        guard let w = item.button?.window, let screen = NSScreen.screens.first else { return nil }
+        let f = w.frame
+        return CGRect(x: f.minX, y: screen.frame.maxY - f.maxY, width: f.width, height: f.height)
+    }
+
     private func render() {
         count = store.needsMe
         guard let b = item.button else { return }
         b.image = PhosphorIcon.kanban.nsImage(18)
         b.imagePosition = count > 0 ? .imageLeading : .imageOnly
         b.title = count > 0 ? " \(count)" : ""
-        b.toolTip = count > 0 ? "Agent Board: \(count) need\(count == 1 ? "s" : "") you" : "Agent Board"
+        b.toolTip = count > 0 ? "Agent Board: " + L(count == 1 ? "%d needs you" : "%d need you", count) : "Agent Board"
     }
 
     @objc private func clicked(_ sender: NSStatusBarButton) {
@@ -146,17 +153,17 @@ final class StatusItemController: NSObject {
 
     private func showMenu() {
         let m = NSMenu()
-        let head = NSMenuItem(title: count > 0 ? "\(count) need\(count == 1 ? "s" : "") you" : "Nothing needs you", action: nil, keyEquivalent: "")
+        let head = NSMenuItem(title: count > 0 ? L(count == 1 ? "%d needs you" : "%d need you", count) : L("Nothing needs you"), action: nil, keyEquivalent: "")
         head.isEnabled = false
         m.addItem(head)
         m.addItem(.separator())
-        m.addItem(item("Show Agent Board", #selector(show)))
-        let top = item("Always on Top", #selector(toggleTop))
+        m.addItem(item(L("Show Agent Board"), #selector(show)))
+        let top = item(L("Always on Top"), #selector(toggleTop))
         top.state = prefs.alwaysOnTop ? .on : .off
         m.addItem(top)
-        m.addItem(item("Settings…", #selector(settings), ","))
+        m.addItem(item(L("Settings…"), #selector(settings), ","))
         m.addItem(.separator())
-        m.addItem(item("Quit Agent Board", #selector(quit), "q"))
+        m.addItem(item(L("Quit Agent Board"), #selector(quit), "q"))
         self.item.menu = m
         self.item.button?.performClick(nil)
         self.item.menu = nil

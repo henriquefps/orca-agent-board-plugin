@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import AgentBoardCore
 
@@ -69,7 +70,10 @@ import Testing
         // The parent's latest chat (a child is blocked) and the waiting agent; never the older chat.
         #expect(needs.sorted() == ["Checkout redesign", "Rotate the signing keys"])
         let needsAll = titles(listItems(visibleWorkspaces(s, f, query({ _ in }, { $0.needsMe = true; $0.hideChildren = false }))))
-        #expect(needsAll.contains("Payment step") && needsAll.contains("Cart totals"))
+        // Unread is its own filter (Cart totals is unread, not waiting): it is not "needs you".
+        #expect(needsAll.contains("Payment step") && !needsAll.contains("Cart totals"))
+        let unread = titles(listItems(visibleWorkspaces(s, f, query({ _ in }, { $0.unread = true; $0.hideChildren = false }))))
+        #expect(unread.contains("Cart totals"))
         let running = titles(listItems(visibleWorkspaces(s, f, query({ _ in }, { $0.running = true }))))
         #expect(running == ["Checkout redesign"])
         #expect(titles(listItems(visibleWorkspaces(s, f, query()))).contains("Old cleanup"), "every agent of a workspace shows, not only the latest")
@@ -147,5 +151,23 @@ import Testing
         let w = ws(s, "flaky-tests")
         #expect(cardStatus(w.agents[0], w).status == .failed)
         #expect(childSummary(family(s.workspaces), w).count == 0)
+    }
+}
+
+@Suite struct LocalizationTests {
+    private func keys(_ lang: String) throws -> Set<String> {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("resources/\(lang).lproj/Localizable.strings")
+        let d = try #require(NSDictionary(contentsOf: url) as? [String: String])
+        return Set(d.keys)
+    }
+    @Test func portugueseHasEveryEnglishKeyAndNoEmDashes() throws {
+        #expect(try keys("en") == keys("pt-BR"))
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("resources/pt-BR.lproj/Localizable.strings")
+        #expect(!(try String(contentsOf: url, encoding: .utf8)).contains("—"))
+    }
+    @Test func unknownKeysFallBackToEnglishAndFormat() {
+        #expect(L("%d agents · %d workspaces", 3, 2) == "3 agents · 2 workspaces")
+        #expect(L("needs you") == "needs you")
     }
 }

@@ -56,15 +56,15 @@ struct Header: View {
                            tint: prefs.hidden.isEmpty || prefs.elementsOpen ? nil : Theme.primary) {
                     withAnimation(.easeOut(duration: 0.18)) { prefs.elementsOpen.toggle() }
                 }
-                IconButton(icon: .arrowsClockwise, help: "Refresh") { Task { await store.refresh() } }
+                IconButton(icon: .arrowsClockwise, help: L("Refresh")) { Task { await store.refresh() } }
             }
             if prefs.elementsOpen { ElementsPanel().transition(.opacity.combined(with: .move(edge: .top))) }
             FlowRow(spacing: 8, lineSpacing: 8) {
-                FilterPill(label: "Needs you", icon: .handPalm, tint: Theme.waiting, count: counts.needsMe, on: prefs.filters.needsMe) { prefs.filters.needsMe.toggle() }
-                FilterPill(label: "Running", icon: .circleNotch, tint: Theme.working, count: counts.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
-                FilterPill(label: "Unread", icon: .bellSimple, tint: Theme.unread, count: counts.unread, on: prefs.filters.unread) { prefs.filters.unread.toggle() }
-                if store.view == .list { FilterPill(label: "Hide children", on: prefs.filters.hideChildren) { prefs.filters.hideChildren.toggle() } }
-                FilterPill(label: "Hide idle", on: prefs.filters.hideIdle) { prefs.filters.hideIdle.toggle() }
+                FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: counts.needsMe, on: prefs.filters.needsMe) { prefs.filters.needsMe.toggle() }
+                FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: counts.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
+                FilterPill(label: L("Unread"), icon: .bellSimple, tint: Theme.unread, count: counts.unread, on: prefs.filters.unread) { prefs.filters.unread.toggle() }
+                if store.view == .list { FilterPill(label: L("Hide children"), on: prefs.filters.hideChildren) { prefs.filters.hideChildren.toggle() } }
+                FilterPill(label: L("Hide idle"), on: prefs.filters.hideIdle) { prefs.filters.hideIdle.toggle() }
             }
         }
         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
@@ -77,10 +77,10 @@ struct HostPicker: View {
     @State private var hover = false
     var body: some View {
         Menu {
-            Button("All hosts") { prefs.host = "" }
+            Button(L("All hosts")) { prefs.host = "" }
             Divider()
             ForEach(store.snapshot.hosts, id: \.self) { h in
-                Button { prefs.host = h } label: { if prefs.host == h { Text("✓ " + h) } else { Text(h) } }
+                Button { prefs.host = h } label: { Text(verbatim: (prefs.host == h ? "✓ " : "") + h) }
             }
         } label: {
             PhosphorIcon.desktop.image(16)
@@ -90,7 +90,7 @@ struct HostPicker: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .onHover { hover = $0 }
-        .help(prefs.host.isEmpty ? "Filter by host: all hosts" : "Filter by host: \(prefs.host)")
+        .help(prefs.host.isEmpty ? L("Filter by host: all hosts") : L("Filter by host: %@", prefs.host))
     }
 }
 
@@ -100,7 +100,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             PhosphorIcon.magnifyingGlass.image(16).foregroundStyle(Theme.mutedForeground)
-            TextField("Search agents, projects or messages", text: $text)
+            TextField(L("Search agents, projects or messages"), text: $text)
                 .textFieldStyle(.plain).font(Theme.Fonts.body).focused($focus)
             if !text.isEmpty {
                 Button { text = "" } label: { PhosphorIcon.xCircle.image(16).foregroundStyle(Theme.mutedForeground) }.buttonStyle(.plain)
@@ -118,10 +118,10 @@ struct ElementsPanel: View {
         let n = prefs.hidden.count
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Card elements\(n > 0 ? " · \(n) hidden" : "")").font(Theme.Fonts.bodyMedium)
+                Text(n > 0 ? L("Card elements · %d hidden", n) : L("Card elements")).font(Theme.Fonts.bodyMedium)
                 Spacer()
-                Button("Show all") { prefs.hidden = [] }.disabled(n == 0)
-                Button("Done") { withAnimation { prefs.elementsOpen = false } }
+                Button(L("Show all")) { prefs.hidden = [] }.disabled(n == 0)
+                Button(L("Done")) { withAnimation { prefs.elementsOpen = false } }
             }
             .buttonStyle(.plain).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
             LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 8) {
@@ -131,7 +131,7 @@ struct ElementsPanel: View {
                     }.toggleStyle(.checkbox)
                 }
             }
-            Text("The status icon and the title always show.").font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+            Text(L("The status icon and the title always show.")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.card))
@@ -152,7 +152,7 @@ struct Board: View {
                 ForEach(snap.notices, id: \.self) { Banner(text: $0, tone: Theme.waiting) }
                 if !snap.errors.isEmpty { Banner(text: snap.errors.joined(separator: "\n"), tone: Theme.failed) }
                 HStack {
-                    Text("\(count) agents · \(vis.count) workspaces")
+                    Text(L("%d agents · %d workspaces", count, vis.count))
                     Spacer()
                     Text(updatedText)
                 }
@@ -169,7 +169,7 @@ struct Board: View {
                     ForEach(projectGroups(snap, f, vis)) { g in ProjectSection(group: g) }
                 }
                 if vis.isEmpty && store.loaded {
-                    Text(snap.workspaces.isEmpty ? "Nothing to show yet." : "Nothing matches these filters.")
+                    Text(snap.workspaces.isEmpty ? L("Nothing to show yet.") : L("Nothing matches these filters."))
                         .foregroundStyle(Theme.mutedForeground).frame(maxWidth: .infinity).padding(.vertical, 30)
                 }
             }
@@ -180,9 +180,9 @@ struct Board: View {
     }
 
     private var updatedText: String {
-        if store.refreshing && !store.loaded { return "loading…" }
+        if store.refreshing && !store.loaded { return L("loading…") }
         if !store.loaded { return "" }
-        return "updated \(ago(store.snapshot.at, now: store.now))"
+        return L("updated %@", ago(store.snapshot.at, now: store.now))
     }
 }
 
@@ -203,18 +203,29 @@ struct ProjectSection: View {
     let group: ProjectGroup
     @State private var hover = false
 
+    /// The project name is never the part that gives way: host badges go first, then the counts.
+    private func groupHeader(closed: Bool, hosts: Bool, counts: Bool) -> some View {
+        HStack(spacing: 8) {
+            (closed ? PhosphorIcon.caretRight : PhosphorIcon.caretDown).image(14).foregroundStyle(Theme.mutedForeground).frame(width: 14)
+            Text(group.name).font(Theme.Fonts.headline).lineLimit(1).truncationMode(.tail)
+            if hosts { ForEach(group.hosts, id: \.self) { HostBadge(host: $0) } }
+            Spacer(minLength: 4)
+            if counts {
+                if group.attention > 0 {
+                    Text(L(group.attention > 1 ? "%d need you" : "%d needs you", group.attention)).font(Theme.Fonts.metaMedium).foregroundStyle(Theme.waiting).lineLimit(1)
+                }
+                Text(L("%d ws · %@", group.nodes.count, ago(group.lastAt, now: store.now))).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+            }
+        }
+    }
+
     var body: some View {
         let closed = prefs.closedGroups.contains(group.key)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                (closed ? PhosphorIcon.caretRight : PhosphorIcon.caretDown).image(14).foregroundStyle(Theme.mutedForeground).frame(width: 14)
-                Text(group.name).font(Theme.Fonts.headline).lineLimit(1)
-                ForEach(group.hosts, id: \.self) { HostBadge(host: $0) }
-                Spacer(minLength: 4)
-                if group.attention > 0 {
-                    Text("\(group.attention) need\(group.attention > 1 ? "" : "s") you").font(Theme.Fonts.metaMedium).foregroundStyle(Theme.waiting)
-                }
-                Text("\(group.nodes.count) ws · \(ago(group.lastAt, now: store.now))").font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+            ViewThatFits(in: .horizontal) {
+                groupHeader(closed: closed, hosts: true, counts: true)
+                groupHeader(closed: closed, hosts: false, counts: true)
+                groupHeader(closed: closed, hosts: false, counts: false)
             }
             .padding(.horizontal, 4).padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.muted : Color.clear))
@@ -248,7 +259,7 @@ struct WorkspaceBlock: View {
         let w = node.ws.ws, snap = store.snapshot
         VStack(alignment: .leading, spacing: 8) {
             if let fp = node.foreignParent {
-                Text("child of \(fp)").font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+                Text(L("child of %@", fp)).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
             }
             HStack(spacing: 8) {
                 if w.unread { Circle().fill(Theme.unread).frame(width: 8, height: 8) }
@@ -271,13 +282,13 @@ struct WorkspaceBlock: View {
             .contentShape(Rectangle())
             .onHover { hover = $0 }
             .onTapGesture { Task { await store.open(w.agents.first, in: w) } }
-            .help("Open workspace in Orca")
+            .help(L("Open workspace in Orca"))
             if node.ws.agents.isEmpty {
-                Text("no open agent").font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6)
+                Text(L("no open agent")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6)
             } else {
                 VStack(spacing: 10) {
                     ForEach(node.ws.agents) { AgentCard(agent: $0, ws: w, allAgents: node.ws.allAgents) }
-                }
+                }.environment(\.cardContext, .grouped)
             }
         }
         .padding(.leading, CGFloat(node.depth) * 18)
