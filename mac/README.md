@@ -1,287 +1,325 @@
 # Agent Board for macOS
 
-A native SwiftUI companion to the Agent Board plugin: the same board (agents across every Orca machine, what
-needs you first, parents and children, one project per Git remote) in its own window, drawn like
-[`prototype/index.html`](../prototype/index.html), with a window width you set yourself and a menu bar count.
+A native Mac app for [Orca](https://github.com/stablyai/orca). It shows your coding agents across every machine
+Orca reaches, in one window: what needs you first, parents and their children, one project per Git remote. Press
+a card and the agent opens in this Mac's Orca window, also when it runs on a paired server.
 
-| | Dark | Light |
-| --- | --- | --- |
-| List | ![List, dark](docs/screenshots/list-dark.png) | ![List, light](docs/screenshots/list-light.png) |
-| Projects | ![Projects, dark](docs/screenshots/projects-dark.png) | ![Projects, light](docs/screenshots/projects-light.png) |
-| Projects, collapsed | ![Projects collapsed, dark](docs/screenshots/projects-collapsed-dark.png) | |
-| Projects, one Bots group (0.4.0) | ![Projects with the Bots group of two hosts, dark](docs/screenshots/projects-bots-dark.png) | |
-| List, bots board on (0.4.0) | ![List with the Bots group pinned on top, dark](docs/screenshots/list-bots-board-dark.png) | |
-| Tree | ![Tree, dark](docs/screenshots/tree-dark.png) | ![Tree, light](docs/screenshots/tree-light.png) |
-| Settings | ![Settings, dark](docs/screenshots/settings-dark.png) | ![Settings, light](docs/screenshots/settings-light.png) |
+This is the recommended version of Agent Board. The [Orca plugin](../plugin/README.md) shows the same board inside
+Orca's sidebar and stays in maintenance.
 
-| Recent filter off / on / period menu (0.4.2) | ![Projects, Recent off](docs/screenshots/projects-recent-off-dark.png) | ![Projects, Recent 7d on](docs/screenshots/projects-recent-on-dark.png) |
-| Recent period menu (0.4.2) | ![Right-click menu with 1, 3, 7, 14 and 30 days](docs/screenshots/recent-period-menu-dark.png) | |
-| Quick switcher, empty / with a query (0.5.0) | ![Switcher before typing: needs you first, then running](docs/screenshots/switcher-empty-dark.png) | ![Switcher with "pay" typed](docs/screenshots/switcher-query-dark.png) |
-| Keyboard selection on a card (0.5.0) | ![Selected card, dark](docs/screenshots/selected-card-dark.png) | ![Selected card, light](docs/screenshots/selected-card-light.png) |
-| Keyboard selection on a Projects header, Settings (0.5.0) | ![Collapsed Projects group selected with ←](docs/screenshots/projects-header-selected-dark.png) | ![Settings, Quick switcher](docs/screenshots/settings-switcher-dark.png) |
+<table>
+  <tr>
+    <th>List</th>
+    <th>Projects</th>
+    <th>Tree</th>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/list-prs-dark.png">
+        <img src="docs/screenshots/list-prs-light.png" width="260" alt="List view: every agent by last activity, needs you first in colour, PR badges on cards">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/projects-prs-dark.png">
+        <img src="docs/screenshots/projects-prs-light.png" width="260" alt="Projects view: one group per Git remote across machines, children nested under their parent">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tree-dark.png">
+        <img src="docs/screenshots/tree-light.png" width="260" alt="Tree view: the parent and child chain across machines and projects">
+      </picture>
+    </td>
+  </tr>
+</table>
 
-Menu bar item: ![Menu bar item with the count of agents that need you](docs/screenshots/menubar.png).
+The screenshots follow your GitHub theme (light or dark). They use the invented data of demo mode
+(`AGENTBOARD_DEMO=1`), not anyone's chats.
 
-The screenshots use the invented data of demo mode (`AGENTBOARD_DEMO=1`), not anyone's chats.
+## Install
 
-## Design (0.3)
-
-Roomier, with the [hfps kit](../README.md)'s macOS structure and Orca's own colours: dynamic light and dark colours
-from Orca 1.4.304's theme (`Theme/Theme.swift`; Light, Dark or System in Settings), Inter bundled and registered for
-the process (`resources/Fonts`, copied into the app by `build-app.sh`), Phosphor icons only (`scripts/icons/icons.txt`
--> `Theme/PhosphorIcons.swift`, the menu bar glyph included), nothing under 12 pt. Each card is its own surface
-(hairline border, radius 12, 14x16 padding): status icon, title and time; the last reply (two lines, no prefix);
-then project / workspace in mono, a neutral host badge, the children summary, the parent line and the state label.
-No coloured bars: the status icon colour and the small state label say what needs you. The List is one flat list by
-last activity; Projects groups by project (unified across hosts by Git remote); Tree keeps parents and children.
-Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`).
-
-## 0.5.0 notes
-
-### Part A: PR status and closing merged worktrees
-
-| | Dark | Light |
-| --- | --- | --- |
-| List, PR status on cards | ![List with PR status, dark](docs/screenshots/list-prs-dark.png) | ![List with PR status, light](docs/screenshots/list-prs-light.png) |
-| Projects, PR status in headers | ![Projects with PR status, dark](docs/screenshots/projects-prs-dark.png) | ![Projects with PR status, light](docs/screenshots/projects-prs-light.png) |
-| Close merged worktrees | ![Confirmation sheet, dark](docs/screenshots/close-sheet-dark.png) | ![Confirmation sheet, light](docs/screenshots/close-sheet-light.png) |
-| After closing | ![Result summary, dark](docs/screenshots/close-result-dark.png) | |
-
-- **PR status next to every `#number`**, in the workspace header (Projects, Tree) and in the List card's first
-  meta row (Card elements: "Pull requests", on by default). One compact badge per PR: a state icon and the number
-  (open: `git-pull-request` in Orca's link blue; draft: `circle-dashed`, muted; merged: `git-merge` in Orca's
-  purple; closed: muted and struck through), then for open and draft PRs the CI rollup (passing: check in a calm
-  emerald; failing: x in `Theme.failed`; pending: clock in the working yellow; none: nothing) and the review
-  decision (approved: `seal-check`, emerald; changes requested: `chat-circle-dots`, needs-you orange; review
-  required: `eye`, muted). The tooltip has the full text ("#42 · Open · checks passing · approved"). Merged and
-  closed PRs show their state only. The number still opens the PR.
-- **Which PRs:** Orca's `linkedPR` (the one it linked to the workspace, where most PRs are) and the `pr` entries of
-  `linkedItems`, once each. A PR linked by number only (Orca has not looked it up yet) gets its URL from the
-  repository's GitHub remote. Only github.com PRs get a status.
-- **Data from `gh`**, batched and cached (`AgentBoardCore/PullRequests.swift`): one `gh api graphql` query per
-  repository (owner/name) with every PR number the board needs as aliases (`p42: pullRequest(number: 42) { number
-  state isDraft reviewDecision commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }`), at most 4
-  at once, for every workspace on the board (also hidden ones, since closing needs them). Open and draft PRs are
-  asked again at most every 60 s; merged and closed ones are kept for the session; PRs GitHub did not answer are
-  retried after 60 s. The refresh runs after each board read but on its own task: the agent polling never waits for
-  it. `gh` prints what GitHub answered and exits 1 when one PR is missing, so the answer is read whatever the exit
-  status. Without `gh` (looked for in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`), or signed out
-  (`gh auth status --hostname github.com`), nothing shows, one line is logged (`agent-board: pull request status
-  off: …`), and the check is tried again after 10 minutes.
-- **Close merged worktrees.** A worktree is eligible when it is not a main worktree, not a bot's (neither a bot's
-  home, `botHome`, nor a Git worktree a bot works in, `bot`), has at least one linked PR, every one of them merged
-  (by `gh`), and has no uncommitted changes. A candidate with a running agent is not offered (`--force` would stop
-  it). A quiet "Close N merged" button (broom icon) shows in the counts row only when N > 0; the File menu has
-  "Close Merged Worktrees…". Both open a confirmation sheet: every eligible worktree (project / name, host, PR
-  numbers) checked by default, then the ones that can't be verified, unchecked and disabled, each with the reason.
-  The workspace header's right-click menu has "Close worktree…" for an eligible worktree, with the same sheet for
-  that one row.
-- **Uncommitted changes** are checked with `git status --porcelain` (changed, staged and untracked files; ignored
-  files do not count), one batched `sh -s` script per host (`dirtyCheckScript`), never one call per worktree. Orca
-  has no field or command that says whether a worktree is dirty: `worktree show` and `worktree ps` have none, and
-  `workspace cleanup preview` only reports the first reason a workspace is kept, so it misses dirty worktrees that
-  are kept for another reason. So: on this Mac the script runs locally; on a paired server it runs over
-  `ssh -o BatchMode=yes -o ConnectTimeout=5 <host> sh -s`, `<host>` being the host of the server's preferred Orca
-  endpoint (`environment list` → `endpoints[].endpoint`, e.g. `ws://100.87.163.92:6768`), with this Mac's SSH keys
-  and user. If SSH fails (no key, as on Winboat today), the folder is missing, it is not a Git worktree, or the
-  host is Windows, the worktree is "can't verify" and is not offered. The check runs for candidates only, at most
-  once a minute each, again when the sheet opens, and again right before removing.
-- **Removing:** only the checked rows, one at a time, with `orca worktree rm --worktree <selector> --force
-  --environment <env> --json`. Before the first removal the app reads Orca again and re-runs the uncommitted
-  check; a confirmed worktree that is gone, no longer eligible or now dirty is skipped with the reason
-  (`recheck`). The sheet shows progress per row, then "N worktrees closed · N skipped · N failed", and the board
-  refreshes. `--force` keeps the local branch on current Orca hosts.
-- 20 new tests for part A. Logic and tests in `AgentBoardCore` (`PullRequests.swift`, `CloseMerged.swift`, `Shell.swift`): parsing recorded
-  `gh` answers, the rollups, the cache schedule, candidates and rows, the check script against real temporary Git
-  folders, SSH failure, the exact `rm` arguments, and the re-check. Demo data has open, draft and merged PRs in
-  every CI and review state, three eligible worktrees, one that can't be verified and one with uncommitted changes.
-- Removal was tested on real data with a throwaway worktree of this repository linked to an already-merged PR
-  (`orca worktree create --pr 16`), closed from the app's sheet; its branch was then deleted. No other worktree
-  was touched.
-
-### Part B: quick switcher and keyboard navigation
-
-- **Global quick switcher, ⌥Space.** From any app, even with the board window hidden or on another AeroSpace
-  workspace, ⌥Space opens a Spotlight-like panel on the screen with the mouse: a search field and every agent on
-  every host (status icon, title, project / workspace, host badge, age). Before typing the order is people-first:
-  needs you, then running, then by last activity. Typing ranks fuzzily over title, project, workspace, bot name
-  and last message (`AgentBoardCore/Switcher.swift`: substrings beat scattered letters, word starts count, "rps"
-  finds "Rewrite product search", every word of the query has to match, accents fold; the last message only
-  matches as a substring). It follows the board's host picker and the Floating workspace chats setting and
-  ignores the filter pills.
-- **Keys in the switcher:** ↑/↓ (and ⌃N/⌃P, Page Up/Down) move; Enter opens the agent in this Mac's Orca (local,
-  CachyOS or Winboat, through the same `terminal.reveal` as a card) and closes the panel; ⌘Enter also brings Orca
-  to the front whatever the setting; ⌘C copies the `orca_session_id:` (unless text is selected in the field);
-  Esc, or clicking anywhere else, closes it. If Orca cannot open the agent, the panel stays open with the reason
-  in its footer. ⌥Space again closes it.
-- **Why ⌥Space:** ⌘Space is Spotlight, ⌘⌥Space Finder search, and ⌃Space / ⌃⌥Space are macOS's own
-  input-source shortcuts (on by default as soon as a second input source exists), which macOS keeps for itself, so
-  ⌃⌥Space would often never reach the app. ⌥Space is no macOS shortcut. Some launchers (ChatGPT, Claude's quick
-  entry, Raycast) offer it too: if one of them registered it first, Settings says so and another key can be recorded. The cost
-  is ⌥Space no longer typing a non-breaking space.
-- **Settings, Quick switcher:** turn the shortcut off, or click the recorder and press new keys (⌘, ⌥ or ⌃
-  required, or a function key; Esc cancels; "Default" puts ⌥Space back). It warns when macOS already uses the keys
-  (read from the system's symbolic hot keys) or when another app registered them first.
-- **How the hotkey works:** Carbon `RegisterEventHotKey` (`HotKey.swift`), so no Accessibility permission.
-- **How the panel stays out of AeroSpace:** it is a borderless `NSPanel` with `.nonactivatingPanel`, at the
-  `.floating` level, `canJoinAllSpaces` and `fullScreenAuxiliary`. It is not a standard window, so AeroSpace never
-  manages it: `aerospace list-windows --all` lists only the board window (`h_tiles`, workspace 1) while the panel is
-  open, an `on-window-detected` rule for `dev.hfps.agent-board` does not move it, and it shows over the tiled
-  windows of whatever workspace is in front. Non-activating: the app you were in stays frontmost (checked with Orca in
-  front) and the panel still takes the keyboard.
-- **Keyboard navigation on the board,** in List, Projects and Tree: ↑/↓ or j/k move a selection over the cards
-  of the current view (and the Projects group headers, and the pinned Bots group); Enter opens the selected card
-  (or toggles a selected group); R marks its workspace read when the card menu would offer it; ←/→ on a group
-  header collapse or expand it (← on a card in a group collapses the group and selects its header); ⌘F focuses
-  search; Esc clears the search, then the selection. In the search field letters type, only ↑/↓, Enter and Esc
-  act. The board window no longer opens with the focus in search. The selection is a 1.5 pt ring in the search
-  field's focus colour on the card's hover background (no coloured bar); the order of stops is
-  `navStops` in Core, tested. A click on a card or header also moves the selection there.
-- 21 new tests for part B: the switcher's order, host and floating rules, fuzzy ranking, the navigation stops of
-  each view, and the shortcut model.
-- Tests after both parts: 104 (63 before 0.5.0; 20 for part A, 21 for part B).
-
-
-## 0.4.2 notes
-
-- **"Recent · 7d" filter pill**, next to Hide idle (pt-BR "Recentes · 7d"). One click toggles it; it is off by default.
-  It hides workspaces whose last activity (`lastAt`) is older than the period, in List, Projects, Tree and the pinned
-  Bots group. A project with no recent workspace vanishes. Anything that needs you (`agentNeedsMe`, including a
-  parent whose child waits) or has a running agent shows however old. The cut-off is `now - days`, and a workspace
-  exactly on it still counts as recent; `now` is the board's clock (`store.now`), never `Date()` inside Core.
-- **Period:** right-click the pill for 1, 3, 7, 14 or 30 days (the current one is checked; choosing one also turns
-  the filter on). Settings, Board has the same choice ("Recent period"). Default 7 days. On/off and the period are
-  saved in `Filters` (`recent`, `recentDays`); filters saved by 0.4.1 still load.
-- **Counts follow it** like the other scope rules: the pill counts, the "N agents · N workspaces" row and the
-  project header counts only include workspaces that pass. In Tree, a recent child under a hidden old parent shows
-  as a root with the "child of ..." line, as with other hidden parents. Hide idle stays separate (it hides
-  workspaces with no open agent, not old ones).
-- Demo data has three workspaces older than 7 days (one whole project), for the screenshots.
-
-## 0.4.1 notes
-
-- **The ⋯ card button is visible.** `Menu` with `.menuStyle(.borderlessButton)` draws its label through AppKit,
-  which ignored the muted colour and drew it faint (worst in dark mode). It now uses `.menuStyle(.button)` with
-  `.buttonStyle(.plain)`: `Theme.mutedForeground` at rest, `Theme.foreground` on `Theme.muted` on hover.
-- **Right-click anywhere on a card** opens the same actions as the ⋯ button (copy Orca session id, mark workspace as
-  read, copy workspace path, the no-session note). Both menus are one view, `CardActions`. Left-click still opens
-  the agent in Orca. Right-click on a workspace header offers "Mark workspace as read" and "Copy workspace path".
-
-## 0.4.0 notes
-
-- **One Bots group across hosts.** Orca reports each bot's home workspace with `botHome: true` and the bot's name
-  in `bot` (a folder workspace in its "Bots" project, with no Git remote). Those workspaces now share one project
-  key, `orca:bots` (`BOTS_PROJECT`), so Projects shows a single "Bots" group with a host badge per machine instead
-  of "Bots" per host. The marker is the `botHome` flag, not the name: a folder someone calls "Bots" stays a normal
-  project, and the Git worktrees a bot works in (they carry `bot` but not `botHome`) stay in their own projects.
-  Inside the group each bot is one workspace block, with no worktree tree: bots that need you first, then by last
-  activity. A bot block has a folder icon, not an avatar.
-- **Bot chats show the chat's own title**, as Orca's sidebar does, instead of the bot's name on every card.
-  `worktree ps` already carries it in each agent's `activity.title` (`conversationName` is the bot's name), so no
-  extra calls are made: no `bot list` / `bot chats` polling. The title belongs to the agent record itself, so it is
-  keyed by the chat's session id (the same id `bot chats` returns). "Home" or an empty title reads "Home Chat"
-  ("Chat principal"); with no `activity` title (an older Orca) the card keeps today's title. Logic:
-  `botNameOf`, `botChatTitle` in `AgentBoardCore`.
-- **Show bots board** (Settings > Board, off by default): pins the Bots group at the top of List, Projects and
-  Tree and takes it out of the regular content, so a bot chat never shows twice. It is a Projects group in every
-  view (collapsible with the same state, host badges, status counts, "N ws · age"), and search, filters and the
-  host filter apply to it; when nothing matches it hides. "Collapse all" in Projects includes it. The counts row
-  and the filter chips still count bot chats. Splitting is `boardContent(_:_:_:pinBots:)`, tested per view.
-- **Three chats per bot.** In the Bots group (pinned or as a regular project) each bot shows its 3 newest chats,
-  plus every chat that needs you or is running, newest first. A quiet "Show N more" row ("Mostrar mais N", the
-  style of "Collapse all") expands that bot to all its chats and then reads "Show less" ("Mostrar menos"). The
-  expanded state is remembered per host and bot (`botKey`, `Prefs.expandedBots`). While searching, every matching
-  chat shows. Other workspaces are not limited. Logic: `botChats` in `AgentBoardCore`.
-- Demo data has a bot on each host (`Researcher` on Local, with six chats; `Release Watcher` on Build server).
-- Groups closed under the old per-host keys (`CachyOS:Bots`, …) are not carried over: the merged group starts open.
-
-## 0.3.2 notes
-
-- **Collapse all / Expand all** in Projects: a quiet button next to the "N agents · N workspaces" counts. If any
-  visible group is open it collapses them all, otherwise it expands them all; groups hidden by a filter or search
-  keep their state. The logic is `allCollapsed` / `toggleAll` in `AgentBoardCore/Model.swift`, with tests.
-- **Status counts in each project header**, collapsed or expanded: `2 [running] 1 [needs you] 1 [done]`, with the
-  cards' own icons and colours (static, no spinner), only for states with agents (failed and unread too, as the
-  cards show them). They replace the "N need you" text; each has a tooltip ("2 running"). Counting is
-  `statusCounts` in `AgentBoardCore`. On narrow windows the host badges give way first, then "N ws · age", and the
-  counts last.
-- No keyboard shortcut: the app has no View menu or view-switching commands, so none was added.
-
-## 0.3.1 notes
-
-- **Cards** are shorter: the title wraps to two lines (time and menu stay on the first), the metadata is two lines
-  (`project / workspace`, truncated in the middle, with the host badge; then state, agent and children). In
-  Projects and Tree the cards leave out the project, workspace, host and parent, which the headers above them
-  already show once. The project name in a group header keeps its room: host badges and counts give way first.
-- **"Needs you" is stricter than the plugin's.** The app counts only agents waiting or blocked on you, plus the
-  latest chat of a workspace whose child waits. Unread is its own filter. The plugin's `src/model.ts` still
-  counts unread as "needs me" (its chip and badge); the Mac app deliberately does not, and the menu bar count
-  follows the app's rule.
-- **Languages:** English and Brazilian Portuguese, following the system language. Strings are English keys in
-  `resources/{en,pt-BR}.lproj/Localizable.strings`, generated by `scripts/gen-strings.py` (it fails when a string
-  used in the code has no translation) and copied into the app by `build-app.sh`; code reads them with `L("...")`.
-  Try it with `open -n "build/Agent Board.app" --args -AppleLanguages "(pt-BR)"`.
-
-## What it does
-
-- **Three views** (List, Projects, Tree), filters (Needs me, Running, Unread, Hide children, Hide idle), a host
-  filter, search, and the **Card elements** switches: all the rules of the plugin's `src/model.ts`, ported to Swift
-  (`AgentBoardCore/Model.swift`) with equivalent tests.
-- **Press a card to open that agent in this Mac's Orca window**, also when it lives on a paired Orca server
-  (CachyOS, Winboat): see [How opening works](#how-opening-works).
-- **⋯ on a card:** copy the Orca session id (`orca_session_id:…`), mark the workspace read, copy the workspace path.
-- **Window width you control.** Settings > Window has a minimum and a maximum width (default 380 to 520 pt). The window is
-  a standard resizable, full-screen-capable window (no hard `contentMaxSize`): the minimum is `contentMinSize`,
-  your own drags of the edge stop at the maximum (`ResizeClamp`, an `NSWindowDelegate`), the content always fills
-  the window, and height is free. See [AeroSpace](#aerospace).
-- **Menu bar item** with the number of agents that need you (the List's "Needs me" count with the default
-  filters; a plain icon at zero). Left click shows and focuses the window; right click (or control-click) opens a
-  menu with Show, Always on Top, Settings and Quit.
-- **Always on top**: a setting, a menu bar item and the Window menu (⌥⌘T); it uses the floating window level
-  (off by default; a floating window is left floating by tiling managers).
-- **No notifications:** Orca already notifies.
-- **Settings** (a list of screens, each explaining what it changes): Appearance (System, Light, Dark), Board
-  (default view, refresh, floating chats, show bots board, bring Orca to the front), Window (width limits, always on top, AeroSpace
-  width and path), Orca (CLI path).
-
-## AeroSpace
-
-Tiling managers float windows that are not standard (a hard max size or no full-screen support makes AeroSpace
-treat them as dialogs). Agent Board is a standard window, so AeroSpace tiles it:
+There is no download yet: build the app from this repository. It needs macOS 14 or newer, Swift 6 (Xcode or its
+command line tools) and the Orca desktop app on this Mac.
 
 ```sh
-aerospace list-windows --all --format '%{window-id} | %{app-name} | %{window-layout} | %{workspace}'
-# 130695 | Agent Board | h_tiles | 1
+git clone https://github.com/henriquefps/orca-agent-board-plugin
+cd orca-agent-board-plugin/mac
+scripts/build-app.sh              # -> build/Agent Board.app, ad-hoc signed
+open "build/Agent Board.app"      # or copy it to /Applications first
 ```
 
-With **Width in AeroSpace** on (Settings, default on when `aerospace` is found; path override available) the app
-runs `aerospace resize --window-id <id> width <n>` for its tiled windows at launch and whenever the width
-settings change, `n` being the current width kept between the minimum and the maximum. Without AeroSpace nothing
-happens. Always on top makes the window floating, so it is not tiled while it is on. A rule like
-`[[on-window-detected]] if.app-id = 'dev.hfps.agent-board' run = 'move-node-to-workspace 1'` in
-`~/.aerospace.toml` keeps it on a workspace.
+It finds Orca's CLI at `/Applications/Orca.app/Contents/Resources/bin/orca` (Settings, Orca, to change it). Paired
+Orca servers show up on their own. Optional: [`gh`](https://cli.github.com), signed in, for pull request status,
+and [AeroSpace](https://github.com/nikitabobko/AeroSpace) if you tile windows.
 
-## App icon
+## Features
 
-`resources/glyph.svg` (three stacked cards, the glyph) and `resources/icon.svg` (hfps blue tile, glyph at 0.60 of
-the tile, made with hfps-kit's `build-icons.mjs`) are the sources; `scripts/make-icns.mjs` renders
-`resources/AppIcon.icns` (macOS grid: 824 px tile on a 1024 canvas, all sizes 16 to 1024). The menu bar item keeps
-its template glyph.
+### Three views
 
-## Build and run
+- **List:** every agent by last activity. "Hide children" keeps only the chats you talk to; each one says how many
+  child workspaces it has and how many of them need you, run, or are unread.
+- **Projects:** one group per Git remote, merged across machines, with children nested under their parent.
+- **Tree:** the whole parent and child chain across machines and projects.
+- **Filters:** Needs you, Running, Unread, Hide children, Hide idle and Recent, a host picker, and search over
+  titles, projects, workspaces and messages. The **Card elements** switches pick which parts of a card show.
+- **Needs you** means an agent waiting or blocked on you, or the latest chat of a workspace whose child waits.
+  Unread is its own filter.
 
-Needs macOS 14+, Swift 6 and Xcode's command line tools. No Xcode project: a SwiftPM package.
+### Status counts and Collapse all
+
+<img src="docs/screenshots/projects-collapsed-dark.png" width="300" alt="Projects view with every group collapsed: status counts in each header, Expand all next to the counts">
+
+Each project header shows how many of its agents run, need you, failed, are unread or are done, with the cards'
+own icons and colours, also when the group is collapsed. **Collapse all** (or **Expand all**) next to the counts
+closes or opens every visible group at once.
+
+### Bots
+
+<table>
+  <tr>
+    <th>One Bots group across machines</th>
+    <th>Bots board, three chats per bot</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/projects-bots-dark.png" width="300" alt="Projects view with one Bots group holding the bots of two machines"></td>
+    <td><img src="docs/screenshots/list-bots-board-dark.png" width="300" alt="List view with the Bots group pinned on top and a Show 3 more row under a bot"></td>
+  </tr>
+</table>
+
+- **One Bots group.** Orca's bot homes from every machine share one "Bots" group, with a host badge per machine.
+  Each bot is one block, and each chat shows its own title, as in Orca's sidebar.
+- **Show bots board** (Settings, Board): pins the Bots group at the top of every view and takes it out of the
+  regular list, so a bot chat never shows twice.
+- **Three chats per bot.** Each bot shows its 3 newest chats, plus every chat that needs you or is running.
+  "Show N more" opens the rest, "Show less" closes them again, remembered per bot.
+
+### Recent filter
+
+<table>
+  <tr>
+    <th>Recent · 7d on</th>
+    <th>Right-click for the period</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/projects-recent-on-dark.png" width="300" alt="Projects view with the Recent 7d pill on"></td>
+    <td><img src="docs/screenshots/recent-period-menu-dark.png" width="360" alt="The Recent pill's menu: 1, 3, 7, 14 and 30 days"></td>
+  </tr>
+</table>
+
+The **Recent · 7d** pill hides workspaces with no activity in the period. Anything that needs you or is running
+shows however old it is, and the counts follow the filter. Right-click the pill to pick 1, 3, 7, 14 or 30 days;
+Settings, Board has the same choice.
+
+### Card actions: the ⋯ button and right-click
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/list-dark.png">
+  <img src="docs/screenshots/list-light.png" width="300" alt="List view with the ⋯ button at the right of each card title">
+</picture>
+
+The ⋯ at the right of each card title, or a right-click anywhere on the card, offers:
+
+- **Copy Orca session id:** `orca_session_id:…`, the address other agents and the `orca` CLI take.
+- **Mark workspace as read**, when the card or its workspace is unread.
+- **Copy workspace path:** the folder on its machine.
+
+A right-click on a workspace header offers the last two, and "Close worktree…" when the worktree can be closed.
+A left click still opens the agent. No screenshot shows the menu open yet.
+
+### Quick switcher
+
+<table>
+  <tr>
+    <th>⌥Space, before typing</th>
+    <th>With a query</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/switcher-empty-dark.png" width="400" alt="Quick switcher before typing: needs you first, then running"></td>
+    <td><img src="docs/screenshots/switcher-query-dark.png" width="400" alt="Quick switcher with pay typed: fuzzy matches across projects"></td>
+  </tr>
+</table>
+
+**⌥Space** from any app opens a Spotlight-like panel with every agent on every machine, even when the board
+window is hidden or on another AeroSpace workspace. Before you type, what needs you comes first, then what runs.
+Typing ranks fuzzily over title, project, workspace, bot name and last message ("rps" finds "Rewrite product
+search"). Enter opens the agent in this Mac's Orca; ⌘C copies its session id. The shortcut can be changed or
+turned off in Settings. It needs no Accessibility permission, and the panel is not a window AeroSpace tiles.
+
+### Keyboard selection
+
+<table>
+  <tr>
+    <th>A selected card</th>
+    <th>A selected Projects header</th>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/selected-card-dark.png">
+        <img src="docs/screenshots/selected-card-light.png" width="340" alt="A card selected with the keyboard: a thin ring on the hover background">
+      </picture>
+    </td>
+    <td><img src="docs/screenshots/projects-header-selected-dark.png" width="340" alt="A collapsed Projects group header selected with the left arrow"></td>
+  </tr>
+</table>
+
+↑/↓ or j/k move a selection over the cards and group headers of the current view. Enter opens the card (or
+toggles the group), R marks its workspace read, and ←/→ collapse or expand a group. The selection is a thin ring,
+no coloured bar. See [Keyboard shortcuts](#keyboard-shortcuts).
+
+### Pull request status
+
+Every `#number` in a workspace header (Projects, Tree) and in a List card gets a badge: its state, and for open
+and draft PRs the CI checks and the review decision. The List and Projects screenshots at the top show each kind:
+
+| Badge | Meaning | In the screenshots |
+| --- | --- | --- |
+| Pull request icon, blue | Open | #42 (checks passing, approved), #55 (checks failing, changes requested), #57 (checks pending, review required) |
+| Dashed circle, muted | Draft | #58 |
+| Merge icon, purple | Merged | #47, #48, #49, #53 |
+| Struck through, muted | Closed | |
+
+The tooltip has the full text ("#42 · Open · checks passing · approved"), and the number opens the PR. The data
+comes from `gh`, one batched query per repository, cached. Without `gh`, or signed out, nothing shows.
+
+### Close merged worktrees
+
+<table>
+  <tr>
+    <th>The confirmation sheet</th>
+    <th>After closing</th>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/close-sheet-dark.png">
+        <img src="docs/screenshots/close-sheet-light.png" width="320" alt="Close merged worktrees sheet: three ready to close, one that can't be verified">
+      </picture>
+    </td>
+    <td><img src="docs/screenshots/close-result-dark.png" width="320" alt="The same sheet after closing: 3 worktrees closed"></td>
+  </tr>
+</table>
+
+A worktree can be closed when every PR linked to it is merged, it has no uncommitted changes, no agent is running
+in it, and it is neither a main worktree nor a bot's. When there are some, a quiet **Close N merged** button shows
+next to the counts (also File, Close Merged Worktrees…). The sheet lists them, checked, and the ones it can't
+verify, with the reason. The app checks everything again right before it runs `orca worktree rm --force` on each
+worktree's own machine; the local branch stays.
+
+### Menu bar, window and languages
+
+- **Menu bar item** ![Menu bar item with the count of agents that need you](docs/screenshots/menubar.png) with
+  the number of agents that need you (a plain icon at zero). Left click shows the window; right click has Show,
+  Always on Top, Settings and Quit.
+- **Window width you control:** a minimum and a maximum (default 380 to 520 pt). Your own drags stop at the
+  maximum; the height is free.
+- **Always on top** (⌥⌘T, also in the menu bar item and Settings).
+- **English and Brazilian Portuguese**, following the system language.
+- **No notifications:** Orca already notifies.
+
+## Keyboard shortcuts
+
+| Keys | Where | What it does |
+| --- | --- | --- |
+| ⌥Space | Anywhere | Opens or closes the quick switcher (changeable in Settings) |
+| ↑ ↓, ⌃N ⌃P, Page Up/Down | Quick switcher | Move between agents |
+| Enter | Quick switcher | Opens the agent in this Mac's Orca and closes the panel |
+| ⌘Enter | Quick switcher | Opens the agent and brings Orca to the front |
+| ⌘C | Quick switcher | Copies the agent's `orca_session_id:` |
+| Esc | Quick switcher | Closes it (so does clicking elsewhere) |
+| ↑ ↓ or j k | Board | Move the selection over cards and group headers |
+| Enter | Board | Opens the selected card, or toggles the selected group |
+| R | Board | Marks the selected card's workspace read |
+| ← → | Board | Collapse or expand the selected group (← on a card in a group collapses it and selects its header) |
+| ⌘F | Board | Focuses search |
+| Esc | Board | Clears the search, then the selection |
+| ⌘R | Board | Refreshes now |
+| ⌥⌘T | Board | Always on top |
+| ⌘, | Board | Settings |
+
+In the search field letters type; only ↑/↓, Enter and Esc act.
+
+## Settings
+
+<img src="docs/screenshots/settings-switcher-dark.png" width="520" alt="Settings, Quick switcher screen: the global shortcut and the keys in the switcher">
+
+| Screen | What it changes |
+| --- | --- |
+| Appearance | System, Light or Dark |
+| Board | Default view, refresh interval, floating workspace chats, show bots board, Recent period, bring Orca to the front when opening |
+| Quick switcher | The global shortcut: on or off, and its keys |
+| Window | Minimum and maximum width, always on top, width in AeroSpace and its path |
+| Orca | The Orca CLI path |
+
+## How it works
+
+### Reading Orca
+
+The app polls the Orca CLI (`orca … --json`) on the interval you set; it works from outside Orca. Per machine (this
+Mac and every paired server): `environment list`, `repo list --environment <env>` and
+`worktree ps --limit 10000 --environment <env>`. Floating workspace chats come from Orca's local session store,
+read-only with `/usr/bin/sqlite3`, then `agent show <id>` for each. Marking read runs
+`worktree set --environment <env> --worktree <selector> --read`. The slow calls are cached, so polling every
+15 s is cheap. `Sources/AgentBoardCore/Sources.swift` turns the answers into the board.
+
+### Opening an agent: the local reveal socket
+
+Orca's CLI can only move the window of the machine it talks to, so for a paired server it would move that
+server's window. The app does what Orca's own CLI does after `terminal switch`: it asks **this Mac's** Orca to
+reveal the agent with the local runtime call `terminal.reveal`.
+
+```json
+{"id": "<uuid>", "authToken": "<token>", "method": "terminal.reveal",
+ "params": {"worktreeId": "<the server's worktree id>", "tabId": "structured-agent-session-<orcaSessionId>",
+            "leafId": "<leaf>", "executionHostId": "runtime:<environment id>"}}
+```
+
+- `tabId` and `leafId` come from the agent's `paneKey` in `worktree ps`. `executionHostId` is `local` for this
+  Mac's own workspaces and `runtime:<environment id>` for a paired server's.
+- The transport is the Unix socket named in `~/Library/Application Support/orca/orca-runtime.json`,
+  newline-delimited JSON, with the `authToken` from that file. The token is only written to the socket, never
+  logged, stored or printed.
+- Success is `result.reveal.navigated: true`. Otherwise the app shows the message; for this Mac's own workspaces
+  it falls back to `orca worktree activate`.
+
+Code: `Sources/AgentBoardCore/Reveal.swift`. The tests drive it with a fake transport and a real throwaway Unix
+socket. [docs/orca-data-sources.md](../docs/orca-data-sources.md) has what each Orca source gives.
+
+### Pull requests and uncommitted changes
+
+PR status is one `gh api graphql` query per repository, at most 4 at once. Open PRs are asked again at most every
+60 s; merged and closed ones are kept for the session. Uncommitted changes are checked with
+`git status --porcelain`, in one batched script per machine: locally on this Mac, over
+`ssh -o BatchMode=yes` with this Mac's keys for a paired server. If SSH fails, the worktree is "can't verify" and
+is not offered for closing.
+
+### AeroSpace
+
+Agent Board is a standard window, so AeroSpace tiles it. With **Width in AeroSpace** on (Settings, Window; on when
+`aerospace` is found) the app runs `aerospace resize --window-id <id> width <n>` at launch and when the width
+settings change. Always on top makes the window floating, so it is not tiled while it is on. To keep it on a
+workspace, add a rule to `~/.aerospace.toml`:
+
+```toml
+[[on-window-detected]]
+if.app-id = 'dev.hfps.agent-board'
+run = 'move-node-to-workspace 1'
+```
+
+The quick switcher is a non-activating panel, not a window, so AeroSpace never moves it.
+
+## Develop
 
 ```sh
 cd mac
-swift test                       # board rules, CLI parsing, reveal request/response (fake and real Unix sockets)
-scripts/build-app.sh             # release build -> mac/build/Agent Board.app, ad-hoc signed
-open "build/Agent Board.app"
+swift test                       # board rules, CLI parsing, reveal, switcher, PR status, closing
+scripts/build-app.sh             # release build -> build/Agent Board.app, ad-hoc signed
 scripts/build-app.sh --debug     # debug build; --out <dir> picks the folder
 ```
 
-The app is ad-hoc signed (development). Notarization is done separately, in a Terminal with the keychain
-unlocked; it cannot run over SSH.
+The app is ad-hoc signed. Notarization is done separately, in a Terminal with the keychain unlocked.
 
 Environment switches, for screenshots and checks:
 
@@ -300,73 +338,48 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_OPEN_CLOSE_SHEET=1` | Opens the "Close merged worktrees" sheet once PR states and the uncommitted check are in. |
 | `AGENTBOARD_ONLY=<text>` | Shows only workspaces whose name or path contains the text (for checks on a throwaway worktree). |
 
-## How the data comes in
-
-The Orca CLI (`/Applications/Orca.app/Contents/Resources/bin/orca … --json`; override in Settings), polled on
-the interval you set. It works from outside Orca. The calls are the plugin's and the prototype's:
-
-- `environment list`, then per host (this Mac and every paired server) `repo list --environment <env>` and
-  `worktree ps --limit 10000 --environment <env>`;
-- floating workspace chats: their session ids come from Orca's session store, read-only with `/usr/bin/sqlite3`
-  (`agent-session-domain.db`), then `agent show <id>` for each;
-- card actions: `worktree set --environment <env> --worktree <selector> --read`.
-- pull request status: `gh api graphql`, one query per repository (see [0.5.0 notes](#050-notes));
-- closing merged worktrees: `git status --porcelain` locally or over SSH, then
-  `worktree rm --worktree <selector> --force --environment <env>`.
-
-`AgentBoardCore/Sources.swift` turns the answers into the board (projects by Git remote, one Bots project for every bot home, display names,
-parents and children across hosts, card status priority). Polling only: live events over the runtime socket
-(`agentSession.subscribeStatus`, `runtime.clientEvents.subscribe`) were not tried; polling every 15 s is cheap
-because the slow calls (`repo list`, floating chats) are cached.
-
-## How opening works
-
-Orca's CLI can only move the window of the machine it talks to, so for a paired server it moves that server's
-window. The app does what Orca's own CLI does in `paired-terminal-desktop-reveal.js` and asks **this Mac's
-desktop runtime** to reveal the agent, with the local runtime RPC `terminal.reveal`:
-
-```json
-{"id": "<uuid>", "authToken": "<token>", "method": "terminal.reveal",
- "params": {"worktreeId": "<the server's worktree id>", "tabId": "structured-agent-session-<orcaSessionId>",
-            "leafId": "<leaf>", "executionHostId": "runtime:<environment id>"}}
-```
-
-- `tabId` and `leafId` are the agent's `paneKey` (`<tabId>:<leafId>`, from `worktree ps`); a terminal agent's pane
-  key has the same shape.
-- `executionHostId` is `local` for this Mac's own workspaces and `runtime:<environment id>` (URI-encoded) for a
-  paired server's.
-- The transport is the Unix socket named in `~/Library/Application Support/orca/orca-runtime.json`
-  (`transports[].kind == "unix"`), newline-delimited JSON, with the `authToken` from that file. The socket's
-  folder must be private to the user, as in Orca's own client. The token is read when needed, only written to
-  the socket, never logged, stored or printed (its `description` is redacted).
-- Success is `result.reveal.navigated: true`. Anything else is shown as a message; for this Mac's own
-  workspaces the app then falls back to `orca worktree activate --environment local`. Paired servers have no
-  fallback, only the message. A workspace header (no agent) opens its newest agent.
-- The floating workspace's chats open the same way.
-
-Code: `AgentBoardCore/Reveal.swift` (request encoding, response decoding, `RuntimeTransport`, the POSIX socket
-transport, `RevealClient`). The tests drive it with a fake transport and with a real throw-away Unix socket.
-
-## Layout
-
 ```
 mac/
   Package.swift
-  Sources/AgentBoardCore/   Model, Sources (CLI -> board), OrcaCLI, Reveal, Switcher (ranking, keyboard stops,
-                            shortcut), PullRequests, CloseMerged, DemoData: no UI, all tested
+  Sources/AgentBoardCore/   Model, Sources (CLI -> board), OrcaCLI, Reveal, Switcher, PullRequests,
+                            CloseMerged, DemoData: no UI, all tested
   Sources/AgentBoard/       SwiftUI app: BoardStore, cards, views, Settings, window and menu bar item
-  Tests/AgentBoardCoreTests/
+  Tests/                    AgentBoardCoreTests, AgentBoardAppTests (text contrast in both modes)
+  resources/                Inter, the app icon sources, en and pt-BR strings
   scripts/build-app.sh      assembles and ad-hoc signs "Agent Board.app"
+  scripts/gen-strings.py    generates the strings files; fails on a missing translation
+  scripts/make-icns.mjs     renders resources/AppIcon.icns from resources/icon.svg
   scripts/window-id.swift   prints a window id for `screencapture -l`
 ```
 
-## Window width, checked
-
-With the default limits (380 to 520 pt) an accessibility request to resize the window to 1400 pt wide ended at
-**520 pt** (`set size of window 1 to {1400, 800}` through System Events answered `520, 800`). Settings changes
-take effect immediately.
+- Strings are English keys in `resources/{en,pt-BR}.lproj/Localizable.strings`; try Portuguese with
+  `open -n "build/Agent Board.app" --args -AppleLanguages "(pt-BR)"`.
+- [docs/spike-prompt-suggestion.md](docs/spike-prompt-suggestion.md): why the board does not show Orca's prompt
+  suggestions (a spike, not shipped).
 
 ## Limits
 
 - Polling, not live events.
-- The plugin in the repository root stays in maintenance; this app is the main product from here on.
+- Opening an agent on a paired server uses Orca's local `terminal.reveal`, which is not a public API; a later Orca
+  may change it. It needs Orca's window running on this Mac.
+- Closing merged worktrees on a paired server needs SSH from this Mac to that machine; Windows hosts can't be
+  verified.
+
+## Screenshots out of date
+
+Every screenshot is current except these, taken before later features:
+
+- `list-dark.png`, `list-light.png`, `tree-dark.png`, `tree-light.png`, `projects-dark.png`, `projects-light.png`
+  (0.4.1): no Recent pill, no PR badges.
+- `projects-collapsed-dark.png` (0.3.2), `projects-bots-dark.png` and `list-bots-board-dark.png` (0.4.0): no
+  Recent pill.
+- `settings-dark.png`, `settings-light.png` (0.3): no Quick switcher screen. `settings-switcher-dark.png` is
+  current.
+
+## Changelog
+
+[CHANGELOG.md](CHANGELOG.md) has the notes of every release, newest first.
+
+## License
+
+[MIT](../LICENSE)

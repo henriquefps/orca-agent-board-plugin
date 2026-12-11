@@ -8,7 +8,7 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
 ## M1: plugin skeleton (done)
 
 - `worker-panel` plugin at the repository root: a right-sidebar panel drawn with Orca's components, backed
-  by a Node worker, one typed protocol (`src/protocol.ts`).
+  by a Node worker, one typed protocol (`plugin/src/protocol.ts`).
 - The worker builds the snapshot the prototype builds: the Orca CLI for parents, Git remotes, other hosts,
   linked PRs and last replies; the host API for events, opening and focusing, and as the whole source when
   the CLI is missing (with a notice saying what is off).
@@ -52,12 +52,12 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
 - Other machines' workspaces through the CLI's `terminal switch --environment <server>` (the agent's or
   the workspace's terminal, or a temporary "Agent Board" terminal for a chat-only workspace). Tried on the
   desktop: it moves the other machine's own window, not this one, so opening a paired server's agent in
-  this window stays a known limit (README). Same capabilities as v0.1.3.
+  this window stays a known limit ([plugin README](../plugin/README.md#known-limits)). Same capabilities as v0.1.3.
 
 ## v0.1.7 (done)
 
 - Paired servers' agents, chats included, open in **this** computer's Orca window: the worker calls the
-  local runtime's `terminal.reveal` over its socket (`src/reveal.ts`), falling back to `terminal switch`
+  local runtime's `terminal.reveal` over its socket (`plugin/src/reveal.ts`), falling back to `terminal switch`
   with a notice that it opened on the other machine. Chats on this computer focus their own tab with the
   same call. Same capabilities as v0.1.6.
 
@@ -65,6 +65,8 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
 
 - A SwiftUI companion app, built with SwiftPM (`mac/scripts/build-app.sh`), becomes the main product; the plugin
   stays in maintenance in the same repository.
+- The repository is split in two: `mac/` (the app) and `plugin/` (the plugin's code and docs). The plugin's
+  `orca-plugin.json` stays at the root, because Orca's Git installs read the manifest there.
 - Done: the board rules ported to Swift with tests, List / Projects / Tree, filters, search, card elements, card
   actions, a window with a configurable minimum and maximum width, a menu bar count, always on top, Settings.
 - Opening an agent in this Mac's Orca window, also on paired servers, through the local runtime `terminal.reveal`

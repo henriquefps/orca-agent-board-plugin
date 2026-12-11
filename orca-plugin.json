@@ -15,7 +15,7 @@
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
-  "main": "src/worker.ts",
+  "main": "plugin/src/worker.ts",
   "capabilities": [
     {
       "kind": "workspace:read"
@@ -36,7 +36,7 @@
         "id": "agent-board",
         "title": "Agent Board",
         "icon": "agent",
-        "entry": "src/panel.tsx",
+        "entry": "plugin/src/panel.tsx",
         "ui": "components"
       }
     ],

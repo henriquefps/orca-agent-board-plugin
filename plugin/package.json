@@ -1,0 +1,18 @@
+{
+  "name": "orca-agent-board-plugin",
+  "private": true,
+  "description": "Agent Board for Orca. Orca loads the sources as written; this file only pins the dev tools for type checking. The manifest is ../orca-plugin.json.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "types": "orca plugin types ..",
+    "typecheck": "tsc -p .",
+    "test": "cd .. && orca plugin test . --json",
+    "check": "cd .. && orca plugin validate . --json && orca plugin check . --json",
+    "prototype": "node ../prototype/server.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.3"
+  }
+}
