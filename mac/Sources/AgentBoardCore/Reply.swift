@@ -162,10 +162,12 @@ public struct ReplyDraft: Equatable, Sendable {
     public var error: String?
     /// Set after a lost answer that carries a request id: the field is read-only and Send becomes Retry.
     public var pendingRetry: PendingRetry?
+    /// The suggestion the text came from, if any (0.9.0): an untouched one that went stale is never sent.
+    public var seed: SuggestionSeed?
     public init(text: String = "") { self.text = text }
 
     public var editable: Bool { !sending && pendingRetry == nil }
-    public var canSend: Bool { !sending && (pendingRetry != nil || replyText(text) != nil) }
+    public var canSend: Bool { !sending && (pendingRetry != nil || (replyText(text) != nil && !outdated)) }
 
     /// The send to run for an explicit Send (nil when there is nothing to send): the same text and request id
     /// again after a lost answer, else the trimmed text.

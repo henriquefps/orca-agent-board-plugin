@@ -26,9 +26,13 @@ struct ReplyEditor: NSViewRepresentable {
     var editable: Bool
     /// Changes when the field must take the focus (it opened, or the reply key was pressed again).
     var focusToken: Int
+    /// The field opened with a suggestion: select all of it, so typing replaces it.
+    var selectAll = false
     var maxLines = 6
     var onSubmit: () -> Void
     var onCancel: () -> Void
+    /// Tab: true when it took the ghost suggestion (otherwise Tab does what it always does).
+    var onTab: () -> Bool = { false }
 
     static let font = NSFont(name: Theme.Fonts.Weight.regular.rawValue, size: 13) ?? .systemFont(ofSize: 13)
 
@@ -76,7 +80,11 @@ struct ReplyEditor: NSViewRepresentable {
         let c = context.coordinator
         c.parent = self
         guard let tv = c.textView else { return }
-        if tv.string != text && !tv.hasMarkedText() { tv.string = text; c.measure() }
+        if tv.string != text && !tv.hasMarkedText() {
+            tv.string = text
+            tv.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+            c.measure()
+        }
         if tv.isEditable != editable { tv.isEditable = editable }
         if c.lastToken != focusToken { DispatchQueue.main.async { c.focus(token: focusToken) } }
         DispatchQueue.main.async { c.measure() }
@@ -92,7 +100,8 @@ struct ReplyEditor: NSViewRepresentable {
             lastToken = token
             guard let tv = textView, let w = tv.window else { return }
             if w.firstResponder !== tv { w.makeFirstResponder(tv) }
-            tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+            let n = (tv.string as NSString).length
+            tv.setSelectedRange(parent.selectAll ? NSRange(location: 0, length: n) : NSRange(location: n, length: 0))
         }
 
         func focusChanged(_ on: Bool) {
@@ -132,6 +141,8 @@ struct ReplyEditor: NSViewRepresentable {
             case #selector(NSResponder.cancelOperation(_:)):
                 parent.onCancel()
                 return true
+            case #selector(NSResponder.insertTab(_:)):
+                return parent.onTab()
             default:
                 return false
             }
@@ -149,7 +160,9 @@ struct ReplyBox: View {
 
     var body: some View {
         let d = store.replies[agent.id] ?? ReplyDraft()
-        let token = store.replyFocus?.id == agent.id ? store.replyFocus?.token ?? 0 : 0
+        let focus = store.replyFocus?.id == agent.id ? store.replyFocus : nil
+        let token = focus?.token ?? 0
+        let ghost = d.ghost(store.suggestion(for: agent))
         VStack(alignment: .leading, spacing: 8) {
             if replyQueuesBehindPrompt(agent) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -160,13 +173,26 @@ struct ReplyBox: View {
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
             }
             ZStack(alignment: .topLeading) {
-                if d.text.isEmpty {
+                if let g = ghost {
+                    // Orca's suggested reply as ghost text, like its composer: Tab takes it, nothing is sent until Send.
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: g).font(Theme.Fonts.body).italic().foregroundStyle(Theme.mutedForeground.opacity(0.85))
+                            .lineLimit(3).truncationMode(.tail).fixedSize(horizontal: false, vertical: true)
+                        Text(verbatim: "tab").font(Theme.Fonts.metaMedium).foregroundStyle(Theme.mutedForeground)
+                            .padding(.horizontal, 5).padding(.vertical, 0)
+                            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                            .fixedSize()
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(L("Suggested reply: %@", g))
+                } else if d.text.isEmpty {
                     Text(L("Reply to this chat…")).font(Theme.Fonts.body).foregroundStyle(Theme.mutedForeground).allowsHitTesting(false)
                 }
                 ReplyEditor(text: Binding(get: { store.replies[agent.id]?.text ?? "" },
                                           set: { v in if store.replies[agent.id]?.editable == true { store.replies[agent.id]?.text = v } }),
-                            height: $height, focused: $focused, editable: d.editable, focusToken: token,
-                            onSubmit: send, onCancel: { store.cancelReply(agent.id) })
+                            height: $height, focused: $focused, editable: d.editable, focusToken: token, selectAll: focus?.selectAll ?? false,
+                            onSubmit: send, onCancel: { store.cancelReply(agent.id) }, onTab: { store.acceptSuggestion(agent) })
                     .frame(height: height)
                     .opacity(d.editable ? 1 : 0.7)
             }
@@ -174,6 +200,14 @@ struct ReplyBox: View {
             .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.background))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
                 .strokeBorder(focused ? Theme.primary.opacity(0.6) : Theme.input, lineWidth: 1))
+            if d.outdated {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    PhosphorIcon.clock.image(14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                    Text(L("Outdated: the chat moved on after this suggestion. Edit the text or clear it to reply."))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(Theme.Fonts.meta).foregroundStyle(Theme.tint(.waiting))
+            }
             if let e = d.error {
                 HStack(alignment: .top, spacing: 6) {
                     PhosphorIcon.warningCircle.image(14).padding(.top, 1)
@@ -182,7 +216,7 @@ struct ReplyBox: View {
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.failed)
             }
             HStack(spacing: 10) {
-                Text(L("↩ send · ⇧↩ new line · esc cancel")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+                Text(ghost != nil ? L("⇥ accept · ↩ send · esc cancel") : L("↩ send · ⇧↩ new line · esc cancel")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 6)
                 QuietButton(title: L("Cancel")) { store.cancelReply(agent.id) }.disabled(d.sending)

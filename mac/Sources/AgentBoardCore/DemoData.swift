@@ -330,3 +330,16 @@ public func demoRuns(now: Int64) -> [RunsHostData] {
     b.questions[R2] = questionsFromCli(buildInbox)
     return [a, b]
 }
+
+/// Suggested replies for the demo chats (invented), as Orca's composer would offer them.
+public func demoSuggestions(now: Int64) -> SuggestionBook {
+    var b = SuggestionBook()
+    let texts = [
+        "c-main-new": "Looks good. Open the PR and ask for a review from the payments team",
+        "c-filters": "Merge it, then start on the sort order",
+        "c-keys": "Yes, rotate them now and update the deploy secrets",
+        "b-res-plans": "Go with the middle plan and draft the migration steps",
+    ]
+    for (sid, t) in texts.sorted(by: { $0.key < $1.key }) { b.apply(sid, .set(id: "demo-\(sid)", text: t), now: now) }
+    return b
+}

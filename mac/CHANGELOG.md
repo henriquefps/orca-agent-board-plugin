@@ -2,6 +2,68 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.9.0
+
+### Suggested replies: Orca's suggestion on the cards
+
+| | Dark | Light |
+| --- | --- | --- |
+| Card with a suggestion | ![Card, dark](docs/screenshots/suggestion-card-dark.png) | ![Card, light](docs/screenshots/suggestion-card-light.png) |
+| Reply field, ghost text | ![Ghost text, dark](docs/screenshots/suggestion-ghost-dark.png) | ![Ghost text, light](docs/screenshots/suggestion-ghost-light.png) |
+| Quick switcher row | ![Switcher, dark](docs/screenshots/suggestion-switcher-dark.png) | ![Switcher, light](docs/screenshots/suggestion-switcher-light.png) |
+| Settings, Connection | ![Settings, dark](docs/screenshots/settings-suggestions-dark.png) | ![Settings, light](docs/screenshots/settings-suggestions-light.png) |
+
+- **Setting:** Settings › Connection › **Suggested replies**, off by default. The help text says it uses Orca's own
+  suggestions, makes the board a reader of the chats it watches, and costs one small model request per finished
+  turn of those chats. A note under it lists the machines that give suggestions.
+- **On the card:** a quiet `↳ <suggestion>` line under the state row (one line, truncated, full text in the
+  tooltip, no coloured border). A click opens the reply field with the text selected, so typing replaces it.
+- **In the reply field:** empty, it shows the suggestion as ghost text with a `tab` hint; **Tab** takes it. Enter
+  sends, nothing is sent without Send or Enter, and the send is the same `orca agent send` (no `--now`) and
+  `agent wait` as 0.6.0.
+- **Needs-you cards** keep **Answer in Orca**; their suggestion shows only inside the Reply… field, with the queue
+  note.
+- **Quick switcher:** a second muted line on rows with a suggestion; **⌘R** opens the reply field with it.
+- **Freshness:** `promptSuggestion: null`, a frame saying the chat works again, a board read showing it working,
+  or the end of its subscription drops the suggestion. A field holding an untouched suggestion that went stale
+  says **Outdated** and refuses to send it until the text is edited or cleared.
+- **Subscriptions** (`AgentBoardCore/Suggestions.swift`, `AgentBoardLink/SuggestionReader.swift`): one
+  `agentSession.subscribe` with `capabilities.promptSuggestions` per chosen chat, on the machine's existing
+  OrcaLink connection. Only with the setting on and the board window visible (or the switcher open); only chats on
+  machines that advertise `agent-session.prompt-suggestions.v1`; working chats, plus chats that need you or are
+  done and unread within 10 minutes; only chats the host picker and filters show; at most 12, newest first, open
+  reply fields first. Chats that leave the set get `agentSession.unsubscribe`.
+- **Fallback:** a machine without OrcaLink or without the capability shows no suggestions, silently.
+- **Logs:** the board's log has subscription counts and, per suggestion, its first two words, its length and the
+  delay after the turn ended; never the text. `AGENTBOARD_SUGGESTION_RECORD` (debug) records frames redacted to
+  their shape for test fixtures. `AGENTBOARD_SUGGESTIONS=1|0` sets the switch for one launch without saving it.
+- **Signing with the Developer ID.** `build-app.sh` now signs with a "Developer ID Application" identity when
+  the login keychain has one (by that prefix; `AGENTBOARD_SIGN_IDENTITY` overrides), then "Agent Board Local
+  Signing", then ad-hoc, with a warning for the last two. No hardened runtime or notarization yet. Why: an app
+  without a Team ID gets Keychain items pinned to one build's code hash (their partition list), so 0.8.0's stable
+  self-signed identity still asked for Keychain access after every update. With a Team ID they are pinned to the
+  team.
+- **Pairings move to the team on their own.** A team-signed build re-creates each saved pairing once, after its
+  first read (delete and add with the same data; no re-pairing): one "Always Allow" per paired machine, once, then
+  no more prompts on updates.
+- **Checked on throwaway chats (this Mac and the Linux server)**, the board limited to their workspaces
+  (`AGENTBOARD_ONLY`), Sonnet chats from turn 3:
+  - **Latency** from the turn's end to the suggestion on the card: 1.13 and 1.17 s on this Mac, 1.34 and 1.49 s on
+    the Linux server.
+  - **Tab** took the ghost suggestion into the field and **Enter** sent it: the chat received exactly that text,
+    the suggestion was dropped as the turn started, and the next one arrived 1.13 s after it ended.
+  - **Stale:** a field prefilled from the card line, then the chat answered another message sent from the CLI: the
+    field said Outdated, Send was disabled, and Enter sent nothing.
+  - **Cap:** 13 eligible chats (11 more throwaway Haiku chats) gave 12 subscriptions and 12 open streams.
+    Minimising the board closed all of them; showing it again reopened 12, and the host re-sent a cached suggestion
+    at once. Turning the setting off closed every stream.
+  - **Keychain:** the first team-signed build asked once per paired machine and re-created the three items (partition
+    `teamid:Q38GR3BZZ2`); a second build with a code change, reinstalled, read them in 11–12 ms without a prompt.
+- **Tests:** 279 (249 before). New: the subscription policy, the suggestion book's freshness rules, the ghost
+  text and outdated rules of the reply field, the reader against fake streams (open, unsubscribe, reconnect,
+  refusal back-off, a chat changing host), frame parsing and redaction, 32 recorded and redacted frames of a real
+  chat's turns 3 and 4, and the Keychain move to the team.
+
 ## 0.8.0
 
 ### The board reads Orca through OrcaLink

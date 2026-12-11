@@ -13,12 +13,16 @@ public struct LinkStatus: Equatable, Sendable {
     public var push = true
     /// The host lacks a read the board needs: the CLI reads it.
     public var unsupported = false
+    /// The live connection's host advertises `agent-session.prompt-suggestions.v1` (0.9.0 suggested replies).
+    public var suggestions = false
     public init(key: String, label: String, address: String? = nil, phase: LinkPhase = .unpaired, push: Bool = true, unsupported: Bool = false) {
         self.key = key; self.label = label; self.address = address; self.phase = phase; self.push = push; self.unsupported = unsupported
     }
     public var isLocal: Bool { key == LinkTarget.localKey }
     public var paired: Bool { phase != .unpaired && phase != .stopped }
     public var source: ReadSource { readSource(phase, unsupported: unsupported) }
+    /// Suggested replies can be read from this host now: connected over OrcaLink and the capability advertised.
+    public var suggestionsReady: Bool { phase == .connected && suggestions }
     /// Why the link is not up, when it should be.
     public var downReason: String? {
         switch phase {
@@ -92,7 +96,8 @@ public final class LinkManager: LinkReading, @unchecked Sendable {
         guard let l = link(key) else { return }
         let push = await l.pushAvailable
         let unsupported = await l.source == .cli(.unsupported)
-        lock.withLock { statuses[key]?.push = push; statuses[key]?.unsupported = unsupported }
+        let suggestions = await l.hostStatus?.supports(HostCapability.promptSuggestions) ?? false
+        lock.withLock { statuses[key]?.push = push; statuses[key]?.unsupported = unsupported; statuses[key]?.suggestions = suggestions }
     }
 
     // MARK: Hosts

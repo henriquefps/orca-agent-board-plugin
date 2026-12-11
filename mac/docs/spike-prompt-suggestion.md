@@ -1,4 +1,6 @@
 > Spike from PR #18 (closed without merge). The probe scripts were not kept: they rely on Orca internals. Decision: no prompt suggestions in the board until Orca offers a passive, documented read; 0.6.0 ships a plain card reply through `orca agent send`.
+>
+> Update, 0.9.0: OrcaLink (a native client of the pairing protocol, [orcalink.md](orcalink.md)) removed the transport problem, and the board now shows suggestions opt-in, with the cost limits from the end of this report ([orcalink.md, phase 3](orcalink.md#phase-3-suggested-replies-090)).
 
 # Report: Orca's prompt suggestion from outside the Orca window
 

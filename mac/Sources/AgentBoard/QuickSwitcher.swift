@@ -82,12 +82,14 @@ final class SwitcherController: ObservableObject {
         p.setFrame(Self.frame(on: Self.mouseScreen()), display: false)
         p.makeKeyAndOrderFront(nil)
         shown += 1
+        store.switcherOpen = true
         if store.loaded { Task { await store.refresh() } }
     }
 
     func close() {
         guard let p = panel, p.isVisible else { return }
         p.orderOut(nil)
+        store.switcherOpen = false
         // When Agent Board was the app in front, give the keyboard back to the board window.
         if NSApp.isActive, let w = WindowHub.shared.window, w.isVisible { w.makeKey() }
     }
@@ -177,7 +179,10 @@ final class SwitcherController: ObservableObject {
         close()
         WindowHub.shared.show()
         store.selection = stop
-        store.openReply(e.agent)
+        // With a suggestion the field opens with it, all selected (like the card's suggestion line); a chat blocked
+        // on a prompt keeps it as ghost text in the field.
+        let s = store.suggestion(for: e.agent)
+        store.openReply(e.agent, prefill: showsSuggestionLine(e.agent, e.ws, suggestion: s, replyOpen: false) ? s : nil)
     }
 
     func copyCurrent() {
@@ -282,6 +287,9 @@ struct SwitcherRow: View {
                     .font(status == .done ? Theme.Fonts.cardTitleCalm : Theme.Fonts.cardTitle)
                     .foregroundStyle(status == .done ? Theme.mutedForeground : Theme.foreground)
                     .lineLimit(1).truncationMode(.tail)
+                if let s = store.suggestion(for: a) {
+                    SuggestionText(text: s.text).help(L("Suggested reply: %@. ⌘R opens the reply field with it.", s.text))
+                }
                 HStack(spacing: 8) {
                     Text(w.floating ? entry.project : "\(entry.project) / \(w.name)")
                         .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)

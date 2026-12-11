@@ -94,9 +94,11 @@ final class ConnectionsModel: ObservableObject {
 
     static var demoPaired: Set<String> = ["local", "env-1"]
     static var demoRows: [LinkStatus] {
-        [("local", LOCAL_HOST), ("env-1", "Build server"), ("env-2", "Home server")].map { k, l in
-            LinkStatus(key: k, label: l, address: k == "local" ? "127.0.0.1" : "\(l.lowercased().replacingOccurrences(of: " ", with: "-")).local",
-                       phase: demoPaired.contains(k) ? .connected : .unpaired)
+        [("local", LOCAL_HOST), ("env-1", "Build server"), ("env-2", "Home server")].map { k, l -> LinkStatus in
+            var r = LinkStatus(key: k, label: l, address: k == "local" ? "127.0.0.1" : "\(l.lowercased().replacingOccurrences(of: " ", with: "-")).local",
+                               phase: demoPaired.contains(k) ? .connected : .unpaired)
+            r.suggestions = demoPaired.contains(k)
+            return r
         }
     }
 }
@@ -159,6 +161,7 @@ struct ConnectionScreen: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 14)
             }
+            SuggestionsCard()
             Eyebrow(L("Machines"))
             SettingsCard {
                 ForEach(Array(model.rows.enumerated()), id: \.element.key) { i, r in
@@ -170,6 +173,37 @@ struct ConnectionScreen: View {
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { model.reload() }
+    }
+}
+
+/// Settings › Connection: the "Suggested replies" switch, what it costs, and which machines can give suggestions.
+struct SuggestionsCard: View {
+    @EnvironmentObject var prefs: Prefs
+    @ObservedObject var model = ConnectionsModel.shared
+
+    var body: some View {
+        SettingsCard {
+            SettingRow(title: L("Suggested replies"), help: L("Shows Orca's own suggested next reply on chat cards and in the reply field (Tab accepts it; nothing is sent until you press Send). To get it, the board becomes a reader of the chats it watches: working chats, and chats that need you or finished unread, at most 12, only while the board or the quick switcher shows. Each turn that ends while the board reads a chat costs one small model request on that chat's model (Claude: a cache-warm request; Codex: a low-effort sample). Off by default.")) {
+                Toggle("", isOn: $prefs.suggestedReplies).labelsHidden().toggleStyle(.switch)
+            }
+            Hairline()
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                PhosphorIcon.plugsConnected.image(14).foregroundStyle(Theme.mutedForeground)
+                Text(supportText).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+    }
+
+    /// One line: which machines give suggestions now, and which don't.
+    private var supportText: String {
+        let yes = model.rows.filter(\.suggestionsReady).map(\.label)
+        let no = model.rows.filter { !$0.suggestionsReady }.map(\.label)
+        if model.rows.isEmpty { return L("No machines yet.") }
+        if no.isEmpty { return L("Suggestions come from: %@.", yes.joined(separator: ", ")) }
+        if yes.isEmpty { return L("No machine gives suggestions now: they need a machine on OrcaLink that offers them (%@).", no.joined(separator: ", ")) }
+        return L("Suggestions come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them).", yes.joined(separator: ", "), no.joined(separator: ", "))
     }
 }
 
