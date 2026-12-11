@@ -30,6 +30,15 @@ No coloured bars: the status icon colour and the small state label say what need
 last activity; Projects groups by project (unified across hosts by Git remote); Tree keeps parents and children.
 Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`).
 
+## 0.4.1 notes
+
+- **The ⋯ card button is visible.** `Menu` with `.menuStyle(.borderlessButton)` draws its label through AppKit,
+  which ignored the muted colour and drew it faint (worst in dark mode). It now uses `.menuStyle(.button)` with
+  `.buttonStyle(.plain)`: `Theme.mutedForeground` at rest, `Theme.foreground` on `Theme.muted` on hover.
+- **Right-click anywhere on a card** opens the same actions as the ⋯ button (copy Orca session id, mark workspace as
+  read, copy workspace path, the no-session note). Both menus are one view, `CardActions`. Left-click still opens
+  the agent in Orca. Right-click on a workspace header offers "Mark workspace as read" and "Copy workspace path".
+
 ## 0.4.0 notes
 
 - **One Bots group across hosts.** Orca reports each bot's home workspace with `botHome: true` and the bot's name
