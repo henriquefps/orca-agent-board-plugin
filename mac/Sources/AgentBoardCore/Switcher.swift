@@ -187,6 +187,7 @@ public func navStops(_ content: BoardContent, view: ViewName, f: Family, closed:
     case .list: out += content.list.map { .card(agent: $0.agent.id, ws: $0.ws.ws.id) }
     case .tree: for n in content.tree { out += n.ws.agents.map { .card(agent: $0.id, ws: n.ws.ws.id) } }
     case .projects: content.projects.forEach(group)
+    case .runs: break
     }
     return out
 }

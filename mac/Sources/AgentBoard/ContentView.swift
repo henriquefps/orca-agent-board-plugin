@@ -44,30 +44,46 @@ struct Header: View {
 
     var body: some View {
         let counts = filterCounts(store.snapshot, store.fam, store.query)
+        let runs = store.view == .runs ? store.runsContentNow.counts : RunsFilterCounts()
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Text("Agent Board").font(Theme.Fonts.windowTitle).lineLimit(1)
-                Spacer(minLength: 8)
-                SegmentedControl(items: [.list, .projects, .tree], selection: $store.view)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    Text("Agent Board").font(Theme.Fonts.windowTitle).lineLimit(1).fixedSize()
+                    Spacer(minLength: 8)
+                    SegmentedControl(items: ViewName.allCases, selection: $store.view)
+                }
+                HStack { Spacer(minLength: 0); SegmentedControl(items: ViewName.allCases, selection: $store.view) }
             }
             HStack(spacing: 4) {
-                SearchField(text: $store.search, focusToken: store.focusSearch)
+                SearchField(text: $store.search, focusToken: store.focusSearch,
+                            placeholder: store.view == .runs ? L("Search Runs, tasks, branches or PRs") : L("Search agents, projects or messages"))
                 HostPicker()
                 IconButton(icon: .slidersHorizontal, help: elementsTooltip(prefs.hidden), on: prefs.elementsOpen,
                            tint: prefs.hidden.isEmpty || prefs.elementsOpen ? nil : Theme.primary) {
                     withAnimation(.easeOut(duration: 0.18)) { prefs.elementsOpen.toggle() }
                 }
-                IconButton(icon: .arrowsClockwise, help: L("Refresh")) { Task { await store.refresh() } }
+                IconButton(icon: .arrowsClockwise, help: L("Refresh")) { Task { await store.refreshNow() } }
             }
             if prefs.elementsOpen { ElementsPanel().transition(.opacity.combined(with: .move(edge: .top))) }
-            FlowRow(spacing: 8, lineSpacing: 8) {
-                FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: counts.needsMe, on: prefs.filters.needsMe,
-                           help: staleCountNote(store.snapshot)) { prefs.filters.needsMe.toggle() }
-                FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: counts.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
-                FilterPill(label: L("Unread"), icon: .bellSimple, tint: Theme.unread, count: counts.unread, on: prefs.filters.unread) { prefs.filters.unread.toggle() }
-                if store.view == .list { FilterPill(label: L("Hide children"), on: prefs.filters.hideChildren) { prefs.filters.hideChildren.toggle() } }
-                FilterPill(label: L("Hide idle"), on: prefs.filters.hideIdle) { prefs.filters.hideIdle.toggle() }
-                RecentPill()
+            if store.view == .runs {
+                // The Runs view's own pills: Needs you and Running count tasks' workers; Review is only here.
+                FlowRow(spacing: 8, lineSpacing: 8) {
+                    FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: runs.needsMe, on: prefs.filters.needsMe) { prefs.filters.needsMe.toggle() }
+                    FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: runs.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
+                    FilterPill(label: L("Review"), icon: .eye, tint: Theme.unread, count: runs.review, on: prefs.filters.review) { prefs.filters.review.toggle() }
+                        .help(L("Workers that finished with an open pull request, waiting for you to review or merge it"))
+                    RecentPill()
+                }
+            } else {
+                FlowRow(spacing: 8, lineSpacing: 8) {
+                    FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: counts.needsMe, on: prefs.filters.needsMe,
+                               help: staleCountNote(store.snapshot)) { prefs.filters.needsMe.toggle() }
+                    FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: counts.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
+                    FilterPill(label: L("Unread"), icon: .bellSimple, tint: Theme.unread, count: counts.unread, on: prefs.filters.unread) { prefs.filters.unread.toggle() }
+                    if store.view == .list { FilterPill(label: L("Hide children"), on: prefs.filters.hideChildren) { prefs.filters.hideChildren.toggle() } }
+                    FilterPill(label: L("Hide idle"), on: prefs.filters.hideIdle) { prefs.filters.hideIdle.toggle() }
+                    RecentPill()
+                }
             }
             HealthStrip()
         }
@@ -142,11 +158,12 @@ struct SearchField: View {
     @Binding var text: String
     /// Changes when ⌘F asks for the focus.
     var focusToken = 0
+    var placeholder = L("Search agents, projects or messages")
     @FocusState private var focus: Bool
     var body: some View {
         HStack(spacing: 8) {
             PhosphorIcon.magnifyingGlass.image(16).foregroundStyle(Theme.mutedForeground)
-            TextField(L("Search agents, projects or messages"), text: $text)
+            TextField(placeholder, text: $text)
                 .textFieldStyle(.plain).font(Theme.Fonts.body).focused($focus)
             if !text.isEmpty {
                 Button { text = "" } label: { PhosphorIcon.xCircle.image(16).foregroundStyle(Theme.mutedForeground) }.buttonStyle(.plain)
@@ -195,12 +212,23 @@ struct Board: View {
         let content = boardContent(snap, f, store.query, pinBots: prefs.showBotsBoard)
         let vis = content.visible
         let count = vis.reduce(0) { $0 + $1.agents.count }
+        let runs = store.view == .runs ? store.runsContentNow : RunsContent()
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(snap.notices, id: \.self) { Banner(text: $0, tone: Theme.waiting) }
                 if !snap.errors.isEmpty { Banner(text: snap.errors.joined(separator: "\n"), tone: Theme.failed) }
                 ForEach(store.orphanReplies, id: \.id) { o in OrphanReplyBanner(id: o.id, title: o.title, text: o.text, error: o.error) }
+                if store.view == .runs {
+                    ForEach(store.runsErrors, id: \.self) { Banner(text: L("Runs: %@", $0), tone: Theme.failed) }
+                    HStack {
+                        Text(runsCountText(runs.groups.count, runs.groups.reduce(0) { $0 + $1.items.count })).lineLimit(1)
+                        CollapseAllButton(keys: runs.groupKeys)
+                        Spacer()
+                        Text(runsUpdatedText)
+                    }
+                    .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 4).padding(.bottom, 2)
+                } else {
                 HStack {
                     Text(L("%d agents · %d workspaces", count, vis.count)).lineLimit(1)
                     if store.view == .projects { CollapseAllButton(keys: content.groupKeys) }
@@ -209,6 +237,7 @@ struct Board: View {
                     Text(updatedText)
                 }
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 4).padding(.bottom, 2)
+                }
 
                 if let bots = content.pinned { ProjectSection(group: bots).id(sectionId(bots.key)) }
                 switch store.view {
@@ -220,8 +249,16 @@ struct Board: View {
                     ForEach(content.tree) { n in WorkspaceBlock(node: n, showProject: true).id(blockId(n.ws.ws.id)) }
                 case .projects:
                     ForEach(content.projects) { g in ProjectSection(group: g).id(sectionId(g.key)) }
+                case .runs:
+                    ForEach(runs.groups) { g in RunSection(group: g).id(sectionId(g.key)) }
+                    ShowOlderRow(older: runs.older)
+                    if runs.groups.isEmpty {
+                        Text(!store.runsLoaded ? L("Reading Runs…") : store.searching || prefs.filters.needsMe || prefs.filters.running || prefs.filters.review
+                             ? L("Nothing matches these filters.") : L("No Runs in the last %@.", recentPeriodLabel(store.runsQuery.days)))
+                            .foregroundStyle(Theme.mutedForeground).frame(maxWidth: .infinity).padding(.vertical, 30)
+                    }
                 }
-                if vis.isEmpty && store.loaded {
+                if vis.isEmpty && store.loaded && store.view != .runs {
                     Text(snap.workspaces.isEmpty ? L("Nothing to show yet.") : L("Nothing matches these filters."))
                         .foregroundStyle(Theme.mutedForeground).frame(maxWidth: .infinity).padding(.vertical, 30)
                 }
@@ -253,9 +290,16 @@ struct Board: View {
             if content.pinned?.nodes.contains(where: { $0.ws.ws.id == wid }) == true { container = sectionId(BOTS_PROJECT) }
             else if store.view == .tree { container = blockId(wid) }
             else if store.view == .projects, let g = content.projects.first(where: { $0.nodes.contains { $0.ws.ws.id == wid } }) { container = sectionId(g.key) }
+            else if store.view == .runs, let g = store.runsContentNow.groups.first(where: { g in
+                g.coordinator?.ws.id == wid || g.items.contains { $0.ws?.id == wid } }) { container = sectionId(g.key) }
         }
         if let container { proxy.scrollTo(container, anchor: .top) }
         DispatchQueue.main.async { proxy.scrollTo(target) }
+    }
+
+    private var runsUpdatedText: String {
+        if !store.runsLoaded { return L("loading…") }
+        return L("updated %@", ago(store.runsAt, now: store.now))
     }
 
     private var updatedText: String {

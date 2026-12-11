@@ -47,7 +47,9 @@ final class BoardStore: ObservableObject {
     @Published private(set) var refreshing = false
     @Published private(set) var now = Int64(Date().timeIntervalSince1970 * 1000)
     @Published var toast: Toast?
-    @Published var view: ViewName
+    @Published var view: ViewName {
+        didSet { if view == .runs && oldValue != .runs { Task { await refreshRuns() } } }
+    }
     @Published var search = ""
     /// The last reveal reply, for the About line in Settings and for tests.
     @Published private(set) var lastReveal: String?
@@ -95,6 +97,22 @@ final class BoardStore: ObservableObject {
     private var runner: CliRunner?
     private var toastTask: Task<Void, Never>?
 
+    /// Orchestration Runs from every host (read only while the Runs view shows), when they were read, and what failed.
+    @Published private(set) var runs: [BoardRun] = []
+    @Published private(set) var runsLoaded = false
+    @Published private(set) var runsAt: Int64 = 0
+    @Published private(set) var runsErrors: [String] = []
+    /// "Show older": the Runs view without its age limit, until the app quits.
+    @Published var showOlderRuns = false { didSet { if showOlderRuns != oldValue { Task { await refreshRuns() } } } }
+    /// Runs showing all their tasks ("Show N more"), by group key, until the app quits.
+    @Published var expandedRuns: Set<String> = []
+    private var runsBusy = false
+    private var runsTask: Task<Void, Never>?
+    private let runsCache = RunsCache()
+    private var runsRunner: CliRunner?
+    /// Each host's last Runs answer, kept while the host is away.
+    private var runsLastGood: [String: RunsHostData] = [:]
+
     init() { view = Prefs.shared.defaultView }
 
     /// `AGENTBOARD_DEMO=1`: invented data instead of Orca's, for screenshots without anyone's real chats.
@@ -123,6 +141,12 @@ final class BoardStore: ObservableObject {
                 await self?.refresh()
                 let secs = self?.prefs.refreshSeconds ?? 15
                 try? await Task.sleep(for: .seconds(secs))
+            }
+        }
+        runsTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(RUNS_REFRESH_SECONDS))
+                if let self, self.runsVisible { await self.refreshRuns() }
             }
         }
         clock = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
@@ -392,6 +416,68 @@ final class BoardStore: ObservableObject {
         return HostRead(hosts: hosts, data: results.map(\.0), fetches: results.map(\.2), endpoints: endpoints, extra: extra, envError: envs.error)
     }
 
+    // MARK: Orchestration Runs
+
+    /// The Runs view is on screen: the only time the Runs are read.
+    var runsVisible: Bool {
+        guard view == .runs, let w = WindowHub.shared.window else { return false }
+        return w.isVisible && !w.isMiniaturized && w.occlusionState.contains(.visible)
+    }
+
+    var runsQuery: RunsQuery { RunsQuery(query, showOlder: showOlderRuns) }
+    /// What the Runs view draws now.
+    var runsContentNow: RunsContent { runsContent(runs, snapshot, fam, runsQuery, pr: { [prCache] in prCache.status($0) }) }
+
+    /// Reads every host's Runs (see `RunsReader`), read-only, at most one read at a time.
+    func refreshRuns() async {
+        if runsBusy { return }
+        runsBusy = true
+        defer { runsBusy = false }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        if Self.demo {
+            runs = mergeRuns(demoRuns(now: now))
+            runsAt = now; runsLoaded = true; runsErrors = []
+            return
+        }
+        guard let cmd = OrcaCLI.resolve(override: prefs.cliPath) else { runsLoaded = true; return }
+        // The paired hosts come from the board's first read: wait for it (the Runs view may be the one shown at launch).
+        for _ in 0..<150 where !loaded { try? await Task.sleep(for: .milliseconds(200)) }
+        if runsRunner == nil { runsRunner = CliRunner(command: cmd, limit: 3) }
+        guard let run = runsRunner else { return }
+        var hosts = lastHosts.isEmpty ? [CliHost(env: "local", label: LOCAL_HOST)] : lastHosts
+        if let h = Self.onlyRunsHost { hosts = hosts.filter { $0.label == h || $0.env == h } }
+        // A host the health strip has as offline is not asked (it would only time out): its last Runs stay.
+        let away = Set(hosts.map(\.label).filter { tracker.health($0).state == .offline })
+        let days: Int? = showOlderRuns ? nil : runsQuery.days
+        let t0 = Date()
+        let fresh = await RunsReader.read(run, hosts: hosts.filter { !away.contains($0.label) }, now: now, days: days, cache: runsCache)
+        var data: [RunsHostData] = []
+        for h in hosts {
+            if let d = fresh.first(where: { $0.host.label == h.label }), d.error == nil { runsLastGood[h.label] = d; data.append(d) }
+            else if let old = runsLastGood[h.label] { data.append(old) }
+        }
+        runs = mergeRuns(data)
+        runsErrors = fresh.compactMap { d in d.error.map { "\(d.host.label): \($0)" } }
+        runsAt = Int64(Date().timeIntervalSince1970 * 1000)
+        runsLoaded = true
+        NSLog("agent-board: runs read in %d ms (%d Runs)", Int(Date().timeIntervalSince(t0) * 1000), runs.count)
+    }
+
+    /// The refresh button and ⌘R: the agents, and the Runs too while their view shows.
+    func refreshNow() async {
+        await refresh()
+        if view == .runs { await refreshRuns() }
+    }
+
+    /// `AGENTBOARD_RUNS_HOST=<label>`: read Runs from one host only (for checks).
+    static let onlyRunsHost = ProcessInfo.processInfo.environment["AGENTBOARD_RUNS_HOST"].flatMap { $0.isEmpty ? nil : $0 }
+
+    /// Opens a Run item's worker chat in Orca (its workspace when the chat is not on the board).
+    func open(_ item: RunItem) async {
+        if let w = item.ws { await open(item.agent, in: w); return }
+        say(L("This worker's workspace is not on the board (it may have been closed)."), .info)
+    }
+
     // MARK: Opening an agent in this Mac's Orca window
 
     /// Opens the agent (or the workspace's newest agent) in this Mac's Orca window. `bringToFront` overrides the
@@ -446,6 +532,9 @@ final class BoardStore: ObservableObject {
 
     /// The selectable stops of the current view, exactly as the board draws them.
     var stops: [NavStop] {
+        if view == .runs {
+            return runStops(runsContentNow.groups, closed: prefs.closedGroups, expanded: expandedRuns, searching: searching)
+        }
         let content = boardContent(snapshot, fam, query, pinBots: prefs.showBotsBoard)
         return navStops(content, view: view, f: fam, closed: prefs.closedGroups, expandedBots: prefs.expandedBots, searching: searching)
     }

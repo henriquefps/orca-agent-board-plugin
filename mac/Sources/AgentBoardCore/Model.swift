@@ -198,23 +198,25 @@ public func cardEmphasis(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> C
     childNeedsMe(f, a, w) ? .waiting : cardStatus(a, w).status
 }
 
-public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle, recent }
-public enum ViewName: String, CaseIterable, Codable, Sendable { case list, projects, tree
-    public var title: String { switch self { case .list: L("List"); case .projects: L("Projects"); case .tree: L("Tree") } } }
+public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle, recent, review }
+public enum ViewName: String, CaseIterable, Codable, Sendable { case list, projects, tree, runs
+    public var title: String { switch self { case .list: L("List"); case .projects: L("Projects"); case .tree: L("Tree"); case .runs: L("Runs") } } }
 
 public struct Filters: Equatable, Codable, Sendable {
     public var needsMe = false, running = false, unread = false, hideChildren = true, hideIdle = true
     /// "Recent": hides workspaces whose last activity is older than `recentDays` (unless they need the person or run).
     public var recent = false
     public var recentDays = RECENT_DEFAULT_DAYS
+    /// "Review" (Runs view only): workers that finished with an open pull request.
+    public var review = false
     public init() {}
     public subscript(key: FilterKey) -> Bool {
-        get { switch key { case .needsMe: needsMe; case .running: running; case .unread: unread; case .hideChildren: hideChildren; case .hideIdle: hideIdle; case .recent: recent } }
+        get { switch key { case .needsMe: needsMe; case .running: running; case .unread: unread; case .hideChildren: hideChildren; case .hideIdle: hideIdle; case .recent: recent; case .review: review } }
         set { switch key { case .needsMe: needsMe = newValue; case .running: running = newValue; case .unread: unread = newValue
-            case .hideChildren: hideChildren = newValue; case .hideIdle: hideIdle = newValue; case .recent: recent = newValue } }
+            case .hideChildren: hideChildren = newValue; case .hideIdle: hideIdle = newValue; case .recent: recent = newValue; case .review: review = newValue } }
     }
     // Filters saved by an older version lack the newer keys: each falls back to its default instead of dropping them all.
-    private enum CodingKeys: String, CodingKey { case needsMe, running, unread, hideChildren, hideIdle, recent, recentDays }
+    private enum CodingKeys: String, CodingKey { case needsMe, running, unread, hideChildren, hideIdle, recent, recentDays, review }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         needsMe = try c.decodeIfPresent(Bool.self, forKey: .needsMe) ?? false
@@ -224,6 +226,7 @@ public struct Filters: Equatable, Codable, Sendable {
         hideIdle = try c.decodeIfPresent(Bool.self, forKey: .hideIdle) ?? true
         recent = try c.decodeIfPresent(Bool.self, forKey: .recent) ?? false
         recentDays = recentPeriod(try c.decodeIfPresent(Int.self, forKey: .recentDays))
+        review = try c.decodeIfPresent(Bool.self, forKey: .review) ?? false
     }
 }
 
@@ -498,7 +501,7 @@ public func boardContent(_ snap: BoardSnapshot, _ f: Family, _ query: BoardQuery
     var c = BoardContent()
     c.visible = visibleWorkspaces(snap, f, query)
     var rest = c.visible
-    if pinBots {
+    if pinBots && query.view != .runs {
         let bots = c.visible.filter { $0.ws.project == BOTS_PROJECT }
         rest = c.visible.filter { $0.ws.project != BOTS_PROJECT }
         c.pinned = projectGroupsUnsorted(snap, f, bots).first
@@ -507,6 +510,7 @@ public func boardContent(_ snap: BoardSnapshot, _ f: Family, _ query: BoardQuery
     case .list: c.list = listItems(rest)
     case .tree: c.tree = treeOf(snap, f, rest)
     case .projects: c.projects = projectGroups(snap, f, rest)
+    case .runs: break
     }
     return c
 }

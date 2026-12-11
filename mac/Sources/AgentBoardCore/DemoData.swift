@@ -22,6 +22,7 @@ private let replies: [String: String] = [
     "Audit log export": "The export format is ready; should the log include failed sign-ins too?",
     "Verify the nightly backups": "Restoring last night's backup into a scratch database; 3 of 5 checks done.",
     "Approve the 2.4 release notes": "The draft is ready. Should the breaking change to the export format go first or last?",
+    "Search filters": "Brand and price filters are in, with tests; PR #61 is open for your review.",
 ]
 
 /// A bot chat as `worktree ps` reports it: the bot's name in `conversationName`, the chat's own title in `activity.title`.
@@ -78,6 +79,10 @@ public func demoHostData(now: Int64, third: Bool = false) -> [CliHostData] {
        "branch":"refs/heads/cart","displayName":"cart-totals","unread":true,"linkedPR":{"number":57,"url":"https://github.com/acme/web-shop/pull/57"},"lastActivityAt":\(NOW - 20 * MIN),
        "parent":{"selector":"identity:wt2:local:shop-main"},
        "agents":[\(chat("c-cart", state: "working", title: "Cart totals", updated: NOW - 20 * MIN))]},
+      {"worktreeId":"repo-shop::/home/dev/wt/search-filters","repoId":"repo-shop","repo":"web-shop","identity":{"key":"wt2:local:shop-filters"},
+       "address":{"environment":"local","worktree":"identity:wt2:local:shop-filters"},"path":"/home/dev/wt/search-filters",
+       "branch":"refs/heads/search-filters","displayName":"search-filters","linkedPR":{"number":61,"url":"https://github.com/acme/web-shop/pull/61"},"lastActivityAt":\(NOW - 45 * MIN),
+       "agents":[\(chat("c-filters", title: "Search filters", updated: NOW - 45 * MIN))]},
       {"worktreeId":"repo-pay::/home/dev/code/payments-api","repoId":"repo-pay","repo":"payments-api","identity":{"key":"wt2:local:pay-main"},
        "address":{"environment":"local","worktree":"identity:wt2:local:pay-main"},"path":"/home/dev/code/payments-api",
        "branch":"refs/heads/main","displayName":"key-rotation","lastActivityAt":\(NOW - 2 * MIN),
@@ -169,6 +174,7 @@ public func demoPrStatuses() -> PrCache {
     let shop: [Int: PrStatus] = [
         42: PrStatus(number: 42, state: .open, ci: .passing, review: .approved),
         57: PrStatus(number: 57, state: .open, ci: .pending, review: .reviewRequired),
+        61: PrStatus(number: 61, state: .open, ci: .passing, review: .reviewRequired),
         58: PrStatus(number: 58, state: .draft, ci: .none, review: .none),
         49: PrStatus(number: 49, state: .merged, ci: .passing), 47: PrStatus(number: 47, state: .merged),
         48: PrStatus(number: 48, state: .merged), 53: PrStatus(number: 53, state: .merged),
@@ -194,4 +200,133 @@ public func demoDirtyStates(_ snap: BoardSnapshot) -> [String: DirtyState] {
         }
     }
     return out
+}
+
+// MARK: Runs
+
+/// `2026-12-11T14:07:11.000Z`, as Orca writes `completed_at`.
+func isoTime(_ ms: Int64) -> String {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
+}
+
+/// `2026-12-11 13:58:54`, as Orca writes `created_at` of tasks.
+func sqlTime(_ ms: Int64) -> String {
+    isoTime(ms).replacingOccurrences(of: "T", with: " ").prefix(19).description
+}
+
+/// A `worker-list --full` row with its projection, as the host that runs the worker reports it.
+private func workerRow(_ id: String, task: String, run: String, ws: String, session: String, state: String, outcome: String,
+                       liveness: String, model: String = "claude-opus-5-5", coordinatedFrom: String? = nil) -> String {
+    let status = outcome == "in_progress" ? "dispatched" : outcome == "succeeded" ? "completed" : "failed"
+    return """
+    {"dispatchId":"\(id)","taskId":"\(task)","runId":"\(run)","workerState":"\(state)","dispatchStatus":"\(status)",
+     "agentTerminalHandle":"structworker_\(session)","terminalState":"retained","coordinatedFrom":\(coordinatedFrom.map { "\"\($0)\"" } ?? "null"),
+     "resource":{"worktreeId":"\(ws)","endpointIncarnation":"structured:\(session)","ownerDispatchId":"\(id)"},
+     "projection":{"id":"\(id)","dispatchId":"\(id)","taskId":"\(task)","runId":"\(run)","role":"worker","provider":{"id":"claude","model":"\(model)"},
+       "host":{"kind":"local","id":"local"},"workspace":{"id":"\(ws)","kind":"folder_or_worktree"},
+       "stage":{"worker":"\(state)","dispatch":"\(status)"},"outcome":"\(outcome)","liveness":{"verdict":"\(liveness)"},
+       "attention":{"categories":[],"requiresAction":false}}}
+    """
+}
+
+/// A row the coordinating host lists for a worker that runs on a paired server: states only.
+private func observedRow(_ id: String, task: String, run: String, server: String, state: String, status: String) -> String {
+    """
+    {"dispatchId":"\(id)","taskId":"\(task)","runId":"\(run)","workerState":"\(state)","dispatchStatus":"\(status)",
+     "agentTerminalHandle":null,"terminalState":null,"resource":null,"server":{"environmentId":"env-1","name":"\(server)","asOf":"2026-12-11T15:01:56Z"}}
+    """
+}
+
+private func taskRow(_ id: String, run: String, title: String, status: String, created: Int64, completed: Int64? = nil,
+                     outcome: String? = nil, subject: String = "") -> String {
+    let result = outcome.map { o -> String in
+        let inner = #"{"provenance":"worker_report","outcome":"\#(o)","subject":"\#(subject)"}"#
+        return "\"" + inner.replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    } ?? "null"
+    return """
+    {"id":"\(id)","run_id":"\(run)","task_title":"\(title)","display_name":"\(title)","spec":"# \(title)\\n\\nInvented demo task.","status":"\(status)",
+     "deps":"[]","result":\(result),"created_at":"\(sqlTime(created))","completed_at":\(completed.map { "\"\(isoTime($0))\"" } ?? "null")}
+    """
+}
+
+/// Three Runs over the demo workspaces, as `orca orchestration … --json --full` answers them on each host: a busy
+/// Run coordinated from the "Checkout redesign" chat (a running worker, one that needs you on the build server, one
+/// awaiting review, a failed one, a finished one), a Run on the build server with a decision gate and a pending
+/// question, and an old Run that only "Show older" brings in. The build server also holds the mirror of the first
+/// Run (`peer:` coordinator), whose rows give the workspaces of its workers there.
+public func demoRuns(now: Int64) -> [RunsHostData] {
+    let NOW = now
+    let hosts = hostsFromEnvironments(json(#"{"environments":[{"id":"env-1","name":"Build server"}]}"#))
+    let R1 = "run_d1a2b3c4d5e6", R2 = "run_b7c8d9e0f1a2", R3 = "run_0a1b2c3d4e5f", MIRROR = "run_9e8d7c6b5a40"
+    let localRuns = json("""
+    {"runs":[
+      {"id":"\(R1)","objective":"Spring release: checkout in three steps, search filters and the flaky payment tests","coordinator_handle":null,"created_at":"\(isoTime(NOW - 2 * DAY - 120 * MIN))"},
+      {"id":"run_unbound","objective":"Mail from terminals in no Run","coordinator_handle":null,"created_at":"\(isoTime(NOW - 5 * DAY))"},
+      {"id":"\(R3)","objective":"Port the CSV importer to the new pipeline","coordinator_handle":null,"created_at":"\(isoTime(NOW - 40 * DAY - 90 * MIN))"}]}
+    """)
+    let localWorkers = json("""
+    {"workers":[
+      \(workerRow("ctx_cart01", task: "task_cart01", run: R1, ws: "repo-shop::/home/dev/code/web-shop-cart", session: "c-cart", state: "ready", outcome: "in_progress", liveness: "live")),
+      \(observedRow("ctx_pay001", task: "task_pay001", run: R1, server: "Build server", state: "ready", status: "dispatched")),
+      \(workerRow("ctx_filt01", task: "task_filt01", run: R1, ws: "repo-shop::/home/dev/wt/search-filters", session: "c-filters", state: "succeeded", outcome: "succeeded", liveness: "exited", model: "claude-sonnet-5-5")),
+      \(observedRow("ctx_flak01", task: "task_flak01", run: R1, server: "Build server", state: "failed", status: "failed")),
+      \(workerRow("ctx_prom01", task: "task_prom01", run: R1, ws: "repo-shop::/home/dev/wt/promo-banner", session: "c-promo", state: "succeeded", outcome: "succeeded", liveness: "exited", model: "claude-sonnet-5-5"))]}
+    """)
+    let localTasks: [String: JSON] = [
+        R1: json("""
+        {"runId":"\(R1)","tasks":[
+          \(taskRow("task_prom01", run: R1, title: "Promo banner behind the promo flag", status: "completed", created: NOW - 2 * DAY - 90 * MIN, completed: NOW - 2 * DAY, outcome: "succeeded", subject: "Promo banner: PRs #47 and #48 merged")),
+          \(taskRow("task_flak01", run: R1, title: "Fix the flaky payment tests", status: "failed", created: NOW - 180 * MIN, completed: NOW - 60 * MIN)),
+          \(taskRow("task_filt01", run: R1, title: "Search filters on the product list", status: "completed", created: NOW - 150 * MIN, completed: NOW - 45 * MIN, outcome: "succeeded", subject: "Search filters: PR #61 open")),
+          \(taskRow("task_pay001", run: R1, title: "Payment step against the sandbox provider", status: "dispatched", created: NOW - 90 * MIN)),
+          \(taskRow("task_cart01", run: R1, title: "Cart totals with tax rounding per line", status: "dispatched", created: NOW - 40 * MIN))]}
+        """),
+        R3: json("""
+        {"runId":"\(R3)","tasks":[\(taskRow("task_csv001", run: R3, title: "Port the CSV importer", status: "completed", created: NOW - 40 * DAY - 60 * MIN, completed: NOW - 40 * DAY, outcome: "succeeded"))]}
+        """),
+        "run_unbound": json(#"{"runId":"run_unbound","tasks":[]}"#),
+    ]
+    let buildRuns = json("""
+    {"runs":[
+      {"id":"\(MIRROR)","objective":"Coordinated from Mac Mini","coordinator_handle":"peer:peerconv_demo01","created_at":"\(isoTime(NOW - 180 * MIN))"},
+      {"id":"\(R2)","objective":"Payments API: webhook retries with backoff, and retiring the v1 payload","coordinator_handle":"term_7d1c0e2a-demo","created_at":"\(isoTime(NOW - DAY - 200 * MIN))"}]}
+    """)
+    let buildWorkers = json("""
+    {"workers":[
+      \(workerRow("ctx_docs01", task: "task_docs01", run: R2, ws: "repo-b-pay::/srv/work/retry-docs", session: "c-docs", state: "ready", outcome: "in_progress", liveness: "live")),
+      \(workerRow("ctx_pay001", task: "task_pay001", run: MIRROR, ws: "repo-b-shop::/srv/work/payment-step", session: "c-pay", state: "ready", outcome: "in_progress", liveness: "live", coordinatedFrom: "Mac Mini")),
+      \(workerRow("ctx_flak01", task: "task_flak01", run: MIRROR, ws: "repo-b-pay::/srv/work/flaky", session: "c-flaky", state: "failed", outcome: "failed", liveness: "exited", coordinatedFrom: "Mac Mini")),
+      \(workerRow("ctx_hook01", task: "task_hook01", run: R2, ws: "repo-b-pay::/srv/work/webhook-retries", session: "c-hooks", state: "succeeded", outcome: "succeeded", liveness: "exited"))]}
+    """)
+    let buildTasks: [String: JSON] = [
+        R2: json("""
+        {"runId":"\(R2)","tasks":[
+          \(taskRow("task_hook01", run: R2, title: "Webhook retries with exponential backoff", status: "completed", created: NOW - DAY - 180 * MIN, completed: NOW - DAY, outcome: "succeeded", subject: "Webhook retries: PR #60 merged")),
+          \(taskRow("task_v1pay1", run: R2, title: "Retire the v1 webhook payload", status: "blocked", created: NOW - 300 * MIN)),
+          \(taskRow("task_docs01", run: R2, title: "Document the retry policy for integrators", status: "dispatched", created: NOW - 70 * MIN))]}
+        """),
+    ]
+    let buildGates = json(#"{"gates":[{"id":"gate_v1pay1","taskId":"task_v1pay1","status":"pending","question":"Drop the v1 payload now, or keep it for one more release?"}],"runId":"\#(R2)"}"#)
+    let buildInbox = json("""
+    {"messages":[
+      {"id":"msg_q1","type":"question","from":"dispatch:ctx_docs01","to":"run:\(R2)","subject":"Question","handled":false,
+       "payload":{"taskId":"task_docs01","dispatchId":"ctx_docs01","question":"Should the docs still show the v1 payload, or only v2?"}},
+      {"id":"msg_d1","type":"worker_done","from":"structworker_c-hooks","to":"run:\(R2)","subject":"Webhook retries: PR #60 merged","handled":true,
+       "payload":{"taskId":"task_hook01","dispatchId":"ctx_hook01"}}]}
+    """)
+    let coordinator = json(#"{"dispatch":{"id":"ctx_cart01","run_id":"\#(R1)","task_id":"task_cart01","creator_handle":null,"creator_orca_session_id":"c-main-new"}}"#)
+
+    let local = hosts[0], build = hosts[1]
+    var a = RunsHostData(host: local, runs: runsFromCli(host: local.label, env: local.env, localRuns),
+                         dispatches: dispatchesFromCli(host: local.label, localWorkers))
+    a.tasks = localTasks.mapValues(tasksFromCli)
+    if let c = coordinatorFromDispatchShow(coordinator) { a.coordinators[R1] = c }
+    var b = RunsHostData(host: build, runs: runsFromCli(host: build.label, env: build.env, buildRuns),
+                         dispatches: dispatchesFromCli(host: build.label, buildWorkers))
+    b.tasks = buildTasks.mapValues(tasksFromCli)
+    b.gates[R2] = gatesFromCli(buildGates)
+    b.questions[R2] = questionsFromCli(buildInbox)
+    return [a, b]
 }

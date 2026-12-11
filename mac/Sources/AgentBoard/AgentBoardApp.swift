@@ -105,7 +105,7 @@ struct AgentBoardApp: App {
                 Toggle(L("Always on Top"), isOn: $prefs.alwaysOnTop).keyboardShortcut("t", modifiers: [.command, .option])
             }
             CommandGroup(after: .newItem) {
-                Button(L("Refresh")) { Task { await store.refresh() } }.keyboardShortcut("r")
+                Button(L("Refresh")) { Task { await store.refreshNow() } }.keyboardShortcut("r")
                 Button(L("Close Merged Worktrees…")) { Task { await store.openCloseSheet() } }
                     .disabled(store.closableCount == 0)
             }
@@ -142,6 +142,33 @@ enum SelfTest {
                     print("close: \(r.eligible ? "ELIGIBLE" : "can't verify") \(r.ws.host) \(r.ws.repo)/\(r.ws.name) PR \(r.prNumbers) \(r.blocker ?? "")")
                 }
                 print("close: \(s.closableCount) eligible")
+                exit(0)
+            }
+            return
+        }
+        if mode == "runs" || mode == "runs-older" {
+            // Reads the Runs (read-only, as the Runs view does), prints what the view would draw, then quits.
+            Task { @MainActor in
+                await waitForPullRequests()
+                let s = BoardStore.shared
+                s.showOlderRuns = mode == "runs-older"
+                let t0 = Date()
+                await s.refreshRuns()
+                let first = Int(Date().timeIntervalSince(t0) * 1000)
+                let t1 = Date()
+                await s.refreshRuns()
+                print("runs: read \(first) ms, again (cached) \(Int(Date().timeIntervalSince(t1) * 1000)) ms; errors: \(s.runsErrors)")
+                let c = s.runsContentNow
+                print("runs: \(c.groups.count) shown, \(c.older) older; pills needs-you \(c.counts.needsMe) running \(c.counts.running) review \(c.counts.review)")
+                for g in c.groups {
+                    let coord = g.coordinator.map { "\($0.ws.host) \($0.ws.repo)/\($0.ws.name) · \($0.agent.title ?? "-")" } ?? "none on the board"
+                    print("run \(g.run.run.id) [\(g.hosts.joined(separator: ", "))] \(ago(g.lastAt, now: s.now)) · \(g.run.run.objective)")
+                    print("  coordinator: \(coord) (\(g.run.coordinator.map { "\($0)" } ?? "unknown"))")
+                    for i in g.items {
+                        let prs = (i.ws?.prs ?? []).map { pr in "#\(pr.number) \(s.prStatus(pr)?.state.rawValue ?? "?")" }.joined(separator: " ")
+                        print("  - [\(i.state.rawValue)] \(i.title.prefix(70)) · \(i.ws.map { "\($0.host) \($0.name)" } ?? "no workspace (\(i.dispatch?.host ?? "-"))") \(prs)")
+                    }
+                }
                 exit(0)
             }
             return

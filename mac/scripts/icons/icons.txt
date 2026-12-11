@@ -37,3 +37,6 @@ broom
 arrow-bend-up-left
 paper-plane-right
 wifi-slash
+signpost
+question
+hourglass-medium

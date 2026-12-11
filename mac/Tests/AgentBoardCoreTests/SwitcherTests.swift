@@ -136,7 +136,8 @@ import Testing
     }
 
     @Test func pinnedBotsComeFirstInEveryView() {
-        for v in ViewName.allCases {
+        // The Runs view lists Runs, not workspaces: no Bots group there.
+        for v in ViewName.allCases where v != .runs {
             let c = content(v, pinBots: true)
             let stops = navStops(c, view: v, f: f, closed: [], expandedBots: [], searching: false)
             #expect(stops.first == .group(BOTS_PROJECT))

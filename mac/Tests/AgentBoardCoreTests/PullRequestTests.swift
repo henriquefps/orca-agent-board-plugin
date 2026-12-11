@@ -121,7 +121,7 @@ enum GhFixtures {
         let s = fixtureSnapshot(), c = demoPrStatuses()
         let states = Set(s.workspaces.flatMap(\.prs).compactMap { c.status($0)?.state })
         #expect(states == [.open, .draft, .merged])
-        #expect(prRefs(s.workspaces).count == 10)
+        #expect(prRefs(s.workspaces).count == 11, "10, plus search-filters' #61 (0.7.0, for the Runs view's review)")
     }
 }
 
