@@ -145,7 +145,8 @@ struct Board: View {
 
     var body: some View {
         let snap = store.snapshot, f = store.fam
-        let vis = visibleWorkspaces(snap, f, store.query)
+        let content = boardContent(snap, f, store.query, pinBots: prefs.showBotsBoard)
+        let vis = content.visible
         let count = vis.reduce(0) { $0 + $1.agents.count }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
@@ -153,21 +154,22 @@ struct Board: View {
                 if !snap.errors.isEmpty { Banner(text: snap.errors.joined(separator: "\n"), tone: Theme.failed) }
                 HStack {
                     Text(L("%d agents · %d workspaces", count, vis.count))
-                    if store.view == .projects { CollapseAllButton(keys: projectGroups(snap, f, vis).map(\.key)) }
+                    if store.view == .projects { CollapseAllButton(keys: content.groupKeys) }
                     Spacer()
                     Text(updatedText)
                 }
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 4).padding(.bottom, 2)
 
+                if let bots = content.pinned { ProjectSection(group: bots) }
                 switch store.view {
                 case .list:
-                    ForEach(listItems(vis)) { it in
+                    ForEach(content.list) { it in
                         AgentCard(agent: it.agent, ws: it.ws.ws, allAgents: it.ws.allAgents)
                     }
                 case .tree:
-                    ForEach(treeOf(snap, f, vis)) { n in WorkspaceBlock(node: n, showProject: true) }
+                    ForEach(content.tree) { n in WorkspaceBlock(node: n, showProject: true) }
                 case .projects:
-                    ForEach(projectGroups(snap, f, vis)) { g in ProjectSection(group: g) }
+                    ForEach(content.projects) { g in ProjectSection(group: g) }
                 }
                 if vis.isEmpty && store.loaded {
                     Text(snap.workspaces.isEmpty ? L("Nothing to show yet.") : L("Nothing matches these filters."))
@@ -311,7 +313,7 @@ struct WorkspaceBlock: View {
             }
             HStack(spacing: 8) {
                 if w.unread { Circle().fill(Theme.unread).frame(width: 8, height: 8) }
-                (w.isMain ? PhosphorIcon.house : PhosphorIcon.gitBranch).image(14)
+                (w.isBot ? PhosphorIcon.folder : w.isMain ? PhosphorIcon.house : PhosphorIcon.gitBranch).image(14)
                 Text((showProject ? "\(snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo) / " : "") + w.name)
                     .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.foreground).lineLimit(1)
                 HostBadge(host: w.host)

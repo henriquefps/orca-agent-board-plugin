@@ -102,6 +102,9 @@ PT = {
 "Open workspace in Orca": "Abrir workspace no Orca",
 "no open agent": "nenhum agente aberto",
 "System": "Sistema", "Light": "Claro", "Dark": "Escuro",
+"Home Chat": "Chat principal",
+"Show bots board": "Mostrar painel de bots",
+"Pins one Bots group, with the chats of every bot on every machine, at the top of List, Projects and Tree, and takes those chats out of the rest of the board. Off shows Bots as a regular project.": "Fixa um grupo Bots, com os chats de todos os bots de todas as máquinas, no topo da Lista, de Projetos e da Árvore, e tira esses chats do resto do quadro. Desligado, Bots aparece como um projeto comum.",
 }
 used = set()
 for f in glob.glob("Sources/**/*.swift", recursive=True):

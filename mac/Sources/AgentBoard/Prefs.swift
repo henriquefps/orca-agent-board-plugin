@@ -20,6 +20,8 @@ final class Prefs: ObservableObject {
     @Published var appearance: AppearanceChoice { didSet { d.set(appearance.rawValue, forKey: "appearance") } }
     @Published var cliPath: String { didSet { d.set(cliPath, forKey: "cliPath") } }
     @Published var bringOrcaToFront: Bool { didSet { d.set(bringOrcaToFront, forKey: "bringOrcaToFront") } }
+    /// Pins the Bots group on top of every view (and takes it out of the regular content). Off by default.
+    @Published var showBotsBoard: Bool { didSet { d.set(showBotsBoard, forKey: "showBotsBoard") } }
 
     // Remembered board state.
     @Published var host: String { didSet { d.set(host, forKey: "host") } }
@@ -45,6 +47,7 @@ final class Prefs: ObservableObject {
         appearance = AppearanceChoice(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
         cliPath = d.string(forKey: "cliPath") ?? ""
         bringOrcaToFront = d.object(forKey: "bringOrcaToFront") as? Bool ?? true
+        showBotsBoard = d.bool(forKey: "showBotsBoard")
         host = d.string(forKey: "host") ?? ""
         filters = (d.data(forKey: "filters").flatMap { try? JSONDecoder().decode(Filters.self, from: $0) }) ?? Filters()
         hidden = Set((d.stringArray(forKey: "hiddenElements") ?? []).compactMap(CardElement.init(rawValue:)))

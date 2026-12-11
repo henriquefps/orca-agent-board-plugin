@@ -67,6 +67,8 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
     public var parentId: String?
     public var parentMissing: Bool
     public var lastAt: Int64
+    /// The bot's name when this is a bot's home workspace (Orca's `botHome` + `bot`); nil for every other workspace.
+    public var bot: String?
     /// Newest first.
     public var agents: [BoardAgent]
 
@@ -74,13 +76,14 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
                 selector: String? = nil, project: String = "", repo: String = "", name: String = "", branch: String = "",
                 path: String = "", kanban: String? = nil, unread: Bool = false, pinned: Bool = false, isMain: Bool = false,
                 floating: Bool = false, prs: [BoardPr] = [], parentId: String? = nil, parentMissing: Bool = false,
-                lastAt: Int64 = 0, agents: [BoardAgent] = []) {
+                lastAt: Int64 = 0, bot: String? = nil, agents: [BoardAgent] = []) {
         self.id = id; self.host = host; self.env = env; self.worktreeId = worktreeId; self.environmentId = environmentId
         self.selector = selector; self.project = project; self.repo = repo; self.name = name; self.branch = branch
         self.path = path; self.kanban = kanban; self.unread = unread; self.pinned = pinned; self.isMain = isMain
         self.floating = floating; self.prs = prs; self.parentId = parentId; self.parentMissing = parentMissing
-        self.lastAt = lastAt; self.agents = agents
+        self.lastAt = lastAt; self.bot = bot; self.agents = agents
     }
+    public var isBot: Bool { bot != nil }
 }
 
 public struct BoardSnapshot: Equatable, Sendable {
@@ -356,6 +359,10 @@ public func statusCounts(_ list: [VisibleWorkspace]) -> StatusCounts {
 }
 
 public func projectGroups(_ snap: BoardSnapshot, _ f: Family, _ list: [VisibleWorkspace]) -> [ProjectGroup] {
+    projectGroupsUnsorted(snap, f, list).sorted { $0.lastAt > $1.lastAt }
+}
+
+private func projectGroupsUnsorted(_ snap: BoardSnapshot, _ f: Family, _ list: [VisibleWorkspace]) -> [ProjectGroup] {
     var order: [String] = []
     var groups: [String: [VisibleWorkspace]] = [:]
     for w in list {
@@ -373,8 +380,67 @@ public func projectGroups(_ snap: BoardSnapshot, _ f: Family, _ list: [VisibleWo
             lastAt: ws.map(\.ws.lastAt).max() ?? 0,
             attention: ws.filter { w in w.agents.contains { agentNeedsMe(f, $0, w.ws) } }.count,
             statusCounts: statusCounts(ws),
-            nodes: treeOf(snap, f, ws))
-    }.sorted { $0.lastAt > $1.lastAt }
+            nodes: key == BOTS_PROJECT ? botNodes(f, ws) : treeOf(snap, f, ws))
+    }
+}
+
+// MARK: Bots
+
+/// The one project every bot's home workspace belongs to, on every host (they have no Git remote to merge by).
+public let BOTS_PROJECT = "orca:bots"
+public let BOTS_NAME = "Bots"
+
+/// A bot's home workspace: Orca marks it with `botHome: true` and the bot's name in `bot`. The Git worktrees a bot
+/// works in also carry `bot`, but not `botHome`: they stay in their own projects.
+public func botNameOf(_ w: JSON) -> String? {
+    guard w["botHome"].isTrue, let name = w["bot"].optString, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+    return name
+}
+
+/// A bot chat's card title: the chat's own title, as in Orca's sidebar (`activity.title` in `worktree ps`).
+/// "Home" or an empty title is the bot's Home Chat. Without an `activity` title (an older Orca) it keeps `fallback`.
+public func botChatTitle(activityTitle: String?, fallback: String?) -> String? {
+    guard let t = activityTitle?.trimmingCharacters(in: .whitespacesAndNewlines) else { return fallback }
+    return t.isEmpty || t == "Home" ? L("Home Chat") : t
+}
+
+/// One block per bot, no worktree trees: bots that need the person first, then by last activity.
+public func botNodes(_ f: Family, _ list: [VisibleWorkspace]) -> [TreeNode] {
+    func needs(_ w: VisibleWorkspace) -> Bool { w.agents.contains { agentNeedsMe(f, $0, w.ws) } }
+    return list.sorted { a, b in
+        let na = needs(a), nb = needs(b)
+        if na != nb { return na }
+        return a.ws.lastAt > b.ws.lastAt
+    }.map { TreeNode(ws: $0, depth: 0, foreignParent: nil) }
+}
+
+/// What the board draws for one view. With `pinBots` the Bots group is taken out of the regular content and
+/// drawn on top in every view; `visible` still has every workspace, for the counts row.
+public struct BoardContent: Equatable, Sendable {
+    public var visible: [VisibleWorkspace] = []
+    public var pinned: ProjectGroup?
+    public var list: [ListItem] = []
+    public var tree: [TreeNode] = []
+    public var projects: [ProjectGroup] = []
+    /// The Projects groups the Collapse all button acts on (the pinned Bots group first).
+    public var groupKeys: [String] { (pinned.map { [$0.key] } ?? []) + projects.map(\.key) }
+}
+
+public func boardContent(_ snap: BoardSnapshot, _ f: Family, _ query: BoardQuery, pinBots: Bool) -> BoardContent {
+    var c = BoardContent()
+    c.visible = visibleWorkspaces(snap, f, query)
+    var rest = c.visible
+    if pinBots {
+        let bots = c.visible.filter { $0.ws.project == BOTS_PROJECT }
+        rest = c.visible.filter { $0.ws.project != BOTS_PROJECT }
+        c.pinned = projectGroupsUnsorted(snap, f, bots).first
+    }
+    switch query.view {
+    case .list: c.list = listItems(rest)
+    case .tree: c.tree = treeOf(snap, f, rest)
+    case .projects: c.projects = projectGroups(snap, f, rest)
+    }
+    return c
 }
 
 // MARK: Project names

@@ -62,7 +62,8 @@ public struct CliHostData {
 private struct ParentLink { var host: String?; var keys: [String] }
 
 /// Builds the snapshot from every host's `worktree ps` and `repo list`. A project is a Git remote
-/// (`canonicalKey`); repositories without one stay per host.
+/// (`canonicalKey`); repositories without one stay per host. Bots' home workspaces (`botHome`) form one project,
+/// `BOTS_PROJECT`, on every host, and their cards take each chat's own title (`botChatTitle`).
 public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = []) -> BoardSnapshot {
     let repos = data.flatMap(\.repos)
     var projectOf: [String: String] = [:]
@@ -86,11 +87,16 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
             if worktreeId.isEmpty { continue }
             let id = "\(h.label)|\(worktreeId)"
             let repo = w["repo"].string
-            let project = projectOf["\(h.label)|\(w["repoId"].string)"] ?? "\(h.label):\(repo)"
-            if names[project] == nil { names[project] = repo }
+            let bot = botNameOf(w)
+            let project = bot != nil ? BOTS_PROJECT : (projectOf["\(h.label)|\(w["repoId"].string)"] ?? "\(h.label):\(repo)")
+            if names[project] == nil { names[project] = bot != nil ? (repo.isEmpty ? BOTS_NAME : repo) : repo }
             let address = w["address"]
             let agents = w["agents"].array.enumerated()
-                .map { agentFromCli(wsId: id, $0.element, index: $0.offset) }
+                .map { e -> BoardAgent in
+                    var a = agentFromCli(wsId: id, e.element, index: e.offset)
+                    if bot != nil { a.title = botChatTitle(activityTitle: e.element["activity"]["title"].raw as? String, fallback: a.title).flatMap { clip($0, 200) } }
+                    return a
+                }
                 .sorted { $0.updatedAt > $1.updatedAt }
             let identityKey = w["identity"]["key"].string
             let branch = w["branch"].string
@@ -105,7 +111,7 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
                 branch: branch.hasPrefix("refs/heads/") ? String(branch.dropFirst("refs/heads/".count)) : branch,
                 path: w["path"].string, kanban: w["workspaceStatus"].optString,
                 unread: w["unread"].isTrue, pinned: w["isPinned"].isTrue, isMain: w["isMainWorktree"].isTrue,
-                prs: prs, lastAt: max(w["lastActivityAt"].int, agents.map(\.updatedAt).max() ?? 0), agents: agents))
+                prs: prs, lastAt: max(w["lastActivityAt"].int, agents.map(\.updatedAt).max() ?? 0), bot: bot, agents: agents))
             let p = w["parent"]
             if !p.isNull {
                 var envName = p["environment"]["name"].string
