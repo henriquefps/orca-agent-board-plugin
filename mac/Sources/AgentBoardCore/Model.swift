@@ -414,6 +414,31 @@ public func botNodes(_ f: Family, _ list: [VisibleWorkspace]) -> [TreeNode] {
     }.map { TreeNode(ws: $0, depth: 0, foreignParent: nil) }
 }
 
+/// How many chats a bot block shows before "Show N more".
+public let BOT_CHAT_LIMIT = 3
+
+/// The key a bot's expanded state is remembered by: host and bot name, so one name on two hosts does not collide.
+public func botKey(_ w: BoardWorkspace) -> String { "\(w.host)|\(w.bot ?? w.name)" }
+
+public struct BotChats: Equatable, Sendable {
+    /// The chats to draw, newest first.
+    public var shown: [BoardAgent]
+    /// How many chats the collapsed block leaves out (0: no "Show more / Show less" row).
+    public var hidden: Int
+    public init(shown: [BoardAgent], hidden: Int) { self.shown = shown; self.hidden = hidden }
+}
+
+/// A bot block's chats: the `limit` newest, plus every chat that needs the person or is running, in their order.
+/// Expanded, or while searching, every chat shows; `hidden` still says what collapsing would leave out (0 when searching).
+public func botChats(_ f: Family, _ w: VisibleWorkspace, limit: Int = BOT_CHAT_LIMIT, expanded: Bool, searching: Bool) -> BotChats {
+    if searching || !w.ws.isBot { return BotChats(shown: w.agents, hidden: 0) }
+    let collapsed = w.agents.enumerated().filter { i, a in
+        i < limit || agentNeedsMe(f, a, w.ws) || agentRunning(f, a, w.ws)
+    }.map(\.element)
+    let hidden = w.agents.count - collapsed.count
+    return BotChats(shown: expanded ? w.agents : collapsed, hidden: hidden)
+}
+
 /// What the board draws for one view. With `pinBots` the Bots group is taken out of the regular content and
 /// drawn on top in every view; `visible` still has every workspace, for the counts row.
 public struct BoardContent: Equatable, Sendable {

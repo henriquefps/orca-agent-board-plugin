@@ -50,7 +50,12 @@ Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`
   view (collapsible with the same state, host badges, status counts, "N ws · age"), and search, filters and the
   host filter apply to it; when nothing matches it hides. "Collapse all" in Projects includes it. The counts row
   and the filter chips still count bot chats. Splitting is `boardContent(_:_:_:pinBots:)`, tested per view.
-- Demo data has a bot on each host (`Researcher` on Local, `Release Watcher` on Build server).
+- **Three chats per bot.** In the Bots group (pinned or as a regular project) each bot shows its 3 newest chats,
+  plus every chat that needs you or is running, newest first. A quiet "Show N more" row ("Mostrar mais N", the
+  style of "Collapse all") expands that bot to all its chats and then reads "Show less" ("Mostrar menos"). The
+  expanded state is remembered per host and bot (`botKey`, `Prefs.expandedBots`). While searching, every matching
+  chat shows. Other workspaces are not limited. Logic: `botChats` in `AgentBoardCore`.
+- Demo data has a bot on each host (`Researcher` on Local, with six chats; `Release Watcher` on Build server).
 - Groups closed under the old per-host keys (`CachyOS:Bots`, …) are not carried over: the merged group starts open.
 
 ## 0.3.2 notes

@@ -50,7 +50,8 @@ import Testing
     @Test func botChatTitlesComeFromTheChatNotTheBot() {
         let res = s.workspaces.first { $0.bot == "Researcher" }!
         #expect(res.name == "Researcher")
-        #expect(Set(res.agents.compactMap(\.title)) == ["Summarise this week's changelog", "Compare three hosting plans", "Home Chat"])
+        #expect(Set(res.agents.compactMap(\.title)) == ["Summarise this week's changelog", "Compare three hosting plans", "Home Chat",
+                                                         "Draft the onboarding survey", "Check the API rate limits", "Translate the FAQ"])
         #expect(!res.agents.contains { $0.title == "Researcher" })
         // Mapped by the chat's own record: the session id stays the card's id.
         #expect(res.agents.first { $0.title == "Compare three hosting plans" }?.orcaSessionId == "b-res-plans")
@@ -121,5 +122,54 @@ import Testing
         let c = filterCounts(s, f, q(.list))
         #expect(c.needsMe == 3 && c.running == 2)
         #expect(c.unread >= 1)
+    }
+
+    // MARK: Chats per bot
+
+    func researcher(_ edit: (inout [BoardAgent]) -> Void = { _ in }) -> (Family, VisibleWorkspace) {
+        var w = s.workspaces.first { $0.bot == "Researcher" }!
+        edit(&w.agents)
+        let f = family(s.workspaces.map { $0.id == w.id ? w : $0 })
+        return (f, VisibleWorkspace(ws: w, agents: w.agents, allAgents: w.agents))
+    }
+
+    @Test func aBotShowsItsThreeNewestChats() {
+        let (f, w) = researcher()
+        let c = botChats(f, w, expanded: false, searching: false)
+        #expect(c.shown.compactMap(\.title) == ["Summarise this week's changelog", "Compare three hosting plans", "Draft the onboarding survey"])
+        #expect(c.hidden == 3)
+        let open = botChats(f, w, expanded: true, searching: false)
+        #expect(open.shown.count == 6 && open.hidden == 3, "expanded shows all and keeps the count for Show less")
+    }
+
+    @Test func needsYouAndRunningChatsAlwaysShowInOrder() {
+        let (f, w) = researcher { agents in
+            agents[4].state = .waiting      // Home Chat, 240 min
+            agents[5].state = .working      // Translate the FAQ, 400 min
+        }
+        let c = botChats(f, w, expanded: false, searching: false)
+        #expect(c.shown.compactMap(\.title) == ["Summarise this week's changelog", "Compare three hosting plans",
+                                                 "Draft the onboarding survey", "Home Chat", "Translate the FAQ"])
+        #expect(c.hidden == 1)
+        #expect(c.shown.map(\.updatedAt) == c.shown.map(\.updatedAt).sorted(by: >), "newest first")
+    }
+
+    @Test func noLimitWhileSearchingOrForOtherWorkspaces() {
+        let (f, w) = researcher()
+        let c = botChats(f, w, expanded: false, searching: true)
+        #expect(c.shown.count == 6 && c.hidden == 0)
+        let few = botChats(f, w, limit: 10, expanded: false, searching: false)
+        #expect(few.shown.count == 6 && few.hidden == 0)
+        let main = s.workspaces.first { $0.name == "main" && $0.repo == "web-shop" }!
+        let plain = botChats(family(s.workspaces), VisibleWorkspace(ws: main, agents: main.agents, allAgents: main.agents), limit: 1, expanded: false, searching: false)
+        #expect(plain.shown.count == 2 && plain.hidden == 0)
+    }
+
+    @Test func expandedStateIsKeptPerHostAndBot() {
+        var a = BoardWorkspace(id: "Local|x", host: "Local", bot: "Watchbot")
+        var b = a; b.id = "CachyOS|x"; b.host = "CachyOS"
+        #expect(botKey(a) == "Local|Watchbot" && botKey(a) != botKey(b))
+        a.bot = nil; a.name = "plain"
+        #expect(botKey(a) == "Local|plain")
     }
 }

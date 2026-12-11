@@ -29,6 +29,8 @@ final class Prefs: ObservableObject {
     @Published var hidden: HiddenElements { didSet { d.set(hidden.map(\.rawValue).sorted(), forKey: "hiddenElements") } }
     @Published var closedGroups: Set<String> { didSet { d.set(closedGroups.sorted(), forKey: "closedGroups") } }
     @Published var elementsOpen: Bool { didSet { d.set(elementsOpen, forKey: "elementsOpen") } }
+    /// Bot blocks showing all their chats, by `botKey` (host and bot name).
+    @Published var expandedBots: Set<String> { didSet { d.set(expandedBots.sorted(), forKey: "expandedBots") } }
 
     static let widthRange: ClosedRange<Double> = 300...1400
 
@@ -53,5 +55,6 @@ final class Prefs: ObservableObject {
         hidden = Set((d.stringArray(forKey: "hiddenElements") ?? []).compactMap(CardElement.init(rawValue:)))
         closedGroups = Set(d.stringArray(forKey: "closedGroups") ?? [])
         elementsOpen = d.bool(forKey: "elementsOpen")
+        expandedBots = Set(d.stringArray(forKey: "expandedBots") ?? [])
     }
 }

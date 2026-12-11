@@ -213,6 +213,26 @@ struct CollapseAllButton: View {
     }
 }
 
+/// "Show 3 more" / "Show less" under a bot's chats, in the quiet meta style of "Collapse all".
+struct ShowMoreButton: View {
+    let text: String
+    let expanded: Bool
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                (expanded ? PhosphorIcon.caretDown : PhosphorIcon.caretRight).image(12)
+                Text(text)
+            }
+            .font(Theme.Fonts.meta).foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { hover = $0 }
+        .padding(.leading, 6)
+    }
+}
+
 struct Banner: View {
     let text: String
     let tone: Color
@@ -265,7 +285,7 @@ struct ProjectSection: View {
             }
             if !closed {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(group.nodes) { WorkspaceBlock(node: $0, showProject: false) }
+                    ForEach(group.nodes) { WorkspaceBlock(node: $0, showProject: false, limitBotChats: group.key == BOTS_PROJECT) }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -301,8 +321,11 @@ struct StatusCountPair: View {
 /// A workspace header with its agent cards (Projects and Tree views).
 struct WorkspaceBlock: View {
     @EnvironmentObject var store: BoardStore
+    @EnvironmentObject var prefs: Prefs
     let node: TreeNode
     let showProject: Bool
+    /// In the Bots group: a bot shows its newest chats (and any that need you or run) until "Show N more".
+    var limitBotChats = false
     @State private var hover = false
 
     var body: some View {
@@ -336,9 +359,21 @@ struct WorkspaceBlock: View {
             if node.ws.agents.isEmpty {
                 Text(L("no open agent")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6)
             } else {
+                let key = botKey(w)
+                let expanded = prefs.expandedBots.contains(key)
+                let chats = limitBotChats
+                    ? botChats(store.fam, node.ws, expanded: expanded, searching: !store.search.trimmingCharacters(in: .whitespaces).isEmpty)
+                    : BotChats(shown: node.ws.agents, hidden: 0)
                 VStack(spacing: 10) {
-                    ForEach(node.ws.agents) { AgentCard(agent: $0, ws: w, allAgents: node.ws.allAgents) }
+                    ForEach(chats.shown) { AgentCard(agent: $0, ws: w, allAgents: node.ws.allAgents) }
                 }.environment(\.cardContext, .grouped)
+                if chats.hidden > 0 {
+                    ShowMoreButton(text: expanded ? L("Show less") : L("Show %d more", chats.hidden), expanded: expanded) {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            if expanded { prefs.expandedBots.remove(key) } else { prefs.expandedBots.insert(key) }
+                        }
+                    }
+                }
             }
         }
         .padding(.leading, CGFloat(node.depth) * 18)

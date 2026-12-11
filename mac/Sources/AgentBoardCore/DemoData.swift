@@ -75,7 +75,10 @@ public func demoSnapshot(now: Int64) -> BoardSnapshot {
        "path":"/home/dev/.orca/bots/researcher","branch":"","displayName":"Researcher","lastActivityAt":\(NOW - 6 * MIN),
        "agents":[\(botChat("b-res-home", bot: "Researcher", title: "Home", updated: NOW - 240 * MIN)),
                  \(botChat("b-res-plans", bot: "Researcher", title: "Compare three hosting plans", updated: NOW - 35 * MIN, unread: true)),
-                 \(botChat("b-res-log", bot: "Researcher", state: "working", title: "Summarise this week's changelog", updated: NOW - 6 * MIN))]}]}
+                 \(botChat("b-res-log", bot: "Researcher", state: "working", title: "Summarise this week's changelog", updated: NOW - 6 * MIN)),
+                 \(botChat("b-res-survey", bot: "Researcher", title: "Draft the onboarding survey", updated: NOW - 90 * MIN)),
+                 \(botChat("b-res-limits", bot: "Researcher", title: "Check the API rate limits", updated: NOW - 150 * MIN)),
+                 \(botChat("b-res-faq", bot: "Researcher", title: "Translate the FAQ", updated: NOW - 400 * MIN))]}]}
     """)
     let buildPs = json("""
     {"worktrees":[
