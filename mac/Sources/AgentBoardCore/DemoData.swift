@@ -19,6 +19,8 @@ private let replies: [String: String] = [
     "Promo banner": "The banner ships behind the promo flag; both PRs are merged.",
     "Webhook retries": "Retries now back off exponentially; merged after review.",
     "Coupon codes": "Coupon codes validate on the server; the PR is merged.",
+    "Audit log export": "The export format is ready; should the log include failed sign-ins too?",
+    "Verify the nightly backups": "Restoring last night's backup into a scratch database; 3 of 5 checks done.",
     "Approve the 2.4 release notes": "The draft is ready. Should the breaking change to the export format go first or last?",
 ]
 
@@ -41,8 +43,16 @@ private func chat(_ id: String, state: String = "done", title: String, updated: 
 
 /// Two hosts, three projects, a parent with children on both hosts (invented data).
 public func demoSnapshot(now: Int64) -> BoardSnapshot {
+    var snap = snapshotFromCli(demoHostData(now: now))
+    snap.at = now
+    return snap
+}
+
+/// What each demo host answered, before the snapshot is built (the health demo scripts outages on top of it).
+public func demoHostData(now: Int64, third: Bool = false) -> [CliHostData] {
     let NOW = now
-    let environments = json(#"{"environments":[{"id":"env-1","name":"Build server"}]}"#)
+    let environments = json(third ? #"{"environments":[{"id":"env-1","name":"Build server"},{"id":"env-2","name":"Home server"}]}"#
+                                  : #"{"environments":[{"id":"env-1","name":"Build server"}]}"#)
     let hosts = hostsFromEnvironments(environments)
     let localRepos = json("""
     {"repos":[
@@ -127,13 +137,29 @@ public func demoSnapshot(now: Int64) -> BoardSnapshot {
        "agents":[\(botChat("b-rel-home", bot: "Release Watcher", title: "Home", updated: NOW - 500 * MIN)),
                  \(botChat("b-rel-notes", bot: "Release Watcher", state: "waiting", title: "Approve the 2.4 release notes", updated: NOW - 15 * MIN))]}]}
     """)
-    let data = [
+    var out = [
         CliHostData(host: hosts[0], ps: localPs, repos: reposFromCli(host: "Local", localRepos)),
         CliHostData(host: hosts[1], ps: buildPs, repos: reposFromCli(host: "Build server", buildRepos)),
     ]
-    var snap = snapshotFromCli(data)
-    snap.at = now
-    return snap
+    if third {
+        let homeRepos = json("""
+        {"repos":[{"id":"repo-h-notes","path":"/srv/home/notes","displayName":"notes","gitRemoteIdentity":null},
+                  {"id":"repo-h-pay","path":"/srv/home/payments-api","displayName":"payments-api","gitRemoteIdentity":{"canonicalKey":"github.com/acme/payments-api"}}]}
+        """)
+        let homePs = json("""
+        {"worktrees":[
+          {"worktreeId":"repo-h-pay::/srv/home/audit-log","repoId":"repo-h-pay","repo":"payments-api","identity":{"key":"wt2:local:h-audit"},
+           "address":{"environment":"env-2","worktree":"identity:wt2:local:h-audit"},"path":"/srv/home/audit-log","branch":"refs/heads/audit",
+           "displayName":"audit-log","lastActivityAt":\(NOW - 8 * MIN),
+           "agents":[\(chat("c-audit", state: "waiting", title: "Audit log export", updated: NOW - 8 * MIN))]},
+          {"worktreeId":"repo-h-notes::/srv/home/notes","repoId":"repo-h-notes","repo":"notes","identity":{"key":"wt2:local:h-notes"},
+           "address":{"environment":"env-2","worktree":"identity:wt2:local:h-notes"},"path":"/srv/home/notes","branch":"refs/heads/main",
+           "displayName":"backups","lastActivityAt":\(NOW - 25 * MIN),
+           "agents":[\(chat("c-backup", state: "working", title: "Verify the nightly backups", updated: NOW - 25 * MIN))]}]}
+        """)
+        out.append(CliHostData(host: hosts[2], ps: homePs, repos: reposFromCli(host: "Home server", homeRepos)))
+    }
+    return out
 }
 
 

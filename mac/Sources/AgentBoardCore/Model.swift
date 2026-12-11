@@ -75,12 +75,16 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
     public var sshHost: String?
     /// Newest first.
     public var agents: [BoardAgent]
+    /// Set when the host is away and this is its last good answer: the ms since 1970 the host stopped answering.
+    /// Stale agents never count as needing the person, running or unread.
+    public var staleSince: Int64?
 
     public init(id: String, host: String = LOCAL_HOST, env: String = "local", worktreeId: String = "", environmentId: String? = nil,
                 selector: String? = nil, project: String = "", repo: String = "", name: String = "", branch: String = "",
                 path: String = "", kanban: String? = nil, unread: Bool = false, pinned: Bool = false, isMain: Bool = false,
                 floating: Bool = false, prs: [BoardPr] = [], parentId: String? = nil, parentMissing: Bool = false,
-                lastAt: Int64 = 0, bot: String? = nil, workBot: String? = nil, sshHost: String? = nil, agents: [BoardAgent] = []) {
+                lastAt: Int64 = 0, bot: String? = nil, workBot: String? = nil, sshHost: String? = nil, agents: [BoardAgent] = [], staleSince: Int64? = nil) {
+        self.staleSince = staleSince
         self.id = id; self.host = host; self.env = env; self.worktreeId = worktreeId; self.environmentId = environmentId
         self.selector = selector; self.project = project; self.repo = repo; self.name = name; self.branch = branch
         self.path = path; self.kanban = kanban; self.unread = unread; self.pinned = pinned; self.isMain = isMain
@@ -101,6 +105,8 @@ public struct BoardSnapshot: Equatable, Sendable {
     /// Per-host failures worth showing ("Build server: timed out").
     public var errors: [String] = []
     public var notices: [String] = []
+    /// One entry per host, in `hosts` order.
+    public var health: [HostHealth] = []
     public init() {}
 }
 
@@ -162,7 +168,7 @@ public struct ChildSummary: Equatable, Sendable { public var count = 0, working 
 
 public func childSummary(_ f: Family, _ w: BoardWorkspace) -> ChildSummary {
     let ds = descendants(f, w)
-    let agents = ds.flatMap(\.agents)
+    let agents = ds.filter { $0.staleSince == nil }.flatMap(\.agents)
     return ChildSummary(
         count: ds.count,
         working: agents.filter { $0.state == .working }.count,
@@ -173,7 +179,8 @@ public func childSummary(_ f: Family, _ w: BoardWorkspace) -> ChildSummary {
 
 // MARK: Filters
 
-private func childAgents(_ f: Family, _ w: BoardWorkspace) -> [BoardAgent] { descendants(f, w).flatMap(\.agents) }
+/// Stale descendants (their host is away) are left out: what they last said is not news.
+private func childAgents(_ f: Family, _ w: BoardWorkspace) -> [BoardAgent] { descendants(f, w).filter { $0.staleSince == nil }.flatMap(\.agents) }
 
 public func agentRunning(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
     a.state == .working || (isLatest(a, w) && childAgents(f, w).contains { $0.state == .working })
@@ -238,10 +245,11 @@ public enum AgentFilterKey: String, CaseIterable, Sendable { case needsMe, runni
     public var label: String { switch self { case .needsMe: L("Needs you"); case .running: L("Running"); case .unread: L("Unread") } }
     public var filterKey: FilterKey { FilterKey(rawValue: rawValue)! }
     public func test(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool {
+        if w.staleSince != nil { return false }
         switch self {
-        case .needsMe: agentNeedsMe(f, a, w)
-        case .running: agentRunning(f, a, w)
-        case .unread: agentUnread(a, w)
+        case .needsMe: return agentNeedsMe(f, a, w)
+        case .running: return agentRunning(f, a, w)
+        case .unread: return agentUnread(a, w)
         }
     }
 }

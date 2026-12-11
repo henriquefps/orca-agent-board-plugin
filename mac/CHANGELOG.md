@@ -2,6 +2,42 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.7.0
+
+### Part A: machine health strip
+
+| | Dark | Light |
+| --- | --- | --- |
+| All online | ![All online, dark](docs/screenshots/health-online-dark.png) | ![All online, light](docs/screenshots/health-online-light.png) |
+| One host offline, stale cards | ![Offline, dark](docs/screenshots/health-offline-dark.png) | ![Offline, light](docs/screenshots/health-offline-light.png) |
+| One host slow | ![Degraded, dark](docs/screenshots/health-degraded-dark.png) | ![Degraded, light](docs/screenshots/health-degraded-light.png) |
+
+- **A strip under the filter pills** has one item per machine (this Mac and every paired Orca server).
+  - A dot: green online, yellow degraded, red offline, muted unknown.
+  - The name, and when not online a short reason and age: `offline · 4m`, `slow · 12s`, `error · auth`, `partial`.
+  - With every machine online it collapses to the dots and "3 machines online".
+  - The tooltip has the last successful fetch, the last error, the endpoint's name (never an address) and how long the last fetch took.
+  - A click on a dot sets the host picker to that machine; a second click clears it.
+- **Health comes from the polling itself** (`AgentBoardCore/HostHealth.swift`).
+  - **Offline:** two failed fetches in a row, or at once on a connect error or a timeout (the CLI call is killed after 30 s and now says "timed out").
+  - **Degraded:** a fetch over 8 s, a partly failed fetch (the repository list), or one failed fetch that is not a connect error.
+  - **Online** again after one good fetch.
+  - **Orca signals:** `environment list` (hosts and endpoint names), plus `worktree ps` and `repo list` per host.
+    - `environment show` is only saved pairing data (no liveness).
+    - `environment status` refuses hosts that are not managed through an orcad SSH deployment (all of ours), so neither is called.
+- **Stale data instead of vanishing.**
+  - Each host's last good answer is kept in memory.
+  - While the host is away its workspaces and cards stay, dimmed, with an offline mark on the host badge and the tooltip "Winboat offline since 14:32, last seen data".
+  - Opening one still tries and fails through the usual notice.
+  - After 30 minutes offline the stale data goes and the host shows only in the strip.
+  - Nothing is saved to disk.
+- **Counts leave stale agents out:** the Needs you, Running and Unread pills and the menu bar count; their tooltips say so. A stale child no longer makes its parent "need you".
+- The error banner no longer repeats a host's failure; the strip says it.
+- **Test-only switches** (never needed in use):
+  - `AGENTBOARD_FAKE_OFFLINE=<host>[,<host>]`: after the first good read, that host fails with a simulated connect error.
+  - `AGENTBOARD_DEMO_HEALTH=online|offline|degraded` (with `AGENTBOARD_DEMO=1`): three demo hosts, with a scripted outage or a slow host.
+- **Tests:** 140 (17 new in `HostHealthTests.swift`).
+
 ## 0.6.0
 
 ### Reply from the card

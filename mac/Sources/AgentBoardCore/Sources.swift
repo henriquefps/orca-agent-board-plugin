@@ -58,8 +58,10 @@ public struct CliHostData {
     public var ps: JSON?
     public var repos: [RepoRow]
     public var error: String?
-    public init(host: CliHost, ps: JSON? = nil, repos: [RepoRow] = [], error: String? = nil) {
-        self.host = host; self.ps = ps; self.repos = repos; self.error = error
+    /// This is the host's last good answer, shown while it is away (since this ms).
+    public var staleSince: Int64?
+    public init(host: CliHost, ps: JSON? = nil, repos: [RepoRow] = [], error: String? = nil, staleSince: Int64? = nil) {
+        self.host = host; self.ps = ps; self.repos = repos; self.error = error; self.staleSince = staleSince
     }
 }
 
@@ -114,7 +116,8 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
                 path: w["path"].string, kanban: w["workspaceStatus"].optString,
                 unread: w["unread"].isTrue, pinned: w["isPinned"].isTrue, isMain: w["isMainWorktree"].isTrue,
                 prs: prs, lastAt: max(w["lastActivityAt"].int, agents.map(\.updatedAt).max() ?? 0), bot: bot,
-                workBot: bot == nil ? w["bot"].optString : nil, sshHost: h.sshHost, agents: agents))
+                workBot: bot == nil ? w["bot"].optString : nil, sshHost: h.sshHost, agents: agents,
+                staleSince: d.staleSince))
             let p = w["parent"]
             if !p.isNull {
                 var envName = p["environment"]["name"].string

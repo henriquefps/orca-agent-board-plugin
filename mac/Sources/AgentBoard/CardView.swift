@@ -56,7 +56,8 @@ struct AgentCard: View {
         .onHover { hover = $0 }
         .onTapGesture { store.selection = stop; Task { await store.open(agent, in: ws) } }
         .contextMenu { CardActions(agent: agent, ws: w) }
-        .help(L("Open in Orca"))
+        .help(ws.staleSince.map { staleTooltip(host: ws.host, since: $0) } ?? L("Open in Orca"))
+        .opacity(ws.staleSince != nil ? 0.7 : 1)
         .animation(.easeOut(duration: 0.12), value: hover)
         .id(stop.id)
         .onAppear { Realized.ids.insert(stop.id) }
@@ -93,7 +94,7 @@ struct AgentCard: View {
                                 .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
                                 .lineLimit(1).truncationMode(.middle).layoutPriority(0)
                         }
-                        if showHost { HostBadge(host: w.host).layoutPriority(1) }
+                        if showHost { HostBadge(host: w.host, stale: ws.staleSince != nil).layoutPriority(1) }
                         if showPrs { PrBadges(prs: w.prs).layoutPriority(1) }
                     }
                 }

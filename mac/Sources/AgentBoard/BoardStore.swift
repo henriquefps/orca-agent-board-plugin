@@ -85,6 +85,10 @@ final class BoardStore: ObservableObject {
     private var demoRemoved: Set<String> = []
 
     private let cache = ReadCache()
+    /// Each host's health and last good answer (memory only).
+    private var tracker = HealthTracker()
+    private var staleCache = StaleCache()
+    private var lastHosts: [CliHost] = []
     private var pollTask: Task<Void, Never>?
     private var clock: Timer?
     private let reveal = RevealClient()
@@ -101,6 +105,15 @@ final class BoardStore: ObservableObject {
     static let only = ProcessInfo.processInfo.environment["AGENTBOARD_ONLY"].flatMap { $0.isEmpty ? nil : $0 }
 
     var needsMe: Int { needsMeCount(snapshot) }
+    /// Some hosts' cards on the board are their last good answer, not live.
+    var hasStale: Bool { !staleHosts(snapshot).isEmpty }
+    /// `AGENTBOARD_FAKE_OFFLINE=<host>[,<host>]`: after the first good read, these hosts fail with a simulated connect
+    /// error, for checking the offline handling without touching the network. Test only.
+    static let fakeOffline = Set((ProcessInfo.processInfo.environment["AGENTBOARD_FAKE_OFFLINE"] ?? "")
+        .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+    /// `AGENTBOARD_DEMO_HEALTH=online|offline|degraded` (demo data only): three hosts; `offline` takes Build server
+    /// away for a few minutes, `degraded` makes Home server slow.
+    static let demoHealth = ProcessInfo.processInfo.environment["AGENTBOARD_DEMO_HEALTH"]
     var query: BoardQuery { BoardQuery(view: view, host: prefs.host, q: search, filters: prefs.filters, now: now) }
 
     func start() {
@@ -125,7 +138,8 @@ final class BoardStore: ObservableObject {
         defer { refreshing = false }
         let t0 = Date()
         if Self.demo {
-            var s = demoSnapshot(now: Int64(Date().timeIntervalSince1970 * 1000))
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            var s = Self.demoHealth == nil ? demoSnapshot(now: nowMs) : demoHealthSnapshot(now: nowMs)
             s.workspaces.removeAll { demoRemoved.contains($0.id) }
             s.tookMs = 42
             apply(s); return
@@ -136,7 +150,11 @@ final class BoardStore: ObservableObject {
         }
         let run = CliRunner(command: cmd)
         runner = run
-        var snap = await Self.read(run, floating: prefs.floatingChats, cache: cache)
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let fr = await Self.fetch(run, floating: prefs.floatingChats, cache: cache, fallback: lastHosts,
+                                  offline: loaded ? Self.fakeOffline : [])
+        if !fr.hosts.isEmpty { lastHosts = fr.hosts }
+        var snap = buildSnapshot(fr, now: Int64(Date().timeIntervalSince1970 * 1000))
         if let only = Self.only { snap.workspaces.removeAll { !$0.name.contains(only) && !$0.path.contains(only) } }
         snap.at = Int64(Date().timeIntervalSince1970 * 1000)
         snap.tookMs = Int(Date().timeIntervalSince(t0) * 1000)
@@ -272,29 +290,93 @@ final class BoardStore: ObservableObject {
         await refresh()
     }
 
-    nonisolated static func read(_ run: CliRunner, floating: Bool, cache: ReadCache) async -> BoardSnapshot {
+    /// What one poll learned: each host's answer, its fetch record, and the floating workspace.
+    struct HostRead {
+        var hosts: [CliHost] = []
+        var data: [CliHostData] = []
+        var fetches: [HostFetch] = []
+        var endpoints: [String: String] = [:]
+        var extra: BoardWorkspace?
+        var envError: String?
+    }
+
+    /// Records the fetches, swaps in the last good answer of each failed host (stale), and builds the snapshot.
+    private func buildSnapshot(_ fr: HostRead, now: Int64) -> BoardSnapshot {
+        for f in fr.fetches { tracker.record(f, endpoint: fr.endpoints[f.host]) }
+        let merged = mergeStale(fr.data, tracker: tracker, cache: &staleCache, now: now)
+        var snap = snapshotFromCli(merged, extra: fr.extra.map { [$0] } ?? [])
+        // The strip says which host is away; the banner would only repeat it.
+        snap.errors = []
+        snap.health = tracker.ordered(snap.hosts)
+        if let e = fr.envError, fr.hosts.count == 1 { snap.notices.append(L("Could not list paired servers: %@", e)) }
+        return snap
+    }
+
+    /// The demo's three hosts with a scripted outage or slow host, through the same tracker and stale merge.
+    private func demoHealthSnapshot(now: Int64) -> BoardSnapshot {
+        let scenario = Self.demoHealth ?? "online"
+        let fresh = demoHostData(now: now, third: true)
+        let away = scenario == "offline" ? "Build server" : nil
+        if tracker.hosts.isEmpty {
+            // Before the outage: every host answered 6 minutes ago, so the cache holds their data.
+            let then = now - 6 * 60_000
+            for d in fresh { tracker.record(HostFetch(host: d.host.label, at: then, durationMs: 350)) }
+            _ = mergeStale(fresh, tracker: tracker, cache: &staleCache, now: then)
+            if let away { tracker.record(HostFetch(host: away, at: now - 4 * 60_000, durationMs: 30_000, error: "connect ECONNREFUSED")) }
+        }
+        var data = fresh
+        var fetches: [HostFetch] = []
+        for i in data.indices {
+            let h = data[i].host.label
+            if h == away {
+                data[i] = CliHostData(host: data[i].host, repos: data[i].repos, error: "connect ECONNREFUSED")
+                fetches.append(HostFetch(host: h, at: now, durationMs: 30_000, error: "connect ECONNREFUSED"))
+            } else {
+                fetches.append(HostFetch(host: h, at: now, durationMs: scenario == "degraded" && h == "Home server" ? 12_400 : 350))
+            }
+        }
+        let fr = HostRead(hosts: data.map(\.host), data: data, fetches: fetches,
+                          endpoints: ["Build server": "WebSocket", "Home server": "WebSocket", LOCAL_HOST: L("this Mac")])
+        return buildSnapshot(fr, now: now)
+    }
+
+    nonisolated static func fetch(_ run: CliRunner, floating: Bool, cache: ReadCache, fallback: [CliHost], offline: Set<String>) async -> HostRead {
         let envs = await run.run(["environment", "list"])
-        let hosts = hostsFromEnvironments(envs.json ?? .null)
+        var hosts = hostsFromEnvironments(envs.json ?? .null)
+        // The list itself failed: keep asking the hosts known so far, so none of them vanishes.
+        if envs.error != nil, hosts.count == 1, fallback.count > 1 { hosts = fallback }
+        var endpoints: [String: String] = [LOCAL_HOST: L("this Mac")]
+        for e in (envs.json ?? .null)["environments"].array { if let n = endpointNameOf(environment: e) { endpoints[e["name"].string] = n } }
         let cached = cache.repos
-        let results: [(CliHostData, [RepoRow]?)] = await withTaskGroup(of: (Int, CliHostData, [RepoRow]?).self) { group in
+        let results: [(CliHostData, [RepoRow]?, HostFetch)] = await withTaskGroup(of: (Int, CliHostData, [RepoRow]?, HostFetch).self) { group in
             for (i, h) in hosts.enumerated() {
                 group.addTask {
+                    let t0 = Date()
+                    func ms() -> Int { Int(Date().timeIntervalSince(t0) * 1000) }
+                    func stamp() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+                    if offline.contains(h.label) {
+                        let why = "connect ECONNREFUSED (simulated by AGENTBOARD_FAKE_OFFLINE)"
+                        return (i, CliHostData(host: h, repos: cached[h.env]?.repos ?? [], error: why), nil,
+                                HostFetch(host: h.label, at: stamp(), durationMs: 0, error: why))
+                    }
                     var repos = cached[h.env]?.repos ?? []
                     var fresh: [RepoRow]?
+                    var partial: String?
                     if let c = cached[h.env], Date().timeIntervalSince(c.at) < 60 {} else {
                         let r = await run.run(["repo", "list", "--environment", h.env])
-                        if let j = r.json { repos = reposFromCli(host: h.label, j); fresh = repos }
+                        if let j = r.json { repos = reposFromCli(host: h.label, j); fresh = repos } else { partial = r.error ?? "repo list: no answer" }
                     }
                     let ps = await run.run(["worktree", "ps", "--limit", "10000", "--environment", h.env])
                     let data = ps.json != nil ? CliHostData(host: h, ps: ps.json, repos: repos) : CliHostData(host: h, repos: repos, error: ps.error ?? "no answer")
-                    return (i, data, fresh)
+                    let fetch = HostFetch(host: h.label, at: stamp(), durationMs: ms(), error: data.error, partialError: data.error == nil ? partial : nil)
+                    return (i, data, fresh, fetch)
                 }
             }
-            var out: [(Int, CliHostData, [RepoRow]?)] = []
+            var out: [(Int, CliHostData, [RepoRow]?, HostFetch)] = []
             for await r in group { out.append(r) }
-            return out.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2) }
+            return out.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2, $0.3) }
         }
-        for (d, fresh) in results { if let fresh { cache.repos[d.host.env] = (Date(), fresh) } }
+        for (d, fresh, _) in results { if let fresh { cache.repos[d.host.env] = (Date(), fresh) } }
 
         var extra: BoardWorkspace?
         if floating {
@@ -307,9 +389,7 @@ final class BoardStore: ObservableObject {
                 cache.floating = (Date(), extra)
             }
         }
-        var snap = snapshotFromCli(results.map(\.0), extra: extra.map { [$0] } ?? [])
-        if envs.error != nil, hosts.count == 1 { snap.notices.append(L("Could not list paired servers: %@", envs.error ?? "")) }
-        return snap
+        return HostRead(hosts: hosts, data: results.map(\.0), fetches: results.map(\.2), endpoints: endpoints, extra: extra, envError: envs.error)
     }
 
     // MARK: Opening an agent in this Mac's Orca window

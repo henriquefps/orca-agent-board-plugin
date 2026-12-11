@@ -67,6 +67,29 @@ and [AeroSpace](https://github.com/nikitabobko/AeroSpace) if you tile windows.
 - **Needs you** means an agent waiting or blocked on you, or the latest chat of a workspace whose child waits.
   Unread is its own filter.
 
+### Machine health strip
+
+<table>
+  <tr>
+    <th>All online</th>
+    <th>One machine offline</th>
+    <th>One machine slow</th>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/health-online-dark.png"><img src="docs/screenshots/health-online-light.png" width="260" alt="Three machines online: three green dots and a muted count"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/health-offline-dark.png"><img src="docs/screenshots/health-offline-light.png" width="260" alt="Build server offline for 4 minutes: its cards stay on the board, dimmed, with an offline mark"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/health-degraded-dark.png"><img src="docs/screenshots/health-degraded-light.png" width="260" alt="Home server slow: a yellow dot and 'slow 12s'"></picture></td>
+  </tr>
+</table>
+
+A quiet row under the filter pills has one dot per machine: green online, yellow degraded, red offline. With every
+machine online it collapses to "3 machines online". Otherwise it names the machine and says why ("offline · 4m",
+"slow · 12s", "error · auth"); hover for the last good fetch, the last error and how long the fetch took. Click a
+dot to show only that machine, click again to show all.
+
+When a machine drops off, its workspaces and cards stay on the board, dimmed and marked offline, instead of
+vanishing. They leave the Needs you, Running and Unread counts and the menu bar count, and go after 30 minutes.
+
 ### Status counts and Collapse all
 
 <img src="docs/screenshots/projects-collapsed-dark.png" width="300" alt="Projects view with every group collapsed: status counts in each header, Expand all next to the counts">

@@ -57,6 +57,7 @@ public final class CliRunner: @unchecked Sendable {
     static func execute(_ command: String, _ args: [String], timeout: TimeInterval) -> CliAnswer {
         let r = executeRaw(command, args, timeout: timeout)
         if let e = r.startError { return .failure(e) }
+        if r.timedOut { return .failure("timed out") }
         return parseAnswer(stdout: r.stdout, stderr: r.stderr)
     }
 
