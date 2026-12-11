@@ -82,8 +82,6 @@ struct RunSection: View {
             }
             .help(group.run.run.objective)
             .id(stop.id)
-            .onAppear { Realized.ids.insert(stop.id) }
-            .onDisappear { Realized.ids.remove(stop.id) }
             if !closed {
                 VStack(alignment: .leading, spacing: 10) {
                     if let c = group.coordinator {
@@ -163,7 +161,7 @@ struct RunItemCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
                 Group {
-                    if item.state == .running { SpinningIcon(icon: .circleNotch, size: 16) } else { runItemIcon(item.state).image(16) }
+                    if item.state == .running { SpinningIcon(icon: .circleNotch, size: 16, color: tint) } else { runItemIcon(item.state).image(16) }
                 }
                 .foregroundStyle(tint).frame(width: 20, height: 20)
                 Text(item.title).font(strong ? Theme.Fonts.cardTitle : Theme.Fonts.cardTitleCalm)
@@ -248,8 +246,6 @@ struct StopId: ViewModifier {
     func body(content: Content) -> some View {
         if let stop {
             content.id(stop.id)
-                .onAppear { Realized.ids.insert(stop.id) }
-                .onDisappear { Realized.ids.remove(stop.id) }
         } else {
             content
         }

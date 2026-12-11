@@ -5,8 +5,10 @@ import AgentBoardCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var status: StatusItemController?
+    let watchdog = MainThreadWatchdog { BoardLog.note($0) }
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.regular)
+        watchdog.start()
         MainActor.assumeIsolated {
             status = StatusItemController(store: .shared, prefs: .shared)
             BoardStore.shared.start()
