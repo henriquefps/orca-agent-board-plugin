@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 import AgentBoardCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -9,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             status = StatusItemController(store: .shared, prefs: .shared)
             BoardStore.shared.start()
+            HotKeyWiring.start()
+            BoardKeys.shared.install()
             let env = ProcessInfo.processInfo.environment
             if let a = env["AGENTBOARD_APPEARANCE"].flatMap(AppearanceChoice.init(rawValue:)) { Prefs.shared.appearance = a }
             if let v = env["AGENTBOARD_VIEW"].flatMap(ViewName.init(rawValue:)) { BoardStore.shared.view = v }
@@ -33,6 +36,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // For screenshots at a given width: waits for the window, then sizes it (float it in AeroSpace first).
                 DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
                     if let w = WindowHub.shared.window { var sz = w.contentRect(forFrameRect: w.frame).size; sz.width = wd; w.setContentSize(sz) }
+                }
+            }
+            if env["AGENTBOARD_SWITCHER"] == "1" {
+                // For screenshots: opens the quick switcher once the board has data, with AGENTBOARD_SWITCHER_QUERY typed.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    SwitcherController.shared.show()
+                    if let q = env["AGENTBOARD_SWITCHER_QUERY"] { SwitcherController.shared.query = q }
+                }
+            }
+            if let n = env["AGENTBOARD_SELECT"].flatMap(Int.init) {
+                // For screenshots: selects the board's n-th stop (0 is the first) as if moved there with ↓.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    let stops = BoardStore.shared.stops
+                    if stops.indices.contains(n) { BoardStore.shared.selection = stops[n] }
                 }
             }
             if let mode = env["AGENTBOARD_SELFTEST"] { SelfTest.run(mode) }
@@ -103,6 +120,19 @@ enum SelfTest {
             exit(0)
         }
     }
+}
+
+/// Keeps the global shortcut registered as Settings say: on, off, or new keys, as soon as they change.
+@MainActor
+enum HotKeyWiring {
+    private static var bag = Set<AnyCancellable>()
+    static func start() {
+        GlobalHotKey.shared.action = { SwitcherController.shared.toggle() }
+        let p = Prefs.shared
+        p.$switcherEnabled.combineLatest(p.$switcherShortcut).receive(on: RunLoop.main)
+            .sink { on, k in GlobalHotKey.shared.update(enabled: on, shortcut: k) }.store(in: &bag)
+    }
+    static func apply() { GlobalHotKey.shared.update(enabled: Prefs.shared.switcherEnabled, shortcut: Prefs.shared.switcherShortcut) }
 }
 
 extension Notification.Name { static let openAgentBoardSettings = Notification.Name("AgentBoardOpenSettings") }

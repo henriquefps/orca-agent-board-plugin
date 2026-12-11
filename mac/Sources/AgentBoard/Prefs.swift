@@ -22,6 +22,9 @@ final class Prefs: ObservableObject {
     @Published var bringOrcaToFront: Bool { didSet { d.set(bringOrcaToFront, forKey: "bringOrcaToFront") } }
     /// Pins the Bots group on top of every view (and takes it out of the regular content). Off by default.
     @Published var showBotsBoard: Bool { didSet { d.set(showBotsBoard, forKey: "showBotsBoard") } }
+    /// The global quick switcher shortcut: on by default, ⌥Space by default.
+    @Published var switcherEnabled: Bool { didSet { d.set(switcherEnabled, forKey: "switcherEnabled") } }
+    @Published var switcherShortcut: KeyShortcut { didSet { if let e = try? JSONEncoder().encode(switcherShortcut) { d.set(e, forKey: "switcherShortcut") } } }
 
     // Remembered board state.
     @Published var host: String { didSet { d.set(host, forKey: "host") } }
@@ -50,6 +53,8 @@ final class Prefs: ObservableObject {
         cliPath = d.string(forKey: "cliPath") ?? ""
         bringOrcaToFront = d.object(forKey: "bringOrcaToFront") as? Bool ?? true
         showBotsBoard = d.bool(forKey: "showBotsBoard")
+        switcherEnabled = d.object(forKey: "switcherEnabled") as? Bool ?? true
+        switcherShortcut = (d.data(forKey: "switcherShortcut").flatMap { try? JSONDecoder().decode(KeyShortcut.self, from: $0) }) ?? .defaultSwitcher
         host = d.string(forKey: "host") ?? ""
         filters = (d.data(forKey: "filters").flatMap { try? JSONDecoder().decode(Filters.self, from: $0) }) ?? Filters()
         hidden = Set((d.stringArray(forKey: "hiddenElements") ?? []).compactMap(CardElement.init(rawValue:)))

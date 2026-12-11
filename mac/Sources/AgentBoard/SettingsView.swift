@@ -4,14 +4,15 @@ import AgentBoardCore
 /// Settings in the kit's shape: a short list of grouped rows on the left, one screen per row on the right,
 /// every screen and control saying what it changes. Preferences save on change.
 enum SettingsScreen: String, CaseIterable, Identifiable {
-    case appearance, board, window, orca
+    case appearance, board, switcher, window, orca
     var id: String { rawValue }
-    var title: String { switch self { case .appearance: L("Appearance"); case .board: L("Board"); case .window: L("Window"); case .orca: "Orca" } }
-    var icon: PhosphorIcon { switch self { case .appearance: .circleHalf; case .board: .kanban; case .window: .desktop; case .orca: .gitBranch } }
+    var title: String { switch self { case .appearance: L("Appearance"); case .board: L("Board"); case .switcher: L("Quick switcher"); case .window: L("Window"); case .orca: "Orca" } }
+    var icon: PhosphorIcon { switch self { case .appearance: .circleHalf; case .board: .kanban; case .switcher: .keyboard; case .window: .desktop; case .orca: .gitBranch } }
     var blurb: String {
         switch self {
         case .appearance: L("How Agent Board looks: light, dark, or the same as macOS.")
         case .board: L("What the board reads and how often it refreshes.")
+        case .switcher: L("A shortcut that opens a search over every agent on every machine, from any app, and the board's own keys.")
         case .window: L("The window's width, where it sits, and how a tiling window manager treats it.")
         case .orca: L("Where Agent Board finds Orca's command line, which it reads the agents from.")
         }
@@ -26,7 +27,7 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 18) {
-                group(L("Preferences"), [.appearance, .board])
+                group(L("Preferences"), [.appearance, .board, .switcher])
                 group(L("App"), [.window, .orca])
                 Spacer()
             }
@@ -59,8 +60,8 @@ struct SettingsView: View {
                         HStack(spacing: 10) {
                             s.icon.image(18).foregroundStyle(Theme.mutedForeground)
                             Text(s.title).font(screen == s ? Theme.Fonts.bodyMedium : Theme.Fonts.body).lineLimit(1).fixedSize()
-                            Spacer()
-                            Text(value(s)).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(value(s)).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1).fixedSize()
                             PhosphorIcon.caretRight.image(12).foregroundStyle(Theme.mutedForeground)
                         }
                         .padding(.horizontal, 10).frame(minHeight: 44)
@@ -79,6 +80,7 @@ struct SettingsView: View {
         switch s {
         case .appearance: prefs.appearance.title
         case .board: "\(prefs.refreshSeconds) s"
+        case .switcher: prefs.switcherEnabled ? GlobalHotKey.label(prefs.switcherShortcut) : L("Off")
         case .window: "\(Int(prefs.minWidth))–\(Int(prefs.maxWidth))"
         case .orca: ""
         }
@@ -88,6 +90,7 @@ struct SettingsView: View {
         switch screen {
         case .appearance: AppearanceScreen()
         case .board: BoardScreen()
+        case .switcher: SwitcherScreen()
         case .window: WindowScreen()
         case .orca: OrcaScreen()
         }
@@ -221,5 +224,113 @@ struct OrcaScreen: View {
         }
         .onAppear { resolved = OrcaCLI.resolve(override: prefs.cliPath) }
         .onChange(of: prefs.cliPath) { _, v in resolved = OrcaCLI.resolve(override: v) }
+    }
+}
+
+struct SwitcherScreen: View {
+    @EnvironmentObject var prefs: Prefs
+    @ObservedObject var hotKey = GlobalHotKey.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SettingsCard {
+                SettingRow(title: L("Global shortcut"), help: L("Opens the quick switcher from any app, even when the board window is hidden or on another workspace. Off frees the keys for other apps.")) {
+                    Toggle("", isOn: $prefs.switcherEnabled).labelsHidden().toggleStyle(.switch)
+                }
+                Hairline()
+                SettingRow(title: L("Shortcut"), help: shortcutHelp) {
+                    HStack(spacing: 8) {
+                        if prefs.switcherShortcut != .defaultSwitcher {
+                            Button(L("Default")) { prefs.switcherShortcut = .defaultSwitcher }.buttonStyle(.plain)
+                                .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+                        }
+                        ShortcutRecorder(shortcut: $prefs.switcherShortcut)
+                    }
+                    .disabled(!prefs.switcherEnabled)
+                }
+            }
+            Eyebrow(L("In the switcher"))
+            SettingsCard {
+                keys([("↑ ↓", L("Move between agents")), ("↩", L("Open in Orca and close")), ("⌘↩", L("Open and bring Orca to the front, whatever the setting")),
+                      ("⌘C", L("Copy the Orca session id")), ("esc", L("Close (clicking elsewhere closes it too)"))])
+            }
+            Text(L("The switcher lists every agent on every machine: needs you first, then running, then by last activity; typing ranks them by title, project, workspace, bot name and last message. It follows the board's host picker and the Floating workspace chats setting, not the filter pills."))
+                .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            Eyebrow(L("On the board"))
+            SettingsCard {
+                keys([("↑ ↓  j k", L("Move the selection between cards")), ("↩", L("Open the selected card")), ("R", L("Mark its workspace as read")),
+                      ("← →", L("Collapse or expand a Projects group")), ("⌘F", L("Search")), ("esc", L("Clear the search, then the selection"))])
+            }
+        }
+    }
+
+    private var shortcutHelp: String {
+        let k = GlobalHotKey.label(prefs.switcherShortcut)
+        if case .failed(_, let status) = hotKey.state {
+            return L("Another app already uses %@ (error %d): choose other keys.", k, Int(status))
+        }
+        if prefs.switcherEnabled && GlobalHotKey.systemConflict(prefs.switcherShortcut) {
+            return L("macOS uses %@ for one of its own shortcuts (Keyboard settings), so it may never reach Agent Board: choose other keys.", k)
+        }
+        return L("Click it, then press the new keys, with ⌘, ⌥ or ⌃. Esc cancels. The default is ⌥Space: ⌘Space is Spotlight, and ⌃Space and ⌃⌥Space switch input sources.")
+    }
+
+    private func keys(_ rows: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                if i > 0 { Hairline() }
+                HStack(spacing: 12) {
+                    Text(r.0).font(Theme.Fonts.bodyMedium).foregroundStyle(Theme.foreground).frame(width: 96, alignment: .leading)
+                    Text(r.1).font(Theme.Fonts.body).foregroundStyle(Theme.mutedForeground)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+        }
+    }
+}
+
+/// Click, then press keys: the next key with ⌘, ⌥ or ⌃ (or a function key) becomes the shortcut. Esc cancels.
+/// While it listens the global shortcut is off, so pressing the current one records it instead of opening the switcher.
+struct ShortcutRecorder: View {
+    @Binding var shortcut: KeyShortcut
+    @State private var recording = false
+    @State private var monitor: Any?
+    @State private var hint: String?
+    @State private var hover = false
+
+    var body: some View {
+        Button { recording ? stop() : start() } label: {
+            Text(recording ? (hint ?? L("Press keys…")) : GlobalHotKey.label(shortcut))
+                .font(recording ? Theme.Fonts.meta : Theme.Fonts.mono(13))
+                .foregroundStyle(recording ? Theme.mutedForeground : Theme.foreground)
+                .frame(minWidth: 120).padding(.horizontal, 12).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(recording ? Theme.accent : hover ? Theme.muted : Theme.background))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(recording ? Theme.primary.opacity(0.6) : Theme.input, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { hover = $0 }
+        .help(L("Click, then press the new shortcut"))
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        recording = true
+        hint = nil
+        GlobalHotKey.shared.suspend()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            let code = e.keyCode, mods = GlobalHotKey.carbonModifiers(e.modifierFlags)
+            MainActor.assumeIsolated {
+                if code == 53 && mods == 0 { stop(); return }
+                let k = KeyShortcut(keyCode: UInt32(code), modifiers: mods)
+                if k.isValid { shortcut = k; stop() } else { hint = L("Add ⌘, ⌥ or ⌃") }
+            }
+            return nil
+        }
+    }
+
+    private func stop() {
+        if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+        if recording { recording = false; HotKeyWiring.apply() }
     }
 }

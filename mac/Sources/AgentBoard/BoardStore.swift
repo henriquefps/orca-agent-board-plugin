@@ -28,6 +28,10 @@ final class BoardStore: ObservableObject {
     @Published var search = ""
     /// The last reveal reply, for the About line in Settings and for tests.
     @Published private(set) var lastReveal: String?
+    /// The board's keyboard selection: a card or a Projects group header. Nil until a key or a click sets it.
+    @Published var selection: NavStop?
+    /// Bumped by ⌘F: the search field takes the focus.
+    @Published var focusSearch = 0
 
     private let cache = ReadCache()
     private var pollTask: Task<Void, Never>?
@@ -132,31 +136,36 @@ final class BoardStore: ObservableObject {
 
     // MARK: Opening an agent in this Mac's Orca window
 
-    func open(_ a: BoardAgent?, in w: BoardWorkspace) async {
-        if Self.demo { say(L("Demo data: nothing to open in Orca"), .info); return }
+    /// Opens the agent (or the workspace's newest agent) in this Mac's Orca window. `bringToFront` overrides the
+    /// setting (the switcher's ⌘Enter). Returns whether Orca opened it; the toast says what happened either way.
+    @discardableResult
+    func open(_ a: BoardAgent?, in w: BoardWorkspace, bringToFront: Bool? = nil) async -> Bool {
+        let front = bringToFront ?? prefs.bringOrcaToFront
+        if Self.demo { say(L("Demo data: nothing to open in Orca"), .info); return false }
         if let target = revealTarget(workspace: w, agent: a) {
             let out = await reveal.reveal(target)
             lastReveal = out.summary
             if out.ok {
                 say(L("Opened in Orca: %@", w.floating ? L("floating workspace") : "\(w.repo)/\(w.name)"), .success)
-                if prefs.bringOrcaToFront { Self.activateOrca() }
-                return
+                if front { Self.activateOrca() }
+                return true
             }
-            if w.env == "local", w.selector != nil, await activateLocal(w) { return }
+            if w.env == "local", w.selector != nil, await activateLocal(w, front: front) { return true }
             say(L("Could not open %@ agent in this window: %@", w.host, out.summary), .danger)
-            return
+            return false
         }
-        if w.env == "local", w.selector != nil, await activateLocal(w) { return }
+        if w.env == "local", w.selector != nil, await activateLocal(w, front: front) { return true }
         say(w.env == "local" ? L("Orca could not open this workspace.") : L("%@ workspace: open one of its agents to show it here.", w.host), .warning)
+        return false
     }
 
-    private func activateLocal(_ w: BoardWorkspace) async -> Bool {
+    private func activateLocal(_ w: BoardWorkspace, front: Bool) async -> Bool {
         guard let sel = w.selector, let run = runner else { return false }
         let r = await run.run(["worktree", "activate", "--environment", w.env, "--worktree", sel])
         if r.error == nil {
             lastReveal = "worktree activate"
             say(L("Opened in Orca: %@", "\(w.repo)/\(w.name)"), .success)
-            if prefs.bringOrcaToFront { Self.activateOrca() }
+            if front { Self.activateOrca() }
             return true
         }
         return false
@@ -171,6 +180,55 @@ final class BoardStore: ObservableObject {
     func agent(orcaSession id: String) -> (BoardAgent, BoardWorkspace)? {
         for w in snapshot.workspaces { for a in w.agents where orcaSessionRef(a) == id || a.orcaSessionId == id { return (a, w) } }
         return nil
+    }
+
+    // MARK: Keyboard navigation
+
+    var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// The selectable stops of the current view, exactly as the board draws them.
+    var stops: [NavStop] {
+        let content = boardContent(snapshot, fam, query, pinBots: prefs.showBotsBoard)
+        return navStops(content, view: view, f: fam, closed: prefs.closedGroups, expandedBots: prefs.expandedBots, searching: searching)
+    }
+
+    func moveSelection(by delta: Int) {
+        selection = AgentBoardCore.moveSelection(stops, from: selection, by: delta)
+    }
+
+    /// The selected card's agent and workspace (with all its agents), when the selection is a card still on the board.
+    var selectedCard: (BoardAgent, BoardWorkspace)? {
+        guard case .card(let aid, let wid) = selection, let w = fam.byId[wid], let a = w.agents.first(where: { $0.id == aid }) else { return nil }
+        return (a, w)
+    }
+
+    /// Enter: opens the selected card, or toggles the selected group.
+    func activateSelection() {
+        if let (a, w) = selectedCard { Task { await open(a, in: w) }; return }
+        if case .group(let k) = selection { setGroup(k, open: prefs.closedGroups.contains(k)) }
+    }
+
+    /// R: marks the selected card's workspace read, when the card menu would offer it.
+    func markSelectionRead() {
+        guard let (a, w) = selectedCard, canMarkRead(a, w) else { return }
+        Task { await markRead(w) }
+    }
+
+    /// ← / →: on a group header, collapse or expand it; on a card in a Projects group, ← collapses its group and
+    /// selects the header.
+    @discardableResult
+    func collapseOrExpand(open: Bool) -> Bool {
+        guard let sel = selection, let key = groupOf(sel, in: stops) else { return false }
+        if !sel.isGroup && open { return false }
+        setGroup(key, open: open)
+        selection = .group(key)
+        return true
+    }
+
+    func setGroup(_ key: String, open: Bool) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if open { prefs.closedGroups.remove(key) } else { prefs.closedGroups.insert(key) }
+        }
     }
 
     // MARK: Card actions

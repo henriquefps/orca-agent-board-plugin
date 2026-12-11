@@ -50,7 +50,7 @@ struct Header: View {
                 SegmentedControl(items: [.list, .projects, .tree], selection: $store.view)
             }
             HStack(spacing: 4) {
-                SearchField(text: $store.search)
+                SearchField(text: $store.search, focusToken: store.focusSearch)
                 HostPicker()
                 IconButton(icon: .slidersHorizontal, help: elementsTooltip(prefs.hidden), on: prefs.elementsOpen,
                            tint: prefs.hidden.isEmpty || prefs.elementsOpen ? nil : Theme.primary) {
@@ -88,6 +88,28 @@ struct RecentPill: View {
     }
 }
 
+/// Scroll ids of the board's direct children (sections and workspace blocks), next to the stops' own ids.
+func sectionId(_ key: String) -> String { "section:\(key)" }
+func blockId(_ wsId: String) -> String { "block:\(wsId)" }
+
+/// The stops drawn right now (cards and headers appear and disappear as the lazy board scrolls). Plain state, not
+/// published: it only decides how to scroll.
+@MainActor enum Realized { static var ids = Set<String>() }
+
+/// The keyboard selection's look: a ring in the focus colour of the search field, on the hover background. No
+/// coloured bar.
+struct SelectionRing: ViewModifier {
+    let selected: Bool
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        content.overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.primary.opacity(0.55), lineWidth: 1.5)
+            }
+        }
+    }
+}
+
 func recentPeriodLabel(_ d: Int) -> String { d == 1 ? L("1 day") : L("%d days", d) }
 
 struct HostPicker: View {
@@ -115,6 +137,8 @@ struct HostPicker: View {
 
 struct SearchField: View {
     @Binding var text: String
+    /// Changes when ⌘F asks for the focus.
+    var focusToken = 0
     @FocusState private var focus: Bool
     var body: some View {
         HStack(spacing: 8) {
@@ -128,6 +152,7 @@ struct SearchField: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(focus ? Theme.primary.opacity(0.6) : Theme.input, lineWidth: 1))
+        .onChange(of: focusToken) { _, _ in focus = true }
     }
 }
 
@@ -167,6 +192,7 @@ struct Board: View {
         let content = boardContent(snap, f, store.query, pinBots: prefs.showBotsBoard)
         let vis = content.visible
         let count = vis.reduce(0) { $0 + $1.agents.count }
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(snap.notices, id: \.self) { Banner(text: $0, tone: Theme.waiting) }
@@ -179,16 +205,16 @@ struct Board: View {
                 }
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 4).padding(.bottom, 2)
 
-                if let bots = content.pinned { ProjectSection(group: bots) }
+                if let bots = content.pinned { ProjectSection(group: bots).id(sectionId(bots.key)) }
                 switch store.view {
                 case .list:
                     ForEach(content.list) { it in
                         AgentCard(agent: it.agent, ws: it.ws.ws, allAgents: it.ws.allAgents)
                     }
                 case .tree:
-                    ForEach(content.tree) { n in WorkspaceBlock(node: n, showProject: true) }
+                    ForEach(content.tree) { n in WorkspaceBlock(node: n, showProject: true).id(blockId(n.ws.ws.id)) }
                 case .projects:
-                    ForEach(content.projects) { g in ProjectSection(group: g) }
+                    ForEach(content.projects) { g in ProjectSection(group: g).id(sectionId(g.key)) }
                 }
                 if vis.isEmpty && store.loaded {
                     Text(snap.workspaces.isEmpty ? L("Nothing to show yet.") : L("Nothing matches these filters."))
@@ -198,7 +224,33 @@ struct Board: View {
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 28)
         }
         .background(Theme.background)
+        .onChange(of: store.selection) { _, sel in
+            guard let sel else { return }
+            reveal(sel, content: content, proxy: proxy)
+        }
+        }
         .overlay { if !store.loaded { ProgressView().controlSize(.small) } }
+    }
+
+    /// Scrolls the selection into view (the least scrolling that shows it). The board's stack is lazy and only
+    /// knows its direct children until they are drawn, so a card not drawn yet is reached through its section or
+    /// workspace block first.
+    private func reveal(_ sel: NavStop, content: BoardContent, proxy: ScrollViewProxy) {
+        let target = sel.id
+        if Realized.ids.contains(target) {
+            withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(target) }
+            return
+        }
+        var container: String?
+        switch sel {
+        case .group(let k): container = sectionId(k)
+        case .card(_, let wid):
+            if content.pinned?.nodes.contains(where: { $0.ws.ws.id == wid }) == true { container = sectionId(BOTS_PROJECT) }
+            else if store.view == .tree { container = blockId(wid) }
+            else if store.view == .projects, let g = content.projects.first(where: { $0.nodes.contains { $0.ws.ws.id == wid } }) { container = sectionId(g.key) }
+        }
+        if let container { proxy.scrollTo(container, anchor: .top) }
+        DispatchQueue.main.async { proxy.scrollTo(target) }
     }
 
     private var updatedText: String {
@@ -285,8 +337,11 @@ struct ProjectSection: View {
         }
     }
 
+    private var stop: NavStop { .group(group.key) }
+
     var body: some View {
         let closed = prefs.closedGroups.contains(group.key)
+        let selected = store.selection == stop
         VStack(alignment: .leading, spacing: 10) {
             ViewThatFits(in: .horizontal) {
                 groupHeader(closed: closed, hosts: true, age: true)
@@ -294,14 +349,19 @@ struct ProjectSection: View {
                 groupHeader(closed: closed, hosts: false, age: false)
             }
             .padding(.horizontal, 4).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.muted : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover || selected ? Theme.muted : Color.clear))
+            .modifier(SelectionRing(selected: selected, radius: 8))
             .contentShape(Rectangle())
             .onHover { hover = $0 }
             .onTapGesture {
+                store.selection = stop
                 withAnimation(.easeInOut(duration: 0.2)) {
                     if closed { prefs.closedGroups.remove(group.key) } else { prefs.closedGroups.insert(group.key) }
                 }
             }
+            .id(stop.id)
+            .onAppear { Realized.ids.insert(stop.id) }
+            .onDisappear { Realized.ids.remove(stop.id) }
             if !closed {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(group.nodes) { WorkspaceBlock(node: $0, showProject: false, limitBotChats: group.key == BOTS_PROJECT) }

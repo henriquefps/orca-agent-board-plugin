@@ -25,6 +25,8 @@ struct AgentCard: View {
         let st = cardStatus(agent, w)
         let title = agent.title ?? agent.prompt ?? L("(untitled)")
         let strong = st.status == .waiting || st.status == .unread || st.status == .failed
+        let stop = NavStop.card(agent: agent.id, ws: ws.id)
+        let selected = store.selection == stop
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
@@ -43,14 +45,18 @@ struct AgentCard: View {
             meta(st: st, snap: snap, f: f, w: w).padding(.leading, Self.indent)
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(hover ? Theme.cardHover : Theme.card))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(hover || selected ? Theme.cardHover : Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+        .modifier(SelectionRing(selected: selected, radius: Theme.Radius.card))
         .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .onHover { hover = $0 }
-        .onTapGesture { Task { await store.open(agent, in: ws) } }
+        .onTapGesture { store.selection = stop; Task { await store.open(agent, in: ws) } }
         .contextMenu { CardActions(agent: agent, ws: w) }
         .help(L("Open in Orca"))
         .animation(.easeOut(duration: 0.12), value: hover)
+        .id(stop.id)
+        .onAppear { Realized.ids.insert(stop.id) }
+        .onDisappear { Realized.ids.remove(stop.id) }
     }
 
     private var message: String? { agent.last ?? agent.prompt }
