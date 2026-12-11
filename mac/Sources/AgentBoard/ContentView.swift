@@ -20,6 +20,7 @@ struct ContentView: View {
         .agentBoardTheme()
         .background(WindowConfigurator())
         .onReceive(NotificationCenter.default.publisher(for: .openAgentBoardSettings)) { _ in openSettings() }
+        .sheet(item: $store.closeSheet) { req in CloseMergedSheet(request: req).environmentObject(store).agentBoardTheme() }
     }
 }
 
@@ -198,9 +199,10 @@ struct Board: View {
                 ForEach(snap.notices, id: \.self) { Banner(text: $0, tone: Theme.waiting) }
                 if !snap.errors.isEmpty { Banner(text: snap.errors.joined(separator: "\n"), tone: Theme.failed) }
                 HStack {
-                    Text(L("%d agents · %d workspaces", count, vis.count))
+                    Text(L("%d agents · %d workspaces", count, vis.count)).lineLimit(1)
                     if store.view == .projects { CollapseAllButton(keys: content.groupKeys) }
                     Spacer()
+                    CloseMergedButton()
                     Text(updatedText)
                 }
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 4).padding(.bottom, 2)
@@ -275,11 +277,35 @@ struct CollapseAllButton: View {
                     (collapsed ? PhosphorIcon.caretDown : PhosphorIcon.caretRight).image(12)
                     Text(collapsed ? L("Expand all") : L("Collapse all"))
                 }
+                .lineLimit(1).fixedSize()
                 .font(Theme.Fonts.meta).foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).onHover { hover = $0 }
             .padding(.leading, 8)
+        }
+    }
+}
+
+/// "Close 3 merged": shown only when at least one worktree can be closed; opens the confirmation sheet.
+struct CloseMergedButton: View {
+    @EnvironmentObject var store: BoardStore
+    @State private var hover = false
+    var body: some View {
+        let n = store.closableCount
+        if n > 0 {
+            Button { Task { await store.openCloseSheet() } } label: {
+                HStack(spacing: 4) {
+                    PhosphorIcon.broom.image(14)
+                    Text(L("Close %d merged", n))
+                }
+                .lineLimit(1).fixedSize()
+                .font(Theme.Fonts.meta).foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).onHover { hover = $0 }
+            .help(L("Close the worktrees whose pull requests are all merged and that have no uncommitted changes"))
+            .padding(.trailing, 8)
         }
     }
 }
@@ -420,10 +446,7 @@ struct WorkspaceBlock: View {
                     .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.foreground).lineLimit(1)
                 HostBadge(host: w.host)
                 Spacer(minLength: 4)
-                ForEach(w.prs, id: \.number) { pr in
-                    Link("#\(pr.number)", destination: URL(string: pr.url) ?? URL(string: "https://github.com")!)
-                        .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.unread)
-                }
+                if !w.prs.isEmpty { PrBadges(prs: w.prs) }
                 if let k = w.kanban, k != "in-progress" { Tag(text: k) }
                 if w.pinned { PhosphorIcon.pushPin.image(14) }
                 Text(ago(w.lastAt, now: store.now)).font(Theme.Fonts.mono(12))
@@ -439,6 +462,10 @@ struct WorkspaceBlock: View {
                     Button(L("Mark workspace as read")) { Task { await store.markRead(w) } }
                 }
                 if canCopyPath(w) { Button(L("Copy workspace path")) { store.copy(w.path, what: L("workspace path")) } }
+                if store.closeRow(w)?.eligible == true {
+                    Divider()
+                    Button(L("Close worktree…")) { Task { await store.openCloseSheet(only: w.id) } }
+                }
             }
             .help(L("Open workspace in Orca"))
             if node.ws.agents.isEmpty {

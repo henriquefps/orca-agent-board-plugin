@@ -36,7 +36,70 @@ No coloured bars: the status icon colour and the small state label say what need
 last activity; Projects groups by project (unified across hosts by Git remote); Tree keeps parents and children.
 Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`).
 
-## 0.5.0 notes: quick switcher and keyboard navigation
+## 0.5.0 notes
+
+### Part A: PR status and closing merged worktrees
+
+| | Dark | Light |
+| --- | --- | --- |
+| List, PR status on cards | ![List with PR status, dark](docs/screenshots/list-prs-dark.png) | ![List with PR status, light](docs/screenshots/list-prs-light.png) |
+| Projects, PR status in headers | ![Projects with PR status, dark](docs/screenshots/projects-prs-dark.png) | ![Projects with PR status, light](docs/screenshots/projects-prs-light.png) |
+| Close merged worktrees | ![Confirmation sheet, dark](docs/screenshots/close-sheet-dark.png) | ![Confirmation sheet, light](docs/screenshots/close-sheet-light.png) |
+| After closing | ![Result summary, dark](docs/screenshots/close-result-dark.png) | |
+
+- **PR status next to every `#number`**, in the workspace header (Projects, Tree) and in the List card's first
+  meta row (Card elements: "Pull requests", on by default). One compact badge per PR: a state icon and the number
+  (open: `git-pull-request` in Orca's link blue; draft: `circle-dashed`, muted; merged: `git-merge` in Orca's
+  purple; closed: muted and struck through), then for open and draft PRs the CI rollup (passing: check in a calm
+  emerald; failing: x in `Theme.failed`; pending: clock in the working yellow; none: nothing) and the review
+  decision (approved: `seal-check`, emerald; changes requested: `chat-circle-dots`, needs-you orange; review
+  required: `eye`, muted). The tooltip has the full text ("#42 · Open · checks passing · approved"). Merged and
+  closed PRs show their state only. The number still opens the PR.
+- **Which PRs:** Orca's `linkedPR` (the one it linked to the workspace, where most PRs are) and the `pr` entries of
+  `linkedItems`, once each. A PR linked by number only (Orca has not looked it up yet) gets its URL from the
+  repository's GitHub remote. Only github.com PRs get a status.
+- **Data from `gh`**, batched and cached (`AgentBoardCore/PullRequests.swift`): one `gh api graphql` query per
+  repository (owner/name) with every PR number the board needs as aliases (`p42: pullRequest(number: 42) { number
+  state isDraft reviewDecision commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }`), at most 4
+  at once, for every workspace on the board (also hidden ones, since closing needs them). Open and draft PRs are
+  asked again at most every 60 s; merged and closed ones are kept for the session; PRs GitHub did not answer are
+  retried after 60 s. The refresh runs after each board read but on its own task: the agent polling never waits for
+  it. `gh` prints what GitHub answered and exits 1 when one PR is missing, so the answer is read whatever the exit
+  status. Without `gh` (looked for in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`), or signed out
+  (`gh auth status --hostname github.com`), nothing shows, one line is logged (`agent-board: pull request status
+  off: …`), and the check is tried again after 10 minutes.
+- **Close merged worktrees.** A worktree is eligible when it is not a main worktree, not a bot's (neither a bot's
+  home, `botHome`, nor a Git worktree a bot works in, `bot`), has at least one linked PR, every one of them merged
+  (by `gh`), and has no uncommitted changes. A candidate with a running agent is not offered (`--force` would stop
+  it). A quiet "Close N merged" button (broom icon) shows in the counts row only when N > 0; the File menu has
+  "Close Merged Worktrees…". Both open a confirmation sheet: every eligible worktree (project / name, host, PR
+  numbers) checked by default, then the ones that can't be verified, unchecked and disabled, each with the reason.
+  The workspace header's right-click menu has "Close worktree…" for an eligible worktree, with the same sheet for
+  that one row.
+- **Uncommitted changes** are checked with `git status --porcelain` (changed, staged and untracked files; ignored
+  files do not count), one batched `sh -s` script per host (`dirtyCheckScript`), never one call per worktree. Orca
+  has no field or command that says whether a worktree is dirty: `worktree show` and `worktree ps` have none, and
+  `workspace cleanup preview` only reports the first reason a workspace is kept, so it misses dirty worktrees that
+  are kept for another reason. So: on this Mac the script runs locally; on a paired server it runs over
+  `ssh -o BatchMode=yes -o ConnectTimeout=5 <host> sh -s`, `<host>` being the host of the server's preferred Orca
+  endpoint (`environment list` → `endpoints[].endpoint`, e.g. `ws://100.87.163.92:6768`), with this Mac's SSH keys
+  and user. If SSH fails (no key, as on Winboat today), the folder is missing, it is not a Git worktree, or the
+  host is Windows, the worktree is "can't verify" and is not offered. The check runs for candidates only, at most
+  once a minute each, again when the sheet opens, and again right before removing.
+- **Removing:** only the checked rows, one at a time, with `orca worktree rm --worktree <selector> --force
+  --environment <env> --json`. Before the first removal the app reads Orca again and re-runs the uncommitted
+  check; a confirmed worktree that is gone, no longer eligible or now dirty is skipped with the reason
+  (`recheck`). The sheet shows progress per row, then "N worktrees closed · N skipped · N failed", and the board
+  refreshes. `--force` keeps the local branch on current Orca hosts.
+- 20 new tests for part A. Logic and tests in `AgentBoardCore` (`PullRequests.swift`, `CloseMerged.swift`, `Shell.swift`): parsing recorded
+  `gh` answers, the rollups, the cache schedule, candidates and rows, the check script against real temporary Git
+  folders, SSH failure, the exact `rm` arguments, and the re-check. Demo data has open, draft and merged PRs in
+  every CI and review state, three eligible worktrees, one that can't be verified and one with uncommitted changes.
+- Removal was tested on real data with a throwaway worktree of this repository linked to an already-merged PR
+  (`orca worktree create --pr 16`), closed from the app's sheet; its branch was then deleted. No other worktree
+  was touched.
+
+### Part B: quick switcher and keyboard navigation
 
 - **Global quick switcher, ⌥Space.** From any app, even with the board window hidden or on another AeroSpace
   workspace, ⌥Space opens a Spotlight-like panel on the screen with the mouse: a search field and every agent on
@@ -74,8 +137,10 @@ Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`
   act. The board window no longer opens with the focus in search. The selection is a 1.5 pt ring in the search
   field's focus colour on the card's hover background (no coloured bar); the order of stops is
   `navStops` in Core, tested. A click on a card or header also moves the selection there.
-- 21 new tests (84 in all): the switcher's order, host and floating rules, fuzzy ranking, the navigation stops of
+- 21 new tests for part B: the switcher's order, host and floating rules, fuzzy ranking, the navigation stops of
   each view, and the shortcut model.
+- Tests after both parts: 104 (63 before 0.5.0; 20 for part A, 21 for part B).
+
 
 ## 0.4.2 notes
 
@@ -231,6 +296,9 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_WIDTH=<pt>` | Sizes the window to that width 9 s after launch (float it in AeroSpace first). |
 | `AGENTBOARD_STATUS_FRAME=1` | Prints the menu bar item's screen frame, to capture it with `screencapture -R`. |
 | `AGENTBOARD_SELFTEST=resize` | Prints the window's width limits and what a programmatic resize ends up as, and quits. |
+| `AGENTBOARD_SELFTEST=close-list` | Prints every PR's state, the uncommitted check and the close sheet's rows (eligible or why not), and quits. Removes nothing. |
+| `AGENTBOARD_OPEN_CLOSE_SHEET=1` | Opens the "Close merged worktrees" sheet once PR states and the uncommitted check are in. |
+| `AGENTBOARD_ONLY=<text>` | Shows only workspaces whose name or path contains the text (for checks on a throwaway worktree). |
 
 ## How the data comes in
 
@@ -242,6 +310,9 @@ the interval you set. It works from outside Orca. The calls are the plugin's and
 - floating workspace chats: their session ids come from Orca's session store, read-only with `/usr/bin/sqlite3`
   (`agent-session-domain.db`), then `agent show <id>` for each;
 - card actions: `worktree set --environment <env> --worktree <selector> --read`.
+- pull request status: `gh api graphql`, one query per repository (see [0.5.0 notes](#050-notes));
+- closing merged worktrees: `git status --porcelain` locally or over SSH, then
+  `worktree rm --worktree <selector> --force --environment <env>`.
 
 `AgentBoardCore/Sources.swift` turns the answers into the board (projects by Git remote, one Bots project for every bot home, display names,
 parents and children across hosts, card status priority). Polling only: live events over the runtime socket
@@ -282,7 +353,7 @@ transport, `RevealClient`). The tests drive it with a fake transport and with a 
 mac/
   Package.swift
   Sources/AgentBoardCore/   Model, Sources (CLI -> board), OrcaCLI, Reveal, Switcher (ranking, keyboard stops,
-                            shortcut), DemoData: no UI, all tested
+                            shortcut), PullRequests, CloseMerged, DemoData: no UI, all tested
   Sources/AgentBoard/       SwiftUI app: BoardStore, cards, views, Settings, window and menu bar item
   Tests/AgentBoardCoreTests/
   scripts/build-app.sh      assembles and ad-hoc signs "Agent Board.app"

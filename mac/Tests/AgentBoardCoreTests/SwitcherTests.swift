@@ -24,7 +24,7 @@ import Testing
         #expect(titles("").contains("Cart totals"))
         #expect(titles("").contains("Port the CSV importer"))
         let build = titles("", host: "Build server")
-        #expect(Set(build) == ["Payment step", "Fix flaky tests", "Home Chat", "Approve the 2.4 release notes"])
+        #expect(Set(build) == ["Payment step", "Fix flaky tests", "Home Chat", "Approve the 2.4 release notes", "Webhook retries", "Coupon codes"])
     }
 
     @Test func floatingSettingIsRespected() {

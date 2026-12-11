@@ -146,3 +146,64 @@ struct IconButton: View {
         .buttonStyle(.plain).onHover { hover = $0 }.help(help)
     }
 }
+
+// MARK: Pull requests
+
+/// `[icon] #42 [checks] [review]`: a PR's state, CI rollup and review decision, opening the PR on click.
+/// Merged and closed PRs show only their state. Without an answer from `gh` it is the plain `#42` link.
+struct PrBadge: View {
+    let pr: BoardPr
+    let status: PrStatus?
+
+    var body: some View {
+        let url = URL(string: pr.url) ?? URL(string: "https://github.com")!
+        Link(destination: url) {
+            HStack(spacing: 3) {
+                if let s = status {
+                    stateIcon(s.state).image(14).foregroundStyle(stateColor(s.state))
+                }
+                Text(verbatim: "#\(pr.number)").font(Theme.Fonts.mono(12))
+                    .foregroundStyle(status.map { numberColor($0.state) } ?? Theme.unread)
+                    .strikethrough(status?.state == .closed)
+                if let s = status, !s.state.isFinal {
+                    if let ci = ciIcon(s.ci) { ci.icon.image(14).foregroundStyle(ci.color).padding(.leading, 2) }
+                    if let rv = reviewIcon(s.review) { rv.icon.image(14).foregroundStyle(rv.color) }
+                }
+            }
+            .lineLimit(1).fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help(status.map { "#\(pr.number) · \(prSummaryText($0))" } ?? pr.url)
+        .accessibilityLabel(status.map { L("Pull request %d: %@", pr.number, prSummaryText($0)) } ?? L("Pull request %d", pr.number))
+    }
+
+    private func stateIcon(_ s: PrState) -> PhosphorIcon {
+        switch s { case .open: .gitPullRequest; case .draft: .circleDashed; case .merged: .gitMerge; case .closed: .gitPullRequest }
+    }
+    private func stateColor(_ s: PrState) -> Color {
+        switch s { case .open: Theme.unread; case .draft, .closed: Theme.mutedForeground; case .merged: Theme.merged }
+    }
+    private func numberColor(_ s: PrState) -> Color { stateColor(s) }
+    private func ciIcon(_ c: CiRollup) -> (icon: PhosphorIcon, color: Color)? {
+        switch c { case .passing: (.check, Theme.passing); case .failing: (.x, Theme.failed); case .pending: (.clock, Theme.working); case .none: nil }
+    }
+    private func reviewIcon(_ r: ReviewState) -> (icon: PhosphorIcon, color: Color)? {
+        switch r {
+        case .approved: (.sealCheck, Theme.passing)
+        case .changesRequested: (.chatCircleDots, Theme.waiting)
+        case .reviewRequired: (.eye, Theme.mutedForeground)
+        case .none: nil
+        }
+    }
+}
+
+/// Every PR of a workspace, with its status from the store.
+struct PrBadges: View {
+    @EnvironmentObject var store: BoardStore
+    let prs: [BoardPr]
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(prs, id: \.url) { PrBadge(pr: $0, status: store.prStatus($0)) }
+        }
+    }
+}
