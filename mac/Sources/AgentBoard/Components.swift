@@ -56,10 +56,12 @@ struct StateLabel: View {
 /// Neutral host badge: raised background, muted text (never a colour per host).
 struct HostBadge: View {
     let host: String
+    /// `Theme.accent` on a surface that is already `Theme.muted` (the switcher's selected row).
+    var fill: Color = Theme.muted
     var body: some View {
         Text(host).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1)
             .padding(.horizontal, 7).padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.muted))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
     }
 }
 

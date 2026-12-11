@@ -1,0 +1,259 @@
+import Foundation
+
+// The global quick switcher's rules: which agents it lists, in what order, and how a query ranks them. Pure.
+
+/// One row of the switcher: an agent and its workspace (with every agent of the workspace, so "latest" and the
+/// child rules see what the board sees).
+public struct SwitcherEntry: Identifiable, Equatable, Sendable {
+    public var agent: BoardAgent
+    public var ws: BoardWorkspace
+    /// The project's display name ("Payments API"), or the repo folder when it has none.
+    public var project: String
+    /// 0 when there is no query; higher ranks first.
+    public var score: Int
+    public var id: String { agent.id }
+}
+
+/// The people-first rank before typing: needs you (0), then running (1), then everything else (2).
+public func switcherTier(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> Int {
+    if agentNeedsMe(f, a, w) { return 0 }
+    if agentRunning(f, a, w) { return 1 }
+    return 2
+}
+
+/// Every agent the switcher can reach: all hosts, or only `host` when the board's host picker has one; the floating
+/// workspace only when `floating` (Settings, Floating workspace chats). The board's pills are ignored on purpose.
+/// Without a query: needs you first, then running, then by last activity. With one: by `switcherScore`, ties in the
+/// same people-first order; agents that do not match are left out.
+public func switcherEntries(_ snap: BoardSnapshot, _ f: Family, host: String, floating: Bool, query: String) -> [SwitcherEntry] {
+    let tokens = searchTokens(query)
+    var out: [(entry: SwitcherEntry, tier: Int)] = []
+    for w in snap.workspaces {
+        if !host.isEmpty && w.host != host { continue }
+        if w.floating && !floating { continue }
+        let project = w.floating ? L("Floating workspace") : (nonEmptyName(snap.projects[w.project]) ?? w.repo)
+        for a in w.agents {
+            var score = 0
+            if !tokens.isEmpty {
+                guard let s = switcherScore(tokens, fields: switcherFields(a, w, project: project)) else { continue }
+                score = s
+            }
+            out.append((SwitcherEntry(agent: a, ws: w, project: project, score: score), switcherTier(f, a, w)))
+        }
+    }
+    out.sort { x, y in
+        if x.entry.score != y.entry.score { return x.entry.score > y.entry.score }
+        if x.tier != y.tier { return x.tier < y.tier }
+        if x.entry.agent.updatedAt != y.entry.agent.updatedAt { return x.entry.agent.updatedAt > y.entry.agent.updatedAt }
+        return x.entry.id < y.entry.id
+    }
+    return out.map(\.entry)
+}
+
+private func nonEmptyName(_ s: String?) -> String? { (s?.isEmpty ?? true) ? nil : s }
+
+/// What a query is matched against, with weights: the title counts most; the project, workspace and bot name next;
+/// the last message least, and only as a plain substring (a long reply would match almost any scattered letters).
+public struct SwitcherField: Equatable, Sendable {
+    public var text: String
+    public var weight: Int
+    public var fuzzy: Bool
+    public init(_ text: String, weight: Int, fuzzy: Bool = true) { self.text = text; self.weight = weight; self.fuzzy = fuzzy }
+}
+
+public func switcherFields(_ a: BoardAgent, _ w: BoardWorkspace, project: String) -> [SwitcherField] {
+    var out = [SwitcherField(a.title ?? a.prompt ?? "", weight: 6)]
+    out.append(SwitcherField(project, weight: 4))
+    if project != w.repo { out.append(SwitcherField(w.repo, weight: 3)) }
+    out.append(SwitcherField(w.name, weight: 4))
+    if let bot = w.bot { out.append(SwitcherField(bot, weight: 4)) }
+    out.append(SwitcherField(a.last ?? "", weight: 1, fuzzy: false))
+    if a.title != nil, let p = a.prompt { out.append(SwitcherField(p, weight: 1, fuzzy: false)) }
+    return out
+}
+
+/// Lower case, accents folded, split on spaces: every token has to match some field.
+public func searchTokens(_ query: String) -> [String] {
+    fold(query).split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+}
+
+func fold(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased() }
+
+/// The sum, over tokens, of each token's best weighted match; nil when a token matches nothing. A query that is
+/// the start of the title, or the title itself, gets a bonus on top.
+public func switcherScore(_ tokens: [String], fields: [SwitcherField]) -> Int? {
+    let folded = fields.map { (text: fold($0.text), field: $0) }
+    var total = 0
+    for t in tokens {
+        var best: Int?
+        for f in folded where !f.text.isEmpty {
+            guard let s = fuzzyScore(t, f.text, fuzzy: f.field.fuzzy) else { continue }
+            best = max(best ?? 0, s * f.field.weight)
+        }
+        guard let b = best else { return nil }
+        total += b
+    }
+    if let title = folded.first?.text, !title.isEmpty {
+        let whole = tokens.joined(separator: " ")
+        if title == whole { total += 400 } else if title.hasPrefix(whole) { total += 200 }
+    }
+    return total
+}
+
+/// How well `needle` matches `hay` (both already folded): nil for no match.
+/// A substring scores 100 and up (more at a word start and at the very start, less the later it begins); a scattered
+/// subsequence (`fuzzy`) scores below that, more for consecutive letters and letters at word starts, less for letters
+/// skipped inside words, and is refused when it skips more than three such letters per letter of the needle.
+public func fuzzyScore(_ needle: String, _ hay: String, fuzzy: Bool = true) -> Int? {
+    if needle.isEmpty { return 0 }
+    let h = Array(hay), n = Array(needle)
+    if let r = hay.range(of: needle) {
+        let pos = hay.distance(from: hay.startIndex, to: r.lowerBound)
+        var s = 100
+        if pos == 0 { s += 40 } else if isWordStart(h, pos) { s += 25 }
+        if n.count == h.count { s += 30 }
+        s -= min(pos, 20)
+        return s
+    }
+    guard fuzzy, n.count >= 2 else { return nil }
+    // Two alignments, the better one wins: plain left-to-right, and one that jumps to word starts ("rps" = Rewrite
+    // Product Search). A jump to a word start costs nothing; letters skipped to reach a mid-word letter do.
+    let scores = [subsequence(n, h, preferWordStarts: false), subsequence(n, h, preferWordStarts: true)].compactMap { $0 }
+    return scores.max()
+}
+
+private func subsequence(_ n: [Character], _ h: [Character], preferWordStarts: Bool) -> Int? {
+    var score = 0, pos = 0, prev = -2, skipped = 0
+    for c in n {
+        var pick: Int?
+        if prev >= 0, prev + 1 < h.count, h[prev + 1] == c { pick = prev + 1 }
+        if pick == nil, preferWordStarts {
+            var i = pos
+            while i < h.count { if h[i] == c && isWordStart(h, i) { pick = i; break }; i += 1 }
+        }
+        if pick == nil {
+            var i = pos
+            while i < h.count { if h[i] == c { pick = i; break }; i += 1 }
+        }
+        guard let i = pick else { return nil }
+        let start = isWordStart(h, i)
+        if prev >= 0 && i > prev + 1 && !start { skipped += i - prev - 1 }
+        score += 1
+        if i == prev + 1 { score += 5 }
+        if start { score += 8 }
+        prev = i
+        pos = i + 1
+    }
+    if skipped > n.count * 3 { return nil }
+    return min(90, max(1, score - skipped))
+}
+
+private func isWordStart(_ h: [Character], _ i: Int) -> Bool {
+    if i == 0 { return true }
+    let p = h[i - 1]
+    return !(p.isLetter || p.isNumber)
+}
+
+// MARK: Keyboard navigation on the board
+
+/// A place the board's keyboard selection can rest: a card, or a Projects group header (←/→ collapse and expand it).
+public enum NavStop: Hashable, Sendable {
+    case group(String)
+    case card(agent: String, ws: String)
+    public var id: String {
+        switch self { case .group(let k): "group:\(k)"; case .card(let a, _): "card:\(a)" }
+    }
+    public var isGroup: Bool { if case .group = self { return true } else { return false } }
+}
+
+/// The stops of the current view, top to bottom, exactly as drawn: the pinned Bots group (header, then its chats
+/// unless collapsed), then the List's cards, the Tree's cards, or each Projects header followed by its cards when
+/// open. Bot blocks keep their "Show N more" limit (`botChats`).
+public func navStops(_ content: BoardContent, view: ViewName, f: Family, closed: Set<String>, expandedBots: Set<String>,
+                     searching: Bool) -> [NavStop] {
+    var out: [NavStop] = []
+    func group(_ g: ProjectGroup) {
+        out.append(.group(g.key))
+        if closed.contains(g.key) { return }
+        for n in g.nodes {
+            let shown = g.key == BOTS_PROJECT
+                ? botChats(f, n.ws, expanded: expandedBots.contains(botKey(n.ws.ws)), searching: searching).shown
+                : n.ws.agents
+            out += shown.map { .card(agent: $0.id, ws: n.ws.ws.id) }
+        }
+    }
+    if let p = content.pinned { group(p) }
+    switch view {
+    case .list: out += content.list.map { .card(agent: $0.agent.id, ws: $0.ws.ws.id) }
+    case .tree: for n in content.tree { out += n.ws.agents.map { .card(agent: $0.id, ws: n.ws.ws.id) } }
+    case .projects: content.projects.forEach(group)
+    }
+    return out
+}
+
+/// The stop `delta` steps from `current` (↓ is +1). Without a current stop (or one that is gone), ↓ starts at the
+/// top and ↑ at the bottom. Stays at the ends instead of wrapping.
+public func moveSelection(_ stops: [NavStop], from current: NavStop?, by delta: Int) -> NavStop? {
+    if stops.isEmpty { return nil }
+    guard let c = current, let i = stops.firstIndex(of: c) else { return delta >= 0 ? stops.first : stops.last }
+    return stops[min(stops.count - 1, max(0, i + delta))]
+}
+
+/// The Projects group a stop belongs to: itself for a header, the nearest header above for a card.
+public func groupOf(_ stop: NavStop, in stops: [NavStop]) -> String? {
+    if case .group(let k) = stop { return k }
+    guard let i = stops.firstIndex(of: stop) else { return nil }
+    for s in stops[..<i].reversed() { if case .group(let k) = s { return k } }
+    return nil
+}
+
+// MARK: Global shortcut
+
+/// A key and its modifiers, in Carbon's terms (what `RegisterEventHotKey` takes): a virtual key code and
+/// `cmdKey | shiftKey | optionKey | controlKey`.
+public struct KeyShortcut: Codable, Equatable, Hashable, Sendable {
+    public var keyCode: UInt32
+    public var modifiers: UInt32
+    public init(keyCode: UInt32, modifiers: UInt32) { self.keyCode = keyCode; self.modifiers = modifiers }
+
+    public static let command: UInt32 = 0x0100, shift: UInt32 = 0x0200, option: UInt32 = 0x0800, control: UInt32 = 0x1000
+    public static let spaceKey: UInt32 = 49
+    /// ⌥Space. On this kind of setup ⌃⌥Space and ⌃Space are macOS's input-source shortcuts and ⌘Space is Spotlight.
+    public static let defaultSwitcher = KeyShortcut(keyCode: spaceKey, modifiers: option)
+
+    /// A global shortcut needs ⌘, ⌥ or ⌃ (Shift alone would eat a capital letter), except on function keys.
+    public var isValid: Bool { modifiers & (Self.command | Self.option | Self.control) != 0 || Self.functionKeys[keyCode] != nil }
+
+    /// "⌃⌥⇧⌘Space", in macOS's modifier order.
+    public var display: String {
+        var s = ""
+        if modifiers & Self.control != 0 { s += "⌃" }
+        if modifiers & Self.option != 0 { s += "⌥" }
+        if modifiers & Self.shift != 0 { s += "⇧" }
+        if modifiers & Self.command != 0 { s += "⌘" }
+        return s + Self.keyName(keyCode)
+    }
+
+    public static func keyName(_ code: UInt32) -> String {
+        if let n = named[code] { return n }
+        if let n = functionKeys[code] { return n }
+        if let c = ansi[code] { return c }
+        return "#\(code)"
+    }
+
+    static let named: [UInt32: String] = [
+        49: "Space", 36: "↩", 48: "⇥", 51: "⌫", 53: "⎋", 117: "⌦", 123: "←", 124: "→", 125: "↓", 126: "↑",
+        115: "↖", 119: "↘", 116: "⇞", 121: "⇟", 76: "⌤",
+    ]
+    static let functionKeys: [UInt32: String] = [
+        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8", 101: "F9", 109: "F10",
+        103: "F11", 111: "F12", 105: "F13", 107: "F14", 113: "F15", 106: "F16", 64: "F17", 79: "F18", 80: "F19", 90: "F20",
+    ]
+    /// The ANSI (U.S.) key positions, for the label; the app may show the current layout's letter instead.
+    static let ansi: [UInt32: String] = [
+        0: "A", 11: "B", 8: "C", 2: "D", 14: "E", 3: "F", 5: "G", 4: "H", 34: "I", 38: "J", 40: "K", 37: "L", 46: "M",
+        45: "N", 31: "O", 35: "P", 12: "Q", 15: "R", 1: "S", 17: "T", 32: "U", 9: "V", 13: "W", 7: "X", 16: "Y", 6: "Z",
+        29: "0", 18: "1", 19: "2", 20: "3", 21: "4", 23: "5", 22: "6", 26: "7", 28: "8", 25: "9",
+        27: "-", 24: "=", 33: "[", 30: "]", 42: "\\", 41: ";", 39: "'", 43: ",", 47: ".", 44: "/", 50: "`",
+    ]
+}

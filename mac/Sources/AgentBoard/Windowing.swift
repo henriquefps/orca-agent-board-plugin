@@ -63,6 +63,9 @@ final class WindowHub {
         w.collectionBehavior.insert(.fullScreenPrimary)
         w.standardWindowButton(.zoomButton)?.isEnabled = true
         if w.delegate !== clamp { clamp.original = w.delegate; w.delegate = clamp }
+        // AppKit puts the focus in the first text field (search) when the window opens, which would turn the board's
+        // keys (j, k, r) into typing. The board starts unfocused; ⌘F or a click focuses search.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if w.firstResponder is NSText { w.makeFirstResponder(nil) } }
     }
 
     func apply(_ prefs: Prefs) {

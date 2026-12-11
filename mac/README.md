@@ -16,6 +16,9 @@ needs you first, parents and children, one project per Git remote) in its own wi
 
 | Recent filter off / on / period menu (0.4.2) | ![Projects, Recent off](docs/screenshots/projects-recent-off-dark.png) | ![Projects, Recent 7d on](docs/screenshots/projects-recent-on-dark.png) |
 | Recent period menu (0.4.2) | ![Right-click menu with 1, 3, 7, 14 and 30 days](docs/screenshots/recent-period-menu-dark.png) | |
+| Quick switcher, empty / with a query (0.5.0) | ![Switcher before typing: needs you first, then running](docs/screenshots/switcher-empty-dark.png) | ![Switcher with "pay" typed](docs/screenshots/switcher-query-dark.png) |
+| Keyboard selection on a card (0.5.0) | ![Selected card, dark](docs/screenshots/selected-card-dark.png) | ![Selected card, light](docs/screenshots/selected-card-light.png) |
+| Keyboard selection on a Projects header, Settings (0.5.0) | ![Collapsed Projects group selected with ←](docs/screenshots/projects-header-selected-dark.png) | ![Settings, Quick switcher](docs/screenshots/settings-switcher-dark.png) |
 
 Menu bar item: ![Menu bar item with the count of agents that need you](docs/screenshots/menubar.png).
 
@@ -32,6 +35,47 @@ then project / workspace in mono, a neutral host badge, the children summary, th
 No coloured bars: the status icon colour and the small state label say what needs you. The List is one flat list by
 last activity; Projects groups by project (unified across hosts by Git remote); Tree keeps parents and children.
 Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`).
+
+## 0.5.0 notes: quick switcher and keyboard navigation
+
+- **Global quick switcher, ⌥Space.** From any app, even with the board window hidden or on another AeroSpace
+  workspace, ⌥Space opens a Spotlight-like panel on the screen with the mouse: a search field and every agent on
+  every host (status icon, title, project / workspace, host badge, age). Before typing the order is people-first:
+  needs you, then running, then by last activity. Typing ranks fuzzily over title, project, workspace, bot name
+  and last message (`AgentBoardCore/Switcher.swift`: substrings beat scattered letters, word starts count, "rps"
+  finds "Rewrite product search", every word of the query has to match, accents fold; the last message only
+  matches as a substring). It follows the board's host picker and the Floating workspace chats setting and
+  ignores the filter pills.
+- **Keys in the switcher:** ↑/↓ (and ⌃N/⌃P, Page Up/Down) move; Enter opens the agent in this Mac's Orca (local,
+  CachyOS or Winboat, through the same `terminal.reveal` as a card) and closes the panel; ⌘Enter also brings Orca
+  to the front whatever the setting; ⌘C copies the `orca_session_id:` (unless text is selected in the field);
+  Esc, or clicking anywhere else, closes it. If Orca cannot open the agent, the panel stays open with the reason
+  in its footer. ⌥Space again closes it.
+- **Why ⌥Space:** ⌘Space is Spotlight, ⌘⌥Space Finder search, and ⌃Space / ⌃⌥Space are macOS's own
+  input-source shortcuts (on by default as soon as a second input source exists), which macOS keeps for itself, so
+  ⌃⌥Space would often never reach the app. ⌥Space is no macOS shortcut. Some launchers (ChatGPT, Claude's quick
+  entry, Raycast) offer it too: if one of them registered it first, Settings says so and another key can be recorded. The cost
+  is ⌥Space no longer typing a non-breaking space.
+- **Settings, Quick switcher:** turn the shortcut off, or click the recorder and press new keys (⌘, ⌥ or ⌃
+  required, or a function key; Esc cancels; "Default" puts ⌥Space back). It warns when macOS already uses the keys
+  (read from the system's symbolic hot keys) or when another app registered them first.
+- **How the hotkey works:** Carbon `RegisterEventHotKey` (`HotKey.swift`), so no Accessibility permission.
+- **How the panel stays out of AeroSpace:** it is a borderless `NSPanel` with `.nonactivatingPanel`, at the
+  `.floating` level, `canJoinAllSpaces` and `fullScreenAuxiliary`. It is not a standard window, so AeroSpace never
+  manages it: `aerospace list-windows --all` lists only the board window (`h_tiles`, workspace 1) while the panel is
+  open, an `on-window-detected` rule for `dev.hfps.agent-board` does not move it, and it shows over the tiled
+  windows of whatever workspace is in front. Non-activating: the app you were in stays frontmost (checked with Orca in
+  front) and the panel still takes the keyboard.
+- **Keyboard navigation on the board,** in List, Projects and Tree: ↑/↓ or j/k move a selection over the cards
+  of the current view (and the Projects group headers, and the pinned Bots group); Enter opens the selected card
+  (or toggles a selected group); R marks its workspace read when the card menu would offer it; ←/→ on a group
+  header collapse or expand it (← on a card in a group collapses the group and selects its header); ⌘F focuses
+  search; Esc clears the search, then the selection. In the search field letters type, only ↑/↓, Enter and Esc
+  act. The board window no longer opens with the focus in search. The selection is a 1.5 pt ring in the search
+  field's focus colour on the card's hover background (no coloured bar); the order of stops is
+  `navStops` in Core, tested. A click on a card or header also moves the selection there.
+- 21 new tests (84 in all): the switcher's order, host and floating rules, fuzzy ranking, the navigation stops of
+  each view, and the shortcut model.
 
 ## 0.4.2 notes
 
@@ -181,7 +225,9 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_DEMO=1` | Invented data (`AgentBoardCore/DemoData.swift`) instead of Orca's. Nothing opens. |
 | `AGENTBOARD_SELFTEST=open:<orca session id>` | Reads the board, "presses" that agent's card, prints Orca's reply and quits. |
 | `AGENTBOARD_APPEARANCE=light\|dark\|system`, `AGENTBOARD_VIEW=list\|projects\|tree` | Starts in that appearance (saved) and view, for screenshots. Demo mode keeps its own settings. |
-| `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
+| `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|switcher\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
+| `AGENTBOARD_SWITCHER=1` (+ `AGENTBOARD_SWITCHER_QUERY=<text>`) | Opens the quick switcher 2 s after launch, with that text typed. |
+| `AGENTBOARD_SELECT=<n>` | Selects the board's n-th keyboard stop (0 is the first) 2 s after launch. |
 | `AGENTBOARD_WIDTH=<pt>` | Sizes the window to that width 9 s after launch (float it in AeroSpace first). |
 | `AGENTBOARD_STATUS_FRAME=1` | Prints the menu bar item's screen frame, to capture it with `screencapture -R`. |
 | `AGENTBOARD_SELFTEST=resize` | Prints the window's width limits and what a programmatic resize ends up as, and quits. |
@@ -235,7 +281,8 @@ transport, `RevealClient`). The tests drive it with a fake transport and with a 
 ```
 mac/
   Package.swift
-  Sources/AgentBoardCore/   Model, Sources (CLI -> board), OrcaCLI, Reveal, DemoData: no UI, all tested
+  Sources/AgentBoardCore/   Model, Sources (CLI -> board), OrcaCLI, Reveal, Switcher (ranking, keyboard stops,
+                            shortcut), DemoData: no UI, all tested
   Sources/AgentBoard/       SwiftUI app: BoardStore, cards, views, Settings, window and menu bar item
   Tests/AgentBoardCoreTests/
   scripts/build-app.sh      assembles and ad-hoc signs "Agent Board.app"
