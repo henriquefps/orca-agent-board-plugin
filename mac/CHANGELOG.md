@@ -2,6 +2,55 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.8.0
+
+### The board reads Orca through OrcaLink
+
+| | Dark | Light |
+| --- | --- | --- |
+| Settings, Connection | ![Connection, dark](docs/screenshots/settings-connection-dark.png) | ![Connection, light](docs/screenshots/settings-connection-light.png) |
+
+- **OrcaLink first, the CLI as fallback, per machine.** Each machine paired with the board has one long-lived
+  connection over Orca's pairing protocol (end-to-end encrypted; [docs/orcalink.md](docs/orcalink.md)).
+  - Reads `worktree.ps` and `repo.list`, the data `orca worktree ps` and `orca repo list` print, annotated as the
+    CLI annotates it. The same model code builds the same board: every view, filter and count is unchanged.
+  - **Pushed updates:** `agentSession.subscribeStatus` per machine; a change re-reads that machine after 400 ms of
+    quiet (1.5 s at most). Measured over 102 events: median 469 ms from the event to the board, 90th percentile 694 ms, worst 955 ms.
+  - A safety poll every 60 s, or the refresh interval when shorter, catches what is not pushed (terminal agents,
+    new workspaces, unread marks).
+  - Reconnects with exponential backoff (1 s doubling to 60 s). A machine that is not paired, cannot connect, or
+    lacks a read is read with the CLI exactly as before, in the same cycle, and goes back to OrcaLink when it
+    recovers. Nothing depends on Orca's version: only on capabilities the host advertises.
+  - Floating workspace chats come from this Mac's status stream and `agent.show` (the CLI path keeps the session
+    store and `agent show`).
+- **Settings, Connection.** One row per machine with its state (paired · connected · live updates, reconnecting,
+  CLI only), **Pair** and **Unpair**, and **Pair all**.
+  - Pair runs `orca pair --json` for that machine; the access link goes straight to the app, never shown, logged or
+    written to disk. Servers only take pairing commands from a shell on the server, so for a paired server the app
+    runs it over SSH (`BatchMode`, your keys) as the row's SSH login.
+  - The device credential lives in the Keychain only (service `dev.hfps.agent-board.link`).
+  - Unpair revokes the device on the machine (`orca pair revoke`) and deletes the Keychain item.
+  - Machines not paired keep the CLI; nothing asks you to pair.
+- **Health strip:** read over OrcaLink is online and the tooltip says "via OrcaLink"; a paired machine whose link is
+  down and the CLI covers is degraded ("reconnecting", "via CLI" and why); the CLI failing too is offline.
+- **Stable signing.** `scripts/make-signing-identity.sh` creates, once, a self-signed code-signing identity "Agent
+  Board Local Signing" in the login keychain. `build-app.sh` signs with it (ad-hoc with a warning when it is
+  missing), so every build has the same designated requirement and updates read the saved pairings without a
+  Keychain prompt. Not an Apple Developer identity.
+- **Still on the CLI:** the list of paired machines (`environment list`, local configuration), every write and open
+  (`agent send`, `worktree rm`, marking read, the local reveal socket), and the Runs view: its RPCs exist but have
+  not been proven equal to the CLI's answers yet.
+- **Parity guard** (`AGENTBOARD_PARITY=1`, debug): each cycle also builds the CLI snapshot of the machines OrcaLink
+  read and logs any field difference, redacted, to `~/Library/Logs/Agent Board/parity.log`. Connection events go
+  to `~/Library/Logs/Agent Board/agent-board.log`. Test-only switches: `AGENTBOARD_LINK_OUTAGE`,
+  `AGENTBOARD_LINK_DEBUG`.
+- **Checked on three real machines (this Mac, a Linux server, a Windows VM):** paired all three from Settings, then
+  revoked the phase-1 probe's devices. Parity guard: 103 of 103 cycles clean over 9 minutes (121 workspaces and 105–108 agents on three machines, three throwaway chats answering, one chat created mid-run). A simulated 40 s outage of one machine: its
+  cards stayed, the strip showed it reconnecting, the CLI read it, and the link came back on the first retry after.
+- **Tests:** 249 (203 before). New: `AgentBoardLinkTests` (state machine and backoff, source selection,
+  debounce, a real connection against a dead endpoint, pairing routes, status frames, snapshot equivalence on
+  recorded and anonymized answers of two real hosts) and the board's fallback per host in `AgentBoardAppTests`.
+
 ## 0.7.0
 
 ### Part A: machine health strip

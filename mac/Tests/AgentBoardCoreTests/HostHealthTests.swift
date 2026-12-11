@@ -186,4 +186,25 @@ import Testing
         let d = demoHostData(now: NOW, third: true)
         #expect(d.map(\.host.label) == ["Local", "Build server", "Home server"])
     }
+
+    @Test func linkPathAndReconnecting() {
+        var t = HealthTracker()
+        t.record(HostFetch(host: "CachyOS", at: NOW, durationMs: 30, via: .link))
+        #expect(t.health("CachyOS").state == .online && t.health("CachyOS").tooltip(now: NOW).contains("via OrcaLink"))
+        t.record(HostFetch(host: "CachyOS", at: NOW + 1, durationMs: 600, via: .cli, linkDown: true, linkReason: "socket closed"))
+        let h = t.health("CachyOS")
+        #expect(h.state == .degraded && h.reconnecting && h.statusText(now: NOW) == "reconnecting")
+        #expect(h.tooltip(now: NOW).contains("via CLI") && h.tooltip(now: NOW).contains("socket closed"))
+        t.record(HostFetch(host: "CachyOS", at: NOW + 2, durationMs: 25, via: .link))
+        #expect(t.health("CachyOS").state == .online && !t.health("CachyOS").reconnecting)
+    }
+
+    @Test func linkDownAndCliFailedIsOfflineAtOnce() {
+        var t = HealthTracker()
+        t.record(HostFetch(host: "Winboat", at: NOW, durationMs: 900, error: "Orca CLI error", via: .cli, linkDown: true))
+        #expect(t.health("Winboat").state == .offline)
+        var u = HealthTracker()
+        u.record(HostFetch(host: "Winboat", at: NOW, durationMs: 900, error: "Orca CLI error", via: .cli))
+        #expect(u.health("Winboat").state == .degraded)
+    }
 }

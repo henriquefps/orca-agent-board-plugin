@@ -6,7 +6,7 @@ import OrcaLink
 @main
 struct Probe {
     static let usage = """
-    agentboard-link: probe Orca's pairing protocol natively (OrcaLink, phase 1)
+    agentboard-link: probe Orca's pairing protocol natively (OrcaLink)
 
       pair [<code>|-] --name <host>     pair from an `orca pair` access link (stdin when <code> is - or absent)
       hosts                             list paired hosts in the Keychain (no secrets)
@@ -17,6 +17,10 @@ struct Probe {
                                         subscribe with promptSuggestions; print the suggestion when it arrives
       snapshot <host> [--json]          worktree.ps + repo.list over OrcaLink, as the board would read them
       parity <host>... [--json]         compare the CLI path with OrcaLink, field by field
+      floating <host>                   floating-workspace chats: status stream against the session store
+      stream <host> <method> [--params J] [--seconds N]
+                                        any stream, as frame types and field names only
+      raw <host> <method> [--params J]  one request's raw result (local use: includes chat text)
 
     Credentials live in the Keychain (service dev.hfps.agent-board.link). Set ORCALINK_DEBUG=1 for frame stats.
     """
@@ -39,6 +43,9 @@ struct Probe {
             case "suggestion": try await Commands.suggestion(opts)
             case "snapshot": try await Commands.snapshot(opts)
             case "parity": try await Parity.run(opts)
+            case "floating": try await Commands.floating(opts)
+            case "stream": try await Commands.stream(opts)
+            case "raw": try await Commands.raw(opts)
             default:
                 FileHandle.standardError.write(Data("unknown command \(cmd)\n\n\(usage)\n".utf8))
                 exit(2)

@@ -4,15 +4,16 @@ import AgentBoardCore
 /// Settings in the kit's shape: a short list of grouped rows on the left, one screen per row on the right,
 /// every screen and control saying what it changes. Preferences save on change.
 enum SettingsScreen: String, CaseIterable, Identifiable {
-    case appearance, board, switcher, window, orca
+    case appearance, board, switcher, connection, window, orca
     var id: String { rawValue }
-    var title: String { switch self { case .appearance: L("Appearance"); case .board: L("Board"); case .switcher: L("Quick switcher"); case .window: L("Window"); case .orca: "Orca" } }
-    var icon: PhosphorIcon { switch self { case .appearance: .circleHalf; case .board: .kanban; case .switcher: .keyboard; case .window: .desktop; case .orca: .gitBranch } }
+    var title: String { switch self { case .appearance: L("Appearance"); case .board: L("Board"); case .switcher: L("Quick switcher"); case .connection: L("Connection"); case .window: L("Window"); case .orca: "Orca" } }
+    var icon: PhosphorIcon { switch self { case .appearance: .circleHalf; case .board: .kanban; case .switcher: .keyboard; case .connection: .plugsConnected; case .window: .desktop; case .orca: .gitBranch } }
     var blurb: String {
         switch self {
         case .appearance: L("How Agent Board looks: light, dark, or the same as macOS.")
         case .board: L("What the board reads and how often it refreshes.")
         case .switcher: L("A shortcut that opens a search over every agent on every machine, from any app, and the board's own keys.")
+        case .connection: L("How the board reaches each machine: OrcaLink, Orca's pairing protocol, or the Orca CLI.")
         case .window: L("The window's width, where it sits, and how a tiling window manager treats it.")
         case .orca: L("Where Agent Board finds Orca's command line, which it reads the agents from.")
         }
@@ -23,12 +24,13 @@ struct SettingsView: View {
     @EnvironmentObject var prefs: Prefs
     nonisolated(unsafe) static var initialScreen: SettingsScreen = .appearance
     @State private var screen: SettingsScreen = SettingsView.initialScreen
+    @ObservedObject private var connections = ConnectionsModel.shared
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 18) {
                 group(L("Preferences"), [.appearance, .board, .switcher])
-                group(L("App"), [.window, .orca])
+                group(L("App"), [.connection, .window, .orca])
                 Spacer()
             }
             .padding(14).frame(width: 260).background(Theme.background)
@@ -45,7 +47,8 @@ struct SettingsView: View {
             }
             .background(Theme.background)
         }
-        .frame(width: 800, height: 540)
+        .frame(width: 800, height: 580)
+        .onAppear { connections.reload() }
         .agentBoardTheme()
         .background(Theme.background)
     }
@@ -81,6 +84,7 @@ struct SettingsView: View {
         case .appearance: prefs.appearance.title
         case .board: "\(prefs.refreshSeconds) s"
         case .switcher: prefs.switcherEnabled ? GlobalHotKey.label(prefs.switcherShortcut) : L("Off")
+        case .connection: "\(connections.linkedCount)/\(connections.rows.count)"
         case .window: "\(Int(prefs.minWidth))–\(Int(prefs.maxWidth))"
         case .orca: ""
         }
@@ -91,6 +95,7 @@ struct SettingsView: View {
         case .appearance: AppearanceScreen()
         case .board: BoardScreen()
         case .switcher: SwitcherScreen()
+        case .connection: ConnectionScreen()
         case .window: WindowScreen()
         case .orca: OrcaScreen()
         }

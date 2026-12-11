@@ -137,11 +137,13 @@ actor AsyncGate {
 // MARK: Floating workspace chats: not listed by the CLI; their ids are in Orca's session store.
 
 public enum FloatingStore {
+    /// The most floating chats the board shows.
+    public static let limit = 20
     public static let query = """
     select t.session_id as id
       from agent_session_tabs t join agent_session_records r using(session_id)
       where json_extract(r.record_json,'$.location.workspaceId') = 'global-floating-terminal'
-      order by t.position limit 20
+      order by t.position limit \(limit)
     """
 
     /// Session ids, or nil when it cannot run (no sqlite3, no store, a changed schema): the feature stays quiet.

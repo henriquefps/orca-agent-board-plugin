@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Builds "Agent Board.app" from the SwiftPM package: no Xcode project to edit.
-# Ad-hoc signed (development). Notarization is done separately, in a Terminal with the keychain unlocked.
+# Signed with the local identity "Agent Board Local Signing" when it exists (scripts/make-signing-identity.sh, once),
+# so every build keeps the same designated requirement and the Keychain items the app saved (its OrcaLink pairings)
+# stay readable after an update. Without it the build is ad-hoc signed and warns: each update then asks for Keychain
+# access again. Never uses Apple Developer identities. Notarization is done separately.
 #   mac/scripts/build-app.sh [--debug] [--out <dir>]      -> <dir>/Agent Board.app (default mac/build)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CONFIG=release; OUT=build; VERSION=0.7.0
+CONFIG=release; OUT=build; VERSION=0.8.0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) CONFIG=debug ;;
@@ -43,5 +46,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSRequiresAquaSystemAppearance</key><false/>
 </dict></plist>
 PLIST
-codesign --force --sign - --timestamp=none "$APP" >/dev/null
-echo "Built $APP ($CONFIG)"
+IDENTITY="Agent Board Local Signing"
+if security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
+  codesign --force --sign "$IDENTITY" --timestamp=none -i dev.hfps.agent-board "$APP" >/dev/null
+  SIGNED="signed with \"$IDENTITY\""
+else
+  echo "warning: no \"$IDENTITY\" in the keychain (run scripts/make-signing-identity.sh once); ad-hoc signing, so" >&2
+  echo "warning: the app will ask for Keychain access to its pairings after every update" >&2
+  codesign --force --sign - --timestamp=none -i dev.hfps.agent-board "$APP" >/dev/null
+  SIGNED="ad-hoc signed"
+fi
+echo "Built $APP ($CONFIG, $VERSION, $SIGNED)"

@@ -40,3 +40,6 @@ wifi-slash
 signpost
 question
 hourglass-medium
+plugs-connected
+plug
+link-break

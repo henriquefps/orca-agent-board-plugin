@@ -53,12 +53,22 @@ command line tools) and the Orca desktop app on this Mac.
 ```sh
 git clone https://github.com/henriquefps/orca-agent-board-plugin
 cd orca-agent-board-plugin/mac
-scripts/build-app.sh              # -> build/Agent Board.app, ad-hoc signed
+scripts/make-signing-identity.sh  # once per Mac: a local code-signing identity (see below)
+scripts/build-app.sh              # -> build/Agent Board.app, signed with it
 open "build/Agent Board.app"      # or copy it to /Applications first
 ```
 
+**The signing identity, once.** `scripts/make-signing-identity.sh` creates a self-signed code-signing certificate
+and key named "Agent Board Local Signing" in your login keychain (with `openssl` and `security import`; only
+`/usr/bin/codesign` may use the key). `build-app.sh` signs with it, so every build keeps the same identity and the
+app reads its saved pairings after an update without asking for Keychain access. It is local to your Mac, not an
+Apple Developer identity. The first build asks once whether codesign may use the key: type your login password and
+choose **Always Allow**. Without the identity the build is ad-hoc signed and warns; each update then asks for
+Keychain access to the pairings again. Running the script again does nothing; `--force` replaces the identity.
+
 It finds Orca's CLI at `/Applications/Orca.app/Contents/Resources/bin/orca` (Settings, Orca, to change it). Paired
-Orca servers show up on their own. Optional: [`gh`](https://cli.github.com), signed in, for pull request status,
+Orca servers show up on their own and are read with the CLI until you pair them in Settings, Connection
+([below](#connection-orcalink)). Optional: [`gh`](https://cli.github.com), signed in, for pull request status,
 and [AeroSpace](https://github.com/nikitabobko/AeroSpace) if you tile windows.
 
 ## Features
@@ -354,21 +364,62 @@ In the search field letters type; only ↑/↓, Enter and Esc act.
 | Appearance | System, Light or Dark |
 | Board | Default view, refresh interval, floating workspace chats, show bots board, Recent period, bring Orca to the front when opening |
 | Quick switcher | The global shortcut: on or off, and its keys |
+| Connection | Each machine's OrcaLink state, Pair and Unpair, Pair all, and the SSH login used to pair a server |
 | Window | Minimum and maximum width, always on top, width in AeroSpace and its path |
 | Orca | The Orca CLI path |
 
+### Connection (OrcaLink)
+
+<table>
+  <tr><th>Dark</th><th>Light</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/settings-connection-dark.png" width="400" alt="Settings, Connection: two machines paired and connected with live updates, one read with the CLI and a Pair button, Pair all at the top"></td>
+    <td><img src="docs/screenshots/settings-connection-light.png" width="400" alt="The same Connection screen in light mode"></td>
+  </tr>
+</table>
+
+One row per machine: this Mac and every paired Orca server (`orca environment list`). Each says how the board
+reads it: **Paired · connected · live updates** (OrcaLink), **reconnecting · CLI meanwhile**, or **CLI only: not
+paired**.
+
+- **Pair** runs `orca pair --json` for that machine and hands the access link straight to the app: it is never
+  shown, logged or written to disk. This Mac pairs with its own Orca at `127.0.0.1`. A paired server only takes
+  pairing commands from a shell on the server, so the app runs the same command over SSH (`ssh -o BatchMode=yes`,
+  your keys, no password prompt) as the **SSH login** of that row; empty means your user at the server's address.
+  The device credential goes to the Keychain only (service `dev.hfps.agent-board.link`).
+- **Unpair** revokes this Mac's device on that machine (`orca pair revoke <id>`, over SSH for a server) and deletes
+  the Keychain item. The machine goes back to the CLI.
+- **Pair all** pairs every machine not paired yet. Nothing asks you to: an unpaired machine just keeps the CLI.
+
 ## How it works
 
-### Reading Orca
+### Reading Orca: OrcaLink first, the CLI as fallback
 
-The app polls the Orca CLI (`orca … --json`) on the interval you set; it works from outside Orca. Per machine (this
-Mac and every paired server): `environment list`, `repo list --environment <env>` and
-`worktree ps --limit 10000 --environment <env>`. The Runs view, while it shows, reads `orchestration run-list`,
+Since 0.8.0 the board reads each paired machine over **OrcaLink**, a native client of the pairing protocol that
+Orca's phone app and paired desktops use (end-to-end encrypted WebSocket; [docs/orcalink.md](docs/orcalink.md)).
+Per machine, one long-lived connection:
+
+- reads `worktree.ps` and `repo.list`, the same data `orca worktree ps` and `orca repo list` print, and annotates
+  the rows the way the CLI does, so the same model code builds the same board;
+- keeps `agentSession.subscribeStatus` open: when a chat changes, that machine is read again after 400 ms of quiet
+  (1.5 s at most during a burst). A change reaches the board in about half a second;
+- still polls, as a safety net for what the stream does not push (terminal agents, new workspaces, unread marks):
+  every 60 s, or your refresh interval when that is shorter;
+- reconnects on its own with exponential backoff (1 s doubling to 60 s), and the health strip says how each machine
+  is read: "via OrcaLink" or "via CLI" in the tooltip, **degraded · reconnecting** while a paired machine's link is
+  down and the CLI covers it, **offline** when the CLI fails too.
+
+A machine that is not paired, cannot connect, or lacks a read the board needs is read with the **Orca CLI**,
+exactly as before 0.8.0, and switches back when OrcaLink recovers. Nothing is gated on Orca's version: features are
+used when the host advertises them. The CLI path: per machine, `environment list`, `repo list --environment <env>`
+and `worktree ps --limit 10000 --environment <env>`. The Runs view, while it shows, reads `orchestration run-list`,
 `worker-list`, `task-list`, `gate-list`, `inbox` and `dispatch-show` every 30 s (read-only; see the 0.7.0 notes in
-the [changelog](CHANGELOG.md)). Floating workspace chats come from Orca's local session store,
-read-only with `/usr/bin/sqlite3`, then `agent show <id>` for each. Marking read runs
+the [changelog](CHANGELOG.md)). Floating workspace chats come from this Mac's status stream and `agent.show` over
+OrcaLink, or without it from Orca's local session store, read-only with `/usr/bin/sqlite3`, then `agent show <id>`
+for each. Marking read runs
 `worktree set --environment <env> --worktree <selector> --read`. The slow calls are cached, so polling every
-15 s is cheap. `Sources/AgentBoardCore/Sources.swift` turns the answers into the board.
+15 s is cheap. Writes stay on the CLI and the local socket: opening, replies (`agent send`), marking read, closing
+worktrees and the Runs view. `Sources/AgentBoardCore/Sources.swift` turns the answers into the board.
 
 ### Opening an agent: the local reveal socket
 
@@ -421,11 +472,12 @@ The quick switcher is a non-activating panel, not a window, so AeroSpace never m
 ```sh
 cd mac
 swift test                       # board rules, CLI parsing, reveal, switcher, PR status, closing, Runs
-scripts/build-app.sh             # release build -> build/Agent Board.app, ad-hoc signed
+scripts/build-app.sh             # release build -> build/Agent Board.app, signed with the local identity
 scripts/build-app.sh --debug     # debug build; --out <dir> picks the folder
 ```
 
-The app is ad-hoc signed. Notarization is done separately, in a Terminal with the keychain unlocked.
+The app is signed with "Agent Board Local Signing" (`scripts/make-signing-identity.sh`), or ad-hoc with a warning
+when that identity is missing. Notarization is done separately, in a Terminal with the keychain unlocked.
 
 Environment switches, for screenshots and checks:
 
@@ -435,7 +487,7 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_SELFTEST=open:<orca session id>` | Reads the board, "presses" that agent's card, prints Orca's reply and quits. |
 | `AGENTBOARD_SELFTEST=runs\|runs-older` | Reads the orchestration Runs (read-only), prints what the Runs view would draw (with older Runs for `runs-older`) and quits. |
 | `AGENTBOARD_APPEARANCE=light\|dark\|system`, `AGENTBOARD_VIEW=list\|projects\|tree\|runs` | Starts in that appearance (saved) and view, for screenshots. Demo mode keeps its own settings. |
-| `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|switcher\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
+| `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|switcher\|connection\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
 | `AGENTBOARD_SWITCHER=1` (+ `AGENTBOARD_SWITCHER_QUERY=<text>`) | Opens the quick switcher 2 s after launch, with that text typed. |
 | `AGENTBOARD_SELECT=<n>` | Selects the board's n-th keyboard stop (0 is the first) 2 s after launch. |
 | `AGENTBOARD_WIDTH=<pt>` | Sizes the window to that width 9 s after launch (float it in AeroSpace first). |
@@ -444,16 +496,28 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_SELFTEST=close-list` | Prints every PR's state, the uncommitted check and the close sheet's rows (eligible or why not), and quits. Removes nothing. |
 | `AGENTBOARD_OPEN_CLOSE_SHEET=1` | Opens the "Close merged worktrees" sheet once PR states and the uncommitted check are in. |
 | `AGENTBOARD_ONLY=<text>` | Shows only workspaces whose name or path contains the text (for checks on a throwaway worktree). |
+| `AGENTBOARD_PARITY=1` | Parity guard: each cycle also builds the CLI snapshot of the machines OrcaLink read and logs any field difference, redacted, to `~/Library/Logs/Agent Board/parity.log`. |
+| `AGENTBOARD_LINK_OUTAGE=<host>:<after s>:<for s>` | Test only: that machine's OrcaLink drops after a while and cannot reconnect for a while, to watch the CLI take over and the link come back. |
+| `AGENTBOARD_LINK_DEBUG=1` | Logs the status stream's frame types and counts (no content). |
+
+Connection events (each machine's OrcaLink state, how long after a pushed change the board updated, pairing
+results) go to `~/Library/Logs/Agent Board/agent-board.log`: host names, states and timings only.
 
 ```
 mac/
   Package.swift
   Sources/AgentBoardCore/   Model, Sources (CLI -> board), OrcaCLI, Reveal, Switcher, PullRequests,
                             CloseMerged, HostHealth, Runs, RunsReader, DemoData: no UI, all tested
+  Sources/AgentBoardLink/   the connection layer: one OrcaLink per machine, reconnect and backoff, reads shaped
+                            like the CLI's, per-host fallback rules, pairing, the parity comparison
+  Sources/OrcaLink/         native client of Orca's pairing protocol (docs/orcalink.md)
+  Sources/OrcaLinkProbe/    agentboard-link, a probe CLI for OrcaLink
   Sources/AgentBoard/       SwiftUI app: BoardStore, cards, views, Settings, window and menu bar item
-  Tests/                    AgentBoardCoreTests, AgentBoardAppTests (text contrast in both modes)
+  Tests/                    AgentBoardCoreTests, AgentBoardLinkTests (state machine, fallback, recorded
+                            snapshot equivalence), OrcaLinkTests, AgentBoardAppTests
   resources/                Inter, the app icon sources, en and pt-BR strings
-  scripts/build-app.sh      assembles and ad-hoc signs "Agent Board.app"
+  scripts/build-app.sh      assembles and signs "Agent Board.app"
+  scripts/make-signing-identity.sh  creates the local signing identity, once
   scripts/gen-strings.py    generates the strings files; fails on a missing translation
   scripts/make-icns.mjs     renders resources/AppIcon.icns from resources/icon.svg
   scripts/window-id.swift   prints a window id for `screencapture -l`
@@ -466,7 +530,12 @@ mac/
 
 ## Limits
 
-- Polling, not live events.
+- Live events cover chats (`agentSession.subscribeStatus`); terminal agents and workspace changes still arrive
+  with the polling.
+- OrcaLink speaks an internal Orca protocol. It is capability-gated and every failure falls back to the CLI, but
+  a breaking change in Orca would put the board back on the CLI until the app is updated.
+- Pairing a paired server needs key-based SSH from this Mac to it (Orca only runs pairing commands in a shell on
+  the server).
 - Opening an agent on a paired server uses Orca's local `terminal.reveal`, which is not a public API; a later Orca
   may change it. It needs Orca's window running on this Mac.
 - Closing merged worktrees on a paired server needs SSH from this Mac to that machine; Windows hosts can't be
