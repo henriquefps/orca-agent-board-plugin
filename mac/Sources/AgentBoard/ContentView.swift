@@ -153,6 +153,7 @@ struct Board: View {
                 if !snap.errors.isEmpty { Banner(text: snap.errors.joined(separator: "\n"), tone: Theme.failed) }
                 HStack {
                     Text(L("%d agents · %d workspaces", count, vis.count))
+                    if store.view == .projects { CollapseAllButton(keys: projectGroups(snap, f, vis).map(\.key)) }
                     Spacer()
                     Text(updatedText)
                 }
@@ -186,6 +187,30 @@ struct Board: View {
     }
 }
 
+/// "Collapse all" / "Expand all" for the visible project groups, in the quiet meta style of the Elements panel buttons.
+struct CollapseAllButton: View {
+    @EnvironmentObject var prefs: Prefs
+    let keys: [String]
+    @State private var hover = false
+    var body: some View {
+        if !keys.isEmpty {
+            let collapsed = allCollapsed(keys: keys, closed: prefs.closedGroups)
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { prefs.closedGroups = toggleAll(keys: keys, closed: prefs.closedGroups) }
+            } label: {
+                HStack(spacing: 4) {
+                    (collapsed ? PhosphorIcon.caretDown : PhosphorIcon.caretRight).image(12)
+                    Text(collapsed ? L("Expand all") : L("Collapse all"))
+                }
+                .font(Theme.Fonts.meta).foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).onHover { hover = $0 }
+            .padding(.leading, 8)
+        }
+    }
+}
+
 struct Banner: View {
     let text: String
     let tone: Color
@@ -203,17 +228,17 @@ struct ProjectSection: View {
     let group: ProjectGroup
     @State private var hover = false
 
-    /// The project name is never the part that gives way: host badges go first, then the counts.
-    private func groupHeader(closed: Bool, hosts: Bool, counts: Bool) -> some View {
+    /// The project name is never the part that gives way: host badges go first, then the age, and the status counts last.
+    private func groupHeader(closed: Bool, hosts: Bool, age: Bool) -> some View {
         HStack(spacing: 8) {
             (closed ? PhosphorIcon.caretRight : PhosphorIcon.caretDown).image(14).foregroundStyle(Theme.mutedForeground).frame(width: 14)
             Text(group.name).font(Theme.Fonts.headline).lineLimit(1).truncationMode(.tail)
             if hosts { ForEach(group.hosts, id: \.self) { HostBadge(host: $0) } }
             Spacer(minLength: 4)
-            if counts {
-                if group.attention > 0 {
-                    Text(L(group.attention > 1 ? "%d need you" : "%d needs you", group.attention)).font(Theme.Fonts.metaMedium).foregroundStyle(Theme.waiting).lineLimit(1)
-                }
+            HStack(spacing: 6) {
+                ForEach(group.statusCounts.shown, id: \.status) { StatusCountPair(status: $0.status, count: $0.count) }
+            }
+            if age {
                 Text(L("%d ws · %@", group.nodes.count, ago(group.lastAt, now: store.now))).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1)
             }
         }
@@ -223,9 +248,9 @@ struct ProjectSection: View {
         let closed = prefs.closedGroups.contains(group.key)
         VStack(alignment: .leading, spacing: 10) {
             ViewThatFits(in: .horizontal) {
-                groupHeader(closed: closed, hosts: true, counts: true)
-                groupHeader(closed: closed, hosts: false, counts: true)
-                groupHeader(closed: closed, hosts: false, counts: false)
+                groupHeader(closed: closed, hosts: true, age: true)
+                groupHeader(closed: closed, hosts: false, age: true)
+                groupHeader(closed: closed, hosts: false, age: false)
             }
             .padding(.horizontal, 4).padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.muted : Color.clear))
@@ -245,6 +270,29 @@ struct ProjectSection: View {
         }
         .padding(.bottom, 8)
         .clipped()
+    }
+}
+
+/// "2 [icon]": how many agents of a project are in one state. Static icons, no spinner.
+struct StatusCountPair: View {
+    let status: CardStatus
+    let count: Int
+    private var label: String {
+        switch status {
+        case .working: L("%d running", count)
+        case .waiting: L(count > 1 ? "%d need you" : "%d needs you", count)
+        case .failed: L("%d failed", count)
+        case .unread: L("%d unread", count)
+        case .done: L("%d finished", count)
+        }
+    }
+    var body: some View {
+        HStack(spacing: 3) {
+            Text("\(count)").font(Theme.Fonts.metaMedium)
+            statusIcon(status).image(14)
+        }
+        .foregroundStyle(Theme.tint(status)).lineLimit(1).fixedSize()
+        .help(label).accessibilityElement(children: .ignore).accessibilityLabel(label)
     }
 }
 

@@ -171,3 +171,46 @@ import Testing
         #expect(L("needs you") == "needs you")
     }
 }
+
+@Suite struct CollapseAllTests {
+    @Test func anyOpenGroupMeansCollapse() {
+        #expect(!allCollapsed(keys: ["a", "b"], closed: ["a"]))
+        #expect(toggleAll(keys: ["a", "b"], closed: ["a"]) == ["a", "b"])
+        #expect(toggleAll(keys: ["a", "b"], closed: []) == ["a", "b"])
+    }
+    @Test func allClosedMeansExpand() {
+        #expect(allCollapsed(keys: ["a", "b"], closed: ["a", "b"]))
+        #expect(toggleAll(keys: ["a", "b"], closed: ["a", "b"]).isEmpty)
+    }
+    @Test func hiddenGroupsKeepTheirState() {
+        #expect(toggleAll(keys: ["a"], closed: ["a", "z"]) == ["z"])
+        #expect(toggleAll(keys: ["a"], closed: ["z"]) == ["a", "z"])
+        #expect(allCollapsed(keys: ["a"], closed: ["a"]))
+    }
+    @Test func noGroupsChangesNothing() {
+        #expect(!allCollapsed(keys: [], closed: ["z"]))
+        #expect(toggleAll(keys: [], closed: ["z"]) == ["z"])
+    }
+}
+
+@Suite struct StatusCountTests {
+    @Test func groupCountsAgentsByCardStatus() {
+        let s = fixtureSnapshot()
+        let f = family(s.workspaces)
+        let vis = visibleWorkspaces(s, f, BoardQuery(view: .projects, filters: { var x = Filters(); x.hideIdle = false; return x }()))
+        let groups = projectGroups(s, f, vis)
+        let total = groups.reduce(0) { $0 + $1.statusCounts.total }
+        #expect(total == vis.reduce(0) { $0 + $1.agents.count })
+        for g in groups {
+            for (st, n) in g.statusCounts.shown { #expect(n > 0); #expect(g.statusCounts[st] == n) }
+        }
+        let all = groups.reduce(StatusCounts()) { var c = $0; for st in CardStatus.allCases { c[st] += $1.statusCounts[st] }; return c }
+        #expect(all.waiting == 2 && all.working == 1)
+    }
+    @Test func shownOmitsZeroAndKeepsOrder() {
+        var c = StatusCounts(); c.done = 1; c.working = 2; c.waiting = 1
+        #expect(c.shown.map(\.status) == [.working, .waiting, .done])
+        #expect(c.shown.map(\.count) == [2, 1, 1])
+        #expect(StatusCounts().shown.isEmpty)
+    }
+}

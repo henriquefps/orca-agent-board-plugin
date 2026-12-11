@@ -329,8 +329,30 @@ public struct ProjectGroup: Identifiable, Equatable, Sendable {
     public var lastAt: Int64
     /// Workspaces with an agent that needs the person.
     public var attention: Int
+    /// Agents of the group's visible workspaces by card status (the same status the cards show).
+    public var statusCounts: StatusCounts
     public var nodes: [TreeNode]
     public var id: String { key }
+}
+
+public struct StatusCounts: Equatable, Sendable {
+    public var waiting = 0, failed = 0, working = 0, unread = 0, done = 0
+    public init() {}
+    public subscript(_ s: CardStatus) -> Int {
+        get { switch s { case .waiting: waiting; case .failed: failed; case .working: working; case .unread: unread; case .done: done } }
+        set { switch s { case .waiting: waiting = newValue; case .failed: failed = newValue; case .working: working = newValue; case .unread: unread = newValue; case .done: done = newValue } }
+    }
+    public var total: Int { waiting + failed + working + unread + done }
+    /// The statuses with at least one agent, in the order the header shows them.
+    public var shown: [(status: CardStatus, count: Int)] {
+        [CardStatus.working, .waiting, .failed, .unread, .done].compactMap { self[$0] > 0 ? ($0, self[$0]) : nil }
+    }
+}
+
+public func statusCounts(_ list: [VisibleWorkspace]) -> StatusCounts {
+    var c = StatusCounts()
+    for w in list { for a in w.agents { c[cardStatus(a, w.ws).status] += 1 } }
+    return c
 }
 
 public func projectGroups(_ snap: BoardSnapshot, _ f: Family, _ list: [VisibleWorkspace]) -> [ProjectGroup] {
@@ -350,6 +372,7 @@ public func projectGroups(_ snap: BoardSnapshot, _ f: Family, _ list: [VisibleWo
             hosts: hosts,
             lastAt: ws.map(\.ws.lastAt).max() ?? 0,
             attention: ws.filter { w in w.agents.contains { agentNeedsMe(f, $0, w.ws) } }.count,
+            statusCounts: statusCounts(ws),
             nodes: treeOf(snap, f, ws))
     }.sorted { $0.lastAt > $1.lastAt }
 }
@@ -456,4 +479,15 @@ public func ago(_ ms: Int64, now: Int64) -> String {
     if s < 3600 { return L("%dm", Int(s / 60)) }
     if s < 86400 { return L("%dh", Int(s / 3600)) }
     return L("%dd", Int(s / 86400))
+}
+
+/// Collapse/expand all in Projects. `keys` are the groups visible now; groups hidden by a filter keep their state.
+/// True when no visible group is open (and there is at least one group).
+public func allCollapsed(keys: [String], closed: Set<String>) -> Bool {
+    !keys.isEmpty && keys.allSatisfy { closed.contains($0) }
+}
+
+/// The new set of closed groups after pressing the button: collapse every visible group unless all are already collapsed.
+public func toggleAll(keys: [String], closed: Set<String>) -> Set<String> {
+    allCollapsed(keys: keys, closed: closed) ? closed.subtracting(keys) : closed.union(keys)
 }
