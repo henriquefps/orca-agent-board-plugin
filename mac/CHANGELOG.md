@@ -1,0 +1,208 @@
+# Agent Board for macOS: changelog
+
+Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
+
+## 0.5.0
+
+### Part A: PR status and closing merged worktrees
+
+| | Dark | Light |
+| --- | --- | --- |
+| List, PR status on cards | ![List with PR status, dark](docs/screenshots/list-prs-dark.png) | ![List with PR status, light](docs/screenshots/list-prs-light.png) |
+| Projects, PR status in headers | ![Projects with PR status, dark](docs/screenshots/projects-prs-dark.png) | ![Projects with PR status, light](docs/screenshots/projects-prs-light.png) |
+| Close merged worktrees | ![Confirmation sheet, dark](docs/screenshots/close-sheet-dark.png) | ![Confirmation sheet, light](docs/screenshots/close-sheet-light.png) |
+| After closing | ![Result summary, dark](docs/screenshots/close-result-dark.png) | |
+
+- **PR status next to every `#number`**, in the workspace header (Projects, Tree) and in the List card's first
+  meta row (Card elements: "Pull requests", on by default). One compact badge per PR: a state icon and the number
+  (open: `git-pull-request` in Orca's link blue; draft: `circle-dashed`, muted; merged: `git-merge` in Orca's
+  purple; closed: muted and struck through), then for open and draft PRs the CI rollup (passing: check in a calm
+  emerald; failing: x in `Theme.failed`; pending: clock in the working yellow; none: nothing) and the review
+  decision (approved: `seal-check`, emerald; changes requested: `chat-circle-dots`, needs-you orange; review
+  required: `eye`, muted). The tooltip has the full text ("#42 · Open · checks passing · approved"). Merged and
+  closed PRs show their state only. The number still opens the PR.
+- **Which PRs:** Orca's `linkedPR` (the one it linked to the workspace, where most PRs are) and the `pr` entries of
+  `linkedItems`, once each. A PR linked by number only (Orca has not looked it up yet) gets its URL from the
+  repository's GitHub remote. Only github.com PRs get a status.
+- **Data from `gh`**, batched and cached (`AgentBoardCore/PullRequests.swift`): one `gh api graphql` query per
+  repository (owner/name) with every PR number the board needs as aliases (`p42: pullRequest(number: 42) { number
+  state isDraft reviewDecision commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }`), at most 4
+  at once, for every workspace on the board (also hidden ones, since closing needs them). Open and draft PRs are
+  asked again at most every 60 s; merged and closed ones are kept for the session; PRs GitHub did not answer are
+  retried after 60 s. The refresh runs after each board read but on its own task: the agent polling never waits for
+  it. `gh` prints what GitHub answered and exits 1 when one PR is missing, so the answer is read whatever the exit
+  status. Without `gh` (looked for in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`), or signed out
+  (`gh auth status --hostname github.com`), nothing shows, one line is logged (`agent-board: pull request status
+  off: …`), and the check is tried again after 10 minutes.
+- **Close merged worktrees.** A worktree is eligible when it is not a main worktree, not a bot's (neither a bot's
+  home, `botHome`, nor a Git worktree a bot works in, `bot`), has at least one linked PR, every one of them merged
+  (by `gh`), and has no uncommitted changes. A candidate with a running agent is not offered (`--force` would stop
+  it). A quiet "Close N merged" button (broom icon) shows in the counts row only when N > 0; the File menu has
+  "Close Merged Worktrees…". Both open a confirmation sheet: every eligible worktree (project / name, host, PR
+  numbers) checked by default, then the ones that can't be verified, unchecked and disabled, each with the reason.
+  The workspace header's right-click menu has "Close worktree…" for an eligible worktree, with the same sheet for
+  that one row.
+- **Uncommitted changes** are checked with `git status --porcelain` (changed, staged and untracked files; ignored
+  files do not count), one batched `sh -s` script per host (`dirtyCheckScript`), never one call per worktree. Orca
+  has no field or command that says whether a worktree is dirty: `worktree show` and `worktree ps` have none, and
+  `workspace cleanup preview` only reports the first reason a workspace is kept, so it misses dirty worktrees that
+  are kept for another reason. So: on this Mac the script runs locally; on a paired server it runs over
+  `ssh -o BatchMode=yes -o ConnectTimeout=5 <host> sh -s`, `<host>` being the host of the server's preferred Orca
+  endpoint (`environment list` → `endpoints[].endpoint`, e.g. `ws://<server>:6768`), with this Mac's SSH keys
+  and user. If SSH fails (no key, as on Winboat today), the folder is missing, it is not a Git worktree, or the
+  host is Windows, the worktree is "can't verify" and is not offered. The check runs for candidates only, at most
+  once a minute each, again when the sheet opens, and again right before removing.
+- **Removing:** only the checked rows, one at a time, with `orca worktree rm --worktree <selector> --force
+  --environment <env> --json`. Before the first removal the app reads Orca again and re-runs the uncommitted
+  check; a confirmed worktree that is gone, no longer eligible or now dirty is skipped with the reason
+  (`recheck`). The sheet shows progress per row, then "N worktrees closed · N skipped · N failed", and the board
+  refreshes. `--force` keeps the local branch on current Orca hosts.
+- 20 new tests for part A. Logic and tests in `AgentBoardCore` (`PullRequests.swift`, `CloseMerged.swift`, `Shell.swift`): parsing recorded
+  `gh` answers, the rollups, the cache schedule, candidates and rows, the check script against real temporary Git
+  folders, SSH failure, the exact `rm` arguments, and the re-check. Demo data has open, draft and merged PRs in
+  every CI and review state, three eligible worktrees, one that can't be verified and one with uncommitted changes.
+- Removal was tested on real data with a throwaway worktree of this repository linked to an already-merged PR
+  (`orca worktree create --pr 16`), closed from the app's sheet; its branch was then deleted. No other worktree
+  was touched.
+
+### Part B: quick switcher and keyboard navigation
+
+- **Global quick switcher, ⌥Space.** From any app, even with the board window hidden or on another AeroSpace
+  workspace, ⌥Space opens a Spotlight-like panel on the screen with the mouse: a search field and every agent on
+  every host (status icon, title, project / workspace, host badge, age). Before typing the order is people-first:
+  needs you, then running, then by last activity. Typing ranks fuzzily over title, project, workspace, bot name
+  and last message (`AgentBoardCore/Switcher.swift`: substrings beat scattered letters, word starts count, "rps"
+  finds "Rewrite product search", every word of the query has to match, accents fold; the last message only
+  matches as a substring). It follows the board's host picker and the Floating workspace chats setting and
+  ignores the filter pills.
+- **Keys in the switcher:** ↑/↓ (and ⌃N/⌃P, Page Up/Down) move; Enter opens the agent in this Mac's Orca (local,
+  CachyOS or Winboat, through the same `terminal.reveal` as a card) and closes the panel; ⌘Enter also brings Orca
+  to the front whatever the setting; ⌘C copies the `orca_session_id:` (unless text is selected in the field);
+  Esc, or clicking anywhere else, closes it. If Orca cannot open the agent, the panel stays open with the reason
+  in its footer. ⌥Space again closes it.
+- **Why ⌥Space:** ⌘Space is Spotlight, ⌘⌥Space Finder search, and ⌃Space / ⌃⌥Space are macOS's own
+  input-source shortcuts (on by default as soon as a second input source exists), which macOS keeps for itself, so
+  ⌃⌥Space would often never reach the app. ⌥Space is no macOS shortcut. Some launchers (ChatGPT, Claude's quick
+  entry, Raycast) offer it too: if one of them registered it first, Settings says so and another key can be recorded. The cost
+  is ⌥Space no longer typing a non-breaking space.
+- **Settings, Quick switcher:** turn the shortcut off, or click the recorder and press new keys (⌘, ⌥ or ⌃
+  required, or a function key; Esc cancels; "Default" puts ⌥Space back). It warns when macOS already uses the keys
+  (read from the system's symbolic hot keys) or when another app registered them first.
+- **How the hotkey works:** Carbon `RegisterEventHotKey` (`HotKey.swift`), so no Accessibility permission.
+- **How the panel stays out of AeroSpace:** it is a borderless `NSPanel` with `.nonactivatingPanel`, at the
+  `.floating` level, `canJoinAllSpaces` and `fullScreenAuxiliary`. It is not a standard window, so AeroSpace never
+  manages it: `aerospace list-windows --all` lists only the board window (`h_tiles`, workspace 1) while the panel is
+  open, an `on-window-detected` rule for `dev.hfps.agent-board` does not move it, and it shows over the tiled
+  windows of whatever workspace is in front. Non-activating: the app you were in stays frontmost (checked with Orca in
+  front) and the panel still takes the keyboard.
+- **Keyboard navigation on the board,** in List, Projects and Tree: ↑/↓ or j/k move a selection over the cards
+  of the current view (and the Projects group headers, and the pinned Bots group); Enter opens the selected card
+  (or toggles a selected group); R marks its workspace read when the card menu would offer it; ←/→ on a group
+  header collapse or expand it (← on a card in a group collapses the group and selects its header); ⌘F focuses
+  search; Esc clears the search, then the selection. In the search field letters type, only ↑/↓, Enter and Esc
+  act. The board window no longer opens with the focus in search. The selection is a 1.5 pt ring in the search
+  field's focus colour on the card's hover background (no coloured bar); the order of stops is
+  `navStops` in Core, tested. A click on a card or header also moves the selection there.
+- 21 new tests for part B: the switcher's order, host and floating rules, fuzzy ranking, the navigation stops of
+  each view, and the shortcut model.
+- Tests after both parts: 104 (63 before 0.5.0; 20 for part A, 21 for part B).
+
+## 0.4.2
+
+- **"Recent · 7d" filter pill**, next to Hide idle (pt-BR "Recentes · 7d"). One click toggles it; it is off by default.
+  It hides workspaces whose last activity (`lastAt`) is older than the period, in List, Projects, Tree and the pinned
+  Bots group. A project with no recent workspace vanishes. Anything that needs you (`agentNeedsMe`, including a
+  parent whose child waits) or has a running agent shows however old. The cut-off is `now - days`, and a workspace
+  exactly on it still counts as recent; `now` is the board's clock (`store.now`), never `Date()` inside Core.
+- **Period:** right-click the pill for 1, 3, 7, 14 or 30 days (the current one is checked; choosing one also turns
+  the filter on). Settings, Board has the same choice ("Recent period"). Default 7 days. On/off and the period are
+  saved in `Filters` (`recent`, `recentDays`); filters saved by 0.4.1 still load.
+- **Counts follow it** like the other scope rules: the pill counts, the "N agents · N workspaces" row and the
+  project header counts only include workspaces that pass. In Tree, a recent child under a hidden old parent shows
+  as a root with the "child of ..." line, as with other hidden parents. Hide idle stays separate (it hides
+  workspaces with no open agent, not old ones).
+- Demo data has three workspaces older than 7 days (one whole project), for the screenshots.
+
+## 0.4.1
+
+- **The ⋯ card button is visible.** `Menu` with `.menuStyle(.borderlessButton)` draws its label through AppKit,
+  which ignored the muted colour and drew it faint (worst in dark mode). It now uses `.menuStyle(.button)` with
+  `.buttonStyle(.plain)`: `Theme.mutedForeground` at rest, `Theme.foreground` on `Theme.muted` on hover.
+- **Right-click anywhere on a card** opens the same actions as the ⋯ button (copy Orca session id, mark workspace as
+  read, copy workspace path, the no-session note). Both menus are one view, `CardActions`. Left-click still opens
+  the agent in Orca. Right-click on a workspace header offers "Mark workspace as read" and "Copy workspace path".
+
+## 0.4.0
+
+- **One Bots group across hosts.** Orca reports each bot's home workspace with `botHome: true` and the bot's name
+  in `bot` (a folder workspace in its "Bots" project, with no Git remote). Those workspaces now share one project
+  key, `orca:bots` (`BOTS_PROJECT`), so Projects shows a single "Bots" group with a host badge per machine instead
+  of "Bots" per host. The marker is the `botHome` flag, not the name: a folder someone calls "Bots" stays a normal
+  project, and the Git worktrees a bot works in (they carry `bot` but not `botHome`) stay in their own projects.
+  Inside the group each bot is one workspace block, with no worktree tree: bots that need you first, then by last
+  activity. A bot block has a folder icon, not an avatar.
+- **Bot chats show the chat's own title**, as Orca's sidebar does, instead of the bot's name on every card.
+  `worktree ps` already carries it in each agent's `activity.title` (`conversationName` is the bot's name), so no
+  extra calls are made: no `bot list` / `bot chats` polling. The title belongs to the agent record itself, so it is
+  keyed by the chat's session id (the same id `bot chats` returns). "Home" or an empty title reads "Home Chat"
+  ("Chat principal"); with no `activity` title (an older Orca) the card keeps today's title. Logic:
+  `botNameOf`, `botChatTitle` in `AgentBoardCore`.
+- **Show bots board** (Settings > Board, off by default): pins the Bots group at the top of List, Projects and
+  Tree and takes it out of the regular content, so a bot chat never shows twice. It is a Projects group in every
+  view (collapsible with the same state, host badges, status counts, "N ws · age"), and search, filters and the
+  host filter apply to it; when nothing matches it hides. "Collapse all" in Projects includes it. The counts row
+  and the filter chips still count bot chats. Splitting is `boardContent(_:_:_:pinBots:)`, tested per view.
+- **Three chats per bot.** In the Bots group (pinned or as a regular project) each bot shows its 3 newest chats,
+  plus every chat that needs you or is running, newest first. A quiet "Show N more" row ("Mostrar mais N", the
+  style of "Collapse all") expands that bot to all its chats and then reads "Show less" ("Mostrar menos"). The
+  expanded state is remembered per host and bot (`botKey`, `Prefs.expandedBots`). While searching, every matching
+  chat shows. Other workspaces are not limited. Logic: `botChats` in `AgentBoardCore`.
+- Demo data has a bot on each host (`Researcher` on Local, with six chats; `Release Watcher` on Build server).
+- Groups closed under the old per-host keys (`CachyOS:Bots`, …) are not carried over: the merged group starts open.
+
+## 0.3.2
+
+- **Collapse all / Expand all** in Projects: a quiet button next to the "N agents · N workspaces" counts. If any
+  visible group is open it collapses them all, otherwise it expands them all; groups hidden by a filter or search
+  keep their state. The logic is `allCollapsed` / `toggleAll` in `AgentBoardCore/Model.swift`, with tests.
+- **Status counts in each project header**, collapsed or expanded: `2 [running] 1 [needs you] 1 [done]`, with the
+  cards' own icons and colours (static, no spinner), only for states with agents (failed and unread too, as the
+  cards show them). They replace the "N need you" text; each has a tooltip ("2 running"). Counting is
+  `statusCounts` in `AgentBoardCore`. On narrow windows the host badges give way first, then "N ws · age", and the
+  counts last.
+- No keyboard shortcut: the app has no View menu or view-switching commands, so none was added.
+
+## 0.3.1
+
+- **Cards** are shorter: the title wraps to two lines (time and menu stay on the first), the metadata is two lines
+  (`project / workspace`, truncated in the middle, with the host badge; then state, agent and children). In
+  Projects and Tree the cards leave out the project, workspace, host and parent, which the headers above them
+  already show once. The project name in a group header keeps its room: host badges and counts give way first.
+- **"Needs you" is stricter than the plugin's.** The app counts only agents waiting or blocked on you, plus the
+  latest chat of a workspace whose child waits. Unread is its own filter. The plugin's `plugin/src/model.ts` still
+  counts unread as "needs me" (its chip and badge); the Mac app deliberately does not, and the menu bar count
+  follows the app's rule.
+- **Languages:** English and Brazilian Portuguese, following the system language. Strings are English keys in
+  `resources/{en,pt-BR}.lproj/Localizable.strings`, generated by `scripts/gen-strings.py` (it fails when a string
+  used in the code has no translation) and copied into the app by `build-app.sh`; code reads them with `L("...")`.
+  Try it with `open -n "build/Agent Board.app" --args -AppleLanguages "(pt-BR)"`.
+
+## 0.3.0: design
+
+Roomier, with the hfps kit's macOS structure and Orca's own colours: dynamic light and dark colours
+from Orca 1.4.304's theme (`Theme/Theme.swift`; Light, Dark or System in Settings), Inter bundled and registered for
+the process (`resources/Fonts`, copied into the app by `build-app.sh`), Phosphor icons only (`scripts/icons/icons.txt`
+-> `Theme/PhosphorIcons.swift`, the menu bar glyph included), nothing under 12 pt. Each card is its own surface
+(hairline border, radius 12, 14x16 padding): status icon, title and time; the last reply (two lines, no prefix);
+then project / workspace in mono, a neutral host badge, the children summary, the parent line and the state label.
+No coloured bars: the status icon colour and the small state label say what needs you. The List is one flat list by
+last activity; Projects groups by project (unified across hosts by Git remote); Tree keeps parents and children.
+Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`).
+
+## 0.2.1
+
+- Spinner fix, the hfps app icon, and a standard window that AeroSpace tiles (see [AeroSpace](README.md#aerospace)).
+
+## 0.2.0
+
+- First version: the SwiftUI companion app in `mac/`, with the board rules ported from the plugin, opening agents through `terminal.reveal`, the menu bar count and window width limits.

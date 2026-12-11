@@ -62,7 +62,7 @@ through the local runtime's `terminal.reveal`, with the CLI notes below as the f
   folder has `runtimeId`, `transports[]` (`unix` socket on macOS/Linux, `named-pipe` on Windows) and
   `authToken`; one request is a JSON line `{id, authToken, method, params}\n`, the reply a JSON line
   `{id, ok, result, _meta}` (keepalive frames `{_keepalive}` may come first). The board writes that itself
-  with `node:net` (`src/reveal.ts`): simpler and sturdier than spawning Orca with `ELECTRON_RUN_AS_NODE`
+  with `node:net` (`plugin/src/reveal.ts`): simpler and sturdier than spawning Orca with `ELECTRON_RUN_AS_NODE`
   and requiring the CLI's `RuntimeClient` from the app bundle, whose paths move between releases. It
   checks that the socket folder is private to the user and that `_meta.runtimeId` is the local runtime's;
   the token is never logged.
