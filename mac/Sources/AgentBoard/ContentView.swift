@@ -355,6 +355,12 @@ struct WorkspaceBlock: View {
             .contentShape(Rectangle())
             .onHover { hover = $0 }
             .onTapGesture { Task { await store.open(w.agents.first, in: w) } }
+            .contextMenu {
+                if let a = w.agents.first, canMarkRead(a, w) {
+                    Button(L("Mark workspace as read")) { Task { await store.markRead(w) } }
+                }
+                if canCopyPath(w) { Button(L("Copy workspace path")) { store.copy(w.path, what: L("workspace path")) } }
+            }
             .help(L("Open workspace in Orca"))
             if node.ws.agents.isEmpty {
                 Text(L("no open agent")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6)

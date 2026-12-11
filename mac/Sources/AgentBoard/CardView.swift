@@ -48,6 +48,7 @@ struct AgentCard: View {
         .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .onHover { hover = $0 }
         .onTapGesture { Task { await store.open(agent, in: ws) } }
+        .contextMenu { CardActions(agent: agent, ws: w) }
         .help(L("Open in Orca"))
         .animation(.easeOut(duration: 0.12), value: hover)
     }
@@ -121,30 +122,43 @@ struct ChildrenSummary: View {
     }
 }
 
-/// The ⋯ menu: copy the Orca session id, mark the workspace read, copy its path.
-struct CardMenu: View {
+/// The card's actions, one list for the ⋯ button and the right-click menu so they cannot drift apart:
+/// copy the Orca session id, mark the workspace read, copy its path.
+struct CardActions: View {
     @EnvironmentObject var store: BoardStore
+    let agent: BoardAgent
+    let ws: BoardWorkspace
+
+    var body: some View {
+        let ref = orcaSessionRef(agent)
+        Button(L("Copy Orca session id")) { if let ref { store.copy(ref, what: ref) } }
+            .disabled(ref == nil)
+        if canMarkRead(agent, ws) {
+            Button(L("Mark workspace as read")) { Task { await store.markRead(ws) } }
+        }
+        if canCopyPath(ws) { Button(L("Copy workspace path")) { store.copy(ws.path, what: L("workspace path")) } }
+        if ref == nil { Text(verbatim: NO_ORCA_SESSION) }
+    }
+}
+
+/// The ⋯ button. A SwiftUI `Menu` with the borderless style draws its label through AppKit, which dims a custom
+/// colour; the `.button` menu style with a plain button style keeps the label as drawn here.
+struct CardMenu: View {
     let agent: BoardAgent
     let ws: BoardWorkspace
     @State private var hover = false
 
     var body: some View {
-        let ref = orcaSessionRef(agent)
         Menu {
-            Button(L("Copy Orca session id")) { if let ref { store.copy(ref, what: ref) } }
-                .disabled(ref == nil)
-            if canMarkRead(agent, ws) {
-                Button(L("Mark workspace as read")) { Task { await store.markRead(ws) } }
-            }
-            if canCopyPath(ws) { Button(L("Copy workspace path")) { store.copy(ws.path, what: L("workspace path")) } }
-            if ref == nil { Text(verbatim: NO_ORCA_SESSION) }
+            CardActions(agent: agent, ws: ws)
         } label: {
             PhosphorIcon.dotsThree.image(18)
                 .foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
                 .frame(width: 28, height: 24)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? Theme.muted : Color.clear))
+                .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .onHover { hover = $0 }
         .help(L("Actions"))
     }
