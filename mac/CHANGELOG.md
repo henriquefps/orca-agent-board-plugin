@@ -38,6 +38,72 @@ Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots ar
   - `AGENTBOARD_DEMO_HEALTH=online|offline|degraded` (with `AGENTBOARD_DEMO=1`): three demo hosts, with a scripted outage or a slow host.
 - **Tests:** 140 (17 new in `HostHealthTests.swift`).
 
+### Part B: Runs view
+
+| | Dark | Light |
+| --- | --- | --- |
+| Runs | ![Runs, dark](docs/screenshots/runs-dark.png) | ![Runs, light](docs/screenshots/runs-light.png) |
+| A gate, a question, Show older | ![Second Run, dark](docs/screenshots/runs-collapsed-dark.png) | ![Second Run, light](docs/screenshots/runs-collapsed-light.png) |
+| Review filter | ![Review, dark](docs/screenshots/runs-review-dark.png) | ![Review, light](docs/screenshots/runs-review-light.png) |
+
+- **A fourth view: List · Projects · Tree · Runs.** One section per orchestration Run, newest activity first.
+  - **The header:** the objective (2 lines), host badges, task counts (running, waiting, failed, done) and
+    "N to review" in Orca's link blue, and the age of the last activity.
+  - It collapses like a project group (the same `closedGroups`), and Collapse all works.
+  - **Inside:** the coordinator's chat first, as a normal card, then one card per task, newest first: the title (or
+    the spec's first line), the gate's or question's text or the worker's last reply, its workspace, host and PR
+    badges, its state, and the agent and model (`claude · opus-5-5`).
+  - A Run shows its 5 newest tasks plus every one that runs, waits or awaits review; **Show N more** opens the rest.
+  - A click opens the worker's chat in Orca, through the same path as a card (its workspace when the chat is not
+    found). The PR number opens the PR.
+- **States** (`AgentBoardCore/Runs.swift`, `runItemState`), most urgent first:
+  - **needs you:** the worker's own chat waits on a prompt. This is still the only "needs you".
+  - **waiting on a gate:** a pending decision gate (`gate-list`). Orca's `blocked` status alone is shown quietly as
+    "blocked": old Runs have blocked tasks with no gate.
+  - **asked a question / escalated:** a `question` or `escalation` from the worker that nobody handled (`inbox`).
+  - **failed / stopped / lost:** the task or dispatch failed; the worker was stopped or abandoned; or its process
+    exited or was lost while the task was still dispatched. A finished worker whose process exited is fine.
+  - **running, done, queued.**
+  - **Awaiting your review:** done (worker_done, succeeded), no pending gate, and an **open** PR on its workspace
+    (a draft, a merged or a closed one does not count, nor one `gh` did not answer for). A quiet **Review** tag
+    (eye icon, link blue), never the needs-you orange.
+- **Needs you stays strict.** Review is not in Needs you or the menu bar count; it has its own **Review** pill,
+  shown only in the Runs view (with Needs you, Running and Recent; Unread, Hide children and Hide idle are hidden
+  there). In this view the pills count tasks' workers.
+- **Which Runs:** activity inside the Recent period when that filter is on, otherwise the last 14 days. A Run with a
+  live worker, or one waiting on a person, a gate or a question, shows however old. `run_unbound` only with a live
+  worker. **Show N older Runs** at the end lifts the limit until the app quits. Search matches the objective (the
+  whole Run), or a task's title, spec, branch and PR number (`#61` or `61`). The host picker keeps Runs that have a
+  worker on that host.
+- **Data, read-only** (`AgentBoardCore/RunsReader.swift`). Only while the Runs view is on screen, every 30 s
+  (and at once when the view opens):
+  - per host (this Mac and every paired server): `orchestration run-list --limit 100 --full` and
+    `orchestration worker-list --limit 100 --full`;
+  - per Run inside the period (or with a worker in that list): `task-list --run <id> --full`, again only when its
+    workers changed, it still has work going on, or after 5 minutes;
+  - per Run still at work: `gate-list --run <id>` and `inbox --run <id> --limit 50`;
+  - the coordinator, once per Run (again after 10 minutes if not found): `coordinator_handle` from `run-list` when
+    Orca has it, else `dispatch-show --task <id> --full` (`creator_orca_session_id`), else a message an Orca chat
+    sent to one of the Run's workers. It is matched to a board chat by session id (or terminal handle). A Run
+    whose coordinator is not found shows without one.
+  - Only these six commands can be called (`RUNS_READ_COMMANDS`); a test checks every call. Nothing sends,
+    replies, starts, stops, updates or resolves.
+  - First read with the real Runs here: about 7 s (three hosts, ~100 Runs); the following ones about 2 s.
+- **Paired servers.** Their own Runs are included. A worker that a Run on this Mac started on a paired server
+  shows up there as a mirror Run (`coordinator_handle` `peer:…`, objective "Coordinated from …"): the mirror is not
+  shown, and its row gives the worker's workspace on that server, matched by dispatch id. A host the health strip
+  has as offline is not asked; its last Runs stay, and a worker on a stale host no longer counts as needs you.
+- **Learned from real data:** `run-list` has no last-activity time (`updated_at` equals `created_at`), so a Run's
+  activity comes from its tasks' `created_at` / `completed_at`; workers often share a worktree, so a worker without
+  a session or terminal match gets no chat (never the workspace's newest one); one coordinator chat serves several
+  Runs, so its activity does not count as the Run's.
+- **Demo data:** two Runs over the demo workspaces (one with a running worker, one that needs you on the build
+  server through a mirror, one awaiting review, a failed one and a finished one; one on the build server with a gate
+  and a question) and a 40-day-old Run behind Show older. A new demo workspace, `search-filters`, with open PR #61.
+- `AGENTBOARD_VIEW=runs`; `AGENTBOARD_SELFTEST=runs` (or `runs-older`) reads the Runs and prints what the view
+  would draw, then quits.
+- **Tests:** 166 (26 new in `RunsTests.swift`, on recorded CLI answers in `RunsFixtures.swift` and the demo Runs).
+
 ## 0.6.0
 
 ### Reply from the card

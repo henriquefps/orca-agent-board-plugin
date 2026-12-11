@@ -146,7 +146,7 @@ struct BoardScreen: View {
     @EnvironmentObject var prefs: Prefs
     var body: some View {
         SettingsCard {
-            SettingRow(title: L("Default view"), help: L("The view the board opens on at launch. You can still switch at any time with the List, Projects and Tree control.")) {
+            SettingRow(title: L("Default view"), help: L("The view the board opens on at launch. You can still switch at any time with the List, Projects, Tree and Runs control.")) {
                 Picker(L("Default view"), selection: $prefs.defaultView) {
                     ForEach(ViewName.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.labelsHidden().frame(width: 130)

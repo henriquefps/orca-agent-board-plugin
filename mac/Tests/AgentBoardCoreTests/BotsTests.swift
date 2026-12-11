@@ -79,7 +79,8 @@ import Testing
 
     @Test func pinnedBotsLeaveTheRegularContentInEveryView() {
         let f = family(s.workspaces)
-        for view in ViewName.allCases {
+        #expect(boardContent(s, f, q(.runs), pinBots: true).pinned == nil, "the Runs view has no pinned Bots group")
+        for view in ViewName.allCases where view != .runs {
             let off = boardContent(s, f, q(view), pinBots: false)
             let on = boardContent(s, f, q(view), pinBots: true)
             #expect(off.pinned == nil)
@@ -99,6 +100,7 @@ import Testing
                 #expect(off.projects.contains { $0.key == BOTS_PROJECT })
                 #expect(!on.projects.contains { $0.key == BOTS_PROJECT })
                 #expect(on.groupKeys.first == BOTS_PROJECT && on.groupKeys.count == off.groupKeys.count)
+            case .runs: break
             }
         }
     }

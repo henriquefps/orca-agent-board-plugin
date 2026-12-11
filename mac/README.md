@@ -12,6 +12,7 @@ Orca's sidebar and stays in maintenance.
     <th>List</th>
     <th>Projects</th>
     <th>Tree</th>
+    <th>Runs</th>
   </tr>
   <tr>
     <td>
@@ -30,6 +31,12 @@ Orca's sidebar and stays in maintenance.
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tree-dark.png">
         <img src="docs/screenshots/tree-light.png" width="260" alt="Tree view: the parent and child chain across machines and projects">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/runs-dark.png">
+        <img src="docs/screenshots/runs-light.png" width="260" alt="Runs view: one section per orchestration Run, the coordinator first, then each worker's task, state, workspace and PR">
       </picture>
     </td>
   </tr>
@@ -56,12 +63,14 @@ and [AeroSpace](https://github.com/nikitabobko/AeroSpace) if you tile windows.
 
 ## Features
 
-### Three views
+### Four views
 
 - **List:** every agent by last activity. "Hide children" keeps only the chats you talk to; each one says how many
   child workspaces it has and how many of them need you, run, or are unread.
 - **Projects:** one group per Git remote, merged across machines, with children nested under their parent.
 - **Tree:** the whole parent and child chain across machines and projects.
+- **Runs:** Orca's orchestration Runs: the coordinator, then every worker it dispatched, with which ones are
+  finished and waiting for your review ([below](#runs-view)).
 - **Filters:** Needs you, Running, Unread, Hide children, Hide idle and Recent, a host picker, and search over
   titles, projects, workspaces and messages. The **Card elements** switches pick which parts of a card show.
 - **Needs you** means an agent waiting or blocked on you, or the latest chat of a workspace whose child waits.
@@ -89,6 +98,37 @@ dot to show only that machine, click again to show all.
 
 When a machine drops off, its workspaces and cards stay on the board, dimmed and marked offline, instead of
 vanishing. They leave the Needs you, Running and Unread counts and the menu bar count, and go after 30 minutes.
+
+### Runs view
+
+<table>
+  <tr>
+    <th>A Run and its workers</th>
+    <th>A gate, a question, older Runs</th>
+    <th>Review filter</th>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/runs-dark.png"><img src="docs/screenshots/runs-light.png" width="260" alt="A Run: its objective, hosts and task counts, the coordinator's card, then a running worker, one that needs you, one awaiting review, a failed one and a finished one"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/runs-collapsed-dark.png"><img src="docs/screenshots/runs-collapsed-light.png" width="260" alt="The first Run collapsed; the second Run has a worker that asked a question, a task waiting on a gate and a finished one; Show 1 older Run at the end"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/runs-review-dark.png"><img src="docs/screenshots/runs-review-light.png" width="260" alt="The Review pill on: only the worker that finished with an open pull request"></picture></td>
+  </tr>
+</table>
+
+For working as coordinator → workers → PR → review → merge. Each orchestration Run gets a section: its objective,
+the machines it uses, how many tasks run, wait, failed or are done, and **"N to review"**. Inside, the
+coordinator's chat comes first, then one card per task with its worker's state, agent and model, workspace and PR.
+A click opens the worker's chat in Orca.
+
+- **Review:** a worker that finished, with an open pull request on its workspace and no pending gate, gets a quiet
+  blue **Review** tag. The **Review** pill (Runs view only) keeps just those. They are not "needs you" and not in
+  the menu bar count: Needs you is still only an agent waiting on a prompt.
+- **Waiting on a gate**, **asked a question** or **escalated** (nobody answered yet), and **failed**, **stopped** or
+  **lost** workers get the board's waiting and failed colours.
+- Runs with activity in the Recent period (14 days with Recent off) show, plus any Run with a live worker or
+  something waiting; **Show older Runs** brings the rest. Search matches the objective, task text, branch and PR
+  number. Long Runs show their 5 newest tasks and everything still going on; **Show N more** opens the rest.
+- Runs on paired servers are included, and a worker a Run here started on a paired server shows with its
+  workspace there. Runs are read only while the view is on screen, every 30 s, and never changed.
 
 ### Status counts and Collapse all
 
@@ -323,7 +363,9 @@ In the search field letters type; only ↑/↓, Enter and Esc act.
 
 The app polls the Orca CLI (`orca … --json`) on the interval you set; it works from outside Orca. Per machine (this
 Mac and every paired server): `environment list`, `repo list --environment <env>` and
-`worktree ps --limit 10000 --environment <env>`. Floating workspace chats come from Orca's local session store,
+`worktree ps --limit 10000 --environment <env>`. The Runs view, while it shows, reads `orchestration run-list`,
+`worker-list`, `task-list`, `gate-list`, `inbox` and `dispatch-show` every 30 s (read-only; see the 0.7.0 notes in
+the [changelog](CHANGELOG.md)). Floating workspace chats come from Orca's local session store,
 read-only with `/usr/bin/sqlite3`, then `agent show <id>` for each. Marking read runs
 `worktree set --environment <env> --worktree <selector> --read`. The slow calls are cached, so polling every
 15 s is cheap. `Sources/AgentBoardCore/Sources.swift` turns the answers into the board.
@@ -378,7 +420,7 @@ The quick switcher is a non-activating panel, not a window, so AeroSpace never m
 
 ```sh
 cd mac
-swift test                       # board rules, CLI parsing, reveal, switcher, PR status, closing
+swift test                       # board rules, CLI parsing, reveal, switcher, PR status, closing, Runs
 scripts/build-app.sh             # release build -> build/Agent Board.app, ad-hoc signed
 scripts/build-app.sh --debug     # debug build; --out <dir> picks the folder
 ```
@@ -391,7 +433,8 @@ Environment switches, for screenshots and checks:
 | --- | --- |
 | `AGENTBOARD_DEMO=1` | Invented data (`AgentBoardCore/DemoData.swift`) instead of Orca's. Nothing opens. |
 | `AGENTBOARD_SELFTEST=open:<orca session id>` | Reads the board, "presses" that agent's card, prints Orca's reply and quits. |
-| `AGENTBOARD_APPEARANCE=light\|dark\|system`, `AGENTBOARD_VIEW=list\|projects\|tree` | Starts in that appearance (saved) and view, for screenshots. Demo mode keeps its own settings. |
+| `AGENTBOARD_SELFTEST=runs\|runs-older` | Reads the orchestration Runs (read-only), prints what the Runs view would draw (with older Runs for `runs-older`) and quits. |
+| `AGENTBOARD_APPEARANCE=light\|dark\|system`, `AGENTBOARD_VIEW=list\|projects\|tree\|runs` | Starts in that appearance (saved) and view, for screenshots. Demo mode keeps its own settings. |
 | `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|switcher\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
 | `AGENTBOARD_SWITCHER=1` (+ `AGENTBOARD_SWITCHER_QUERY=<text>`) | Opens the quick switcher 2 s after launch, with that text typed. |
 | `AGENTBOARD_SELECT=<n>` | Selects the board's n-th keyboard stop (0 is the first) 2 s after launch. |
@@ -406,7 +449,7 @@ Environment switches, for screenshots and checks:
 mac/
   Package.swift
   Sources/AgentBoardCore/   Model, Sources (CLI -> board), OrcaCLI, Reveal, Switcher, PullRequests,
-                            CloseMerged, DemoData: no UI, all tested
+                            CloseMerged, HostHealth, Runs, RunsReader, DemoData: no UI, all tested
   Sources/AgentBoard/       SwiftUI app: BoardStore, cards, views, Settings, window and menu bar item
   Tests/                    AgentBoardCoreTests, AgentBoardAppTests (text contrast in both modes)
   resources/                Inter, the app icon sources, en and pt-BR strings
