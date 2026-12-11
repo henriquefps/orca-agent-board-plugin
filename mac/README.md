@@ -126,7 +126,28 @@ The ⋯ at the right of each card title, or a right-click anywhere on the card, 
 - **Copy workspace path:** the folder on its machine.
 
 A right-click on a workspace header offers the last two, and "Close worktree…" when the worktree can be closed.
-A left click still opens the agent. No screenshot shows the menu open yet.
+A left click still opens the agent.
+
+<table>
+  <tr>
+    <th>The ⋯ menu</th>
+    <th>Right-click on a card</th>
+  </tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/card-menu-dark.png">
+        <img src="docs/screenshots/card-menu-light.png" width="340" alt="The ⋯ menu open on a card: Reply, Copy Orca session id, Copy workspace path">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/card-context-menu-dark.png">
+        <img src="docs/screenshots/card-context-menu-light.png" width="300" alt="The right-click menu open on a card, with the same actions">
+      </picture>
+    </td>
+  </tr>
+</table>
 
 ### Quick switcher
 
@@ -364,17 +385,6 @@ mac/
   may change it. It needs Orca's window running on this Mac.
 - Closing merged worktrees on a paired server needs SSH from this Mac to that machine; Windows hosts can't be
   verified.
-
-## Screenshots out of date
-
-Every screenshot is current except these, taken before later features:
-
-- `list-dark.png`, `list-light.png`, `tree-dark.png`, `tree-light.png`, `projects-dark.png`, `projects-light.png`
-  (0.4.1): no Recent pill, no PR badges.
-- `projects-collapsed-dark.png` (0.3.2), `projects-bots-dark.png` and `list-bots-board-dark.png` (0.4.0): no
-  Recent pill.
-- `settings-dark.png`, `settings-light.png` (0.3): no Quick switcher screen. `settings-switcher-dark.png` is
-  current.
 
 ## Changelog
 
