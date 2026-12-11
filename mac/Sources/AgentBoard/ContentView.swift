@@ -65,11 +65,30 @@ struct Header: View {
                 FilterPill(label: L("Unread"), icon: .bellSimple, tint: Theme.unread, count: counts.unread, on: prefs.filters.unread) { prefs.filters.unread.toggle() }
                 if store.view == .list { FilterPill(label: L("Hide children"), on: prefs.filters.hideChildren) { prefs.filters.hideChildren.toggle() } }
                 FilterPill(label: L("Hide idle"), on: prefs.filters.hideIdle) { prefs.filters.hideIdle.toggle() }
+                RecentPill()
             }
         }
         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
     }
 }
+
+/// "Recent · 7d": a click toggles it, a right-click picks the period (and turns it on).
+struct RecentPill: View {
+    @EnvironmentObject var prefs: Prefs
+    var body: some View {
+        FilterPill(label: L("Recent · %dd", prefs.filters.recentDays), on: prefs.filters.recent) { prefs.filters.recent.toggle() }
+            .contextMenu {
+                ForEach(RECENT_PERIODS, id: \.self) { d in
+                    Button { prefs.filters.recentDays = d; prefs.filters.recent = true } label: {
+                        Text(verbatim: (prefs.filters.recentDays == d ? "✓ " : "") + recentPeriodLabel(d))
+                    }
+                }
+            }
+            .help(L("Click to hide workspaces with no activity in the last %@. Right-click to change the period. Anything that needs you or runs always shows.", recentPeriodLabel(prefs.filters.recentDays)))
+    }
+}
+
+func recentPeriodLabel(_ d: Int) -> String { d == 1 ? L("1 day") : L("%d days", d) }
 
 struct HostPicker: View {
     @EnvironmentObject var store: BoardStore

@@ -5,6 +5,7 @@ import Foundation
 // the app's demo mode (`AGENTBOARD_DEMO=1`), which makes screenshots without anyone's real data.
 
 private let MIN: Int64 = 60_000
+private let DAY: Int64 = 1_440 * MIN
 private func json(_ s: String) -> JSON { JSON.parse(Data(s.utf8))! }
 
 private let replies: [String: String] = [
@@ -44,7 +45,8 @@ public func demoSnapshot(now: Int64) -> BoardSnapshot {
     {"repos":[
       {"id":"repo-shop","path":"/home/dev/code/web-shop","displayName":"web-shop","gitRemoteIdentity":{"canonicalKey":"github.com/acme/web-shop"}},
       {"id":"repo-pay","path":"/home/dev/code/payments-api","displayName":"Payments API","gitRemoteIdentity":{"canonicalKey":"github.com/acme/payments-api"}},
-      {"id":"repo-notes","path":"/home/dev/notes","displayName":"notes","gitRemoteIdentity":null}]}
+      {"id":"repo-notes","path":"/home/dev/notes","displayName":"notes","gitRemoteIdentity":null},
+      {"id":"repo-legacy","path":"/home/dev/code/legacy-importer","displayName":"Legacy importer","gitRemoteIdentity":{"canonicalKey":"github.com/acme/legacy-importer"}}]}
     """)
     let buildRepos = json("""
     {"repos":[
@@ -70,6 +72,18 @@ public func demoSnapshot(now: Int64) -> BoardSnapshot {
       {"worktreeId":"repo-notes::/home/dev/notes","repoId":"repo-notes","repo":"notes","identity":{"key":"wt2:local:notes"},
        "address":{"environment":"local","worktree":"identity:wt2:local:notes"},"path":"/home/dev/notes","branch":"refs/heads/main",
        "displayName":"main","lastActivityAt":\(NOW - 900 * MIN),"agents":[]},
+      {"worktreeId":"repo-shop::/home/dev/wt/old-search","repoId":"repo-shop","repo":"web-shop","identity":{"key":"wt2:local:shop-search"},
+       "address":{"environment":"local","worktree":"identity:wt2:local:shop-search"},"path":"/home/dev/wt/old-search",
+       "branch":"refs/heads/search","displayName":"search-rewrite","lastActivityAt":\(NOW - 12 * DAY),
+       "agents":[\(chat("c-search", title: "Rewrite product search", updated: NOW - 12 * DAY))]},
+      {"worktreeId":"repo-pay::/home/dev/wt/refunds","repoId":"repo-pay","repo":"payments-api","identity":{"key":"wt2:local:pay-refunds"},
+       "address":{"environment":"local","worktree":"identity:wt2:local:pay-refunds"},"path":"/home/dev/wt/refunds",
+       "branch":"refs/heads/refunds","displayName":"refund-flow","lastActivityAt":\(NOW - 9 * DAY),
+       "agents":[\(chat("c-refunds", title: "Refund flow", updated: NOW - 9 * DAY))]},
+      {"worktreeId":"repo-legacy::/home/dev/code/legacy-importer","repoId":"repo-legacy","repo":"legacy-importer","identity":{"key":"wt2:local:legacy"},
+       "address":{"environment":"local","worktree":"identity:wt2:local:legacy"},"path":"/home/dev/code/legacy-importer",
+       "branch":"refs/heads/main","displayName":"main","lastActivityAt":\(NOW - 40 * DAY),
+       "agents":[\(chat("c-legacy", title: "Port the CSV importer", updated: NOW - 40 * DAY))]},
       {"workspaceKind":"folder-workspace","worktreeId":"folder:bot-researcher","repoId":"folder-workspace:local-bots","repo":"Bots",
        "bot":"Researcher","botHome":true,"address":{"environment":"local","worktree":"folder:bot-researcher"},
        "path":"/home/dev/.orca/bots/researcher","branch":"","displayName":"Researcher","lastActivityAt":\(NOW - 6 * MIN),
