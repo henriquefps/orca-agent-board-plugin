@@ -122,6 +122,24 @@ import Testing
     }
 }
 
+@Suite struct PollPolicyTests {
+    @Test func fixedIntervals() {
+        #expect(PollPolicy.tickSeconds == 15 && PollPolicy.safetySeconds == 60)
+    }
+
+    @Test func pushedHostsWaitForTheSafetyPoll() {
+        let hosts = ["Local", "CachyOS", "Winboat"]
+        #expect(PollPolicy.due(hosts: hosts, pushed: ["Local", "CachyOS"], sinceFull: 15) == ["Winboat"], "the CLI host every tick")
+        #expect(PollPolicy.due(hosts: hosts, pushed: Set(hosts), sinceFull: 45) == [], "all pushed: nothing until 60 s")
+        #expect(PollPolicy.due(hosts: hosts, pushed: Set(hosts), sinceFull: 60) == nil, "the 60 s safety poll reads everything")
+        #expect(PollPolicy.due(hosts: hosts, pushed: Set(hosts), sinceFull: 59.6) == nil, "a tick a little early still counts")
+    }
+
+    @Test func withoutPushEveryTickIsFull() {
+        #expect(PollPolicy.due(hosts: ["Local", "CachyOS"], pushed: [], sinceFull: 15) == nil)
+    }
+}
+
 @Suite struct DebounceTests {
     @Test func firesAfterQuiet() {
         var w = DebounceWindow(quietMs: 400, maxWaitMs: 1_500)

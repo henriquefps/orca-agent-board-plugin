@@ -2,6 +2,50 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.9.1
+
+| | Dark | Light |
+| --- | --- | --- |
+| Settings, Board (no refresh interval) | ![Board, dark](docs/screenshots/settings-board-dark.png) | ![Board, light](docs/screenshots/settings-board-light.png) |
+| Settings, Connection (no suggestions switch) | ![Connection, dark](docs/screenshots/settings-connection-dark.png) | ![Connection, light](docs/screenshots/settings-connection-light.png) |
+
+- **Suggested replies are always on.** The Settings switch is gone, and so is the rule that only watched chats
+  while the board window or the quick switcher showed: a suggestion is ready when you look. The cost guards stay:
+  at most 12 chats, working ones plus chats that need you or finished unread within 10 minutes, only chats the host
+  picker and filters show, only machines that advertise `agent-session.prompt-suggestions.v1`. The Connection
+  screen keeps one note saying which machines give suggested replies. The old `suggestedReplies` preference is
+  removed at launch, and `AGENTBOARD_SUGGESTIONS` is gone.
+- **No refresh interval.** Settings › Board loses "Refresh every" (and `refreshSeconds` is removed at launch). Fixed
+  policy (`PollPolicy`): a machine whose OrcaLink pushes changes is read on each push plus a safety poll every
+  60 s; a machine on the CLI fallback (or on a link without push) every 15 s. ⌘R still refreshes everything.
+- **More push: workspaces, repos and terminal agents.** Each OrcaLink connection also keeps
+  `runtime.clientEvents.subscribe` open, the stream Orca's own desktop and phone clients refetch their worktree
+  list on. `worktreesChanged`, `reposChanged`, `worktreeRowsChanged`, `agentListChanged`, `pullRequestChanged`,
+  `workspaceMetadataSet` and `worktreeTerminalSleepState` feed the same debounced per-machine refetch as chat
+  status. Other event kinds (git status, terminal titles, settings, bots, notifications) are ignored. Orca
+  advertises no capability for this stream: a host that answers `method_not_found` keeps chat push and falls back
+  to the 60 s safety poll for the rest. See [docs/orcalink.md](docs/orcalink.md#phase-4-push-for-workspaces-091).
+- **Measured** (Orca 1.4.305, throwaway worktrees, terminals and chats, the board limited to them with
+  `AGENTBOARD_ONLY`; time from the `orca` command returning to the board showing the change; 0.9.0 needed up to the
+  15 s poll for everything but chat status):
+
+  | Change | This Mac | CachyOS |
+  | --- | --- | --- |
+  | Worktree created | 0.39 s | 0.32 s |
+  | Worktree removed | 0.44 s, 0.75 s | 0.59 s |
+  | Workspace metadata: unread, read, kanban column, rename, linked PR set and cleared (CachyOS: unread, kanban, rename) | 0.43–0.45 s | 0.41–0.58 s |
+  | Terminal agent started (from the moment Orca reports it, about 4 s after launch while Claude Code starts) | 1.5 s | 0.73 s |
+  | Terminal agent stopped (tab closed) | 0.93 s | 0.86 s |
+  | Chat status (from the status frame): working, done | 0.49–0.99 s, 0.47–1.03 s | 0.49–0.98 s, 1.0 s |
+  | Suggestion with the board window **hidden** (after the turn ended) | 1.15 s, 1.20 s | 2.06 s |
+
+  Winboat streams the same events (connected and pushing). Pinning has no CLI flag, so it was not measured; at
+  worst the 60 s safety poll shows it.
+- **Debug:** `AGENTBOARD_LINK_DEBUG=1` also logs each client event's type and field names (no values), and
+  `AGENTBOARD_ONLY` logs a one-line digest of the matching workspaces whenever it changes, for timing checks.
+- **Tests:** the poll policy, the suggestion policy without the visibility rule, and client-event handling on 256
+  frames recorded from three hosts (`Tests/AgentBoardLinkTests/Fixtures/client-events.jsonl`, values redacted).
+
 ## 0.9.0
 
 ### Suggested replies: Orca's suggestion on the cards

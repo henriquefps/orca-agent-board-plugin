@@ -1,0 +1,256 @@
+{"at": "2026-12-11T17:16:55.327Z", "frame": {"snapshot": {}, "subscriptionId": "<redacted>", "type": "ready"}, "host": "Local"}
+{"at": "2026-12-11T17:16:55.337Z", "frame": {"snapshot": {}, "subscriptionId": "<redacted>", "type": "ready"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:16:55.346Z", "frame": {"snapshot": {}, "subscriptionId": "<redacted>", "type": "ready"}, "host": "Winboat"}
+{"at": "2026-12-11T17:17:04.307Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:05.893Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:10.005Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:10.057Z", "frame": {"repoId": "<redacted>", "sortOrderOnly": "<redacted>", "sortOrders": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:10.219Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:11.052Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:17:13.024Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:13.025Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:13.247Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:13.250Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:15.888Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:15.889Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:22.441Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:17:47.370Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:26.665Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:33.088Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:35.051Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:37.227Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:37.272Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:37.767Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:38.870Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:38.874Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:38.898Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:38.915Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:38.960Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:39.063Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:18:39.445Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:39.542Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:18:39.956Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:42.552Z", "frame": {"repoId": "<redacted>", "sortOrderOnly": "<redacted>", "sortOrders": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:48.902Z", "frame": {"acknowledgement": "<redacted>", "type": "notificationAttentionAcknowledged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:18:52.092Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:55.460Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:55.464Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:55.474Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:55.688Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:18:55.962Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:55.968Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:55.977Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:56.036Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:56.039Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:56.041Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:18:56.467Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:18:58.103Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:18:58.111Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:18:58.529Z", "frame": {"repoId": "<redacted>", "sortOrderOnly": "<redacted>", "sortOrders": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:06.230Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:09.161Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:15.046Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:17.970Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:19:29.723Z", "frame": {"snapshot": {}, "subscriptionId": "<redacted>", "type": "ready"}, "host": "Local"}
+{"at": "2026-12-11T17:19:29.736Z", "frame": {"snapshot": {}, "subscriptionId": "<redacted>", "type": "ready"}, "host": "Winboat"}
+{"at": "2026-12-11T17:19:29.745Z", "frame": {"snapshot": {}, "subscriptionId": "<redacted>", "type": "ready"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:19:37.697Z", "frame": {"run": "<redacted>", "type": "workspaceCleanupRunFinished"}, "host": "Winboat"}
+{"at": "2026-12-11T17:19:39.208Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:19:42.308Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:42.362Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:45.686Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:45.699Z", "frame": {"acknowledgement": "<redacted>", "type": "notificationAttentionAcknowledged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:49.020Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:52.347Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:55.674Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:19:57.863Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged", "worktreeIds": "<redacted>"}, "host": "Local"}
+{"at": "2026-12-11T17:19:59.017Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:06.904Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:09.358Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:09.367Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:09.467Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:09.684Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:12.606Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:12.607Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:12.697Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:12.699Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:15.891Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:15.893Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:18.008Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:33.312Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:33.572Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:33.968Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:36.476Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:36.478Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:39.602Z", "frame": {"branch": "<redacted>", "repoId": "<redacted>", "type": "pullRequestChanged", "worktreeId": "<redacted>"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:42.747Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:44.015Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:44.016Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:44.334Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:44.440Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:44.932Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:47.893Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:47.898Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:47.904Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:48.077Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:48.153Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:48.154Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:48.777Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:48.779Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:50.154Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:50.156Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:52.252Z", "frame": {"type": "agentListChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:20:52.267Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:52.743Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:20:58.206Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:58.211Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:58.345Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:20:58.351Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:58.649Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:58.715Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:58.899Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:58.902Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:58.948Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:20:59.402Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:01.040Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:08.738Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:08.885Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:21:12.105Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:15.488Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:26.952Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:21:27.580Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:21:31.126Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:21:31.438Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:31.688Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:32.639Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:36.050Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:36.575Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:21:36.853Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:01.167Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:22:01.173Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:01.475Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:02.885Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:03.172Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:03.426Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:15.304Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:15.797Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:17.001Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:17.251Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:17.519Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:29.640Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:30.132Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:31.290Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:31.538Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:31.830Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:22:33.243Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:22:33.490Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:22:50.725Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:02.731Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:02.783Z", "frame": {"repoId": "<redacted>", "sortOrderOnly": "<redacted>", "sortOrders": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:02.905Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:02.947Z", "frame": {"batch": "<redacted>", "type": "terminalSideEffects"}, "host": "Local"}
+{"at": "2026-12-11T17:23:05.929Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:05.930Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:05.932Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:05.933Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:06.479Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:07.082Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:07.343Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:08.799Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:08.800Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:08.908Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:09.050Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:09.051Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:09.382Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:10.397Z", "frame": {"branch": "<redacted>", "repoId": "<redacted>", "type": "pullRequestChanged", "worktreeId": "<redacted>"}, "host": "Local"}
+{"at": "2026-12-11T17:23:11.904Z", "frame": {"repoId": "<redacted>", "sortOrderOnly": "<redacted>", "sortOrders": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:15.894Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:15.896Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:30.425Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:30.428Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:30.680Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:31.882Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:31.885Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:32.392Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:34.895Z", "frame": {"repoId": "<redacted>", "sortOrderOnly": "<redacted>", "sortOrders": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:35.656Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:35.658Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:36.149Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:37.711Z", "frame": {"type": "agentListChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:23:37.727Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:37.832Z", "frame": {"type": "activityMarksChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:23:37.947Z", "frame": {"type": "agentListChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:23:37.980Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:38.140Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:23:38.229Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:38.320Z", "frame": {"type": "activityMarksChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:38.662Z", "frame": {"repoId": "<redacted>", "sortOrderOnly": "<redacted>", "sortOrders": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:38.733Z", "frame": {"type": "activityMarksChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:38.938Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:23:44.497Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:44.497Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:44.992Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:46.028Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:46.030Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:46.279Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:46.285Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:46.573Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:56.696Z", "frame": {"acknowledgement": "<redacted>", "type": "notificationAttentionAcknowledged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:23:58.808Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:23:58.815Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:23:59.303Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:00.032Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:00.032Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:00.283Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:00.569Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:04.810Z", "frame": {"acknowledgement": "<redacted>", "type": "notificationAttentionAcknowledged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:04.891Z", "frame": {"type": "activityMarksChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:04.964Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:05.099Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:05.161Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:05.212Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:05.236Z", "frame": {"type": "agentListChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:05.317Z", "frame": {"type": "activityMarksChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:05.504Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:09.565Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:09.657Z", "frame": {"acknowledgement": "<redacted>", "type": "notificationAttentionAcknowledged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:09.683Z", "frame": {"type": "activityMarksChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:09.684Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:09.700Z", "frame": {"type": "activityMarksChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:09.707Z", "frame": {"type": "agentListChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:10.101Z", "frame": {"type": "activityMarksChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:11.924Z", "frame": {"type": "agentListChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:11.934Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:12.031Z", "frame": {"type": "activityMarksChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:12.085Z", "frame": {"type": "activityMarksChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:12.188Z", "frame": {"type": "agentListChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:12.503Z", "frame": {"type": "activityMarksChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:12.829Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:18.078Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:18.080Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Winboat"}
+{"at": "2026-12-11T17:24:24.310Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:24.585Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged", "worktreeIds": "<redacted>"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:25.399Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:25.469Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:25.469Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:25.472Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:25.697Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:25.716Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:25.890Z", "frame": {"type": "worktreeRowsChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:28.718Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:28.720Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:28.743Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:28.745Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:30.458Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged", "worktreeIds": "<redacted>"}, "host": "Local"}
+{"at": "2026-12-11T17:24:30.791Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:30.935Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:30.938Z", "frame": {"type": "activityMarksChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:31.027Z", "frame": {"type": "agentListChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:31.032Z", "frame": {"type": "agentListChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:31.040Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "CachyOS"}
+{"at": "2026-12-11T17:24:31.112Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:31.278Z", "frame": {"type": "worktreeRowsChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:33.965Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:33.967Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:34.128Z", "frame": {"repoId": "<redacted>", "type": "worktreesChanged"}, "host": "Local"}
+{"at": "2026-12-11T17:24:34.131Z", "frame": {"repoId": "<redacted>", "type": "gitStatusChanged"}, "host": "Local"}

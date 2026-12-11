@@ -149,7 +149,7 @@ struct ConnectionScreen: View {
                 HStack(alignment: .center, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(L("%d of %d machines on OrcaLink", model.linkedCount, model.rows.count)).font(Theme.Fonts.bodyMedium)
-                        Text(L("A paired machine streams its agents' changes to the board over Orca's pairing protocol, end-to-end encrypted. The others are read with the Orca CLI, as before. If a connection drops, the board reads that machine through the CLI until it is back."))
+                        Text(L("A paired machine streams its changes (chats, terminal agents, workspaces) to the board over Orca's pairing protocol, end-to-end encrypted. The others are read with the Orca CLI, as before. If a connection drops, the board reads that machine through the CLI until it is back."))
                             .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
@@ -176,17 +176,12 @@ struct ConnectionScreen: View {
     }
 }
 
-/// Settings › Connection: the "Suggested replies" switch, what it costs, and which machines can give suggestions.
+/// Settings › Connection: which machines give suggested replies (always on since 0.9.1; they need OrcaLink).
 struct SuggestionsCard: View {
-    @EnvironmentObject var prefs: Prefs
     @ObservedObject var model = ConnectionsModel.shared
 
     var body: some View {
         SettingsCard {
-            SettingRow(title: L("Suggested replies"), help: L("Shows Orca's own suggested next reply on chat cards and in the reply field (Tab accepts it; nothing is sent until you press Send). To get it, the board becomes a reader of the chats it watches: working chats, and chats that need you or finished unread, at most 12, only while the board or the quick switcher shows. Each turn that ends while the board reads a chat costs one small model request on that chat's model (Claude: a cache-warm request; Codex: a low-effort sample). Off by default.")) {
-                Toggle("", isOn: $prefs.suggestedReplies).labelsHidden().toggleStyle(.switch)
-            }
-            Hairline()
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 PhosphorIcon.plugsConnected.image(14).foregroundStyle(Theme.mutedForeground)
                 Text(supportText).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
@@ -201,9 +196,9 @@ struct SuggestionsCard: View {
         let yes = model.rows.filter(\.suggestionsReady).map(\.label)
         let no = model.rows.filter { !$0.suggestionsReady }.map(\.label)
         if model.rows.isEmpty { return L("No machines yet.") }
-        if no.isEmpty { return L("Suggestions come from: %@.", yes.joined(separator: ", ")) }
-        if yes.isEmpty { return L("No machine gives suggestions now: they need a machine on OrcaLink that offers them (%@).", no.joined(separator: ", ")) }
-        return L("Suggestions come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them).", yes.joined(separator: ", "), no.joined(separator: ", "))
+        if no.isEmpty { return L("Suggested replies come from: %@.", yes.joined(separator: ", ")) }
+        if yes.isEmpty { return L("No machine gives suggested replies now: they need a machine on OrcaLink that offers them (%@).", no.joined(separator: ", ")) }
+        return L("Suggested replies come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them).", yes.joined(separator: ", "), no.joined(separator: ", "))
     }
 }
 

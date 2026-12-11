@@ -65,7 +65,7 @@
 "Board" = "Board";
 "Window" = "Window";
 "How Agent Board looks: light, dark, or the same as macOS." = "How Agent Board looks: light, dark, or the same as macOS.";
-"What the board reads and how often it refreshes." = "What the board reads and how often it refreshes.";
+"What the board reads and shows." = "What the board reads and shows.";
 "The window's width, where it sits, and how a tiling window manager treats it." = "The window's width, where it sits, and how a tiling window manager treats it.";
 "Where Agent Board finds Orca's command line, which it reads the agents from." = "Where Agent Board finds Orca's command line, which it reads the agents from.";
 "Preferences" = "Preferences";
@@ -74,8 +74,6 @@
 "System follows the macOS appearance and changes with it. Light and Dark keep Agent Board that way whatever macOS does. Applies at once." = "System follows the macOS appearance and changes with it. Light and Dark keep Agent Board that way whatever macOS does. Applies at once.";
 "Default view" = "Default view";
 "The view the board opens on at launch. You can still switch at any time with the List, Projects, Tree and Runs control." = "The view the board opens on at launch. You can still switch at any time with the List, Projects, Tree and Runs control.";
-"Refresh every" = "Refresh every";
-"How often the board asks Orca for the agents of every machine. Shorter is fresher and asks Orca more often." = "How often the board asks Orca for the agents of every machine. Shorter is fresher and asks Orca more often.";
 "Floating workspace chats" = "Floating workspace chats";
 "Shows chats that Orca keeps outside any worktree. Off hides them from every view and from the menu bar count." = "Shows chats that Orca keeps outside any worktree. Off hides them from every view and from the menu bar count.";
 "Bring Orca to the front after opening" = "Bring Orca to the front after opening";
@@ -249,12 +247,10 @@
 "Answer in Orca" = "Answer in Orca";
 "Reply to this chat (Space)" = "Reply to this chat (Space)";
 "The chat waits on a prompt (a question or a permission): answer it in Orca. A typed reply would only queue." = "The chat waits on a prompt (a question or a permission): answer it in Orca. A typed reply would only queue.";
-"Suggested replies" = "Suggested replies";
-"Shows Orca's own suggested next reply on chat cards and in the reply field (Tab accepts it; nothing is sent until you press Send). To get it, the board becomes a reader of the chats it watches: working chats, and chats that need you or finished unread, at most 12, only while the board or the quick switcher shows. Each turn that ends while the board reads a chat costs one small model request on that chat's model (Claude: a cache-warm request; Codex: a low-effort sample). Off by default." = "Shows Orca's own suggested next reply on chat cards and in the reply field (Tab accepts it; nothing is sent until you press Send). To get it, the board becomes a reader of the chats it watches: working chats, and chats that need you or finished unread, at most 12, only while the board or the quick switcher shows. Each turn that ends while the board reads a chat costs one small model request on that chat's model (Claude: a cache-warm request; Codex: a low-effort sample). Off by default.";
 "No machines yet." = "No machines yet.";
-"Suggestions come from: %@." = "Suggestions come from: %@.";
-"Suggestions come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them)." = "Suggestions come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them).";
-"No machine gives suggestions now: they need a machine on OrcaLink that offers them (%@)." = "No machine gives suggestions now: they need a machine on OrcaLink that offers them (%@).";
+"Suggested replies come from: %@." = "Suggested replies come from: %@.";
+"Suggested replies come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them)." = "Suggested replies come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them).";
+"No machine gives suggested replies now: they need a machine on OrcaLink that offers them (%@)." = "No machine gives suggested replies now: they need a machine on OrcaLink that offers them (%@).";
 "Orca's suggested reply: %@. Click to reply with it; you can edit it before sending." = "Orca's suggested reply: %@. Click to reply with it; you can edit it before sending.";
 "Suggested reply: %@" = "Suggested reply: %@";
 "Opens the reply field with this text, selected. Nothing is sent until you press Send." = "Opens the reply field with this text, selected. Nothing is sent until you press Send.";
@@ -336,7 +332,7 @@
 "%@ (this Mac)" = "%@ (this Mac)";
 "%d of %d machines on OrcaLink" = "%d of %d machines on OrcaLink";
 "How the board reaches each machine: OrcaLink, Orca's pairing protocol, or the Orca CLI." = "How the board reaches each machine: OrcaLink, Orca's pairing protocol, or the Orca CLI.";
-"A paired machine streams its agents' changes to the board over Orca's pairing protocol, end-to-end encrypted. The others are read with the Orca CLI, as before. If a connection drops, the board reads that machine through the CLI until it is back." = "A paired machine streams its agents' changes to the board over Orca's pairing protocol, end-to-end encrypted. The others are read with the Orca CLI, as before. If a connection drops, the board reads that machine through the CLI until it is back.";
+"A paired machine streams its changes (chats, terminal agents, workspaces) to the board over Orca's pairing protocol, end-to-end encrypted. The others are read with the Orca CLI, as before. If a connection drops, the board reads that machine through the CLI until it is back." = "A paired machine streams its changes (chats, terminal agents, workspaces) to the board over Orca's pairing protocol, end-to-end encrypted. The others are read with the Orca CLI, as before. If a connection drops, the board reads that machine through the CLI until it is back.";
 "Pairing runs orca pair on the machine (in an SSH shell for a paired server) and keeps this Mac's device credential in the Keychain only. Unpair revokes the device on the machine and deletes the credential. Opening agents, replies and closing worktrees still go through the CLI." = "Pairing runs orca pair on the machine (in an SSH shell for a paired server) and keeps this Mac's device credential in the Keychain only. Unpair revokes the device on the machine and deletes the credential. Opening agents, replies and closing worktrees still go through the CLI.";
 "Pair and Unpair run orca pair in an SSH shell on this server (key-based SSH, no password prompt). Empty uses this Mac's user at the server's address." = "Pair and Unpair run orca pair in an SSH shell on this server (key-based SSH, no password prompt). Empty uses this Mac's user at the server's address.";
 "Could not pair %@: %@" = "Could not pair %@: %@";

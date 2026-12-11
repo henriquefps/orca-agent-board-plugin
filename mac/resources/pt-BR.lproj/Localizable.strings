@@ -65,7 +65,7 @@
 "Board" = "Quadro";
 "Window" = "Janela";
 "How Agent Board looks: light, dark, or the same as macOS." = "Como o Agent Board aparece: claro, escuro ou igual ao macOS.";
-"What the board reads and how often it refreshes." = "O que o quadro lê e com que frequência atualiza.";
+"What the board reads and shows." = "O que o quadro lê e mostra.";
 "The window's width, where it sits, and how a tiling window manager treats it." = "A largura da janela, onde ela fica e como um gerenciador de janelas em mosaico a trata.";
 "Where Agent Board finds Orca's command line, which it reads the agents from." = "Onde o Agent Board encontra a linha de comando do Orca, de onde ele lê os agentes.";
 "Preferences" = "Preferências";
@@ -74,8 +74,6 @@
 "System follows the macOS appearance and changes with it. Light and Dark keep Agent Board that way whatever macOS does. Applies at once." = "Sistema segue a aparência do macOS e muda junto com ela. Claro e Escuro mantêm o Agent Board assim, não importa o que o macOS faça. Vale na hora.";
 "Default view" = "Visualização padrão";
 "The view the board opens on at launch. You can still switch at any time with the List, Projects, Tree and Runs control." = "A visualização com que o quadro abre. Você pode trocar a qualquer momento no controle Lista, Projetos, Árvore e Runs.";
-"Refresh every" = "Atualizar a cada";
-"How often the board asks Orca for the agents of every machine. Shorter is fresher and asks Orca more often." = "Com que frequência o quadro pede ao Orca os agentes de cada máquina. Menos tempo deixa os dados mais frescos e consulta o Orca mais vezes.";
 "Floating workspace chats" = "Chats de workspace flutuante";
 "Shows chats that Orca keeps outside any worktree. Off hides them from every view and from the menu bar count." = "Mostra os chats que o Orca mantém fora de qualquer worktree. Desligado, eles somem de todas as visualizações e da contagem na barra de menus.";
 "Bring Orca to the front after opening" = "Trazer o Orca para a frente ao abrir";
@@ -249,12 +247,10 @@
 "Answer in Orca" = "Responder no Orca";
 "Reply to this chat (Space)" = "Responder a este chat (Espaço)";
 "The chat waits on a prompt (a question or a permission): answer it in Orca. A typed reply would only queue." = "O chat espera por um prompt (uma pergunta ou uma permissão): responda no Orca. Uma resposta digitada só entraria na fila.";
-"Suggested replies" = "Respostas sugeridas";
-"Shows Orca's own suggested next reply on chat cards and in the reply field (Tab accepts it; nothing is sent until you press Send). To get it, the board becomes a reader of the chats it watches: working chats, and chats that need you or finished unread, at most 12, only while the board or the quick switcher shows. Each turn that ends while the board reads a chat costs one small model request on that chat's model (Claude: a cache-warm request; Codex: a low-effort sample). Off by default." = "Mostra a próxima resposta sugerida pelo próprio Orca nos cartões de chat e no campo de resposta (Tab aceita; nada é enviado até você clicar em Enviar). Para isso, o quadro passa a ler os chats que acompanha: chats em execução e chats que precisam de você ou terminaram sem leitura, no máximo 12, só enquanto o quadro ou o seletor rápido aparece. Cada turno que termina enquanto o quadro lê um chat custa uma pequena requisição ao modelo desse chat (Claude: uma requisição com cache aquecido; Codex: uma amostra de baixo esforço). Desligado por padrão.";
 "No machines yet." = "Nenhuma máquina ainda.";
-"Suggestions come from: %@." = "Sugestões vêm de: %@.";
-"Suggestions come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them)." = "Sugestões vêm de: %@. Não vêm de: %@ (fora do OrcaLink, ou o Orca dela não as oferece).";
-"No machine gives suggestions now: they need a machine on OrcaLink that offers them (%@)." = "Nenhuma máquina dá sugestões agora: é preciso uma máquina no OrcaLink que as ofereça (%@).";
+"Suggested replies come from: %@." = "Respostas sugeridas vêm de: %@.";
+"Suggested replies come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them)." = "Respostas sugeridas vêm de: %@. Não vêm de: %@ (fora do OrcaLink, ou o Orca dela não as oferece).";
+"No machine gives suggested replies now: they need a machine on OrcaLink that offers them (%@)." = "Nenhuma máquina dá respostas sugeridas agora: é preciso uma máquina no OrcaLink que as ofereça (%@).";
 "Orca's suggested reply: %@. Click to reply with it; you can edit it before sending." = "Resposta sugerida pelo Orca: %@. Clique para responder com ela; dá para editar antes de enviar.";
 "Suggested reply: %@" = "Resposta sugerida: %@";
 "Opens the reply field with this text, selected. Nothing is sent until you press Send." = "Abre o campo de resposta com este texto, selecionado. Nada é enviado até você clicar em Enviar.";
@@ -336,7 +332,7 @@
 "%@ (this Mac)" = "%@ (este Mac)";
 "%d of %d machines on OrcaLink" = "%d de %d máquinas no OrcaLink";
 "How the board reaches each machine: OrcaLink, Orca's pairing protocol, or the Orca CLI." = "Como o quadro chega a cada máquina: OrcaLink, o protocolo de pareamento do Orca, ou a CLI do Orca.";
-"A paired machine streams its agents' changes to the board over Orca's pairing protocol, end-to-end encrypted. The others are read with the Orca CLI, as before. If a connection drops, the board reads that machine through the CLI until it is back." = "Uma máquina pareada envia ao quadro as mudanças dos agentes dela pelo protocolo de pareamento do Orca, com criptografia de ponta a ponta. As outras são lidas pela CLI do Orca, como antes. Se uma conexão cair, o quadro lê aquela máquina pela CLI até ela voltar.";
+"A paired machine streams its changes (chats, terminal agents, workspaces) to the board over Orca's pairing protocol, end-to-end encrypted. The others are read with the Orca CLI, as before. If a connection drops, the board reads that machine through the CLI until it is back." = "Uma máquina pareada envia ao quadro as mudanças dela (chats, agentes de terminal, workspaces) pelo protocolo de pareamento do Orca, com criptografia de ponta a ponta. As outras são lidas pela CLI do Orca, como antes. Se uma conexão cair, o quadro lê aquela máquina pela CLI até ela voltar.";
 "Pairing runs orca pair on the machine (in an SSH shell for a paired server) and keeps this Mac's device credential in the Keychain only. Unpair revokes the device on the machine and deletes the credential. Opening agents, replies and closing worktrees still go through the CLI." = "Parear executa orca pair na máquina (num shell SSH, para um servidor pareado) e guarda a credencial deste Mac só no Keychain. Desparear revoga o dispositivo na máquina e apaga a credencial. Abrir agentes, respostas e fechar worktrees continuam pela CLI.";
 "Pair and Unpair run orca pair in an SSH shell on this server (key-based SSH, no password prompt). Empty uses this Mac's user at the server's address." = "Parear e Desparear executam orca pair num shell SSH neste servidor (SSH com chave, sem pedir senha). Vazio usa o usuário deste Mac no endereço do servidor.";
 "Could not pair %@: %@" = "Não foi possível parear %@: %@";

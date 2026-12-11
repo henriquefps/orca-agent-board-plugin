@@ -106,9 +106,6 @@ final class BoardStore: ObservableObject {
     private var suggestionReader: SuggestionReader?
     private var suggestionCount = -1
     private var suggestionPrefs: AnyCancellable?
-    /// The board window shows (not hidden, minimised or fully covered), and the quick switcher is open.
-    var boardVisible = false { didSet { if boardVisible != oldValue { syncSuggestions() } } }
-    var switcherOpen = false { didSet { if switcherOpen != oldValue { syncSuggestions() } } }
     /// When the read that built the current snapshot began, ms since 1970.
     private var readStartedAt: Int64 = 0
 
@@ -183,9 +180,10 @@ final class BoardStore: ObservableObject {
         guard pollTask == nil else { return }
         if !Self.demo { startLinks() }
         pollTask = Task { [weak self] in
+            await self?.refresh()
             while !Task.isCancelled {
-                await self?.refresh()
-                try? await Task.sleep(for: .seconds(self?.pollSeconds ?? 15))
+                try? await Task.sleep(for: .seconds(PollPolicy.tickSeconds))
+                await self?.pollTick()
             }
         }
         runsTask = Task { [weak self] in
@@ -197,16 +195,24 @@ final class BoardStore: ObservableObject {
         clock = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.now = Int64(Date().timeIntervalSince1970 * 1000); self?.syncSuggestions() }
         }
-        // The setting, the host picker and the filters change which chats are watched.
+        // The host picker and the filters change which chats are watched.
         suggestionPrefs = prefs.objectWillChange.debounce(for: .milliseconds(300), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.syncSuggestions() }
     }
 
-    /// The polling interval. Hosts on OrcaLink get pushed changes, so for them it is a safety net: every 60 s,
-    /// or the refresh interval when that is shorter (terminal agents and workspace changes are not pushed).
-    var pollSeconds: Int {
-        let secs = prefs.refreshSeconds
-        return links.anyConnected ? min(60, secs) : secs
+    private var onlyDigest: String?
+    /// When the last read of every host began.
+    private var lastFullRead = Date.distantPast
+
+    /// One poll tick (`PollPolicy`): hosts whose OrcaLink pushes changes only every 60 s (a safety net), the others
+    /// every 15 s.
+    private func pollTick() async {
+        let pushed = Set(links.all.filter { $0.source == .link && $0.push }.map(\.label))
+        switch PollPolicy.due(hosts: snapshot.hosts, pushed: pushed, sinceFull: Date().timeIntervalSince(lastFullRead)) {
+        case nil: await refresh()
+        case let only? where !only.isEmpty: await refresh(only: only)
+        default: break
+        }
     }
 
     /// Wires OrcaLink: status pushes and connection changes refresh that host, debounced (400 ms quiet, 1.5 s
@@ -313,6 +319,7 @@ final class BoardStore: ObservableObject {
 
     private func read(only: Set<String>?) async {
         let t0 = Date()
+        if only == nil || !loaded { lastFullRead = t0 }
         let startedMs = Int64(t0.timeIntervalSince1970 * 1000)
         if Self.demo {
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -331,7 +338,12 @@ final class BoardStore: ObservableObject {
                                   offline: loaded ? Self.fakeOffline : [], links: links, only: loaded ? only : nil)
         if !fr.hosts.isEmpty { lastHosts = fr.hosts }
         var snap = buildSnapshot(fr, now: Int64(Date().timeIntervalSince1970 * 1000))
-        if let only = Self.only { snap.workspaces.removeAll { !$0.name.contains(only) && !$0.path.contains(only) } }
+        if let only = Self.only {
+            snap.workspaces.removeAll { !$0.name.contains(only) && !$0.path.contains(only) }
+            // Checks on throwaway worktrees: when what they show changes, for measuring how fast changes land.
+            let digest = snap.workspaces.map { w in "\(w.host)/\(w.name)[\(w.agents.map { "\($0.kind.rawValue):\($0.state.rawValue)" }.joined(separator: ","))]\(w.unread ? " unread" : "")\(w.kanban.map { " " + $0 } ?? "")\(w.prs.map { " pr#\($0.number)" }.joined())" }.sorted().joined(separator: " ")
+            if digest != onlyDigest { onlyDigest = digest; BoardLog.note("only: \(digest.isEmpty ? "(none)" : digest)") }
+        }
         snap.at = Int64(Date().timeIntervalSince1970 * 1000)
         snap.tookMs = Int(Date().timeIntervalSince(t0) * 1000)
         readStartedAt = startedMs
@@ -944,32 +956,24 @@ final class BoardStore: ObservableObject {
 
     // MARK: Suggested replies
 
-    /// The chat's current suggestion, when the setting is on.
-    func suggestion(for a: BoardAgent) -> PromptSuggestion? {
-        prefs.suggestedReplies ? suggestions.suggestion(a.orcaSessionId) : nil
-    }
+    /// The chat's current suggestion.
+    func suggestion(for a: BoardAgent) -> PromptSuggestion? { suggestions.suggestion(a.orcaSessionId) }
 
-    /// Makes the chat streams match the policy (`suggestionTargets`): only with the setting on and the board window
-    /// visible or the switcher open; only chats on hosts whose OrcaLink advertises the capability; working chats, and
-    /// chats that need the person or are done and unread within 10 minutes; chats with an open reply field first;
-    /// at most 12, newest first. Everything else is unsubscribed.
+    /// Makes the chat streams match the policy (`suggestionTargets`), whether the board window shows or not (0.9.1:
+    /// always on, so a suggestion is ready when the person looks): only chats on hosts whose OrcaLink advertises the
+    /// capability; working chats, and chats that need the person or are done and unread within 10 minutes; chats with
+    /// an open reply field first; at most 12, newest first. Everything else is unsubscribed.
     func syncSuggestions() {
-        let scope = SuggestionScope(enabled: prefs.suggestedReplies, boardVisible: boardVisible && view != .runs, switcherOpen: switcherOpen)
         if Self.demo {
-            let book = prefs.suggestedReplies ? demoSuggestions(now: 0) : SuggestionBook()
+            let book = demoSuggestions(now: 0)
             if book != suggestions { suggestions = book; suggestionsChanged() }
             return
         }
-        let targets: [SuggestionTarget]
-        if scope.active {
-            // The board's own chats (host picker and filters, not the search text); the switcher alone: the host picker.
-            let q = BoardQuery(view: view == .runs ? .list : view, host: prefs.host, q: "", filters: scope.boardVisible ? prefs.filters : Filters(), now: now)
-            let visible = visibleWorkspaces(snapshot, fam, q)
-            let capable = Set(links.all.filter(\.suggestionsReady).map(\.label))
-            targets = suggestionTargets(visible, scope: scope, capable: capable, pinned: Set(replies.keys), now: now)
-        } else {
-            targets = []
-        }
+        // The board's own chats: the host picker and the filters, not the search text.
+        let q = BoardQuery(view: view == .runs ? .list : view, host: prefs.host, q: "", filters: prefs.filters, now: now)
+        let visible = visibleWorkspaces(snapshot, fam, q)
+        let capable = Set(links.all.filter(\.suggestionsReady).map(\.label))
+        let targets = suggestionTargets(visible, capable: capable, pinned: Set(replies.keys), now: now)
         if suggestionReader == nil && targets.isEmpty { return }
         let reader = suggestionReader ?? SuggestionReader(links: links) { t, e in
             Task { @MainActor in BoardStore.shared.suggestionEvent(t, e) }
@@ -980,7 +984,7 @@ final class BoardStore: ObservableObject {
         if targets.count != suggestionCount {
             suggestionCount = targets.count
             let hosts = Set(targets.map(\.host)).sorted().joined(separator: ", ")
-            BoardLog.note("suggestions: \(targets.count) chat\(targets.count == 1 ? "" : "s") wanted (cap \(SUGGESTION_SUBSCRIPTION_CAP))\(hosts.isEmpty ? "" : " on " + hosts)\(scope.active ? "" : scope.enabled ? ", board hidden" : ", setting off")")
+            BoardLog.note("suggestions: \(targets.count) chat\(targets.count == 1 ? "" : "s") wanted (cap \(SUGGESTION_SUBSCRIPTION_CAP))\(hosts.isEmpty ? "" : " on " + hosts)")
             Task { [weak reader] in
                 try? await Task.sleep(for: .seconds(3))
                 BoardLog.note("suggestions: \(reader?.count ?? 0) chat streams open")
@@ -992,7 +996,6 @@ final class BoardStore: ObservableObject {
     var suggestionStreams: Int { suggestionReader?.count ?? 0 }
 
     private func suggestionEvent(_ t: SuggestionTarget, _ e: SuggestionEvent) {
-        guard prefs.suggestedReplies else { return }
         let before = suggestions.suggestion(t.sessionId)
         let changed: Bool
         switch e {

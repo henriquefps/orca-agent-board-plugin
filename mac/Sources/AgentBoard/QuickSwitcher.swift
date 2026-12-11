@@ -82,14 +82,12 @@ final class SwitcherController: ObservableObject {
         p.setFrame(Self.frame(on: Self.mouseScreen()), display: false)
         p.makeKeyAndOrderFront(nil)
         shown += 1
-        store.switcherOpen = true
         if store.loaded { Task { await store.refresh() } }
     }
 
     func close() {
         guard let p = panel, p.isVisible else { return }
         p.orderOut(nil)
-        store.switcherOpen = false
         // When Agent Board was the app in front, give the keyboard back to the board window.
         if NSApp.isActive, let w = WindowHub.shared.window, w.isVisible { w.makeKey() }
     }
