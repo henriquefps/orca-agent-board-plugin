@@ -144,6 +144,7 @@ Settings, Board has the same choice.
 
 The ⋯ at the right of each card title, or a right-click anywhere on the card, offers:
 
+- **Reply…**, on chat cards: opens the [reply field](#reply-from-the-card).
 - **Copy Orca session id:** `orca_session_id:…`, the address other agents and the `orca` CLI take.
 - **Mark workspace as read**, when the card or its workspace is unread.
 - **Copy workspace path:** the folder on its machine.
@@ -171,6 +172,25 @@ A left click still opens the agent.
     </td>
   </tr>
 </table>
+
+### Reply from the card
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/reply-field-dark.png">
+  <img src="docs/screenshots/reply-field-light.png" width="340" alt="A card with the reply field open: a short answer typed, Send and Cancel below">
+</picture>
+
+Answer an agent without leaving the board.
+- A chat that finished its turn with a question shows a quiet **Reply** button.
+- A chat blocked on a prompt in Orca (needs you) shows **Answer in Orca** instead, because a typed message would only queue behind the prompt.
+- Every chat has **Reply…** in the ⋯ and right-click menu, and **Space** opens it on the selected card. **⌘R** in the quick switcher does the same.
+
+In the field:
+- **Enter** sends, **Shift+Enter** adds a line, and **Esc** cancels.
+- The card then says **Sent** or **Queued**.
+- If sending fails, the text stays in the field with the reason.
+
+Nothing is sent without Send or Enter. The app uses `orca agent send`, never `--now`, followed by `orca agent wait`.
 
 ### Quick switcher
 
