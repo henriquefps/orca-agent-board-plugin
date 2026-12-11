@@ -146,7 +146,8 @@ final class StatusItemController: NSObject {
         b.image = PhosphorIcon.kanban.nsImage(18)
         b.imagePosition = count > 0 ? .imageLeading : .imageOnly
         b.title = count > 0 ? " \(count)" : ""
-        b.toolTip = count > 0 ? "Agent Board: " + L(count == 1 ? "%d needs you" : "%d need you", count) : "Agent Board"
+        let note = staleCountNote(store.snapshot).map { "\n" + $0 } ?? ""
+        b.toolTip = (count > 0 ? "Agent Board: " + L(count == 1 ? "%d needs you" : "%d need you", count) : "Agent Board") + note
     }
 
     @objc private func clicked(_ sender: NSStatusBarButton) {

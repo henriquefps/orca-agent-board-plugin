@@ -4,6 +4,16 @@ Swift sources through L("...") has no pt-BR translation. Keys are the English te
 import re, glob, sys, os
 os.chdir(os.path.join(os.path.dirname(__file__), ".."))
 PT = {
+"%@: degraded": "%@: instável", "%@: not read yet": "%@: ainda não lida", "%@: offline": "%@: offline", "%@: online": "%@: online",
+"%d machines online": "%d máquinas online", "%ds": "%d s",
+"Click to show all machines": "Clique para mostrar todas as máquinas", "Click to show only this machine": "Clique para mostrar só esta máquina",
+"Endpoint: %@": "Endpoint: %@", "Last error: %@": "Último erro: %@", "Last successful fetch: %@": "Última leitura bem-sucedida: %@",
+"Last fetch took %@": "A última leitura levou %@",
+"Not counted: %@ is offline and its agents are stale.": "Não contados: %@ está offline e seus agentes estão desatualizados.",
+"error · auth": "erro · autenticação", "error · failed": "erro · falhou", "never": "nunca", "partial": "parcial", "this Mac": "este Mac",
+"offline · %@": "offline · %@", "slow · %@": "lento · %@",
+"%@ offline since %@, last seen data": "%@ offline desde %@, últimos dados vistos",
+"Its cards show the last data seen, dimmed.": "Os cartões mostram os últimos dados vistos, esmaecidos.",
 "Orca CLI not found: the board cannot read Orca. Set its path in Settings.": "CLI do Orca não encontrada: o quadro não consegue ler o Orca. Defina o caminho em Ajustes.",
 "blocked: needs you": "bloqueado: precisa de você",
 "needs you": "precisa de você",

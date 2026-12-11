@@ -58,8 +58,14 @@ struct HostBadge: View {
     let host: String
     /// `Theme.accent` on a surface that is already `Theme.muted` (the switcher's selected row).
     var fill: Color = Theme.muted
+    /// The host is away and what shows is its last good answer: a small offline mark before the name.
+    var stale = false
     var body: some View {
-        Text(host).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+        HStack(spacing: 4) {
+            if stale { PhosphorIcon.wifiSlash.image(12).foregroundStyle(Theme.failed) }
+            Text(host).lineLimit(1)
+        }
+        .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
             .padding(.horizontal, 7).padding(.vertical, 1)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
     }
@@ -109,6 +115,7 @@ struct FilterPill: View {
     var tint: Color = Theme.mutedForeground
     var count: Int?
     let on: Bool
+    var help: String? = nil
     let action: () -> Void
     @State private var hover = false
     var body: some View {
@@ -125,6 +132,7 @@ struct FilterPill: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
+        .help(help ?? "")
     }
 }
 
@@ -205,5 +213,78 @@ struct PrBadges: View {
         HStack(spacing: 8) {
             ForEach(prs, id: \.url) { PrBadge(pr: $0, status: store.prStatus($0)) }
         }
+    }
+}
+
+// MARK: Machine health strip
+
+/// One quiet row under the filter pills: a dot per machine. All online: the dots and "3 machines online". Otherwise
+/// each machine by name, with a short reason and age when it is not online. A click sets the host picker to that
+/// machine, another click clears it.
+struct HealthStrip: View {
+    @EnvironmentObject var store: BoardStore
+    @EnvironmentObject var prefs: Prefs
+
+    static func color(_ s: HostState) -> Color {
+        switch s {
+        case .online: Theme.passing
+        case .degraded: Theme.tint(.waiting)
+        case .offline: Theme.failed
+        case .unknown: Theme.mutedForeground.opacity(0.5)
+        }
+    }
+
+    var body: some View {
+        let hs = store.snapshot.health
+        let allOnline = hs.allSatisfy { $0.state == .online || $0.state == .unknown }
+        if hs.count > 1 || !allOnline {
+            if allOnline {
+                HStack(spacing: 6) {
+                    ForEach(hs) { h in dot(h) }
+                    Text(L("%d machines online", hs.count)).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+                }
+            } else {
+                FlowRow(spacing: 6, lineSpacing: 4) {
+                    ForEach(hs) { h in item(h) }
+                }
+            }
+        }
+    }
+
+    private func pick(_ h: HostHealth) { prefs.host = prefs.host == h.host ? "" : h.host }
+
+    private func help(_ h: HostHealth) -> String {
+        var t = h.tooltip(now: store.now)
+        if store.snapshot.workspaces.contains(where: { $0.host == h.host && $0.staleSince != nil }) {
+            t += "\n" + L("Its cards show the last data seen, dimmed.")
+        }
+        return t + "\n" + (prefs.host == h.host ? L("Click to show all machines") : L("Click to show only this machine"))
+    }
+
+    private func dot(_ h: HostHealth) -> some View {
+        Button { pick(h) } label: {
+            Circle().fill(Self.color(h.state)).frame(width: 8, height: 8)
+                .padding(5).background(Circle().fill(prefs.host == h.host ? Theme.accent : Color.clear))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain).help(help(h))
+    }
+
+    private func item(_ h: HostHealth) -> some View {
+        let text = h.statusText(now: store.now)
+        let on = prefs.host == h.host
+        return Button { pick(h) } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Self.color(h.state)).frame(width: 8, height: 8)
+                Text(h.host).font(h.state == .online ? Theme.Fonts.meta : Theme.Fonts.metaMedium)
+                    .foregroundStyle(h.state == .online ? Theme.mutedForeground : Theme.foreground)
+                if !text.isEmpty { Text(text).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground) }
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(on ? Theme.accent : Color.clear))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).help(help(h))
     }
 }

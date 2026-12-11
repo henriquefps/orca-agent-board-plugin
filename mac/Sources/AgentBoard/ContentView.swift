@@ -61,13 +61,15 @@ struct Header: View {
             }
             if prefs.elementsOpen { ElementsPanel().transition(.opacity.combined(with: .move(edge: .top))) }
             FlowRow(spacing: 8, lineSpacing: 8) {
-                FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: counts.needsMe, on: prefs.filters.needsMe) { prefs.filters.needsMe.toggle() }
+                FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: counts.needsMe, on: prefs.filters.needsMe,
+                           help: staleCountNote(store.snapshot)) { prefs.filters.needsMe.toggle() }
                 FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: counts.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
                 FilterPill(label: L("Unread"), icon: .bellSimple, tint: Theme.unread, count: counts.unread, on: prefs.filters.unread) { prefs.filters.unread.toggle() }
                 if store.view == .list { FilterPill(label: L("Hide children"), on: prefs.filters.hideChildren) { prefs.filters.hideChildren.toggle() } }
                 FilterPill(label: L("Hide idle"), on: prefs.filters.hideIdle) { prefs.filters.hideIdle.toggle() }
                 RecentPill()
             }
+            HealthStrip()
         }
         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
     }
@@ -445,7 +447,7 @@ struct WorkspaceBlock: View {
                 (w.isBot ? PhosphorIcon.folder : w.isMain ? PhosphorIcon.house : PhosphorIcon.gitBranch).image(14)
                 Text((showProject ? "\(snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo) / " : "") + w.name)
                     .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.foreground).lineLimit(1)
-                HostBadge(host: w.host)
+                HostBadge(host: w.host, stale: w.staleSince != nil)
                 Spacer(minLength: 4)
                 if !w.prs.isEmpty { PrBadges(prs: w.prs) }
                 if let k = w.kanban, k != "in-progress" { Tag(text: k) }
@@ -468,7 +470,7 @@ struct WorkspaceBlock: View {
                     Button(L("Close worktree…")) { Task { await store.openCloseSheet(only: w.id) } }
                 }
             }
-            .help(L("Open workspace in Orca"))
+            .help(w.staleSince.map { staleTooltip(host: w.host, since: $0) } ?? L("Open workspace in Orca"))
             if node.ws.agents.isEmpty {
                 Text(L("no open agent")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6)
             } else {
@@ -489,6 +491,7 @@ struct WorkspaceBlock: View {
                 }
             }
         }
+        .opacity(w.staleSince != nil ? 0.7 : 1)
         .padding(.leading, CGFloat(node.depth) * 18)
         .overlay(alignment: .leading) {
             if node.depth > 0 { Hairline(axis: .vertical).padding(.leading, CGFloat(node.depth) * 18 - 9) }
