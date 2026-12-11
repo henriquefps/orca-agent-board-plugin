@@ -1,0 +1,109 @@
+import Foundation
+import Security
+
+/// What this client needs to reach one paired host. The device token is a secret with full workspace access
+/// on that host: it lives only in the macOS Keychain and in memory, never in files, logs or defaults.
+public struct HostCredential: Codable, Sendable, Equatable, CustomStringConvertible {
+    /// The name this client gave the host (`pair --name`), also the Keychain account.
+    public var name: String
+    public var endpoint: String
+    /// The host's pinned Curve25519 key; a host answering with any other key is refused.
+    public var hostPublicKeyB64: String
+    public var deviceToken: String
+    public var pairedDeviceId: String?
+    public var runtimeId: String?
+    public var pairedAt: Date
+    /// Whether the host advertised AES-256-GCM frames last time (`pairing.e2ee-v2-aes256gcm.v1`); a hint only,
+    /// re-read from `status.get` on every connect.
+    public var aes256Gcm: Bool?
+
+    public init(name: String, endpoint: String, hostPublicKeyB64: String, deviceToken: String, pairedDeviceId: String? = nil,
+                runtimeId: String? = nil, pairedAt: Date = Date(), aes256Gcm: Bool? = nil) {
+        self.name = name; self.endpoint = endpoint; self.hostPublicKeyB64 = hostPublicKeyB64; self.deviceToken = deviceToken
+        self.pairedDeviceId = pairedDeviceId; self.runtimeId = runtimeId; self.pairedAt = pairedAt; self.aes256Gcm = aes256Gcm
+    }
+
+    public init(name: String, offer: PairingOffer) {
+        self.init(name: name, endpoint: offer.endpoint, hostPublicKeyB64: offer.publicKeyB64, deviceToken: offer.deviceToken,
+                  pairedDeviceId: offer.pairedDeviceId)
+    }
+
+    public var description: String {
+        "HostCredential(name: \(name), endpoint: \(endpoint), hostKey: \(Redact.fingerprint(hostPublicKeyB64)), deviceToken: \(Redact.secret(deviceToken)), device: \(pairedDeviceId ?? "-"), runtime: \(runtimeId ?? "-"))"
+    }
+}
+
+public enum CredentialStoreError: Error, CustomStringConvertible {
+    case keychain(OSStatus, String)
+    case notFound(String)
+    case corrupt(String)
+    public var description: String {
+        switch self {
+        case .keychain(let s, let what):
+            let msg = (SecCopyErrorMessageString(s, nil) as String?) ?? "OSStatus \(s)"
+            return "Keychain \(what) failed: \(msg)"
+        case .notFound(let name): return "No paired host named \"\(name)\" in the Keychain. Pair it first."
+        case .corrupt(let name): return "The Keychain item for \"\(name)\" is unreadable."
+        }
+    }
+}
+
+/// One generic-password item per host: service `dev.hfps.agent-board.link`, account = host name, data = the
+/// credential as JSON. Items are this-device-only (never synced to iCloud).
+public struct CredentialStore: Sendable {
+    public static let defaultService = "dev.hfps.agent-board.link"
+    public let service: String
+    public init(service: String = CredentialStore.defaultService) { self.service = service }
+
+    private func base(_ name: String? = nil) -> [String: Any] {
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        if let name { q[kSecAttrAccount as String] = name }
+        return q
+    }
+
+    public func save(_ c: HostCredential) throws {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .millisecondsSince1970
+        let data = try enc.encode(c)
+        let update: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: "Agent Board link: \(c.name)"]
+        var status = SecItemUpdate(base(c.name) as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = base(c.name).merging(update) { $1 }
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            add[kSecAttrDescription as String] = "Orca paired-device credential (OrcaLink)"
+            status = SecItemAdd(add as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw CredentialStoreError.keychain(status, "save") }
+    }
+
+    public func load(_ name: String) throws -> HostCredential {
+        var q = base(name)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { throw CredentialStoreError.notFound(name) }
+        guard status == errSecSuccess, let data = out as? Data else { throw CredentialStoreError.keychain(status, "read") }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .millisecondsSince1970
+        guard let c = try? dec.decode(HostCredential.self, from: data) else { throw CredentialStoreError.corrupt(name) }
+        return c
+    }
+
+    /// Host names, without reading any secret.
+    public func names() throws -> [String] {
+        var q = base()
+        q[kSecReturnAttributes as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitAll
+        var out: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = out as? [[String: Any]] else { throw CredentialStoreError.keychain(status, "list") }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
+    }
+
+    public func delete(_ name: String) throws {
+        let status = SecItemDelete(base(name) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw CredentialStoreError.keychain(status, "delete") }
+    }
+}
