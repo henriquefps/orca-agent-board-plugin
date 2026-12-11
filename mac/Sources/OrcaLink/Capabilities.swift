@@ -1,0 +1,73 @@
+import Foundation
+
+/// Capability strings. Hosts advertise theirs in `status.get`; clients declare theirs at auth. OrcaLink never
+/// checks Orca versions: a feature is used when its capability is advertised, and skipped otherwise.
+public enum HostCapability {
+    /// `agentSession.subscribe` accepts `capabilities.promptSuggestions` (its params are strict: older hosts
+    /// refuse the whole subscribe if it is sent).
+    public static let promptSuggestions = "agent-session.prompt-suggestions.v1"
+    /// `pairing.exchangeTicket`: swap the access link's token for one only this client holds.
+    public static let ticketExchange = "pairing.ticket-exchange.v1"
+    /// The host accepts an E2EE v2 hello offering AES-256-GCM frames.
+    public static let aes256Gcm = "pairing.e2ee-v2-aes256gcm.v1"
+    /// The host takes `clientCapabilities` on v2 token auth (older v2 hosts answer `bad_auth`).
+    public static let tokenCapabilities = "pairing.e2ee-v2-token-capabilities.v1"
+}
+
+public enum ClientCapabilities {
+    /// What a read-only board declares. Each one only changes what the host sends back:
+    /// structured chats readable (plain and Claude), turn items, bot items' waiting state, large replies in
+    /// parts, and gzip-compressed frames.
+    public static let reader: [String] = [
+        "agent-session.structured.v1",
+        "agent-session.structured.claude.v1",
+        "agent-session.turn-item.v1",
+        "bots.item-waiting.v1",
+        "items.wait-ended.v1",
+        "rpc.staged-reply.v1",
+        "transport.compressed-frames.v1",
+    ]
+}
+
+/// The RPC methods OrcaLink uses, all read-only except the one-time pairing exchange.
+public enum LinkMethod {
+    public static let status = "status.get"
+    public static let exchangeTicket = "pairing.exchangeTicket"
+    public static let worktreePs = "worktree.ps"
+    public static let repoList = "repo.list"
+    public static let lineageList = "worktree.lineageList"
+    public static let subscribeStatus = "agentSession.subscribeStatus"
+    public static let subscribe = "agentSession.subscribe"
+    public static let unsubscribe = "agentSession.unsubscribe"
+}
+
+extension OrcaLinkConnection {
+    public func supports(_ capability: String) -> Bool { hostStatus?.supports(capability) ?? false }
+
+    /// `worktree.ps`: every workspace with its agents (the CLI's `orca worktree ps` before it annotates rows).
+    public func worktreePs(limit: Int = 10000, timeout: TimeInterval = 30) async throws -> LinkJSON {
+        try await call(LinkMethod.worktreePs, params: ["limit": limit], timeout: timeout)
+    }
+
+    public func repoList(timeout: TimeInterval = 30) async throws -> LinkJSON {
+        try await call(LinkMethod.repoList, timeout: timeout)
+    }
+
+    /// One stream for every chat on the host: a `snapshot`, then `status` events.
+    public func subscribeStatus() -> LinkSubscription {
+        subscribe(LinkMethod.subscribeStatus, params: [String: Any]())
+    }
+
+    /// One chat's stream. `promptSuggestions` is sent only when the host advertises it; it makes this client a
+    /// reader the host generates suggestions for (a small model call per turn that ends while subscribed).
+    public func subscribeSession(_ sessionId: String, promptSuggestions: Bool) -> (LinkSubscription, suggestionsDeclared: Bool) {
+        var params: [String: Any] = ["sessionId": sessionId]
+        let declare = promptSuggestions && supports(HostCapability.promptSuggestions)
+        if declare { params["capabilities"] = ["promptSuggestions": 1] }
+        return (subscribe(LinkMethod.subscribe, params: params), declare)
+    }
+
+    public func unsubscribeSession(_ sessionId: String) async {
+        _ = try? await call(LinkMethod.unsubscribe, params: ["sessionId": sessionId], timeout: 5)
+    }
+}
