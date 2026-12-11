@@ -9,6 +9,8 @@ needs you first, parents and children, one project per Git remote) in its own wi
 | List | ![List, dark](docs/screenshots/list-dark.png) | ![List, light](docs/screenshots/list-light.png) |
 | Projects | ![Projects, dark](docs/screenshots/projects-dark.png) | ![Projects, light](docs/screenshots/projects-light.png) |
 | Projects, collapsed | ![Projects collapsed, dark](docs/screenshots/projects-collapsed-dark.png) | |
+| Projects, one Bots group (0.4.0) | ![Projects with the Bots group of two hosts, dark](docs/screenshots/projects-bots-dark.png) | |
+| List, bots board on (0.4.0) | ![List with the Bots group pinned on top, dark](docs/screenshots/list-bots-board-dark.png) | |
 | Tree | ![Tree, dark](docs/screenshots/tree-dark.png) | ![Tree, light](docs/screenshots/tree-light.png) |
 | Settings | ![Settings, dark](docs/screenshots/settings-dark.png) | ![Settings, light](docs/screenshots/settings-light.png) |
 
@@ -27,6 +29,34 @@ then project / workspace in mono, a neutral host badge, the children summary, th
 No coloured bars: the status icon colour and the small state label say what needs you. The List is one flat list by
 last activity; Projects groups by project (unified across hosts by Git remote); Tree keeps parents and children.
 Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`).
+
+## 0.4.0 notes
+
+- **One Bots group across hosts.** Orca reports each bot's home workspace with `botHome: true` and the bot's name
+  in `bot` (a folder workspace in its "Bots" project, with no Git remote). Those workspaces now share one project
+  key, `orca:bots` (`BOTS_PROJECT`), so Projects shows a single "Bots" group with a host badge per machine instead
+  of "Bots" per host. The marker is the `botHome` flag, not the name: a folder someone calls "Bots" stays a normal
+  project, and the Git worktrees a bot works in (they carry `bot` but not `botHome`) stay in their own projects.
+  Inside the group each bot is one workspace block, with no worktree tree: bots that need you first, then by last
+  activity. A bot block has a folder icon, not an avatar.
+- **Bot chats show the chat's own title**, as Orca's sidebar does, instead of the bot's name on every card.
+  `worktree ps` already carries it in each agent's `activity.title` (`conversationName` is the bot's name), so no
+  extra calls are made: no `bot list` / `bot chats` polling. The title belongs to the agent record itself, so it is
+  keyed by the chat's session id (the same id `bot chats` returns). "Home" or an empty title reads "Home Chat"
+  ("Chat principal"); with no `activity` title (an older Orca) the card keeps today's title. Logic:
+  `botNameOf`, `botChatTitle` in `AgentBoardCore`.
+- **Show bots board** (Settings > Board, off by default): pins the Bots group at the top of List, Projects and
+  Tree and takes it out of the regular content, so a bot chat never shows twice. It is a Projects group in every
+  view (collapsible with the same state, host badges, status counts, "N ws · age"), and search, filters and the
+  host filter apply to it; when nothing matches it hides. "Collapse all" in Projects includes it. The counts row
+  and the filter chips still count bot chats. Splitting is `boardContent(_:_:_:pinBots:)`, tested per view.
+- **Three chats per bot.** In the Bots group (pinned or as a regular project) each bot shows its 3 newest chats,
+  plus every chat that needs you or is running, newest first. A quiet "Show N more" row ("Mostrar mais N", the
+  style of "Collapse all") expands that bot to all its chats and then reads "Show less" ("Mostrar menos"). The
+  expanded state is remembered per host and bot (`botKey`, `Prefs.expandedBots`). While searching, every matching
+  chat shows. Other workspaces are not limited. Logic: `botChats` in `AgentBoardCore`.
+- Demo data has a bot on each host (`Researcher` on Local, with six chats; `Release Watcher` on Build server).
+- Groups closed under the old per-host keys (`CachyOS:Bots`, …) are not carried over: the merged group starts open.
 
 ## 0.3.2 notes
 
@@ -74,7 +104,7 @@ Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`
   (off by default; a floating window is left floating by tiling managers).
 - **No notifications:** Orca already notifies.
 - **Settings** (a list of screens, each explaining what it changes): Appearance (System, Light, Dark), Board
-  (default view, refresh, floating chats, bring Orca to the front), Window (width limits, always on top, AeroSpace
+  (default view, refresh, floating chats, show bots board, bring Orca to the front), Window (width limits, always on top, AeroSpace
   width and path), Orca (CLI path).
 
 ## AeroSpace
@@ -139,7 +169,7 @@ the interval you set. It works from outside Orca. The calls are the plugin's and
   (`agent-session-domain.db`), then `agent show <id>` for each;
 - card actions: `worktree set --environment <env> --worktree <selector> --read`.
 
-`AgentBoardCore/Sources.swift` turns the answers into the board (projects by Git remote, display names,
+`AgentBoardCore/Sources.swift` turns the answers into the board (projects by Git remote, one Bots project for every bot home, display names,
 parents and children across hosts, card status priority). Polling only: live events over the runtime socket
 (`agentSession.subscribeStatus`, `runtime.clientEvents.subscribe`) were not tried; polling every 15 s is cheap
 because the slow calls (`repo list`, floating chats) are cached.

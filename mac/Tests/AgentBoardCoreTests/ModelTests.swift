@@ -68,14 +68,14 @@ import Testing
         let f = family(s.workspaces)
         let needs = titles(listItems(visibleWorkspaces(s, f, query({ _ in }, { $0.needsMe = true }))))
         // The parent's latest chat (a child is blocked) and the waiting agent; never the older chat.
-        #expect(needs.sorted() == ["Checkout redesign", "Rotate the signing keys"])
+        #expect(needs.sorted() == ["Approve the 2.4 release notes", "Checkout redesign", "Rotate the signing keys"])
         let needsAll = titles(listItems(visibleWorkspaces(s, f, query({ _ in }, { $0.needsMe = true; $0.hideChildren = false }))))
         // Unread is its own filter (Cart totals is unread, not waiting): it is not "needs you".
         #expect(needsAll.contains("Payment step") && !needsAll.contains("Cart totals"))
         let unread = titles(listItems(visibleWorkspaces(s, f, query({ _ in }, { $0.unread = true; $0.hideChildren = false }))))
         #expect(unread.contains("Cart totals"))
         let running = titles(listItems(visibleWorkspaces(s, f, query({ _ in }, { $0.running = true }))))
-        #expect(running == ["Checkout redesign"])
+        #expect(running == ["Checkout redesign", "Summarise this week's changelog"])
         #expect(titles(listItems(visibleWorkspaces(s, f, query()))).contains("Old cleanup"), "every agent of a workspace shows, not only the latest")
     }
 
@@ -84,7 +84,7 @@ import Testing
         #expect(!titles(listItems(visibleWorkspaces(s, f, query()))).contains("Cart totals"))
         #expect(titles(listItems(visibleWorkspaces(s, f, query({ _ in }, { $0.hideChildren = false })))).contains("Cart totals"))
         let build = titles(listItems(visibleWorkspaces(s, f, query({ $0.host = "Build server" }, { $0.hideChildren = false }))))
-        #expect(build.sorted() == ["Fix flaky tests", "Payment step"])
+        #expect(build.sorted() == ["Approve the 2.4 release notes", "Fix flaky tests", "Home Chat", "Payment step"])
         let found = titles(listItems(visibleWorkspaces(s, f, query({ $0.q = "ROTATE" }))))
         #expect(found == ["Rotate the signing keys"])
         // Workspace names and project names are searched too.
@@ -101,9 +101,9 @@ import Testing
     @Test func chipCountsAndMenuBarCount() {
         let f = family(s.workspaces)
         let c = filterCounts(s, f, query())
-        #expect(c.needsMe == 2)           // Checkout redesign (child blocked), Rotate the signing keys
-        #expect(c.running == 1)           // Checkout redesign through its working child
-        #expect(needsMeCount(s) == 2)
+        #expect(c.needsMe == 3)           // Checkout redesign (child blocked), Rotate the signing keys, a bot's waiting chat
+        #expect(c.running == 2)           // Checkout redesign through its working child, a bot's working chat
+        #expect(needsMeCount(s) == 3)
         // A child that needs the person counts once, through its parent.
         var e = BoardSnapshot(); e.workspaces = []
         #expect(needsMeCount(e) == 0)
@@ -205,7 +205,7 @@ import Testing
             for (st, n) in g.statusCounts.shown { #expect(n > 0); #expect(g.statusCounts[st] == n) }
         }
         let all = groups.reduce(StatusCounts()) { var c = $0; for st in CardStatus.allCases { c[st] += $1.statusCounts[st] }; return c }
-        #expect(all.waiting == 2 && all.working == 1)
+        #expect(all.waiting == 3 && all.working == 2)
     }
     @Test func shownOmitsZeroAndKeepsOrder() {
         var c = StatusCounts(); c.done = 1; c.working = 2; c.waiting = 1

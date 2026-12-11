@@ -145,7 +145,8 @@ struct Board: View {
 
     var body: some View {
         let snap = store.snapshot, f = store.fam
-        let vis = visibleWorkspaces(snap, f, store.query)
+        let content = boardContent(snap, f, store.query, pinBots: prefs.showBotsBoard)
+        let vis = content.visible
         let count = vis.reduce(0) { $0 + $1.agents.count }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
@@ -153,21 +154,22 @@ struct Board: View {
                 if !snap.errors.isEmpty { Banner(text: snap.errors.joined(separator: "\n"), tone: Theme.failed) }
                 HStack {
                     Text(L("%d agents · %d workspaces", count, vis.count))
-                    if store.view == .projects { CollapseAllButton(keys: projectGroups(snap, f, vis).map(\.key)) }
+                    if store.view == .projects { CollapseAllButton(keys: content.groupKeys) }
                     Spacer()
                     Text(updatedText)
                 }
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 4).padding(.bottom, 2)
 
+                if let bots = content.pinned { ProjectSection(group: bots) }
                 switch store.view {
                 case .list:
-                    ForEach(listItems(vis)) { it in
+                    ForEach(content.list) { it in
                         AgentCard(agent: it.agent, ws: it.ws.ws, allAgents: it.ws.allAgents)
                     }
                 case .tree:
-                    ForEach(treeOf(snap, f, vis)) { n in WorkspaceBlock(node: n, showProject: true) }
+                    ForEach(content.tree) { n in WorkspaceBlock(node: n, showProject: true) }
                 case .projects:
-                    ForEach(projectGroups(snap, f, vis)) { g in ProjectSection(group: g) }
+                    ForEach(content.projects) { g in ProjectSection(group: g) }
                 }
                 if vis.isEmpty && store.loaded {
                     Text(snap.workspaces.isEmpty ? L("Nothing to show yet.") : L("Nothing matches these filters."))
@@ -208,6 +210,26 @@ struct CollapseAllButton: View {
             .buttonStyle(.plain).onHover { hover = $0 }
             .padding(.leading, 8)
         }
+    }
+}
+
+/// "Show 3 more" / "Show less" under a bot's chats, in the quiet meta style of "Collapse all".
+struct ShowMoreButton: View {
+    let text: String
+    let expanded: Bool
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                (expanded ? PhosphorIcon.caretDown : PhosphorIcon.caretRight).image(12)
+                Text(text)
+            }
+            .font(Theme.Fonts.meta).foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { hover = $0 }
+        .padding(.leading, 6)
     }
 }
 
@@ -263,7 +285,7 @@ struct ProjectSection: View {
             }
             if !closed {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(group.nodes) { WorkspaceBlock(node: $0, showProject: false) }
+                    ForEach(group.nodes) { WorkspaceBlock(node: $0, showProject: false, limitBotChats: group.key == BOTS_PROJECT) }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -299,8 +321,11 @@ struct StatusCountPair: View {
 /// A workspace header with its agent cards (Projects and Tree views).
 struct WorkspaceBlock: View {
     @EnvironmentObject var store: BoardStore
+    @EnvironmentObject var prefs: Prefs
     let node: TreeNode
     let showProject: Bool
+    /// In the Bots group: a bot shows its newest chats (and any that need you or run) until "Show N more".
+    var limitBotChats = false
     @State private var hover = false
 
     var body: some View {
@@ -311,7 +336,7 @@ struct WorkspaceBlock: View {
             }
             HStack(spacing: 8) {
                 if w.unread { Circle().fill(Theme.unread).frame(width: 8, height: 8) }
-                (w.isMain ? PhosphorIcon.house : PhosphorIcon.gitBranch).image(14)
+                (w.isBot ? PhosphorIcon.folder : w.isMain ? PhosphorIcon.house : PhosphorIcon.gitBranch).image(14)
                 Text((showProject ? "\(snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo) / " : "") + w.name)
                     .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.foreground).lineLimit(1)
                 HostBadge(host: w.host)
@@ -334,9 +359,21 @@ struct WorkspaceBlock: View {
             if node.ws.agents.isEmpty {
                 Text(L("no open agent")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6)
             } else {
+                let key = botKey(w)
+                let expanded = prefs.expandedBots.contains(key)
+                let chats = limitBotChats
+                    ? botChats(store.fam, node.ws, expanded: expanded, searching: !store.search.trimmingCharacters(in: .whitespaces).isEmpty)
+                    : BotChats(shown: node.ws.agents, hidden: 0)
                 VStack(spacing: 10) {
-                    ForEach(node.ws.agents) { AgentCard(agent: $0, ws: w, allAgents: node.ws.allAgents) }
+                    ForEach(chats.shown) { AgentCard(agent: $0, ws: w, allAgents: node.ws.allAgents) }
                 }.environment(\.cardContext, .grouped)
+                if chats.hidden > 0 {
+                    ShowMoreButton(text: expanded ? L("Show less") : L("Show %d more", chats.hidden), expanded: expanded) {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            if expanded { prefs.expandedBots.remove(key) } else { prefs.expandedBots.insert(key) }
+                        }
+                    }
+                }
             }
         }
         .padding(.leading, CGFloat(node.depth) * 18)

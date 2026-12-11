@@ -126,3 +126,8 @@
 "System" = "System";
 "Light" = "Light";
 "Dark" = "Dark";
+"Home Chat" = "Home Chat";
+"Show %d more" = "Show %d more";
+"Show less" = "Show less";
+"Show bots board" = "Show bots board";
+"Pins one Bots group, with the chats of every bot on every machine, at the top of List, Projects and Tree, and takes those chats out of the rest of the board. Off shows Bots as a regular project." = "Pins one Bots group, with the chats of every bot on every machine, at the top of List, Projects and Tree, and takes those chats out of the rest of the board. Off shows Bots as a regular project.";

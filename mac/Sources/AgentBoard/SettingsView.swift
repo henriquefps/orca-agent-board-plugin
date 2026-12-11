@@ -157,6 +157,10 @@ struct BoardScreen: View {
                 Toggle("", isOn: $prefs.floatingChats).labelsHidden().toggleStyle(.switch)
             }
             Hairline()
+            SettingRow(title: L("Show bots board"), help: L("Pins one Bots group, with the chats of every bot on every machine, at the top of List, Projects and Tree, and takes those chats out of the rest of the board. Off shows Bots as a regular project.")) {
+                Toggle("", isOn: $prefs.showBotsBoard).labelsHidden().toggleStyle(.switch)
+            }
+            Hairline()
             SettingRow(title: L("Bring Orca to the front after opening"), help: L("When you press a card, Orca's window comes forward as well as selecting the agent. Off selects the agent and leaves Orca where it is.")) {
                 Toggle("", isOn: $prefs.bringOrcaToFront).labelsHidden().toggleStyle(.switch)
             }

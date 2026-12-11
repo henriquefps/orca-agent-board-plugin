@@ -1,6 +1,7 @@
 import Foundation
 
-// Invented Orca answers: two machines ("Local", "Build server"), three projects. Used by the tests and by
+// Invented Orca answers: two machines ("Local", "Build server"), three projects, and a bot's home workspace on
+// each machine (Orca's "Bots" project: `botHome`, `bot`, chats titled in `activity.title`). Used by the tests and by
 // the app's demo mode (`AGENTBOARD_DEMO=1`), which makes screenshots without anyone's real data.
 
 private let MIN: Int64 = 60_000
@@ -12,7 +13,19 @@ private let replies: [String: String] = [
     "Payment step": "Blocked: the sandbox payment provider needs a webhook secret I do not have.",
     "Cart totals": "Recomputing totals with tax rounding per line item; 14 of 20 cases done.",
     "Fix flaky tests": "The retry helper still times out on the slow runner; I stopped after three attempts.",
+    "Compare three hosting plans": "The middle plan wins on egress; the cheapest one has no backups below the paid tier.",
+    "Summarise this week's changelog": "Reading the changelog entries since Monday; six of eleven done.",
+    "Approve the 2.4 release notes": "The draft is ready. Should the breaking change to the export format go first or last?",
 ]
+
+/// A bot chat as `worktree ps` reports it: the bot's name in `conversationName`, the chat's own title in `activity.title`.
+private func botChat(_ id: String, bot: String, state: String = "done", title: String, updated: Int64, unread: Bool = false) -> String {
+    """
+    {"paneKey":"structured-agent-session-\(id):leaf-\(id)","address":"orca_session_id:\(id)","orcaSessionId":"\(id)",
+     "agentType":"claude","state":"\(state)","conversationName":"\(bot)","lastAssistantMessage":"\(replies[title] ?? "Nothing new today; I will look again tomorrow morning.")","updatedAt":\(updated),"children":[],
+     "interrupted":false,"activity":{"unread":\(unread),"title":"\(title)"}}
+    """
+}
 
 private func chat(_ id: String, state: String = "done", title: String, updated: Int64, extra: String = "") -> String {
     """
@@ -56,7 +69,16 @@ public func demoSnapshot(now: Int64) -> BoardSnapshot {
        "agents":[\(chat("c-keys", state: "waiting", title: "Rotate the signing keys", updated: NOW - 2 * MIN))]},
       {"worktreeId":"repo-notes::/home/dev/notes","repoId":"repo-notes","repo":"notes","identity":{"key":"wt2:local:notes"},
        "address":{"environment":"local","worktree":"identity:wt2:local:notes"},"path":"/home/dev/notes","branch":"refs/heads/main",
-       "displayName":"main","lastActivityAt":\(NOW - 900 * MIN),"agents":[]}]}
+       "displayName":"main","lastActivityAt":\(NOW - 900 * MIN),"agents":[]},
+      {"workspaceKind":"folder-workspace","worktreeId":"folder:bot-researcher","repoId":"folder-workspace:local-bots","repo":"Bots",
+       "bot":"Researcher","botHome":true,"address":{"environment":"local","worktree":"folder:bot-researcher"},
+       "path":"/home/dev/.orca/bots/researcher","branch":"","displayName":"Researcher","lastActivityAt":\(NOW - 6 * MIN),
+       "agents":[\(botChat("b-res-home", bot: "Researcher", title: "Home", updated: NOW - 240 * MIN)),
+                 \(botChat("b-res-plans", bot: "Researcher", title: "Compare three hosting plans", updated: NOW - 35 * MIN, unread: true)),
+                 \(botChat("b-res-log", bot: "Researcher", state: "working", title: "Summarise this week's changelog", updated: NOW - 6 * MIN)),
+                 \(botChat("b-res-survey", bot: "Researcher", title: "Draft the onboarding survey", updated: NOW - 90 * MIN)),
+                 \(botChat("b-res-limits", bot: "Researcher", title: "Check the API rate limits", updated: NOW - 150 * MIN)),
+                 \(botChat("b-res-faq", bot: "Researcher", title: "Translate the FAQ", updated: NOW - 400 * MIN))]}]}
     """)
     let buildPs = json("""
     {"worktrees":[
@@ -68,7 +90,12 @@ public func demoSnapshot(now: Int64) -> BoardSnapshot {
       {"worktreeId":"repo-b-pay::/srv/work/flaky","repoId":"repo-b-pay","repo":"payments-api","identity":{"key":"wt2:local:b-flaky"},
        "address":{"environment":"env-1","worktree":"identity:wt2:local:b-flaky"},"path":"/srv/work/flaky","branch":"refs/heads/flaky",
        "displayName":"flaky-tests","lastActivityAt":\(NOW - 60 * MIN),
-       "agents":[\(chat("c-flaky", title: "Fix flaky tests", updated: NOW - 60 * MIN, extra: #","mainAgent":{"outcome":"failure"}"#))]}]}
+       "agents":[\(chat("c-flaky", title: "Fix flaky tests", updated: NOW - 60 * MIN, extra: #","mainAgent":{"outcome":"failure"}"#))]},
+      {"workspaceKind":"folder-workspace","worktreeId":"folder:bot-release","repoId":"folder-workspace:build-bots","repo":"Bots",
+       "bot":"Release Watcher","botHome":true,"address":{"environment":"env-1","worktree":"folder:bot-release"},
+       "path":"/srv/.orca/bots/release-watcher","branch":"","displayName":"Release Watcher","lastActivityAt":\(NOW - 15 * MIN),
+       "agents":[\(botChat("b-rel-home", bot: "Release Watcher", title: "Home", updated: NOW - 500 * MIN)),
+                 \(botChat("b-rel-notes", bot: "Release Watcher", state: "waiting", title: "Approve the 2.4 release notes", updated: NOW - 15 * MIN))]}]}
     """)
     let data = [
         CliHostData(host: hosts[0], ps: localPs, repos: reposFromCli(host: "Local", localRepos)),

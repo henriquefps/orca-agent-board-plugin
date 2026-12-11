@@ -20,6 +20,8 @@ final class Prefs: ObservableObject {
     @Published var appearance: AppearanceChoice { didSet { d.set(appearance.rawValue, forKey: "appearance") } }
     @Published var cliPath: String { didSet { d.set(cliPath, forKey: "cliPath") } }
     @Published var bringOrcaToFront: Bool { didSet { d.set(bringOrcaToFront, forKey: "bringOrcaToFront") } }
+    /// Pins the Bots group on top of every view (and takes it out of the regular content). Off by default.
+    @Published var showBotsBoard: Bool { didSet { d.set(showBotsBoard, forKey: "showBotsBoard") } }
 
     // Remembered board state.
     @Published var host: String { didSet { d.set(host, forKey: "host") } }
@@ -27,6 +29,8 @@ final class Prefs: ObservableObject {
     @Published var hidden: HiddenElements { didSet { d.set(hidden.map(\.rawValue).sorted(), forKey: "hiddenElements") } }
     @Published var closedGroups: Set<String> { didSet { d.set(closedGroups.sorted(), forKey: "closedGroups") } }
     @Published var elementsOpen: Bool { didSet { d.set(elementsOpen, forKey: "elementsOpen") } }
+    /// Bot blocks showing all their chats, by `botKey` (host and bot name).
+    @Published var expandedBots: Set<String> { didSet { d.set(expandedBots.sorted(), forKey: "expandedBots") } }
 
     static let widthRange: ClosedRange<Double> = 300...1400
 
@@ -45,10 +49,12 @@ final class Prefs: ObservableObject {
         appearance = AppearanceChoice(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
         cliPath = d.string(forKey: "cliPath") ?? ""
         bringOrcaToFront = d.object(forKey: "bringOrcaToFront") as? Bool ?? true
+        showBotsBoard = d.bool(forKey: "showBotsBoard")
         host = d.string(forKey: "host") ?? ""
         filters = (d.data(forKey: "filters").flatMap { try? JSONDecoder().decode(Filters.self, from: $0) }) ?? Filters()
         hidden = Set((d.stringArray(forKey: "hiddenElements") ?? []).compactMap(CardElement.init(rawValue:)))
         closedGroups = Set(d.stringArray(forKey: "closedGroups") ?? [])
         elementsOpen = d.bool(forKey: "elementsOpen")
+        expandedBots = Set(d.stringArray(forKey: "expandedBots") ?? [])
     }
 }
