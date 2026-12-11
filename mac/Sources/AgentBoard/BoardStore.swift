@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AgentBoardCore
+import AgentBoardLink
 
 typealias AgentBoardStatus = CardStatus
 
@@ -8,6 +9,10 @@ typealias AgentBoardStatus = CardStatus
 final class ReadCache: @unchecked Sendable {
     var repos: [String: (at: Date, repos: [RepoRow])] = [:]
     var floating: (at: Date, ws: BoardWorkspace?)?
+    /// `orca environment list`, reused for up to 60 s while OrcaLink serves the reads.
+    var envs: (at: Date, json: JSON, error: String?)?
+    /// Each host's last answer (good or failed), reused by refreshes that read only some hosts.
+    var lastData: [String: CliHostData] = [:]
 }
 
 struct CloseSheetRequest: Identifiable {
@@ -87,6 +92,14 @@ final class BoardStore: ObservableObject {
     private var demoRemoved: Set<String> = []
 
     private let cache = ReadCache()
+    /// One OrcaLink connection per paired host (OrcaLink first, the CLI as fallback, per host).
+    let links = LinkManager()
+    private var linkObserver: UUID?
+    private var debouncer: Debouncer?
+    /// Refreshes asked for while one ran: everything, or only these hosts.
+    private var pendingFull = false
+    private var pendingOnly: Set<String> = []
+    var parityRunning = false
     /// Each host's health and last good answer (memory only).
     private var tracker = HealthTracker()
     private var staleCache = StaleCache()
@@ -134,13 +147,17 @@ final class BoardStore: ObservableObject {
     static let demoHealth = ProcessInfo.processInfo.environment["AGENTBOARD_DEMO_HEALTH"]
     var query: BoardQuery { BoardQuery(view: view, host: prefs.host, q: search, filters: prefs.filters, now: now) }
 
+    /// `AGENTBOARD_PARITY=1`: each cycle also builds the CLI snapshot of the hosts OrcaLink read and logs any field
+    /// difference, redacted (`~/Library/Logs/Agent Board/parity.log`). A debug switch, off in normal use.
+    static let parity = ProcessInfo.processInfo.environment["AGENTBOARD_PARITY"] == "1"
+
     func start() {
         guard pollTask == nil else { return }
+        if !Self.demo { startLinks() }
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                let secs = self?.prefs.refreshSeconds ?? 15
-                try? await Task.sleep(for: .seconds(secs))
+                try? await Task.sleep(for: .seconds(self?.pollSeconds ?? 15))
             }
         }
         runsTask = Task { [weak self] in
@@ -154,12 +171,106 @@ final class BoardStore: ObservableObject {
         }
     }
 
+    /// The polling interval. Hosts on OrcaLink get pushed changes, so for them it is a safety net: every 60 s,
+    /// or the refresh interval when that is shorter (terminal agents and workspace changes are not pushed).
+    var pollSeconds: Int {
+        let secs = prefs.refreshSeconds
+        return links.anyConnected ? min(60, secs) : secs
+    }
+
+    /// Wires OrcaLink: status pushes and connection changes refresh that host, debounced (400 ms quiet, 1.5 s
+    /// at most), so a burst of events is one read.
+    private func startLinks() {
+        debouncer = Debouncer(quietMs: 400, maxWaitMs: 1_500) { labels in
+            await BoardStore.shared.refresh(only: labels)
+        }
+        linkObserver = links.observe { key, event in
+            Task { @MainActor in BoardStore.shared.linkEvent(key, event) }
+        }
+        scheduleOutage()
+        if ProcessInfo.processInfo.environment["AGENTBOARD_LINK_DEBUG"] == "1" { HostLink.debugSink = { BoardLog.note($0) } }
+    }
+
+    private func linkEvent(_ key: String, _ event: HostLinkEvent) {
+        ConnectionsModel.shared.reload()
+        guard let label = links.status(key)?.label else { return }
+        switch event {
+        case .changed, .connected:
+            if event == .changed, pushSince[label] == nil { pushSince[label] = Date() }
+            debouncer?.signal(label)
+        case .phase(let p):
+            if p == .connected, let l = links.link(key) {
+                Task { let d = await l.lastDial; BoardLog.note("OrcaLink \(label) connected (Keychain \(d?.keychainMs ?? -1) ms, connect \(d?.connectMs ?? -1) ms)") }
+            } else {
+                BoardLog.note("OrcaLink \(label) \(Self.phaseLog(p))")
+            }
+            // Lost or unpaired: read that host through the CLI now, so the strip and the cards follow at once.
+            if p.isDown || p == .unpaired { debouncer?.signal(label) }
+        }
+    }
+
+    /// First pushed change per host not yet on the board, for the latency line in the log.
+    private var pushSince: [String: Date] = [:]
+
+    static func phaseLog(_ p: LinkPhase) -> String {
+        switch p {
+        case .unpaired: return "unpaired (CLI)"
+        case .connecting(let a): return "connecting (attempt \(a))"
+        case .connected: return "connected"
+        case .waiting(let a, let ms, let why): return "down: \(why); retry \(a) in \(ms) ms (CLI meanwhile)"
+        case .refused(let why, _): return "refused: \(why) (CLI meanwhile)"
+        case .stopped: return "stopped"
+        }
+    }
+
+    /// `AGENTBOARD_LINK_OUTAGE=<host>:<after s>:<for s>` (test only): that host's OrcaLink drops after a while and
+    /// cannot reconnect for a while (an endpoint nothing listens on), to check the CLI fallback and the return.
+    private func scheduleOutage() {
+        guard let spec = ProcessInfo.processInfo.environment["AGENTBOARD_LINK_OUTAGE"] else { return }
+        let parts = spec.split(separator: ":").map(String.init)
+        guard parts.count == 3, let after = Double(parts[1]), let length = Double(parts[2]) else { return }
+        Task { [links] in
+            try? await Task.sleep(for: .seconds(after))
+            guard let key = links.status(label: parts[0])?.key, let l = links.link(key) else { return }
+            BoardLog.note("simulated OrcaLink outage on \(parts[0]) for \(Int(length)) s")
+            await l.simulateOutage(seconds: length)
+        }
+    }
+
     // MARK: Reading Orca
 
-    func refresh() async {
-        if refreshing { return }
+    /// Reads Orca: every host, or with `only` just those hosts (a pushed change), keeping the others' last answer.
+    /// A refresh asked for while one runs is queued and runs right after.
+    func refresh(only: Set<String>? = nil) async {
+        if refreshing {
+            if let only { pendingOnly.formUnion(only) } else { pendingFull = true }
+            return
+        }
         refreshing = true
-        defer { refreshing = false }
+        let started = Date()
+        await read(only: only)
+        refreshing = false
+        logPushLatency(only ?? Set(snapshot.hosts), readStarted: started)
+        if pendingFull {
+            pendingFull = false; pendingOnly = []
+            await refresh()
+        } else if !pendingOnly.isEmpty {
+            let next = pendingOnly
+            pendingOnly = []
+            await refresh(only: next)
+        }
+    }
+
+    /// Only changes that arrived before the read started are on the board now.
+    private func logPushLatency(_ hosts: Set<String>, readStarted: Date) {
+        for h in hosts {
+            guard let t = pushSince[h], t <= readStarted else { continue }
+            pushSince[h] = nil
+            BoardLog.note("pushed change on \(h) on the board \(Int(Date().timeIntervalSince(t) * 1000)) ms after the event")
+        }
+    }
+
+    private func read(only: Set<String>?) async {
         let t0 = Date()
         if Self.demo {
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -174,15 +285,15 @@ final class BoardStore: ObservableObject {
         }
         let run = CliRunner(command: cmd)
         runner = run
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let fr = await Self.fetch(run, floating: prefs.floatingChats, cache: cache, fallback: lastHosts,
-                                  offline: loaded ? Self.fakeOffline : [])
+                                  offline: loaded ? Self.fakeOffline : [], links: links, only: loaded ? only : nil)
         if !fr.hosts.isEmpty { lastHosts = fr.hosts }
         var snap = buildSnapshot(fr, now: Int64(Date().timeIntervalSince1970 * 1000))
         if let only = Self.only { snap.workspaces.removeAll { !$0.name.contains(only) && !$0.path.contains(only) } }
         snap.at = Int64(Date().timeIntervalSince1970 * 1000)
         snap.tookMs = Int(Date().timeIntervalSince(t0) * 1000)
         apply(snap)
+        if Self.parity, !fr.linkHosts.isEmpty, !parityRunning, let run = runner { runParity(run, fr) }
     }
 
     private func apply(_ s: BoardSnapshot) {
@@ -322,6 +433,8 @@ final class BoardStore: ObservableObject {
         var endpoints: [String: String] = [:]
         var extra: BoardWorkspace?
         var envError: String?
+        /// Hosts OrcaLink read this time.
+        var linkHosts: [String] = []
     }
 
     /// Records the fetches, swaps in the last good answer of each failed host (stale), and builds the snapshot.
@@ -356,7 +469,8 @@ final class BoardStore: ObservableObject {
                 data[i] = CliHostData(host: data[i].host, repos: data[i].repos, error: "connect ECONNREFUSED")
                 fetches.append(HostFetch(host: h, at: now, durationMs: 30_000, error: "connect ECONNREFUSED"))
             } else {
-                fetches.append(HostFetch(host: h, at: now, durationMs: scenario == "degraded" && h == "Home server" ? 12_400 : 350))
+                fetches.append(HostFetch(host: h, at: now, durationMs: scenario == "degraded" && h == "Home server" ? 12_400 : 350,
+                                         via: h == "Home server" ? .cli : .link))
             }
         }
         let fr = HostRead(hosts: data.map(\.host), data: data, fetches: fetches,
@@ -364,17 +478,57 @@ final class BoardStore: ObservableObject {
         return buildSnapshot(fr, now: now)
     }
 
-    nonisolated static func fetch(_ run: CliRunner, floating: Bool, cache: ReadCache, fallback: [CliHost], offline: Set<String>) async -> HostRead {
-        let envs = await run.run(["environment", "list"])
-        var hosts = hostsFromEnvironments(envs.json ?? .null)
+    /// One host through the CLI: `repo list` (cached 60 s) and `worktree ps`, as before 0.8.0.
+    nonisolated static func cliRead(_ run: CliRunner, _ h: CliHost, cached: (at: Date, repos: [RepoRow])?, freshRepos: Bool = false)
+        async -> (data: CliHostData, fresh: [RepoRow]?, partial: String?) {
+        var repos = cached?.repos ?? []
+        var fresh: [RepoRow]?
+        var partial: String?
+        if !freshRepos, let c = cached, Date().timeIntervalSince(c.at) < 60 {} else {
+            let r = await run.run(["repo", "list", "--environment", h.env])
+            if let j = r.json { repos = reposFromCli(host: h.label, j); fresh = repos } else { partial = r.error ?? "repo list: no answer" }
+        }
+        let ps = await run.run(["worktree", "ps", "--limit", "10000", "--environment", h.env])
+        let data = ps.json != nil ? CliHostData(host: h, ps: ps.json, repos: repos) : CliHostData(host: h, repos: repos, error: ps.error ?? "no answer")
+        return (data, fresh, partial)
+    }
+
+    /// The floating workspace through the CLI: chat ids from Orca's session store, then `orca agent show` each.
+    nonisolated static func cliFloating(_ run: CliRunner) async -> BoardWorkspace? {
+        guard let ids = await Task.detached(operation: { FloatingStore.read() }).value, !ids.isEmpty else { return nil }
+        var shows: [JSON] = []
+        for id in ids { if let j = await run.run(["agent", "show", id], timeout: 10).json { shows.append(j) } }
+        return floatingWorkspace(shows)
+    }
+
+    nonisolated static func fetch(_ run: CliRunner, floating: Bool, cache: ReadCache, fallback: [CliHost], offline: Set<String>,
+                                  links: LinkReading? = nil, only: Set<String>? = nil) async -> HostRead {
+        // The host list. While OrcaLink serves reads it is reused for up to 60 s, so a pushed change never waits
+        // for a CLI process; without OrcaLink it is read every cycle, as before.
+        let linkUp = links?.anyConnected ?? false
+        let envJSON: JSON, envError: String?
+        if let c = cache.envs, only != nil || linkUp, Date().timeIntervalSince(c.at) < 60 {
+            envJSON = c.json; envError = c.error
+        } else {
+            let envs = await run.run(["environment", "list"])
+            envJSON = envs.json ?? .null; envError = envs.error
+            cache.envs = (Date(), envJSON, envError)
+            // A failed list would drop the paired servers' links: keep them until the list answers again.
+            if envs.error == nil { links?.sync(LinkTarget.targets(envJSON)) }
+        }
+        var hosts = hostsFromEnvironments(envJSON)
         // The list itself failed: keep asking the hosts known so far, so none of them vanishes.
-        if envs.error != nil, hosts.count == 1, fallback.count > 1 { hosts = fallback }
+        if envError != nil, hosts.count == 1, fallback.count > 1 { hosts = fallback }
         var endpoints: [String: String] = [LOCAL_HOST: L("this Mac")]
-        for e in (envs.json ?? .null)["environments"].array { if let n = endpointNameOf(environment: e) { endpoints[e["name"].string] = n } }
+        for e in envJSON["environments"].array { if let n = endpointNameOf(environment: e) { endpoints[e["name"].string] = n } }
         let cached = cache.repos
-        let results: [(CliHostData, [RepoRow]?, HostFetch)] = await withTaskGroup(of: (Int, CliHostData, [RepoRow]?, HostFetch).self) { group in
+        let last = cache.lastData
+        typealias Row = (Int, CliHostData, [RepoRow]?, HostFetch?)
+        let results: [(CliHostData, [RepoRow]?, HostFetch?)] = await withTaskGroup(of: Row.self) { group in
             for (i, h) in hosts.enumerated() {
                 group.addTask {
+                    // Not asked this time: the last answer stands (and the health strip keeps its record).
+                    if let only, !only.contains(h.label), let prev = last[h.label] { return (i, prev, nil, nil) }
                     let t0 = Date()
                     func ms() -> Int { Int(Date().timeIntervalSince(t0) * 1000) }
                     func stamp() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -383,37 +537,52 @@ final class BoardStore: ObservableObject {
                         return (i, CliHostData(host: h, repos: cached[h.env]?.repos ?? [], error: why), nil,
                                 HostFetch(host: h.label, at: stamp(), durationMs: 0, error: why))
                     }
-                    var repos = cached[h.env]?.repos ?? []
-                    var fresh: [RepoRow]?
-                    var partial: String?
-                    if let c = cached[h.env], Date().timeIntervalSince(c.at) < 60 {} else {
-                        let r = await run.run(["repo", "list", "--environment", h.env])
-                        if let j = r.json { repos = reposFromCli(host: h.label, j); fresh = repos } else { partial = r.error ?? "repo list: no answer" }
+                    var linkDown = false
+                    var linkReason: String?
+                    if let links {
+                        let r = await links.read(label: h.label)
+                        if var d = r.data {
+                            d.host = h
+                            return (i, d, d.repos, HostFetch(host: h.label, at: stamp(), durationMs: ms(), via: .link))
+                        }
+                        linkDown = linkDownForHealth(r.source)
+                        linkReason = r.error ?? links.downReason(label: h.label)
                     }
-                    let ps = await run.run(["worktree", "ps", "--limit", "10000", "--environment", h.env])
-                    let data = ps.json != nil ? CliHostData(host: h, ps: ps.json, repos: repos) : CliHostData(host: h, repos: repos, error: ps.error ?? "no answer")
-                    let fetch = HostFetch(host: h.label, at: stamp(), durationMs: ms(), error: data.error, partialError: data.error == nil ? partial : nil)
-                    return (i, data, fresh, fetch)
+                    let c = await cliRead(run, h, cached: cached[h.env])
+                    let fetch = HostFetch(host: h.label, at: stamp(), durationMs: ms(), error: c.data.error,
+                                          partialError: c.data.error == nil ? c.partial : nil, via: .cli, linkDown: linkDown, linkReason: linkReason)
+                    return (i, c.data, c.fresh, fetch)
                 }
             }
-            var out: [(Int, CliHostData, [RepoRow]?, HostFetch)] = []
+            var out: [Row] = []
             for await r in group { out.append(r) }
             return out.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2, $0.3) }
         }
-        for (d, fresh, _) in results { if let fresh { cache.repos[d.host.env] = (Date(), fresh) } }
+        for (d, fresh, fetch) in results {
+            if fetch != nil, let fresh { cache.repos[d.host.env] = (Date(), fresh) }
+            cache.lastData[d.host.label] = d
+        }
 
         var extra: BoardWorkspace?
         if floating {
-            if let c = cache.floating, Date().timeIntervalSince(c.at) < 20 { extra = c.ws } else {
-                if let ids = await Task.detached(operation: { FloatingStore.read() }).value, !ids.isEmpty {
-                    var shows: [JSON] = []
-                    for id in ids { if let j = await run.run(["agent", "show", id], timeout: 10).json { shows.append(j) } }
-                    extra = floatingWorkspace(shows)
+            if let only, !only.contains(LOCAL_HOST) {
+                extra = cache.floating?.ws
+            } else {
+                let viaLink: (ok: Bool, ws: BoardWorkspace?) = await links?.floating() ?? (false, nil)
+                if viaLink.ok {
+                    extra = viaLink.ws
+                    cache.floating = (Date(), extra)
+                } else if let c = cache.floating, Date().timeIntervalSince(c.at) < 20 {
+                    extra = c.ws
+                } else {
+                    extra = await cliFloating(run)
+                    cache.floating = (Date(), extra)
                 }
-                cache.floating = (Date(), extra)
             }
         }
-        return HostRead(hosts: hosts, data: results.map(\.0), fetches: results.map(\.2), endpoints: endpoints, extra: extra, envError: envs.error)
+        let linkHosts = results.compactMap { $0.2?.via == .link ? $0.2?.host : nil }
+        return HostRead(hosts: hosts, data: results.map(\.0), fetches: results.compactMap(\.2), endpoints: endpoints, extra: extra,
+                        envError: envError, linkHosts: linkHosts)
     }
 
     // MARK: Orchestration Runs

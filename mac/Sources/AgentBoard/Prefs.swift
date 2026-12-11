@@ -26,6 +26,10 @@ final class Prefs: ObservableObject {
     @Published var switcherEnabled: Bool { didSet { d.set(switcherEnabled, forKey: "switcherEnabled") } }
     @Published var switcherShortcut: KeyShortcut { didSet { if let e = try? JSONEncoder().encode(switcherShortcut) { d.set(e, forKey: "switcherShortcut") } } }
 
+    /// The SSH login (`user@host`) used to pair each paired server, by its environment id: servers only run pairing
+    /// commands from a shell on the server.
+    @Published var pairLogins: [String: String] { didSet { d.set(pairLogins, forKey: "pairLogins") } }
+
     // Remembered board state.
     @Published var host: String { didSet { d.set(host, forKey: "host") } }
     @Published var filters: Filters { didSet { if let e = try? JSONEncoder().encode(filters) { d.set(e, forKey: "filters") } } }
@@ -55,6 +59,7 @@ final class Prefs: ObservableObject {
         showBotsBoard = d.bool(forKey: "showBotsBoard")
         switcherEnabled = d.object(forKey: "switcherEnabled") as? Bool ?? true
         switcherShortcut = (d.data(forKey: "switcherShortcut").flatMap { try? JSONDecoder().decode(KeyShortcut.self, from: $0) }) ?? .defaultSwitcher
+        pairLogins = d.dictionary(forKey: "pairLogins") as? [String: String] ?? [:]
         host = d.string(forKey: "host") ?? ""
         filters = (d.data(forKey: "filters").flatMap { try? JSONDecoder().decode(Filters.self, from: $0) }) ?? Filters()
         hidden = Set((d.stringArray(forKey: "hiddenElements") ?? []).compactMap(CardElement.init(rawValue:)))

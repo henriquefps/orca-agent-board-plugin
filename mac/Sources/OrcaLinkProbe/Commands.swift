@@ -1,4 +1,5 @@
 import AgentBoardCore
+import AgentBoardLink
 import Foundation
 import OrcaLink
 
@@ -207,6 +208,78 @@ enum Commands {
         return nil
     }
 
+    // MARK: floating
+
+    /// Compares the floating workspace's chats as the CLI path finds them (sqlite store + `agent show`) with
+    /// `agentSession.subscribeStatus` sessions whose `workspaceId` is the floating workspace, and `agent.show`.
+    static func floating(_ o: Options) async throws {
+        let name = try o.arg(0, "<host>")
+        let (c, _) = try await connect(name)
+        defer { c.close() }
+        let sub = c.subscribeStatus()
+        Task { try? await Task.sleep(nanoseconds: 3_000_000_000); sub.cancel() }
+        var sessions: [LinkJSON] = []
+        do { for try await ev in sub.events where ev["type"].string == "snapshot" && !ev["sessions"].array.isEmpty { sessions = ev["sessions"].array; break } } catch {}
+        sub.cancel()
+        var byWs: [String: Int] = [:]
+        for s in sessions { byWs[s["workspaceId"].string.isEmpty ? "?" : String(s["workspaceId"].string.prefix(40)), default: 0] += 1 }
+        Out.line("sessions \(sessions.count); by workspaceId prefix:")
+        for (k, v) in byWs.sorted(by: { $0.value > $1.value }).prefix(12) { Out.line("  \(v)\t\(k)") }
+        let linkIds = sessions.filter { $0["workspaceId"].string == FLOATING_WORKSPACE_ID }.map(\.["sessionId"].string)
+        let storeIds = FloatingStore.read() ?? []
+        Out.line("floating via subscribeStatus: \(linkIds.count) \(linkIds.map { $0.prefix(8) })")
+        Out.line("floating via sqlite store:   \(storeIds.count) \(storeIds.map { $0.prefix(8) })")
+        if let first = storeIds.first {
+            let r = try await c.call("agent.show", params: ["id": first], timeout: 10)
+            Out.line("agent.show fields: \(r.object.keys.sorted()) places[0]: \(r["places"].array.first?.object.keys.sorted() ?? [])")
+        }
+        if let s = sessions.first(where: { $0["workspaceId"].string == FLOATING_WORKSPACE_ID }) { Out.line("session fields: \(s.object.keys.sorted())") }
+    }
+
+    // MARK: stream
+
+    /// Any streaming method, printed as frame types and field names only (no values): for finding out what a
+    /// stream covers. `--params '{"k":"v"}'`.
+    static func stream(_ o: Options) async throws {
+        let name = try o.arg(0, "<host>")
+        let method = try o.arg(1, "<method>")
+        let seconds = o.double("seconds", 30)
+        let params: Any = o.flag("params").flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } ?? [String: Any]()
+        let (c, _) = try await connect(name)
+        defer { c.close() }
+        let sub = c.subscribe(method, params: params)
+        let t0 = Date()
+        Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)); sub.cancel() }
+        var n = 0
+        do {
+            for try await f in sub.events {
+                n += 1
+                func shape(_ j: LinkJSON, _ depth: Int) -> String {
+                    if let o = j.raw as? [String: Any] { return depth > 1 ? "{…}" : "{" + o.keys.sorted().map { "\($0): \(shape(LinkJSON(o[$0]), depth + 1))" }.joined(separator: ", ") + "}" }
+                    if let a = j.raw as? [Any] { return "[\(a.count)]" }
+                    if j.raw is String { return "s" }
+                    return j.isNull ? "null" : "v"
+                }
+                Out.line("\(Out.elapsed(since: t0)) \(f["type"].string.isEmpty ? "frame" : f["type"].string) \(shape(f, 0).prefix(600))")
+            }
+        } catch { Out.line("stream ended: \(error)") }
+        Out.line("\(n) frames")
+    }
+
+    // MARK: raw
+
+    /// One request's raw result as JSON (local use: it includes chat titles and messages; for recording fixtures,
+    /// which are anonymized before they are committed). `--params '{"k":"v"}'`.
+    static func raw(_ o: Options) async throws {
+        let name = try o.arg(0, "<host>")
+        let method = try o.arg(1, "<method>")
+        let params: Any? = o.flag("params").flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+        let (c, _) = try await connect(name)
+        defer { c.close() }
+        let r = try await c.call(method, params: params, timeout: 60)
+        Out.json(r.raw ?? NSNull())
+    }
+
     // MARK: snapshot
 
     static func snapshot(_ o: Options) async throws {
@@ -216,7 +289,8 @@ enum Commands {
         defer { c.close() }
         let (host, env) = envs.host(for: c.hostStatus?.runtimeId, fallbackName: name)
         let t0 = Date()
-        let data = try await LinkRead.hostData(c, host: host, environment: env, localInstallationId: nil)
+        let target = LinkTarget(key: env.id ?? name, host: host, environment: env)
+        let data = try await LinkRead.hostData(c, target: target, localInstallationId: nil)
         let snap = snapshotFromCli([data])
         let readMs = Int(Date().timeIntervalSince(t0) * 1000)
         if o.on("json") { Out.json(Parity.snapshotJSON(snap)); return }
@@ -258,19 +332,5 @@ struct EnvMap {
             return (h, .init(id: e["id"].optString, name: e["name"].optString))
         }
         return (CliHost(env: fallbackName, label: fallbackName), .init(id: nil, name: nil))
-    }
-}
-
-enum LinkRead {
-    /// One host's `worktree.ps` and `repo.list` over OrcaLink, shaped like the CLI's answers.
-    static func hostData(_ c: OrcaLinkConnection, host: CliHost, environment: WorkspaceAddress.Environment,
-                         localInstallationId: String?) async throws -> CliHostData {
-        async let ps = c.worktreePs()
-        async let repos = c.repoList()
-        let psJ = try await ps, reposJ = try await repos
-        var obj = psJ.object
-        let rows = (psJ["worktrees"].raw as? [[String: Any]]) ?? []
-        obj["worktrees"] = WorkspaceAddress.annotate(rows: rows, environment: environment, localInstallationId: localInstallationId)
-        return CliHostData(host: host, ps: JSON(obj), repos: reposFromCli(host: host.label, JSON(reposJ.raw)))
     }
 }

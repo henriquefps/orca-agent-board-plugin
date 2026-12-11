@@ -4,7 +4,8 @@ import PackageDescription
 // Agent Board for macOS. `AgentBoardCore` holds everything that can be tested without a window
 // (the board rules, the Orca CLI and runtime-socket clients); `AgentBoard` is the SwiftUI app.
 // `OrcaLink` is a native client of Orca's pairing protocol (E2EE WebSocket); `agentboard-link` is its probe CLI
-// (see docs/orcalink.md). It uses libsodium (swift-sodium's `Clibsodium`) for the NaCl primitives CryptoKit lacks.
+// (see docs/orcalink.md). `AgentBoardLink` is the board's connection layer on top of it: one long-lived OrcaLink per
+// paired host, reads shaped like the CLI's, and the per-host fallback rules. It uses libsodium (swift-sodium's `Clibsodium`) for the NaCl primitives CryptoKit lacks.
 let package = Package(
     name: "AgentBoard",
     defaultLocalization: "en",
@@ -13,6 +14,7 @@ let package = Package(
         .executable(name: "AgentBoard", targets: ["AgentBoard"]),
         .library(name: "AgentBoardCore", targets: ["AgentBoardCore"]),
         .library(name: "OrcaLink", targets: ["OrcaLink"]),
+        .library(name: "AgentBoardLink", targets: ["AgentBoardLink"]),
         .executable(name: "agentboard-link", targets: ["agentboard-link"]),
     ],
     dependencies: [
@@ -22,7 +24,12 @@ let package = Package(
         .target(name: "AgentBoardCore", swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(
             name: "AgentBoard",
-            dependencies: ["AgentBoardCore"],
+            dependencies: ["AgentBoardCore", "AgentBoardLink"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .target(
+            name: "AgentBoardLink",
+            dependencies: ["AgentBoardCore", "OrcaLink"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .target(
@@ -32,7 +39,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "agentboard-link",
-            dependencies: ["OrcaLink", "AgentBoardCore"],
+            dependencies: ["OrcaLink", "AgentBoardCore", "AgentBoardLink"],
             path: "Sources/OrcaLinkProbe",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
@@ -47,8 +54,14 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
+            name: "AgentBoardLinkTests",
+            dependencies: ["AgentBoardLink", "AgentBoardCore", "OrcaLink"],
+            resources: [.copy("Fixtures")],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
             name: "AgentBoardAppTests",
-            dependencies: ["AgentBoard"],
+            dependencies: ["AgentBoard", "AgentBoardCore", "AgentBoardLink"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]

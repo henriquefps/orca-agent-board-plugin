@@ -1,7 +1,7 @@
 # OrcaLink: a native client of Orca's pairing protocol
 
-Phase 1 (this document): the `OrcaLink` library and the `agentboard-link` probe. Nothing in the app uses
-OrcaLink yet. Phase 2 moves the board's data layer to it, with the CLI as fallback.
+Phase 1: the `OrcaLink` library and the `agentboard-link` probe. Phase 2 (Agent Board 0.8.0): the board reads
+every paired machine through it, with the CLI as fallback per machine ([below](#phase-2-the-board-on-orcalink-080)).
 
 OrcaLink speaks the wire protocol that Orca's phone app and paired desktops use: a WebSocket with its own
 end-to-end encryption, carrying JSON-RPC-like requests, replies and streams. It was written from Orca 1.4.305's
@@ -23,8 +23,15 @@ protocol, and every optional part of the protocol is gated on a capability the h
 | `Sources/OrcaLink/Pairing.swift` | Pairing flow and stored-host connect |
 | `Sources/OrcaLink/Capabilities.swift` | Capability names, client capability list, typed read helpers |
 | `Sources/OrcaLink/WorkspaceAddress.swift` | Port of the CLI's `address`/`parent` annotation of `worktree ps` rows |
-| `Sources/OrcaLinkProbe/` | `agentboard-link`, the probe CLI (with the parity check against the CLI path) |
+| `Sources/OrcaLinkProbe/` | `agentboard-link`, the probe CLI (parity, floating, stream and raw commands) |
+| `Sources/AgentBoardLink/Policy.swift` | Phase 2. Pure rules: backoff, the per-host connection state machine, source selection, the debounce window |
+| `Sources/AgentBoardLink/HostLink.swift` | Phase 2. One long-lived connection per host (actor): dial, reconnect, `subscribeStatus`, reads; `SessionList` |
+| `Sources/AgentBoardLink/LinkManager.swift` | Phase 2. One `HostLink` per machine in `orca environment list`; pair and unpair; `LinkReading` for the board |
+| `Sources/AgentBoardLink/LinkRead.swift` | Phase 2. `worktree.ps` + `repo.list` annotated like the CLI, floating chats via `agent.show`, `LinkTarget` |
+| `Sources/AgentBoardLink/PairingRunner.swift` | Phase 2. `orca pair` / `pair revoke` / `pair devices` locally, by `--environment`, or over SSH |
+| `Sources/AgentBoardLink/SnapshotDiff.swift` | Phase 2. Field-by-field snapshot comparison with redacted examples (probe parity, app parity guard) |
 | `Tests/OrcaLinkTests/` | 37 tests: spec vectors, cross-language vectors, a simulated host, router, staged replies, Keychain |
+| `Tests/AgentBoardLinkTests/` | Phase 2: state machine and backoff, debounce, a real `HostLink` against a dead endpoint, pairing routes, status frames, snapshot equivalence on recorded fixtures |
 | `scripts/build-link-probe.sh` | Builds the probe and signs it with a stable identity (see Credentials) |
 
 ### Why libsodium
@@ -161,6 +168,7 @@ the host scopes subscriptions to the connection.
 | `agentSession.subscribeStatus` | `{}` | Live status of every chat on the host |
 | `agentSession.subscribe` | `{sessionId, capabilities?: {promptSuggestions: 1}}` | One chat's stream, with the suggestion |
 | `agentSession.unsubscribe` | `{sessionId}` | Drop the reader at once |
+| `agent.show` | `{id}` | One chat's card data, as `orca agent show` prints it (the board's floating-workspace chats) |
 | `rpc.readStagedReply` | `{replyId, offset}` | Parts of a large reply |
 
 Host capabilities checked: `agent-session.prompt-suggestions.v1` (the subscribe params are strict, so
@@ -173,8 +181,10 @@ Client capabilities declared at auth (`ClientCapabilities.reader`). Each one onl
 
 Stream shapes observed on Orca 1.4.305:
 
-- `agentSession.subscribeStatus`: a `snapshot` with `conversationNames` only, a `removed {sessionIds}`, a
-  `snapshot` with `sessions`, then one `status {session}` per change and `removed` when a chat closes. A session
+- `agentSession.subscribeStatus`: a naming `snapshot` (`conversationNames`, `namingActiveSessionIds` and an
+  **empty** `sessions`), a `removed {sessionIds}`, a `snapshot` with `sessions` (the full list), then one
+  `status {session}` per change and `removed` when a chat closes. A naming snapshot comes again whenever a chat is
+  created or renamed: its `sessions` must never replace the list (phase 2's parity guard caught exactly that). A session
   carries `sessionId, workspaceId, agent, status (working|idle|…), statusStartedAt, turnOutcome, conversationName,
   latestPrompt, lastAssistantMessage, model, effort, permissionMode, runtimePermission, forkedFrom, updatedAt`.
 - `agentSession.subscribe`: a `snapshot` (`page, activity, commands, queuedMessages, backgroundTasks, …`), then
@@ -201,7 +211,7 @@ Desktops already talk to hosts on other releases, and OrcaLink follows the same 
 ## Credentials
 
 - One Keychain generic-password item per host: service `dev.hfps.agent-board.link`, account = the name given at
-  pairing, data = JSON `{name, endpoint, hostPublicKeyB64, deviceToken, pairedDeviceId, runtimeId, pairedAt,
+  pairing (the app uses `board:local` and `board:<environment id>`; the probe used plain names), data = JSON `{name, endpoint, hostPublicKeyB64, deviceToken, pairedDeviceId, runtimeId, pairedAt,
   aes256Gcm}`, accessibility `AfterFirstUnlockThisDeviceOnly` (never synced).
 - The token is in memory only while connected. It is never written to files, defaults, logs or test fixtures.
   `description`s redact it, the probe scrubs every loaded token from all output, and `pair` reads the link from
@@ -209,8 +219,11 @@ Desktops already talk to hosts on other releases, and OrcaLink follows the same 
 - **Signing matters.** The login keychain grants an item to the binary that created it. An ad-hoc signed binary
   gets a new identity on every build, so the next build triggers "wants to use your confidential information"
   prompts. `scripts/build-link-probe.sh` signs the probe with the first Apple Development or Developer ID
-  identity (override with `LINK_SIGN_IDENTITY`). **The app is ad-hoc signed today (`build-app.sh`)**: phase 2
-  must sign it with a stable identity, or each update will prompt once per host.
+  identity (override with `LINK_SIGN_IDENTITY`). Since 0.8.0 the app is signed with a local self-signed identity,
+  "Agent Board Local Signing" (`scripts/make-signing-identity.sh`, once), so its designated requirement
+  (`identifier "dev.hfps.agent-board" and certificate root = H"…"`) is the same on every build and an update reads
+  the pairings without a prompt. Anything that can run `codesign` as you can sign as that identity, which is
+  true of any local signing identity; the credentials stay protected from other users and other identities.
 - Revoking: `orca pair devices` on the host lists the device, and `orca pair revoke <deviceId>` removes it.
   `agentboard-link forget <host>` deletes the local item only.
 
@@ -246,30 +259,97 @@ suppression), and only for turns that end while a reader with `promptSuggestions
   everywhere, and the board should offer "unpair" (revoke).
 - **Self-pairing this Mac.** The local Orca already listened on all interfaces (`*:6768`); pairing did not
   change that. The board's local device uses `127.0.0.1`.
-- **Keychain prompts** if the app stays ad-hoc signed (see Credentials).
+- **Keychain prompts** if the app is built without the local identity (ad-hoc fallback; see Credentials).
+- **First launch after an install:** the first Keychain reads of a freshly installed build took 4–18 s (in
+  `securityd`, while macOS checks the new binary); later launches read in about 5 ms. The CLI reads each machine
+  until its link is up, so the board shows no gap.
 - **Suggestion cost:** declaring `promptSuggestions` makes the board a reader. For Claude it unpauses
   suggestions while attached: one forked, cache-warm request per turn that ends with the board subscribed. For
   Codex, subscribing triggers one low-effort `thread/sample` per completed turn.
 - **Large hosts:** `worktree.ps` of this Mac is about 0.5 MB on the wire (gzip-compressed). Staged replies cover
   replies above 4 MiB.
-- **Not covered yet:** relay-only hosts (no direct route), legacy-framing hosts, reconnection with backoff (the
-  probe dials once per command), and the floating workspace (the CLI path's sqlite + `agent show` reader).
+- **Not covered:** relay-only hosts (no direct route) and legacy-framing hosts; both stay on the CLI.
 
-## Phase 2: what each RPC replaces in the board
+## Phase 2: the board on OrcaLink (0.8.0)
 
-| Board today (CLI path) | OrcaLink |
-| --- | --- |
-| `orca environment list` (hosts) | Stored credentials (`CredentialStore.names()`), matched to Orca environments by `runtimeId` for CLI writes |
-| `orca repo list --environment X`, cached 60 s | `repo.list` on the host's connection |
-| `orca worktree ps --limit 10000 --environment X`, polled per host | `worktree.ps` + `WorkspaceAddress.annotate`, refreshed when `subscribeStatus` reports a change (debounced), with a slow poll as safety net |
-| Polling for live chat states | `agentSession.subscribeStatus`: one stream per host, push |
-| Floating workspace: sqlite read + `orca agent show` per chat | `subscribeStatus` snapshot entries whose `workspaceId` is the floating workspace (to verify) |
-| Prompt suggestion: not available | `agentSession.subscribe` + `promptSuggestions`, capability-gated |
-| Writes: `agent send`, `worktree rm`, `worktree activate`, `terminal.reveal` | Stay on the CLI / local socket in phase 2 (OrcaLink stays read-only) |
+### What each read uses now
 
-Suggested shape: one long-lived `OrcaLinkConnection` per paired host, owned by an actor that reconnects with
-backoff and reports per-host health. The CLI remains the fallback for hosts that are not paired with the board
-or whose connection fails. Every snapshot should say which path produced it.
+| Board read | Before (CLI) | 0.8.0 |
+| --- | --- | --- |
+| Machines | `orca environment list` every cycle | The same command, reused for up to 60 s while OrcaLink serves reads; each environment becomes a `LinkTarget` (key = environment id, expected `runtimeId`, pairing address) |
+| Repositories | `orca repo list --environment X`, cached 60 s | `repo.list`, every read |
+| Workspaces and agents | `orca worktree ps --limit 10000 --environment X` | `worktree.ps {limit: 10000}` + `WorkspaceAddress.annotate`, with this Mac's `installationId` (`worktree.lineageList`) for parents in another store |
+| Changes | Polling at the refresh interval | `agentSession.subscribeStatus` per machine: a change refetches that machine (400 ms quiet, 1.5 s at most), plus a safety poll every 60 s or the refresh interval when shorter |
+| Floating workspace | sqlite read of the session store + `orca agent show` per chat | Chats whose `workspaceId` is `global-floating-terminal` in this Mac's status stream, then `agent.show` per chat (verified: the same ids as the store) |
+| Writes, opening, Runs view | CLI and the local reveal socket | Unchanged (OrcaLink stays read-only) |
+
+Both paths feed the same `CliHostData` into the same `snapshotFromCli`, so every view, filter, count and test is
+the CLI path's. The recorded fixtures in `Tests/AgentBoardLinkTests/Fixtures/recorded-hosts.json` (two real hosts,
+anonymized) prove the two answers build an identical `BoardSnapshot`.
+
+### Connections
+
+- **One `HostLink` actor per machine**, owned by `LinkManager`. A credential in the Keychain (account
+  `board:<key>`) means it dials; the host must answer with the `runtimeId` that `orca environment list` gives for
+  that environment, or the link is refused.
+- **State machine** (`LinkMachine`): unpaired → connecting → connected; a failed dial or a dropped socket waits
+  with exponential backoff (1 s doubling to 60 s, ±20 % jitter) and dials again; a refusal (revoked device,
+  another host key, another runtime) retries every 5 minutes; Unpair returns it to unpaired. Late events from an
+  old socket are ignored (a generation counter).
+- **Source per machine** (`readSource`): connected → OrcaLink; anything else → the CLI, in the same cycle. A link
+  read that fails is retried through the CLI at once. A host answering `method_not_found` for a read stays on
+  the CLI until it reconnects. A host without `subscribeStatus` keeps OrcaLink reads and relies on the poll.
+- **Health strip:** OrcaLink read → online, tooltip "via OrcaLink"; paired, link down, CLI fine → degraded,
+  "reconnecting", tooltip "via CLI" and the reason; link down and the CLI failing too → offline.
+- **For 0.9.0 (suggestions):** `HostLink.handle` gives the live connection and a generation, and every
+  (re)connect emits `.connected` to `LinkManager` observers. A per-chat reader subscribes with
+  `agentSession.subscribe` on that handle and again on each `.connected`, without changing the manager.
+
+### Pairing from the app
+
+- **This Mac:** `orca pair --address 127.0.0.1 --json`, stdout kept in memory and handed to `Pairing.pair`.
+- **A paired server:** `orca pair --environment <name>` is tried first, but servers refuse pairing commands from
+  paired clients (`forbidden`: "Run this command in a shell on the server … An SSH shell works";
+  `pairing.createOffer` needs `pairing-admin`). The app then runs the same command over
+  `ssh -o BatchMode=yes <login>`: `orca` from the PATH on Windows (cmd), and on other systems the first of Orca's
+  Linux CLI shim, `/usr/local/bin/orca` or the CLI inside Orca.app (never a bare `orca`, which on Linux can be
+  the screen reader). The SSH login is a per-server setting (default: this Mac's user at the server's endpoint
+  host). `--address` is the host the board already reaches the server at.
+- **Unpair:** `orca pair revoke <device id>` the same way, then the Keychain item is deleted.
+- The access link and the CLI's output never touch disk or logs; error texts are scrubbed of links and long
+  tokens before they are shown.
+
+### What phase 2 measured (Orca 1.4.305, the same three hosts, 2026-12-11)
+
+- **Pairing from Settings:** this Mac (local CLI), CachyOS (over SSH as the Mac's user) and Winboat (over SSH as
+  its own user), each with the ticket exchange. The probe's three devices were then revoked on each host and its
+  Keychain items deleted.
+- **Connect:** 4–33 ms (dial, E2EE, auth, `status.get`), Keychain read about 5 ms (see the first-launch note in
+  Known risks).
+- **Pushed change to the board:** median 469 ms, 90th percentile 694 ms, worst 955 ms over 102 events (400 ms of
+  it is the debounce). A reply sent to a throwaway chat showed on its card 0.5–0.7 s after `orca agent send`
+  returned.
+- **Parity guard** (`AGENTBOARD_PARITY=1`, the CLI snapshot built beside every OrcaLink cycle): 121 workspaces and
+  105–108 agents across three hosts, with chats working, created and answering: 103 of 103 cycles clean over
+  9 minutes. Before that it found one real bug (the naming snapshot above), fixed and covered by a test.
+- **Fallback:** `AGENTBOARD_LINK_OUTAGE=CachyOS:35:25` dropped CachyOS's link and pointed it at a dead endpoint for
+  25 s: the board read CachyOS through the CLI from the next cycle (no cards left), the strip showed it degraded
+  ("reconnecting", via CLI), the link retried after 1.2, 2.2, 3.6, 6.8 and 18 s, and switched back to OrcaLink
+  on the first retry after the outage.
+
+### Still on the CLI, and why
+
+- `orca environment list`: which machines are paired with this Mac's Orca is local Orca configuration, not
+  something a host serves.
+- Writes and opening: `agent send`, `agent wait`, `worktree rm`, `worktree set --read`, `worktree activate` and the
+  local `terminal.reveal` socket. OrcaLink stays read-only by design.
+- The Runs view (`orchestration run-list`, `worker-list`, `task-list`, `gate-list`, `inbox`, `dispatch-show`, read
+  only while it shows, every 30 s). Each command has a matching RPC (`orchestration.runList`, `workerList`,
+  `taskList`, `gateList`, `inbox`, `dispatchShow`, permission `workspace` like `worktree.ps`), but their answers
+  have not been checked field by field against the CLI's `--full` output, and some CLI handlers add their own
+  shaping. Until a parity check like the agents' one proves them equal, the Runs view stays on the CLI. Moving it
+  later needs no change to the connection layer.
+- `gh` and `ssh` for pull requests and the uncommitted check: not Orca data.
 
 ### Suggestions in the board
 

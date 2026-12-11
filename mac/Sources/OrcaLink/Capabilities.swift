@@ -39,6 +39,8 @@ public enum LinkMethod {
     public static let subscribeStatus = "agentSession.subscribeStatus"
     public static let subscribe = "agentSession.subscribe"
     public static let unsubscribe = "agentSession.unsubscribe"
+    /// One chat's card data (what `orca agent show` prints); the board reads floating-workspace chats with it.
+    public static let agentShow = "agent.show"
 }
 
 extension OrcaLinkConnection {

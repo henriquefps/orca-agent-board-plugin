@@ -19,6 +19,9 @@ public struct HealthPolicy: Equatable, Sendable {
     public init() {}
 }
 
+/// Which path read a host: OrcaLink (Orca's pairing protocol) or the Orca CLI.
+public enum FetchVia: String, Sendable, Equatable { case link, cli }
+
 /// What one poll learned about one host.
 public struct HostFetch: Equatable, Sendable {
     public var host: String
@@ -29,8 +32,16 @@ public struct HostFetch: Equatable, Sendable {
     public var error: String?
     /// The host answered but a part failed (its repository list): degraded.
     public var partialError: String?
-    public init(host: String, at: Int64, durationMs: Int, error: String? = nil, partialError: String? = nil) {
+    /// The path that read it (nil: not said, as before 0.8.0).
+    public var via: FetchVia?
+    /// The host is paired over OrcaLink but its connection is down, so the CLI read it: degraded.
+    public var linkDown = false
+    /// Why the link is down, for the tooltip.
+    public var linkReason: String?
+    public init(host: String, at: Int64, durationMs: Int, error: String? = nil, partialError: String? = nil,
+                via: FetchVia? = nil, linkDown: Bool = false, linkReason: String? = nil) {
         self.host = host; self.at = at; self.durationMs = durationMs; self.error = error; self.partialError = partialError
+        self.via = via; self.linkDown = linkDown; self.linkReason = linkReason
     }
 }
 
@@ -58,6 +69,11 @@ public struct HostHealth: Equatable, Sendable, Identifiable {
     /// Why the host is degraded: slow, or partial.
     public var slow = false
     public var partial = false
+    /// Paired over OrcaLink, connection down, read through the CLI.
+    public var reconnecting = false
+    public var linkReason: String?
+    /// The path of the last fetch that gave data.
+    public var via: FetchVia?
     /// A name for the endpoint, never an address ("WebSocket").
     public var endpoint: String?
     public var id: String { host }
@@ -73,6 +89,7 @@ public struct HostHealth: Equatable, Sendable, Identifiable {
         case .degraded:
             if lastFetchFailed { return problem == .auth ? L("error · auth") : L("error · failed") }
             if slow { return L("slow · %@", ageText(Int64(lastDurationMs))) }
+            if reconnecting { return L("reconnecting") }
             return L("partial")
         }
     }
@@ -88,6 +105,8 @@ public struct HostHealth: Equatable, Sendable, Identifiable {
         }
         lines.append(L("Last successful fetch: %@", lastOkAt.map(clockText) ?? L("never")))
         if let e = lastError, !e.isEmpty { lines.append(L("Last error: %@", e)) }
+        if let via { lines.append(via == .link ? L("via OrcaLink") : L("via CLI")) }
+        if reconnecting { lines.append(L("OrcaLink reconnecting (%@): read through the CLI", linkReason ?? L("connection lost"))) }
         if let endpoint { lines.append(L("Endpoint: %@", endpoint)) }
         if lastDurationMs > 0 { lines.append(L("Last fetch took %@", ageText(Int64(lastDurationMs)))) }
         return lines.joined(separator: "\n")
@@ -95,7 +114,7 @@ public struct HostHealth: Equatable, Sendable, Identifiable {
 }
 
 /// "12s" under a minute, else "4m" (ms in).
-func ageText(_ ms: Int64) -> String {
+public func ageText(_ ms: Int64) -> String {
     let s = max(0, ms) / 1000
     if s < 60 { return L("%ds", Int(s)) }
     return L("%dm", Int(s / 60))
@@ -120,6 +139,8 @@ public struct HealthTracker: Equatable, Sendable {
         var h = health(f.host)
         h.lastDurationMs = f.durationMs
         if let endpoint { h.endpoint = endpoint }
+        h.reconnecting = f.linkDown
+        h.linkReason = f.linkDown ? f.linkReason : nil
         if let err = f.error {
             h.failures += 1
             h.lastFetchFailed = true
@@ -128,7 +149,8 @@ public struct HealthTracker: Equatable, Sendable {
             let kind = classifyHostError(err)
             h.problem = kind
             h.slow = false; h.partial = false
-            h.state = (kind == .connect || h.failures >= policy.offlineAfterFailures) ? .offline : .degraded
+            // A paired host whose OrcaLink is down and whose CLI read failed too is offline at once.
+            h.state = (kind == .connect || f.linkDown || h.failures >= policy.offlineAfterFailures) ? .offline : .degraded
         } else {
             h.failures = 0
             h.lastFetchFailed = false
@@ -138,7 +160,8 @@ public struct HealthTracker: Equatable, Sendable {
             h.partial = f.partialError != nil
             h.lastError = f.partialError
             h.problem = f.partialError.map(classifyHostError)
-            h.state = (h.slow || h.partial) ? .degraded : .online
+            h.via = f.via
+            h.state = (h.slow || h.partial || f.linkDown) ? .degraded : .online
         }
         hosts[f.host] = h
     }
