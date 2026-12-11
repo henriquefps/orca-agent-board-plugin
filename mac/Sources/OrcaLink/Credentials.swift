@@ -102,6 +102,14 @@ public struct CredentialStore: Sendable {
         return items.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
     }
 
+    /// Deletes the item and adds it again with the same data, so it belongs to the app as it is signed now. A
+    /// Keychain item made by a build without a Team ID is pinned to that build's code hash, and every new build asks
+    /// for access; re-created by a team-signed build it is pinned to the team, and later builds read it silently.
+    public func recreate(_ c: HostCredential) throws {
+        try delete(c.name)
+        do { try save(c) } catch { try save(c) }
+    }
+
     public func delete(_ name: String) throws {
         let status = SecItemDelete(base(name) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw CredentialStoreError.keychain(status, "delete") }

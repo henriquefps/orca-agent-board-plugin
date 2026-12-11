@@ -53,18 +53,27 @@ command line tools) and the Orca desktop app on this Mac.
 ```sh
 git clone https://github.com/henriquefps/orca-agent-board-plugin
 cd orca-agent-board-plugin/mac
-scripts/make-signing-identity.sh  # once per Mac: a local code-signing identity (see below)
-scripts/build-app.sh              # -> build/Agent Board.app, signed with it
+scripts/build-app.sh              # -> build/Agent Board.app, signed (see below)
 open "build/Agent Board.app"      # or copy it to /Applications first
 ```
 
-**The signing identity, once.** `scripts/make-signing-identity.sh` creates a self-signed code-signing certificate
-and key named "Agent Board Local Signing" in your login keychain (with `openssl` and `security import`; only
-`/usr/bin/codesign` may use the key). `build-app.sh` signs with it, so every build keeps the same identity and the
-app reads its saved pairings after an update without asking for Keychain access. It is local to your Mac, not an
-Apple Developer identity. The first build asks once whether codesign may use the key: type your login password and
-choose **Always Allow**. Without the identity the build is ad-hoc signed and warns; each update then asks for
-Keychain access to the pairings again. Running the script again does nothing; `--force` replaces the identity.
+**Signing.** `build-app.sh` signs with the first of:
+
+1. **A "Developer ID Application" identity** in your login keychain (found by that name; `AGENTBOARD_SIGN_IDENTITY`
+   picks another). Its Team ID matters: macOS pins the Keychain items the app saves (its OrcaLink pairings) to the
+   team, so every later build reads them without asking. The first build asks once whether codesign may use the
+   key: type your login password and choose **Always Allow**.
+2. **"Agent Board Local Signing"**, a self-signed identity `scripts/make-signing-identity.sh` creates once, with a
+   warning. It has no Team ID, so macOS pins Keychain items to one build's code hash: each new build asks once per
+   paired machine for access to its pairing.
+3. **Ad-hoc**, with the same warning.
+
+No hardened runtime and no notarization: this is a local build.
+
+**Moving from an older build.** Pairings saved by a build without a Team ID stay pinned to that build. The first
+team-signed build asks once per paired machine ("Agent Board wants to access key Agent Board link: board:…"): type
+your login password and choose **Always Allow**. The app then re-creates that item under its team (same data, no
+re-pairing), and later builds read it silently.
 
 It finds Orca's CLI at `/Applications/Orca.app/Contents/Resources/bin/orca` (Settings, Orca, to change it). Paired
 Orca servers show up on their own and are read with the CLI until you pair them in Settings, Connection
@@ -242,6 +251,61 @@ In the field:
 
 Nothing is sent without Send or Enter. The app uses `orca agent send`, never `--now`, followed by `orca agent wait`.
 
+### Suggested replies
+
+<table>
+  <tr><th>Card with a suggestion</th><th>Reply field, ghost text</th><th>Quick switcher</th></tr>
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/suggestion-card-dark.png">
+        <img src="docs/screenshots/suggestion-card-light.png" width="260" alt="Cards with a quiet line under the state row: an arrow and Orca's suggested reply, truncated">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/suggestion-ghost-dark.png">
+        <img src="docs/screenshots/suggestion-ghost-light.png" width="260" alt="The reply field open on a card, the suggestion as grey ghost text with a tab key hint">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/suggestion-switcher-dark.png">
+        <img src="docs/screenshots/suggestion-switcher-light.png" width="320" alt="Quick switcher rows with the suggestion as a second muted line">
+      </picture>
+    </td>
+  </tr>
+</table>
+
+Orca's chat composer suggests your next reply (ghost text, Tab accepts it). With **Settings › Connection ›
+Suggested replies** on (off by default), the board shows that same suggestion:
+
+- **On the card:** one quiet line, `↳ <suggestion>`, under the state row, truncated, the full text in the tooltip.
+  A click opens the reply field with the text, all selected, so typing replaces it.
+- **In the reply field:** when the field is empty, the suggestion is ghost text; **Tab** takes it. Enter sends,
+  as always; nothing is sent without Send or Enter, through the same `orca agent send` (never `--now`).
+- **Needs-you cards** (blocked on a prompt) keep **Answer in Orca**; their suggestion shows only inside the
+  Reply… field, with the queue note.
+- **Quick switcher:** a row with a suggestion shows it as a second muted line; **⌘R** opens the card's reply
+  field with it.
+- **Never stale:** a suggestion goes away when Orca clears it or the chat starts a new turn. If that happens while
+  the field holds the untouched suggestion, the field says **Outdated** and won't send it until you edit or clear it.
+
+**What it costs.** Orca only makes a suggestion for a turn that ends while some reader (its window, the phone app,
+or now the board) watches the chat, so the board subscribes to chats over OrcaLink. Each turn that ends while the
+board watches a chat costs one small model request on that chat's model (Claude Code's own suggestion, on the warm
+cache; for Codex a low-effort sample). The board keeps that bounded:
+
+- only while the board window is visible or the quick switcher is open;
+- only chats on machines on OrcaLink that advertise `agent-session.prompt-suggestions.v1`;
+- only chats that are working (so the board is attached when the turn ends), and chats that need you or finished
+  unread within the last 10 minutes (to pick up the suggestion Orca keeps);
+- only chats the board shows (host picker and filters), at most 12, newest first; a chat with an open reply field
+  comes first. Everything else is unsubscribed; turning the setting off unsubscribes everything.
+
+A machine without OrcaLink or without the capability shows no suggestions; the Settings note says which machines
+give them. Suggestion text stays in memory: the log only has its first two words and length.
+
 ### Quick switcher
 
 <table>
@@ -364,7 +428,7 @@ In the search field letters type; only ↑/↓, Enter and Esc act.
 | Appearance | System, Light or Dark |
 | Board | Default view, refresh interval, floating workspace chats, show bots board, Recent period, bring Orca to the front when opening |
 | Quick switcher | The global shortcut: on or off, and its keys |
-| Connection | Each machine's OrcaLink state, Pair and Unpair, Pair all, and the SSH login used to pair a server |
+| Connection | Each machine's OrcaLink state, Pair and Unpair, Pair all, the SSH login used to pair a server, and Suggested replies (off by default) with the machines that give them |
 | Window | Minimum and maximum width, always on top, width in AeroSpace and its path |
 | Orca | The Orca CLI path |
 
@@ -476,8 +540,8 @@ scripts/build-app.sh             # release build -> build/Agent Board.app, signe
 scripts/build-app.sh --debug     # debug build; --out <dir> picks the folder
 ```
 
-The app is signed with "Agent Board Local Signing" (`scripts/make-signing-identity.sh`), or ad-hoc with a warning
-when that identity is missing. Notarization is done separately, in a Terminal with the keychain unlocked.
+The app is signed with a Developer ID Application identity when there is one, else "Agent Board Local Signing"
+(`scripts/make-signing-identity.sh`), else ad-hoc, with a warning for the last two (see [Install](#install)). Notarization is done separately, in a Terminal with the keychain unlocked.
 
 Environment switches, for screenshots and checks:
 
@@ -499,6 +563,9 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_PARITY=1` | Parity guard: each cycle also builds the CLI snapshot of the machines OrcaLink read and logs any field difference, redacted, to `~/Library/Logs/Agent Board/parity.log`. |
 | `AGENTBOARD_LINK_OUTAGE=<host>:<after s>:<for s>` | Test only: that machine's OrcaLink drops after a while and cannot reconnect for a while, to watch the CLI take over and the link come back. |
 | `AGENTBOARD_LINK_DEBUG=1` | Logs the status stream's frame types and counts (no content). |
+| `AGENTBOARD_SUGGESTIONS=1\|0` | Suggested replies on or off for this launch only (not saved). With `AGENTBOARD_ONLY`, for checks on throwaway chats. |
+| `AGENTBOARD_SUGGESTION_RECORD=<file>` | Debug: appends every chat-stream frame, redacted to its shape (texts become their length), one JSON line each, for test fixtures. |
+| `AGENTBOARD_REPLY=<title>` (+ `AGENTBOARD_REPLY_TEXT`, `AGENTBOARD_REPLY_PREFILL=1`, `AGENTBOARD_REPLY_SEND=1`) | Demo data only: opens that card's reply field, types the text or takes the suggestion as a click on its line would, and sends (simulated). |
 
 Connection events (each machine's OrcaLink state, how long after a pushed change the board updated, pairing
 results) go to `~/Library/Logs/Agent Board/agent-board.log`: host names, states and timings only.
@@ -517,7 +584,7 @@ mac/
                             snapshot equivalence), OrcaLinkTests, AgentBoardAppTests
   resources/                Inter, the app icon sources, en and pt-BR strings
   scripts/build-app.sh      assembles and signs "Agent Board.app"
-  scripts/make-signing-identity.sh  creates the local signing identity, once
+  scripts/make-signing-identity.sh  creates the local signing identity (fallback without a Developer ID), once
   scripts/gen-strings.py    generates the strings files; fails on a missing translation
   scripts/make-icns.mjs     renders resources/AppIcon.icns from resources/icon.svg
   scripts/window-id.swift   prints a window id for `screencapture -l`
@@ -525,8 +592,8 @@ mac/
 
 - Strings are English keys in `resources/{en,pt-BR}.lproj/Localizable.strings`; try Portuguese with
   `open -n "build/Agent Board.app" --args -AppleLanguages "(pt-BR)"`.
-- [docs/spike-prompt-suggestion.md](docs/spike-prompt-suggestion.md): why the board does not show Orca's prompt
-  suggestions (a spike, not shipped).
+- [docs/spike-prompt-suggestion.md](docs/spike-prompt-suggestion.md): the 0.6.0 spike on Orca's prompt suggestions,
+  which 0.9.0's suggested replies build on (over OrcaLink instead of Orca's bundled modules).
 
 ## Limits
 

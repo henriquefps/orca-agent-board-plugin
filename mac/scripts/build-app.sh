@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Builds "Agent Board.app" from the SwiftPM package: no Xcode project to edit.
-# Signed with the local identity "Agent Board Local Signing" when it exists (scripts/make-signing-identity.sh, once),
-# so every build keeps the same designated requirement and the Keychain items the app saved (its OrcaLink pairings)
-# stay readable after an update. Without it the build is ad-hoc signed and warns: each update then asks for Keychain
-# access again. Never uses Apple Developer identities. Notarization is done separately.
+# Signing, first found wins:
+#   1. a "Developer ID Application" identity (matched by that prefix; AGENTBOARD_SIGN_IDENTITY overrides). It has a
+#      Team ID, so the Keychain items the app saves (its OrcaLink pairings) are pinned to the team and every later
+#      build reads them without a prompt;
+#   2. the local identity "Agent Board Local Signing" (scripts/make-signing-identity.sh), with a warning: no Team ID,
+#      so macOS pins Keychain items to one build's code hash and each new build asks for access again;
+#   3. ad-hoc, with the same warning.
+# No hardened runtime and no notarization here (done separately when distributing).
 #   mac/scripts/build-app.sh [--debug] [--out <dir>]      -> <dir>/Agent Board.app (default mac/build)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CONFIG=release; OUT=build; VERSION=0.8.0
+CONFIG=release; OUT=build; VERSION=0.9.0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) CONFIG=debug ;;
@@ -46,13 +50,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSRequiresAquaSystemAppearance</key><false/>
 </dict></plist>
 PLIST
-IDENTITY="Agent Board Local Signing"
-if security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
+LOCAL_IDENTITY="Agent Board Local Signing"
+IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+IDENTITY="${AGENTBOARD_SIGN_IDENTITY:-$(printf '%s\n' "$IDENTITIES" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n1)}"
+if [[ -n "$IDENTITY" ]]; then
   codesign --force --sign "$IDENTITY" --timestamp=none -i dev.hfps.agent-board "$APP" >/dev/null
   SIGNED="signed with \"$IDENTITY\""
+elif printf '%s\n' "$IDENTITIES" | grep -q "\"$LOCAL_IDENTITY\""; then
+  echo "warning: no Developer ID Application identity; signing with \"$LOCAL_IDENTITY\" (no Team ID): each new build" >&2
+  echo "warning: will ask once for Keychain access to the saved pairings" >&2
+  codesign --force --sign "$LOCAL_IDENTITY" --timestamp=none -i dev.hfps.agent-board "$APP" >/dev/null
+  SIGNED="signed with \"$LOCAL_IDENTITY\""
 else
-  echo "warning: no \"$IDENTITY\" in the keychain (run scripts/make-signing-identity.sh once); ad-hoc signing, so" >&2
-  echo "warning: the app will ask for Keychain access to its pairings after every update" >&2
+  echo "warning: no signing identity; ad-hoc signing, so each new build asks for Keychain access to its pairings" >&2
   codesign --force --sign - --timestamp=none -i dev.hfps.agent-board "$APP" >/dev/null
   SIGNED="ad-hoc signed"
 fi

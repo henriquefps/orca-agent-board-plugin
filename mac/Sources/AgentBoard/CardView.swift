@@ -43,6 +43,13 @@ struct AgentCard: View {
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Self.indent)
             }
             meta(st: st, snap: snap, f: f, w: w).padding(.leading, Self.indent)
+            if let s = store.suggestion(for: agent), showsSuggestionLine(agent, w, suggestion: s, replyOpen: store.replies[agent.id] != nil) {
+                SuggestionLine(text: s.text) {
+                    store.selection = stop
+                    store.openReply(agent, prefill: s)
+                }
+                .padding(.leading, Self.indent)
+            }
             if store.replies[agent.id] != nil {
                 ReplyBox(agent: agent, ws: w).padding(.leading, Self.indent).padding(.top, 4)
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -123,6 +130,38 @@ struct AgentCard: View {
                 }
             }
         }
+    }
+}
+
+/// "↳ suggestion": Orca's suggested reply, one quiet line in muted italics, truncated, the full text in the tooltip.
+struct SuggestionText: View {
+    let text: String
+    var color = Theme.mutedForeground
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: "↳").font(Theme.Fonts.reply)
+            Text(verbatim: text.replacingOccurrences(of: "\n", with: " ")).font(Theme.Fonts.reply).italic()
+                .lineLimit(1).truncationMode(.tail)
+        }
+        .foregroundStyle(color)
+    }
+}
+
+/// The card's suggestion line: a click opens the reply field with the text, selected so typing replaces it.
+struct SuggestionLine: View {
+    let text: String
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            SuggestionText(text: text, color: hover ? Theme.foreground : Theme.mutedForeground)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { hover = $0 }
+        .help(L("Orca's suggested reply: %@. Click to reply with it; you can edit it before sending.", text))
+        .accessibilityLabel(L("Suggested reply: %@", text))
+        .accessibilityHint(L("Opens the reply field with this text, selected. Nothing is sent until you press Send."))
     }
 }
 

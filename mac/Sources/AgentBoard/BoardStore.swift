@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import AppKit
 import AgentBoardCore
 import AgentBoardLink
@@ -6,6 +7,21 @@ import AgentBoardLink
 typealias AgentBoardStatus = CardStatus
 
 /// What the last reads learned, to skip slow calls (repo list, floating chats) on most polls.
+/// Appends recorded frames to a file, one line each (`AGENTBOARD_SUGGESTION_RECORD`, debug only).
+enum SuggestionRecorder {
+    private static let lock = NSLock()
+    static func json(_ v: [String: Any]) -> String {
+        (try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+    static func append(_ line: String, to path: String) {
+        lock.withLock {
+            if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+            guard let h = FileHandle(forWritingAtPath: path) else { return }
+            h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
+        }
+    }
+}
+
 final class ReadCache: @unchecked Sendable {
     var repos: [String: (at: Date, repos: [RepoRow])] = [:]
     var floating: (at: Date, ws: BoardWorkspace?)?
@@ -36,7 +52,7 @@ struct ClosingRun: Equatable {
     }
 }
 
-struct ReplyFocus: Equatable { var id: String; var token: Int }
+struct ReplyFocus: Equatable { var id: String; var token: Int; var selectAll = false }
 
 struct Toast: Equatable, Identifiable { let id = UUID(); var text: String; var tone: Tone
     enum Tone { case info, success, warning, danger } }
@@ -83,6 +99,18 @@ final class BoardStore: ObservableObject {
     private var replyTitles: [String: String] = [:]
     /// The send each card's `agent wait` follows (a newer send to the same chat takes over).
     private var replyFollowing: [String: String] = [:]
+
+    /// Orca's suggested replies by session id (memory only), and the reader that keeps one chat stream per
+    /// watched chat. See `syncSuggestions`.
+    @Published private(set) var suggestions = SuggestionBook()
+    private var suggestionReader: SuggestionReader?
+    private var suggestionCount = -1
+    private var suggestionPrefs: AnyCancellable?
+    /// The board window shows (not hidden, minimised or fully covered), and the quick switcher is open.
+    var boardVisible = false { didSet { if boardVisible != oldValue { syncSuggestions() } } }
+    var switcherOpen = false { didSet { if switcherOpen != oldValue { syncSuggestions() } } }
+    /// When the read that built the current snapshot began, ms since 1970.
+    private var readStartedAt: Int64 = 0
 
     private var gh: GitHubClient?
     private var ghCheckedAt: Date?
@@ -167,8 +195,11 @@ final class BoardStore: ObservableObject {
             }
         }
         clock = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.now = Int64(Date().timeIntervalSince1970 * 1000) }
+            Task { @MainActor in self?.now = Int64(Date().timeIntervalSince1970 * 1000); self?.syncSuggestions() }
         }
+        // The setting, the host picker and the filters change which chats are watched.
+        suggestionPrefs = prefs.objectWillChange.debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.syncSuggestions() }
     }
 
     /// The polling interval. Hosts on OrcaLink get pushed changes, so for them it is a safety net: every 60 s,
@@ -189,6 +220,13 @@ final class BoardStore: ObservableObject {
         }
         scheduleOutage()
         if ProcessInfo.processInfo.environment["AGENTBOARD_LINK_DEBUG"] == "1" { HostLink.debugSink = { BoardLog.note($0) } }
+        if let path = ProcessInfo.processInfo.environment["AGENTBOARD_SUGGESTION_RECORD"], !path.isEmpty {
+            // Debug: every chat-stream frame, redacted to its shape (no text), one JSON line each, for test fixtures.
+            SuggestionReader.recordSink = { t, frame in
+                let line = SuggestionRecorder.json(["at": Int64(Date().timeIntervalSince1970 * 1000), "host": t.host, "frame": frame] as [String: Any]) + "\n"
+                SuggestionRecorder.append(line, to: path)
+            }
+        }
     }
 
     private func linkEvent(_ key: String, _ event: HostLinkEvent) {
@@ -200,7 +238,10 @@ final class BoardStore: ObservableObject {
             debouncer?.signal(label)
         case .phase(let p):
             if p == .connected, let l = links.link(key) {
-                Task { let d = await l.lastDial; BoardLog.note("OrcaLink \(label) connected (Keychain \(d?.keychainMs ?? -1) ms, connect \(d?.connectMs ?? -1) ms)") }
+                Task {
+                    let d = await l.lastDial, moved = await l.repinned
+                    BoardLog.note("OrcaLink \(label) connected (Keychain \(d?.keychainMs ?? -1) ms, connect \(d?.connectMs ?? -1) ms)\(moved ? "; Keychain item re-created for team \(KeychainRepin.teamId ?? "?")" : "")")
+                }
             } else {
                 BoardLog.note("OrcaLink \(label) \(Self.phaseLog(p))")
             }
@@ -272,6 +313,7 @@ final class BoardStore: ObservableObject {
 
     private func read(only: Set<String>?) async {
         let t0 = Date()
+        let startedMs = Int64(t0.timeIntervalSince1970 * 1000)
         if Self.demo {
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
             var s = Self.demoHealth == nil ? demoSnapshot(now: nowMs) : demoHealthSnapshot(now: nowMs)
@@ -292,6 +334,7 @@ final class BoardStore: ObservableObject {
         if let only = Self.only { snap.workspaces.removeAll { !$0.name.contains(only) && !$0.path.contains(only) } }
         snap.at = Int64(Date().timeIntervalSince1970 * 1000)
         snap.tookMs = Int(Date().timeIntervalSince(t0) * 1000)
+        readStartedAt = startedMs
         apply(snap)
         if Self.parity, !fr.linkHosts.isEmpty, !parityRunning, let run = runner { runParity(run, fr) }
     }
@@ -302,6 +345,8 @@ final class BoardStore: ObservableObject {
         now = Int64(Date().timeIntervalSince1970 * 1000)
         loaded = true
         if !prefs.host.isEmpty && !s.hosts.isEmpty && !s.hosts.contains(prefs.host) { prefs.host = "" }
+        if !Self.demo, suggestions.dropWorking(s.workspaces, readStartedAt: readStartedAt) { suggestionsChanged() }
+        syncSuggestions()
         Task { await refreshPullRequests() }
     }
 
@@ -749,12 +794,28 @@ final class BoardStore: ObservableObject {
 
     // MARK: Replying from the card
 
-    /// Opens the reply field on a chat card (or focuses the one already open, keeping its text).
-    func openReply(_ a: BoardAgent) {
+    /// Opens the reply field on a chat card (or focuses the one already open, keeping its text). With `prefill` (the
+    /// card's suggestion line, ⌘R in the switcher), an empty field takes the suggestion, all selected so typing
+    /// replaces it; only while that suggestion is still the chat's current one.
+    func openReply(_ a: BoardAgent, prefill: PromptSuggestion? = nil) {
         guard canReply(a) else { return }
-        if replies[a.id] == nil { replies[a.id] = ReplyDraft() }
+        var select = false
+        if let p = prefill, p == suggestion(for: a), replyText(replies[a.id]?.text ?? "") == nil, replies[a.id]?.editable ?? true {
+            replies[a.id] = ReplyDraft(prefill: p)
+            select = true
+        } else if replies[a.id] == nil {
+            replies[a.id] = ReplyDraft()
+        }
         replyTitles[a.id] = a.title ?? a.prompt ?? L("(untitled)")
-        replyFocus = ReplyFocus(id: a.id, token: (replyFocus?.token ?? 0) + 1)
+        replyFocus = ReplyFocus(id: a.id, token: (replyFocus?.token ?? 0) + 1, selectAll: select)
+        syncSuggestions()
+    }
+
+    /// Tab in an empty reply field: it takes the ghost suggestion (nothing is sent).
+    func acceptSuggestion(_ a: BoardAgent) -> Bool {
+        guard var d = replies[a.id], d.acceptGhost(suggestion(for: a)) else { return false }
+        replies[a.id] = d
+        return true
     }
 
     /// Space on the board: the selected card's reply field, when it is a chat.
@@ -772,6 +833,7 @@ final class BoardStore: ObservableObject {
         replyTitles = replyTitles.filter { replies[$0.key] != nil }
         if replyFocus?.id == id { replyFocus = nil }
         WindowHub.shared.window?.makeFirstResponder(nil)
+        syncSuggestions()
     }
 
     /// Reply fields with text whose chat is no longer on the board (it closed, or its host went away): the banner
@@ -787,6 +849,7 @@ final class BoardStore: ObservableObject {
     /// Sends the field's text, only from an explicit Send (button or Enter). On success the field closes and the
     /// card shows "Sent" or "Queued"; on failure the text stays with the error.
     func sendReply(_ a: BoardAgent, in w: BoardWorkspace) async {
+        // `request` is nil for an untouched suggestion that went stale (`ReplyDraft.outdated`): never sent.
         guard var d = replies[a.id], let ref = orcaSessionRef(a), let req = d.request(ref: ref, env: w.env) else { return }
         d.sending = true
         d.error = nil
@@ -878,6 +941,84 @@ final class BoardStore: ObservableObject {
     }
 
     static var clockNow: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    // MARK: Suggested replies
+
+    /// The chat's current suggestion, when the setting is on.
+    func suggestion(for a: BoardAgent) -> PromptSuggestion? {
+        prefs.suggestedReplies ? suggestions.suggestion(a.orcaSessionId) : nil
+    }
+
+    /// Makes the chat streams match the policy (`suggestionTargets`): only with the setting on and the board window
+    /// visible or the switcher open; only chats on hosts whose OrcaLink advertises the capability; working chats, and
+    /// chats that need the person or are done and unread within 10 minutes; chats with an open reply field first;
+    /// at most 12, newest first. Everything else is unsubscribed.
+    func syncSuggestions() {
+        let scope = SuggestionScope(enabled: prefs.suggestedReplies, boardVisible: boardVisible && view != .runs, switcherOpen: switcherOpen)
+        if Self.demo {
+            let book = prefs.suggestedReplies ? demoSuggestions(now: 0) : SuggestionBook()
+            if book != suggestions { suggestions = book; suggestionsChanged() }
+            return
+        }
+        let targets: [SuggestionTarget]
+        if scope.active {
+            // The board's own chats (host picker and filters, not the search text); the switcher alone: the host picker.
+            let q = BoardQuery(view: view == .runs ? .list : view, host: prefs.host, q: "", filters: scope.boardVisible ? prefs.filters : Filters(), now: now)
+            let visible = visibleWorkspaces(snapshot, fam, q)
+            let capable = Set(links.all.filter(\.suggestionsReady).map(\.label))
+            targets = suggestionTargets(visible, scope: scope, capable: capable, pinned: Set(replies.keys), now: now)
+        } else {
+            targets = []
+        }
+        if suggestionReader == nil && targets.isEmpty { return }
+        let reader = suggestionReader ?? SuggestionReader(links: links) { t, e in
+            Task { @MainActor in BoardStore.shared.suggestionEvent(t, e) }
+        }
+        suggestionReader = reader
+        reader.set(targets)
+        if suggestions.keep(Set(targets.map(\.sessionId))) { suggestionsChanged() }
+        if targets.count != suggestionCount {
+            suggestionCount = targets.count
+            let hosts = Set(targets.map(\.host)).sorted().joined(separator: ", ")
+            BoardLog.note("suggestions: \(targets.count) chat\(targets.count == 1 ? "" : "s") wanted (cap \(SUGGESTION_SUBSCRIPTION_CAP))\(hosts.isEmpty ? "" : " on " + hosts)\(scope.active ? "" : scope.enabled ? ", board hidden" : ", setting off")")
+            Task { [weak reader] in
+                try? await Task.sleep(for: .seconds(3))
+                BoardLog.note("suggestions: \(reader?.count ?? 0) chat streams open")
+            }
+        }
+    }
+
+    /// Open chat streams right now (for the log and checks).
+    var suggestionStreams: Int { suggestionReader?.count ?? 0 }
+
+    private func suggestionEvent(_ t: SuggestionTarget, _ e: SuggestionEvent) {
+        guard prefs.suggestedReplies else { return }
+        let before = suggestions.suggestion(t.sessionId)
+        let changed: Bool
+        switch e {
+        case .frame(let c, let working, let latency):
+            changed = suggestions.apply(t.sessionId, c, working: working, now: Self.clockNow)
+            if changed, let s = suggestions.suggestion(t.sessionId), s.id != before?.id {
+                BoardLog.note("suggestion on \(t.host) \(t.sessionId.prefix(8)): \(redactedSuggestion(s.text))\(latency.map { ", \($0) ms after the turn ended" } ?? ", cached by the host")")
+            }
+        case .ended:
+            changed = suggestions.apply(t.sessionId, .cleared, now: Self.clockNow)
+        }
+        if changed {
+            if before != nil, suggestions.suggestion(t.sessionId) == nil { BoardLog.note("suggestion on \(t.host) \(t.sessionId.prefix(8)) dropped") }
+            suggestionsChanged()
+        }
+    }
+
+    /// Reply fields seeded from a suggestion that is no longer the chat's current one become outdated.
+    private func suggestionsChanged() {
+        guard replies.contains(where: { $0.value.seed != nil }) else { return }
+        for w in snapshot.workspaces {
+            for a in w.agents where replies[a.id]?.seed != nil {
+                replies[a.id]?.suggestionChanged(suggestion(for: a))
+            }
+        }
+    }
 
     // MARK: Card actions
 

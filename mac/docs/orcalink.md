@@ -2,6 +2,8 @@
 
 Phase 1: the `OrcaLink` library and the `agentboard-link` probe. Phase 2 (Agent Board 0.8.0): the board reads
 every paired machine through it, with the CLI as fallback per machine ([below](#phase-2-the-board-on-orcalink-080)).
+Phase 3 (0.9.0): Orca's suggested replies on the cards, read per chat over the same connections
+([below](#phase-3-suggested-replies-090)).
 
 OrcaLink speaks the wire protocol that Orca's phone app and paired desktops use: a WebSocket with its own
 end-to-end encryption, carrying JSON-RPC-like requests, replies and streams. It was written from Orca 1.4.305's
@@ -29,6 +31,8 @@ protocol, and every optional part of the protocol is gated on a capability the h
 | `Sources/AgentBoardLink/LinkManager.swift` | Phase 2. One `HostLink` per machine in `orca environment list`; pair and unpair; `LinkReading` for the board |
 | `Sources/AgentBoardLink/LinkRead.swift` | Phase 2. `worktree.ps` + `repo.list` annotated like the CLI, floating chats via `agent.show`, `LinkTarget` |
 | `Sources/AgentBoardLink/PairingRunner.swift` | Phase 2. `orca pair` / `pair revoke` / `pair devices` locally, by `--environment`, or over SSH |
+| `Sources/AgentBoardLink/SuggestionReader.swift` | Phase 3. One `agentSession.subscribe` per watched chat on the host's `HostLink`, frame parsing (`SuggestionFrame`), redaction for fixtures |
+| `Sources/AgentBoardCore/Suggestions.swift` | Phase 3. Pure rules: which chats to watch, the suggestion book (freshness), ghost text and outdated replies |
 | `Sources/AgentBoardLink/SnapshotDiff.swift` | Phase 2. Field-by-field snapshot comparison with redacted examples (probe parity, app parity guard) |
 | `Tests/OrcaLinkTests/` | 37 tests: spec vectors, cross-language vectors, a simulated host, router, staged replies, Keychain |
 | `Tests/AgentBoardLinkTests/` | Phase 2: state machine and backoff, debounce, a real `HostLink` against a dead endpoint, pairing routes, status frames, snapshot equivalence on recorded fixtures |
@@ -216,14 +220,17 @@ Desktops already talk to hosts on other releases, and OrcaLink follows the same 
 - The token is in memory only while connected. It is never written to files, defaults, logs or test fixtures.
   `description`s redact it, the probe scrubs every loaded token from all output, and `pair` reads the link from
   stdin so it never appears on a command line (`orca pair --json | agentboard-link pair --name <host>`).
-- **Signing matters.** The login keychain grants an item to the binary that created it. An ad-hoc signed binary
-  gets a new identity on every build, so the next build triggers "wants to use your confidential information"
-  prompts. `scripts/build-link-probe.sh` signs the probe with the first Apple Development or Developer ID
-  identity (override with `LINK_SIGN_IDENTITY`). Since 0.8.0 the app is signed with a local self-signed identity,
-  "Agent Board Local Signing" (`scripts/make-signing-identity.sh`, once), so its designated requirement
-  (`identifier "dev.hfps.agent-board" and certificate root = H"…"`) is the same on every build and an update reads
-  the pairings without a prompt. Anything that can run `codesign` as you can sign as that identity, which is
-  true of any local signing identity; the credentials stay protected from other users and other identities.
+- **Signing matters.** The login keychain checks two things before it hands an item to an app: the item's access
+  list (the creating app's designated requirement) and its **partition list**. For an app with a Team ID the
+  partition is `teamid:<team>`; for an app without one (ad-hoc, or a self-signed identity such as 0.8.0's "Agent
+  Board Local Signing") it is `cdhash:<that build's code hash>`, so every new build asks "wants to access key"
+  even with an unchanged designated requirement (0.9.0 found this: each item listed the code hashes of six earlier
+  builds). Since 0.9.0 `build-app.sh` signs with a Developer ID Application identity when there is one, falling back
+  to the local identity, then ad-hoc, with a warning. A team-signed build re-creates each item once after its first
+  read (`KeychainRepin`: delete and add with the same data, recorded per item and team in the app's defaults), so
+  the item moves to the team partition without re-pairing; after that, updates read it silently.
+  `scripts/build-link-probe.sh` signs the probe with the first Apple Development or Developer ID identity
+  (override with `LINK_SIGN_IDENTITY`).
 - Revoking: `orca pair devices` on the host lists the device, and `orca pair revoke <deviceId>` removes it.
   `agentboard-link forget <host>` deletes the local item only.
 
@@ -301,9 +308,9 @@ anonymized) prove the two answers build an identical `BoardSnapshot`.
   the CLI until it reconnects. A host without `subscribeStatus` keeps OrcaLink reads and relies on the poll.
 - **Health strip:** OrcaLink read → online, tooltip "via OrcaLink"; paired, link down, CLI fine → degraded,
   "reconnecting", tooltip "via CLI" and the reason; link down and the CLI failing too → offline.
-- **For 0.9.0 (suggestions):** `HostLink.handle` gives the live connection and a generation, and every
-  (re)connect emits `.connected` to `LinkManager` observers. A per-chat reader subscribes with
-  `agentSession.subscribe` on that handle and again on each `.connected`, without changing the manager.
+- **Per-chat readers (0.9.0):** `HostLink.handle` gives the live connection and a generation. The suggestion reader
+  opens `agentSession.subscribe` on that handle; a reconnect ends those streams, and the board's next cycle opens
+  them again on the new connection, without changing the manager.
 
 ### Pairing from the app
 
@@ -351,12 +358,60 @@ anonymized) prove the two answers build an identical `BoardSnapshot`.
   later needs no change to the connection layer.
 - `gh` and `ssh` for pull requests and the uncommitted check: not Orca data.
 
-### Suggestions in the board
+## Phase 3: suggested replies (0.9.0)
 
-- Opt-in setting, off by default; only hosts that advertise `agent-session.prompt-suggestions.v1`.
-- Subscribe with `promptSuggestions` only while the board window is visible, and only to chats that are working
-  or need the person (Claude needs the reader attached when the turn ends). Unsubscribe when the card leaves
-  that state.
-- Show the text as a ghost reply in the card's reply field; Tab accepts it, and sending stays an explicit
-  `orca agent send`. Drop the suggestion on `promptSuggestion: null` or when the chat starts a new turn.
-- Keep suggestion text in memory only, like the last message on cards.
+The board shows the suggestion Orca's chat composer offers (ghost text, Tab accepts), read the way Orca's own
+window reads it: `agentSession.subscribe {sessionId, capabilities: {promptSuggestions: 1}}` on a paired
+connection that declared `agent-session.structured.v1`. `capabilities.promptSuggestions` is sent only to hosts
+that advertise `agent-session.prompt-suggestions.v1` (the params are strict). Never gated on Orca versions.
+
+### What the host does
+
+- A suggestion is generated only for a turn that **ends while a reader with `promptSuggestions` is attached**. For
+  Claude, Orca unpauses Claude Code's own suggestion (one forked, cache-warm request on the chat's model) and
+  Claude skips turns 1–2 and some others (`early_conversation`, `cache_cold`, …). For Codex, a reader makes Orca
+  run one low-effort `thread/sample` per completed turn.
+- The host keeps the last suggestion per chat: a later reader gets it at once, until the next turn starts.
+- Frames: the first is a `snapshot`; then `batch` frames. `promptSuggestion: {id, text}` sets it;
+  `promptSuggestion: null` clears it (on subscribe when there is none, and at every turn start).
+
+### What the board does
+
+| Rule | Where |
+| --- | --- |
+| Setting **Suggested replies**, off by default | `Prefs.suggestedReplies`, Settings › Connection |
+| Watch only while the board window is visible (occlusion) or the quick switcher is open | `SuggestionScope` |
+| Only `kind: chat` with an Orca session id, on hosts connected over OrcaLink that advertise the capability | `suggestionWorth`, `LinkStatus.suggestionsReady` |
+| Working chats (attached when the turn ends); chats that need the person or are done and unread, within 10 minutes of their last activity (to pick up the cached one) | `suggestionWorth` |
+| Only chats the host picker and filters show (not the search text); the switcher alone: the host picker | `BoardStore.syncSuggestions` |
+| At most 12 (`SUGGESTION_SUBSCRIPTION_CAP`), chats with an open reply field first, then newest activity | `suggestionTargets` |
+| One stream per session; a chat that leaves the set gets `agentSession.unsubscribe`; a refused or empty stream is not retried for 30 s | `SuggestionReader` |
+| Drop on `null`, on a frame with `working: true`, on a board read (begun after the suggestion came) showing the chat working, and when the stream ends | `SuggestionBook` |
+| A reply field seeded with a suggestion that went stale is **Outdated** and cannot send it unedited | `ReplyDraft.outdated` |
+| Sending is `orca agent send` (no `--now`) + `agent wait`, as 0.6.0 | `ReplyDraft.request` |
+
+Suggestion text lives in memory only. Logs keep two words and the length (`redactedSuggestion`); recorded
+fixtures keep the frames' shape with every text replaced by its length (`SuggestionFrame.redacted`).
+
+### Cost
+
+One small model request per turn that ends while the board watches the chat, on that chat's model: for Claude a
+cache-warm fork that the Orca window pays anyway when it shows the chat; for Codex a low-effort sample. Bounded by
+the rules above: at most 12 chats at a time, only working ones and those that just finished, only while someone can
+see the board.
+
+### What phase 3 measured
+
+Orca 1.4.305, 2026-12-11, throwaway Sonnet chats (turns 3 and 4) on this Mac and CachyOS; the board limited to
+their workspaces with `AGENTBOARD_ONLY`.
+
+| | This Mac | CachyOS |
+| --- | --- | --- |
+| Turn end to suggestion on the board (the stream's `working: false` to `promptSuggestion`) | 1.17 s, 1.13 s | 1.49 s, 1.34 s |
+| Resubscribe after the board was hidden | – | cached suggestion in the first frames |
+
+- Frames per chat (from `AGENTBOARD_SUGGESTION_RECORD`): one `snapshot`, then `batch` frames; `working` is a
+  top-level field of the frames that carry `latestTurn`; `promptSuggestion` comes in its own `batch`, `null` right
+  after subscribing and at each turn start. 32 frames for a subscribe plus two short turns.
+- Tab, send, stale and the cap were checked in the app (see the 0.9.0 changelog); turning the setting off and
+  hiding the window both took the open streams from 12 to 0 (logged 3 s later).

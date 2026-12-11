@@ -126,6 +126,7 @@ public actor HostLink {
                 do {
                     let t0 = Date()
                     var cred = try store.load(account)
+                    if KeychainRepin.afterRead(cred, store: store) { await self.noteRepin() }
                     let t1 = Date()
                     if let override { cred.endpoint = override }
                     let c = try await OrcaLinkConnection.connect(cred, options: options)
@@ -157,6 +158,10 @@ public actor HostLink {
 
     /// How long the last successful dial took: the Keychain read and the connection (dial, E2EE, auth, status).
     public private(set) var lastDial: (keychainMs: Int, connectMs: Int)?
+    /// The Keychain item was re-created for this app's team on this dial (logged by the board).
+    public private(set) var repinned = false
+    private func noteRepin() { repinned = true }
+
     private func noteDial(keychainMs: Int, connectMs: Int) { lastDial = (keychainMs, connectMs) }
 
     private func retryDue(gen: Int) {

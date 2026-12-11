@@ -29,6 +29,11 @@ final class Prefs: ObservableObject {
     /// The SSH login (`user@host`) used to pair each paired server, by its environment id: servers only run pairing
     /// commands from a shell on the server.
     @Published var pairLogins: [String: String] { didSet { d.set(pairLogins, forKey: "pairLogins") } }
+    /// Suggested replies (0.9.0): the board reads Orca's suggested next reply of the chats it watches, which makes it a
+    /// reader of those chats (one small model request per finished turn). Off by default.
+    /// `AGENTBOARD_SUGGESTIONS=1|0` sets it for this launch only, without saving it.
+    @Published var suggestedReplies: Bool { didSet { if !Prefs.suggestionsOverride { d.set(suggestedReplies, forKey: "suggestedReplies") } } }
+    private static let suggestionsOverride = ProcessInfo.processInfo.environment["AGENTBOARD_SUGGESTIONS"] != nil
 
     // Remembered board state.
     @Published var host: String { didSet { d.set(host, forKey: "host") } }
@@ -60,6 +65,7 @@ final class Prefs: ObservableObject {
         switcherEnabled = d.object(forKey: "switcherEnabled") as? Bool ?? true
         switcherShortcut = (d.data(forKey: "switcherShortcut").flatMap { try? JSONDecoder().decode(KeyShortcut.self, from: $0) }) ?? .defaultSwitcher
         pairLogins = d.dictionary(forKey: "pairLogins") as? [String: String] ?? [:]
+        suggestedReplies = ProcessInfo.processInfo.environment["AGENTBOARD_SUGGESTIONS"].map { $0 == "1" } ?? d.bool(forKey: "suggestedReplies")
         host = d.string(forKey: "host") ?? ""
         filters = (d.data(forKey: "filters").flatMap { try? JSONDecoder().decode(Filters.self, from: $0) }) ?? Filters()
         hidden = Set((d.stringArray(forKey: "hiddenElements") ?? []).compactMap(CardElement.init(rawValue:)))
