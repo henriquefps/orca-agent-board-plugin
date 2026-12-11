@@ -16,13 +16,14 @@ public struct StallDetector {
     }
 }
 
+/// Uses `systemUptime`, which does not advance while the Mac sleeps, so waking up is not a stall.
 /// A 1 s background timer that asks the main queue to stamp the time. If the stamp goes stale for more than
 /// the threshold, `onStall` gets one line for the app log. No UI, nothing but a timer when idle.
 public final class MainThreadWatchdog: @unchecked Sendable {
     private let queue = DispatchQueue(label: "agent-board.watchdog", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var detector: StallDetector
-    private var lastPong = Date()
+    private var lastPong = ProcessInfo.processInfo.systemUptime
     private let lock = NSLock()
     private let onStall: (String) -> Void
 
@@ -33,7 +34,7 @@ public final class MainThreadWatchdog: @unchecked Sendable {
 
     public func start() {
         guard timer == nil else { return }
-        lastPong = Date()
+        lastPong = ProcessInfo.processInfo.systemUptime
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(250))
         t.setEventHandler { [weak self] in self?.tick() }
@@ -43,13 +44,13 @@ public final class MainThreadWatchdog: @unchecked Sendable {
 
     private func tick() {
         lock.lock()
-        let silent = Date().timeIntervalSince(lastPong)
+        let silent = ProcessInfo.processInfo.systemUptime - lastPong
         let n = detector.check(silent: silent)
         lock.unlock()
         if let n { onStall("main thread stalled for \(n) s") }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.lock.lock(); self.lastPong = Date(); self.lock.unlock()
+            self.lock.lock(); self.lastPong = ProcessInfo.processInfo.systemUptime; self.lock.unlock()
         }
     }
 }
