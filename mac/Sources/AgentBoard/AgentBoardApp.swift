@@ -43,6 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     SwitcherController.shared.show()
                     if let q = env["AGENTBOARD_SWITCHER_QUERY"] { SwitcherController.shared.query = q }
+                    // Demo data only: ⌘R on the first row (the board opens with that chat's reply field).
+                    if BoardStore.demo && env["AGENTBOARD_SWITCHER_REPLY"] == "1" {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SwitcherController.shared.replyCurrent() }
+                    }
                 }
             }
             if let n = env["AGENTBOARD_SELECT"].flatMap(Int.init) {
@@ -50,6 +54,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     let stops = BoardStore.shared.stops
                     if stops.indices.contains(n) { BoardStore.shared.selection = stops[n] }
+                }
+            }
+            if BoardStore.demo, let title = env["AGENTBOARD_REPLY"] {
+                // For screenshots, demo data only: opens the reply field on the card with this title, types
+                // AGENTBOARD_REPLY_TEXT, and with AGENTBOARD_REPLY_SEND=1 sends it (a simulated send).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    let store = BoardStore.shared
+                    guard let (a, w) = store.snapshot.workspaces.lazy.compactMap({ w in w.agents.first { $0.title == title }.map { ($0, w) } }).first
+                    else { return }
+                    store.selection = .card(agent: a.id, ws: w.id)
+                    store.openReply(a)
+                    store.replies[a.id]?.text = env["AGENTBOARD_REPLY_TEXT"] ?? ""
+                    if env["AGENTBOARD_REPLY_SEND"] == "1" { Task { await store.sendReply(a, in: w) } }
                 }
             }
             if env["AGENTBOARD_OPEN_CLOSE_SHEET"] == "1" {

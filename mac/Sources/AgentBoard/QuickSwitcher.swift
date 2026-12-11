@@ -118,9 +118,9 @@ final class SwitcherController: ObservableObject {
 
     // MARK: Keys
 
-    enum Key: UInt16 { case enter = 36, keypadEnter = 76, esc = 53, down = 125, up = 126, pageDown = 121, pageUp = 116, c = 8 }
+    enum Key: UInt16 { case enter = 36, keypadEnter = 76, esc = 53, down = 125, up = 126, pageDown = 121, pageUp = 116, c = 8, r = 15 }
 
-    /// ↑/↓ move, Enter opens, ⌘Enter opens and brings Orca to the front, ⌘C copies the Orca session id (unless text
+    /// ↑/↓ move, Enter opens, ⌘Enter opens and brings Orca to the front, ⌘R replies from the board, ⌘C copies the Orca session id (unless text
     /// is selected in the field), Esc closes. Everything else goes to the search field.
     func handle(_ e: NSEvent) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -133,6 +133,8 @@ final class SwitcherController: ObservableObject {
         case .enter, .keypadEnter:
             if mods.isEmpty || mods == .command { openCurrent(front: mods == .command) }
             return true
+        case .r where mods == .command:
+            replyCurrent(); return true
         case .c where mods == .command:
             if let t = panel?.firstResponder as? NSTextView, t.selectedRange().length > 0 { return false }
             copyCurrent(); return true
@@ -162,6 +164,20 @@ final class SwitcherController: ObservableObject {
             busy = false
             if ok { close() } else { message = (store.toast?.text ?? L("Orca could not open this agent."), true) }
         }
+    }
+
+    /// ⌘R: shows the board, selects the chat's card (clearing the board's search when it hides the card) and opens
+    /// its reply field. Nothing is sent from here.
+    func replyCurrent() {
+        guard let e = current else { return }
+        guard canReply(e.agent) else { message = (L("Only chats take a reply; this is a terminal agent."), true); return }
+        let stop = NavStop.card(agent: e.agent.id, ws: e.ws.id)
+        if !store.stops.contains(stop) && store.searching { store.search = "" }
+        guard store.stops.contains(stop) else { message = (L("The board's filters hide this chat: turn them off to reply from its card."), true); return }
+        close()
+        WindowHub.shared.show()
+        store.selection = stop
+        store.openReply(e.agent)
     }
 
     func copyCurrent() {
@@ -233,7 +249,7 @@ struct SwitcherView: View {
             if let m = ctl.message {
                 Text(m.text).foregroundStyle(m.danger ? Theme.failed : Theme.mutedForeground).lineLimit(1).truncationMode(.middle)
             } else {
-                hint("↑↓", L("move")); hint("↩", L("open")); hint("⌘↩", L("open and show Orca")); hint("⌘C", L("copy id")); hint("esc", L("close"))
+                hint("↑↓", L("move")); hint("↩", L("open")); hint("⌘↩", L("open and show Orca")); hint("⌘R", L("reply")); hint("⌘C", L("copy id")); hint("esc", L("close"))
             }
             Spacer(minLength: 8)
             Text(L(count == 1 ? "%d agent" : "%d agents", count)).foregroundStyle(Theme.mutedForeground).lineLimit(1).fixedSize()

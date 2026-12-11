@@ -198,6 +198,7 @@ struct Board: View {
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(snap.notices, id: \.self) { Banner(text: $0, tone: Theme.waiting) }
                 if !snap.errors.isEmpty { Banner(text: snap.errors.joined(separator: "\n"), tone: Theme.failed) }
+                ForEach(store.orphanReplies, id: \.id) { o in OrphanReplyBanner(id: o.id, title: o.title, text: o.text, error: o.error) }
                 HStack {
                     Text(L("%d agents · %d workspaces", count, vis.count)).lineLimit(1)
                     if store.view == .projects { CollapseAllButton(keys: content.groupKeys) }
@@ -492,5 +493,37 @@ struct WorkspaceBlock: View {
         .overlay(alignment: .leading) {
             if node.depth > 0 { Hairline(axis: .vertical).padding(.leading, CGFloat(node.depth) * 18 - 9) }
         }
+    }
+}
+
+/// A reply whose chat left the board before it was sent: its text stays here until copied or discarded.
+struct OrphanReplyBanner: View {
+    @EnvironmentObject var store: BoardStore
+    let id: String
+    let title: String
+    let text: String
+    var error: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 6) {
+                PhosphorIcon.warningCircle.image(14).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("“%@” is no longer on the board and your reply did not reach it:", title))
+                    if let error { Text(error).foregroundStyle(Theme.mutedForeground) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(Theme.Fonts.meta).foregroundStyle(Theme.waiting)
+            Text(text).font(Theme.Fonts.body).foregroundStyle(Theme.foreground).textSelection(.enabled)
+                .lineLimit(6).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                Spacer()
+                QuietButton(title: L("Discard")) { store.cancelReply(id) }
+                QuietButton(title: L("Copy text")) { store.copy(text, what: L("the reply")) }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
     }
 }

@@ -43,6 +43,10 @@ struct AgentCard: View {
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Self.indent)
             }
             meta(st: st, snap: snap, f: f, w: w).padding(.leading, Self.indent)
+            if store.replies[agent.id] != nil {
+                ReplyBox(agent: agent, ws: w).padding(.leading, Self.indent).padding(.top, 4)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(hover || selected ? Theme.cardHover : Theme.card))
@@ -76,7 +80,10 @@ struct AgentCard: View {
         let showHost = shows(.host) && context == .list
         let showPrs = shows(.pr) && context == .list && !w.prs.isEmpty
         let whereRow = showProject || showHost || showPrs
-        let stateRow = shows(.status) || showChildren || !tail.isEmpty
+        let mark = store.replyMark(agent.id)
+        let action = store.replies[agent.id] == nil && mark == nil ? replyAffordance(agent, w) : .none
+        let quiet = action == .reply || action == .answerInOrca
+        let stateRow = shows(.status) || showChildren || !tail.isEmpty || mark != nil || quiet
         if whereRow || stateRow || parent != nil {
             VStack(alignment: .leading, spacing: 4) {
                 if whereRow {
@@ -95,6 +102,16 @@ struct AgentCard: View {
                         if shows(.status) { StateLabel(status: st.status, text: st.label) }
                         if !tail.isEmpty { Text(tail.joined(separator: " · ")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground) }
                         if showChildren { ChildrenSummary(sum: sum) }
+                        if let mark { ReplyMarkLabel(mark: mark) }
+                        if action == .reply {
+                            ReplyAction(icon: .arrowBendUpLeft, title: L("Reply"), help: L("Reply to this chat (Space)")) { store.openReply(agent) }
+                        } else if action == .answerInOrca {
+                            ReplyAction(icon: .arrowUpRight, title: L("Answer in Orca"),
+                                        help: L("The chat waits on a prompt (a question or a permission): answer it in Orca. A typed reply would only queue.")) {
+                                store.selection = .card(agent: agent.id, ws: ws.id)
+                                Task { await store.open(agent, in: ws) }
+                            }
+                        }
                     }
                 }
                 if let p = parent {
@@ -139,6 +156,10 @@ struct CardActions: View {
 
     var body: some View {
         let ref = orcaSessionRef(agent)
+        if canReply(agent) {
+            Button(L("Reply…")) { store.selection = .card(agent: agent.id, ws: ws.id); store.openReply(agent) }
+            Divider()
+        }
         Button(L("Copy Orca session id")) { if let ref { store.copy(ref, what: ref) } }
             .disabled(ref == nil)
         if canMarkRead(agent, ws) {

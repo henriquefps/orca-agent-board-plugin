@@ -31,6 +31,8 @@ struct ClosingRun: Equatable {
     }
 }
 
+struct ReplyFocus: Equatable { var id: String; var token: Int }
+
 struct Toast: Equatable, Identifiable { let id = UUID(); var text: String; var tone: Tone
     enum Tone { case info, success, warning, danger } }
 
@@ -62,6 +64,18 @@ final class BoardStore: ObservableObject {
     /// The "Close merged worktrees" sheet, when open, and the run it started.
     @Published var closeSheet: CloseSheetRequest?
     @Published private(set) var closing: ClosingRun?
+
+    /// Open reply fields by card agent id. The text lives here, so it survives scrolling, refreshes and failures.
+    @Published var replies: [String: ReplyDraft] = [:]
+    /// "Sent 14:32" / "Queued 14:32" after a reply, by card agent id.
+    @Published private(set) var replyMarks: [String: ReplyMark] = [:]
+    /// The reply field that takes the keyboard focus, and a counter that changes on every request.
+    @Published private(set) var replyFocus: ReplyFocus?
+    private var replyRunner: CliRunner?
+    /// The chat title of each open reply field, for the banner that keeps a draft whose chat closed.
+    private var replyTitles: [String: String] = [:]
+    /// The send each card's `agent wait` follows (a newer send to the same chat takes over).
+    private var replyFollowing: [String: String] = [:]
 
     private var gh: GitHubClient?
     private var ghCheckedAt: Date?
@@ -394,6 +408,138 @@ final class BoardStore: ObservableObject {
             if open { prefs.closedGroups.remove(key) } else { prefs.closedGroups.insert(key) }
         }
     }
+
+    // MARK: Replying from the card
+
+    /// Opens the reply field on a chat card (or focuses the one already open, keeping its text).
+    func openReply(_ a: BoardAgent) {
+        guard canReply(a) else { return }
+        if replies[a.id] == nil { replies[a.id] = ReplyDraft() }
+        replyTitles[a.id] = a.title ?? a.prompt ?? L("(untitled)")
+        replyFocus = ReplyFocus(id: a.id, token: (replyFocus?.token ?? 0) + 1)
+    }
+
+    /// Space on the board: the selected card's reply field, when it is a chat.
+    @discardableResult
+    func replyToSelection() -> Bool {
+        guard let (a, _) = selectedCard, canReply(a) else { return false }
+        openReply(a)
+        return true
+    }
+
+    /// Esc or Cancel: closes the field and drops its text. Not while a send is running.
+    func cancelReply(_ id: String) {
+        guard replies[id]?.sending != true else { return }
+        replies[id] = nil
+        replyTitles = replyTitles.filter { replies[$0.key] != nil }
+        if replyFocus?.id == id { replyFocus = nil }
+        WindowHub.shared.window?.makeFirstResponder(nil)
+    }
+
+    /// Reply fields with text whose chat is no longer on the board (it closed, or its host went away): the banner
+    /// above the cards keeps their text until the person copies or discards it.
+    var orphanReplies: [(id: String, title: String, text: String, error: String?)] {
+        guard loaded, !replies.isEmpty else { return [] }
+        let ids = Set(snapshot.workspaces.flatMap { $0.agents.map(\.id) })
+        return replies.filter { !ids.contains($0.key) && !$0.value.sending && replyText($0.value.text) != nil }
+            .map { (id: $0.key, title: replyTitles[$0.key] ?? L("(untitled)"), text: $0.value.text, error: $0.value.error) }
+            .sorted { $0.id < $1.id }
+    }
+
+    /// Sends the field's text, only from an explicit Send (button or Enter). On success the field closes and the
+    /// card shows "Sent" or "Queued"; on failure the text stays with the error.
+    func sendReply(_ a: BoardAgent, in w: BoardWorkspace) async {
+        guard var d = replies[a.id], let ref = orcaSessionRef(a), let req = d.request(ref: ref, env: w.env) else { return }
+        d.sending = true
+        d.error = nil
+        replies[a.id] = d
+        let result: SendResult
+        if Self.demo {
+            try? await Task.sleep(for: .milliseconds(600))
+            // `AGENTBOARD_DEMO_SEND_FAIL=1`: a simulated refusal, for the failure screenshot.
+            result = ProcessInfo.processInfo.environment["AGENTBOARD_DEMO_SEND_FAIL"] == "1"
+                ? .failed(L("Demo data: no chat %@ on this Orca.", ref))
+                : .accepted(requestId: "", queued: replyQueuesBehindPrompt(a))
+        } else if let run = replyCli() {
+            let raw = await run.runRaw(req.args, timeout: 45)
+            result = raw.startError.map { .failed($0) } ?? parseSendResult(stdout: raw.stdout, stderr: raw.stderr, timedOut: raw.timedOut)
+        } else {
+            result = .failed(L("Orca CLI not found"))
+        }
+        var now = replies[a.id] ?? d
+        if now.finish(result, sentText: req.text), case .accepted(let rid, let queued) = result {
+            replies[a.id] = nil
+            if replyFocus?.id == a.id { replyFocus = nil }
+            let mark = ReplyMark(at: Self.clockNow, queued: queued, requestId: rid)
+            replyMarks[a.id] = mark
+            if !queued { expireMark(a.id, mark) }
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(1500))
+                await self?.refresh()
+            }
+            if !rid.isEmpty, !Self.demo {
+                replyFollowing[a.id] = rid
+                Task { await follow(a, env: w.env, text: req.text, mark: mark) }
+            }
+        } else {
+            replies[a.id] = now
+        }
+    }
+
+    /// `orca agent wait` after a send: "Queued" while the message waits, "Sent" once a turn takes it, and the text
+    /// back in the field when the chat refused it. Never sends again.
+    private func follow(_ a: BoardAgent, env: String, text: String, mark start: ReplyMark) async {
+        guard let run = replyCli() else { return }
+        var mark = start
+        let began = Date()
+        var timeout = 15
+        while Date().timeIntervalSince(began) < Double(REPLY_QUEUED_MS / 1000) {
+            let raw = await run.runRaw(waitArgs(requestId: mark.requestId, env: env, timeout: timeout),
+                                       timeout: TimeInterval(timeout + 20), gated: false)
+            guard replyFollowing[a.id] == mark.requestId, let w = parseWaitResult(stdout: raw.stdout) else { return }
+            if w.notDelivered {
+                replyFollowing[a.id] = nil
+                replyMarks[a.id] = nil
+                var d = replies[a.id] ?? ReplyDraft(text: text)
+                if replyText(d.text) == nil { d.text = text }
+                d.error = w == .refused ? L("The chat refused the message: it never reached the agent.")
+                                        : L("The chat's conversation was replaced before the message ran.")
+                replies[a.id] = d
+                return
+            }
+            let wasQueued = mark.queued
+            mark.apply(w, now: Self.clockNow)
+            // A "Sent" mark that already expired stays gone; "Queued" (or Queued -> Sent) shows.
+            if mark.queued || wasQueued || replyMarks[a.id] != nil { replyMarks[a.id] = mark }
+            if wasQueued && !mark.queued { expireMark(a.id, mark); await refresh() }
+            if !w.queued { break }
+            timeout = 60
+        }
+        if replyFollowing[a.id] == mark.requestId { replyFollowing[a.id] = nil }
+    }
+
+    private func expireMark(_ id: String, _ mark: ReplyMark) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(REPLY_SENT_MS)))
+            if self?.replyMarks[id] == mark { self?.replyMarks[id] = nil }
+        }
+    }
+
+    /// The mark to draw on a card now, if any.
+    func replyMark(_ id: String) -> ReplyMark? {
+        guard let m = replyMarks[id], m.visible(now: Self.clockNow) else { return nil }
+        return m
+    }
+
+    private func replyCli() -> CliRunner? {
+        if let r = replyRunner { return r }
+        guard let cmd = OrcaCLI.resolve(override: prefs.cliPath) else { return nil }
+        let r = CliRunner(command: cmd, limit: 4)
+        replyRunner = r
+        return r
+    }
+
+    static var clockNow: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     // MARK: Card actions
 

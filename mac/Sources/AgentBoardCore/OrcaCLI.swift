@@ -44,7 +44,23 @@ public final class CliRunner: @unchecked Sendable {
         return await Task.detached { Self.execute(command, args + ["--json"], timeout: timeout) }.value
     }
 
+    /// The raw answer (for commands whose error code and data matter, such as `agent send`). `gated: false` runs
+    /// outside the limit, for long waits (`agent wait`) that must not hold up the board's polling.
+    public func runRaw(_ args: [String], timeout: TimeInterval = 30, gated: Bool = true) async -> CliRaw {
+        if fake != nil { return CliRaw(stdout: Data(), stderr: Data("fake runner".utf8), timedOut: false) }
+        if gated { await gate.enter() }
+        defer { if gated { Task { await gate.leave() } } }
+        let command = self.command
+        return await Task.detached { Self.executeRaw(command, args + ["--json"], timeout: timeout) }.value
+    }
+
     static func execute(_ command: String, _ args: [String], timeout: TimeInterval) -> CliAnswer {
+        let r = executeRaw(command, args, timeout: timeout)
+        if let e = r.startError { return .failure(e) }
+        return parseAnswer(stdout: r.stdout, stderr: r.stderr)
+    }
+
+    static func executeRaw(_ command: String, _ args: [String], timeout: TimeInterval) -> CliRaw {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: command)
         p.arguments = args
@@ -58,15 +74,19 @@ public final class CliRunner: @unchecked Sendable {
         p.standardInput = FileHandle.nullDevice
         var outData = Data(), errData = Data()
         let group = DispatchGroup()
-        do { try p.run() } catch { return .failure("could not start the Orca CLI: \(error.localizedDescription)") }
+        do { try p.run() } catch {
+            let why = "could not start the Orca CLI: \(error.localizedDescription)"
+            return CliRaw(stdout: Data(), stderr: Data(why.utf8), timedOut: false, startError: why)
+        }
         group.enter(); DispatchQueue.global().async { outData = out.fileHandleForReading.readDataToEndOfFile(); group.leave() }
         group.enter(); DispatchQueue.global().async { errData = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-        let timer = DispatchWorkItem { if p.isRunning { p.terminate() } }
+        let killed = Flag()
+        let timer = DispatchWorkItem { if p.isRunning { killed.set(); p.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
         p.waitUntilExit()
         timer.cancel()
         group.wait()
-        return parseAnswer(stdout: outData, stderr: errData)
+        return CliRaw(stdout: outData, stderr: errData, timedOut: killed.value)
     }
 
     /// `{ok, result}` / `{ok:false, error:{message}}`, else the stderr text.
@@ -78,6 +98,26 @@ public final class CliRunner: @unchecked Sendable {
         let text = String(decoding: stderr, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return .failure(text.isEmpty ? "no output" : String(text.prefix(300)))
     }
+}
+
+/// A finished CLI run, unparsed.
+public struct CliRaw: Sendable {
+    public var stdout: Data
+    public var stderr: Data
+    /// The runner killed it at its timeout.
+    public var timedOut: Bool
+    /// It could not start at all (nothing ran).
+    public var startError: String?
+    public init(stdout: Data, stderr: Data, timedOut: Bool, startError: String? = nil) {
+        self.stdout = stdout; self.stderr = stderr; self.timedOut = timedOut; self.startError = startError
+    }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+    func set() { lock.lock(); on = true; lock.unlock() }
+    var value: Bool { lock.lock(); defer { lock.unlock() }; return on }
 }
 
 actor AsyncGate {
