@@ -21,8 +21,6 @@ private func visible(_ ws: [BoardWorkspace]) -> [VisibleWorkspace] {
     return visibleWorkspaces(s, family(ws), BoardQuery(filters: f, now: T0))
 }
 
-private let ON = SuggestionScope(enabled: true, boardVisible: true, switcherOpen: false)
-
 @Suite struct SuggestionPolicyTests {
     @Test func whichChatsAreWorthAReader() {
         let w = ws("a", [])
@@ -39,35 +37,35 @@ private let ON = SuggestionScope(enabled: true, boardVisible: true, switcherOpen
         #expect(!suggestionWorth(chat("run", .working), ws("a", [], stale: T0 - M), now: T0), "a host's stale cards")
     }
 
-    @Test func nothingWhenOffOrHidden() {
-        let v = visible([ws("a", [chat("run", .working)])])
-        #expect(suggestionTargets(v, scope: SuggestionScope(enabled: false, boardVisible: true, switcherOpen: true), capable: ["Local"], now: T0).isEmpty)
-        #expect(suggestionTargets(v, scope: SuggestionScope(enabled: true, boardVisible: false, switcherOpen: false), capable: ["Local"], now: T0).isEmpty)
-        #expect(suggestionTargets(v, scope: SuggestionScope(enabled: true, boardVisible: false, switcherOpen: true), capable: ["Local"], now: T0).count == 1,
-                "the quick switcher open is enough")
+    @Test func alwaysOnWithoutAWindowRule() {
+        // 0.9.1: no setting and no visibility input; the chats alone decide, within the cap.
+        let v = visible([ws("a", [chat("run", .working), chat("old", at: T0 - 60 * M)])])
+        #expect(suggestionTargets(v, capable: ["Local"], now: T0) == [SuggestionTarget(host: "Local", sessionId: "s-run")])
+        #expect(suggestionTargets(v, capable: [], now: T0).isEmpty, "no capable host: no reader")
+        #expect(suggestionTargets(v, capable: ["Local"], now: T0, cap: 0).isEmpty)
     }
 
     @Test func onlyCapableHosts() {
         let v = visible([ws("a", [chat("l", .working)]), ws("b", host: "Winboat", [chat("w", .working)])])
-        let t = suggestionTargets(v, scope: ON, capable: ["Local"], now: T0)
+        let t = suggestionTargets(v, capable: ["Local"], now: T0)
         #expect(t == [SuggestionTarget(host: "Local", sessionId: "s-l")])
     }
 
     @Test func cappedNewestFirstAndOpenFieldsFirst() {
         let agents = (0..<20).map { chat("c\($0)", .working, at: T0 - Int64($0) * M) }
         let v = visible(agents.map { ws($0.title!, [$0]) })
-        let t = suggestionTargets(v, scope: ON, capable: ["Local"], now: T0)
+        let t = suggestionTargets(v, capable: ["Local"], now: T0)
         #expect(t.count == SUGGESTION_SUBSCRIPTION_CAP)
         #expect(t.map(\.sessionId) == (0..<12).map { "s-c\($0)" })
-        let pinned = suggestionTargets(v, scope: ON, capable: ["Local"], pinned: ["w|c19"], now: T0, cap: 3)
+        let pinned = suggestionTargets(v, capable: ["Local"], pinned: ["w|c19"], now: T0, cap: 3)
         #expect(pinned.map(\.sessionId) == ["s-c19", "s-c0", "s-c1"])
     }
 
     @Test func anOpenFieldKeepsAReadChatWatched() {
         let a = chat("read", at: T0 - 60 * M)
         let v = visible([ws("a", [a])])
-        #expect(suggestionTargets(v, scope: ON, capable: ["Local"], now: T0).isEmpty)
-        #expect(suggestionTargets(v, scope: ON, capable: ["Local"], pinned: [a.id], now: T0).count == 1)
+        #expect(suggestionTargets(v, capable: ["Local"], now: T0).isEmpty)
+        #expect(suggestionTargets(v, capable: ["Local"], pinned: [a.id], now: T0).count == 1)
     }
 
     @Test func filtersAndHostPickerHideChats() {
@@ -75,17 +73,17 @@ private let ON = SuggestionScope(enabled: true, boardVisible: true, switcherOpen
         var s = BoardSnapshot(); s.workspaces = [w1, w2]; s.hosts = ["Local", "CachyOS"]
         var f = Filters(); f.hideIdle = false
         let onlyCachy = visibleWorkspaces(s, family(s.workspaces), BoardQuery(host: "CachyOS", filters: f, now: T0))
-        #expect(suggestionTargets(onlyCachy, scope: ON, capable: ["Local", "CachyOS"], now: T0).map(\.sessionId) == ["s-y"])
+        #expect(suggestionTargets(onlyCachy, capable: ["Local", "CachyOS"], now: T0).map(\.sessionId) == ["s-y"])
         f.unread = true
         let unreadOnly = visibleWorkspaces(s, family(s.workspaces), BoardQuery(filters: f, now: T0))
-        #expect(suggestionTargets(unreadOnly, scope: ON, capable: ["Local", "CachyOS"], now: T0).isEmpty)
+        #expect(suggestionTargets(unreadOnly, capable: ["Local", "CachyOS"], now: T0).isEmpty)
     }
 
     @Test func sessionIdsLoseThePrefix() {
         #expect(bareSessionId("orca_session_id:abc") == "abc")
         #expect(bareSessionId(" abc ") == "abc")
         let v = visible([ws("a", [chat("p", .working, session: "orca_session_id:xyz")])])
-        #expect(suggestionTargets(v, scope: ON, capable: ["Local"], now: T0).map(\.sessionId) == ["xyz"])
+        #expect(suggestionTargets(v, capable: ["Local"], now: T0).map(\.sessionId) == ["xyz"])
     }
 }
 

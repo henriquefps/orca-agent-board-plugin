@@ -3,7 +3,8 @@
 Phase 1: the `OrcaLink` library and the `agentboard-link` probe. Phase 2 (Agent Board 0.8.0): the board reads
 every paired machine through it, with the CLI as fallback per machine ([below](#phase-2-the-board-on-orcalink-080)).
 Phase 3 (0.9.0): Orca's suggested replies on the cards, read per chat over the same connections
-([below](#phase-3-suggested-replies-090)).
+([below](#phase-3-suggested-replies-090)). Phase 4 (0.9.1): workspace, repo and terminal-agent changes pushed too,
+suggestions always on, a fixed poll ([below](#phase-4-push-for-workspaces-091)).
 
 OrcaLink speaks the wire protocol that Orca's phone app and paired desktops use: a WebSocket with its own
 end-to-end encryption, carrying JSON-RPC-like requests, replies and streams. It was written from Orca 1.4.305's
@@ -26,8 +27,8 @@ protocol, and every optional part of the protocol is gated on a capability the h
 | `Sources/OrcaLink/Capabilities.swift` | Capability names, client capability list, typed read helpers |
 | `Sources/OrcaLink/WorkspaceAddress.swift` | Port of the CLI's `address`/`parent` annotation of `worktree ps` rows |
 | `Sources/OrcaLinkProbe/` | `agentboard-link`, the probe CLI (parity, floating, stream and raw commands) |
-| `Sources/AgentBoardLink/Policy.swift` | Phase 2. Pure rules: backoff, the per-host connection state machine, source selection, the debounce window |
-| `Sources/AgentBoardLink/HostLink.swift` | Phase 2. One long-lived connection per host (actor): dial, reconnect, `subscribeStatus`, reads; `SessionList` |
+| `Sources/AgentBoardLink/Policy.swift` | Phase 2. Pure rules: backoff, the per-host connection state machine, source selection, the debounce window. Phase 4: `PollPolicy` |
+| `Sources/AgentBoardLink/HostLink.swift` | Phase 2. One long-lived connection per host (actor): dial, reconnect, `subscribeStatus`, reads; `SessionList`. Phase 4: `runtime.clientEvents.subscribe`, `ClientEvent` |
 | `Sources/AgentBoardLink/LinkManager.swift` | Phase 2. One `HostLink` per machine in `orca environment list`; pair and unpair; `LinkReading` for the board |
 | `Sources/AgentBoardLink/LinkRead.swift` | Phase 2. `worktree.ps` + `repo.list` annotated like the CLI, floating chats via `agent.show`, `LinkTarget` |
 | `Sources/AgentBoardLink/PairingRunner.swift` | Phase 2. `orca pair` / `pair revoke` / `pair devices` locally, by `--environment`, or over SSH |
@@ -170,12 +171,14 @@ the host scopes subscriptions to the connection.
 | `repo.list` | – | Repositories (projects, Git remote identity) |
 | `worktree.lineageList` | – | This machine's `installationId`, for parents stored on another host |
 | `agentSession.subscribeStatus` | `{}` | Live status of every chat on the host |
+| `runtime.clientEvents.subscribe` | `{}` | Phase 4: the host's sidebar events (worktrees, repos, terminal agent rows, metadata, PR links) |
 | `agentSession.subscribe` | `{sessionId, capabilities?: {promptSuggestions: 1}}` | One chat's stream, with the suggestion |
 | `agentSession.unsubscribe` | `{sessionId}` | Drop the reader at once |
 | `agent.show` | `{id}` | One chat's card data, as `orca agent show` prints it (the board's floating-workspace chats) |
 | `rpc.readStagedReply` | `{replyId, offset}` | Parts of a large reply |
 
-Host capabilities checked: `agent-session.prompt-suggestions.v1` (the subscribe params are strict, so
+Host capabilities checked: none for `runtime.clientEvents.subscribe` (Orca advertises none for it; a host without
+it answers `method_not_found`, and its own clients treat that the same way), `agent-session.prompt-suggestions.v1` (the subscribe params are strict, so
 `capabilities.promptSuggestions` is sent only when advertised), `pairing.ticket-exchange.v1`,
 `pairing.e2ee-v2-aes256gcm.v1`, `pairing.e2ee-v2-token-capabilities.v1`.
 
@@ -286,7 +289,7 @@ suppression), and only for turns that end while a reader with `promptSuggestions
 | Machines | `orca environment list` every cycle | The same command, reused for up to 60 s while OrcaLink serves reads; each environment becomes a `LinkTarget` (key = environment id, expected `runtimeId`, pairing address) |
 | Repositories | `orca repo list --environment X`, cached 60 s | `repo.list`, every read |
 | Workspaces and agents | `orca worktree ps --limit 10000 --environment X` | `worktree.ps {limit: 10000}` + `WorkspaceAddress.annotate`, with this Mac's `installationId` (`worktree.lineageList`) for parents in another store |
-| Changes | Polling at the refresh interval | `agentSession.subscribeStatus` per machine: a change refetches that machine (400 ms quiet, 1.5 s at most), plus a safety poll every 60 s or the refresh interval when shorter |
+| Changes | Polling at the refresh interval | `agentSession.subscribeStatus` per machine: a change refetches that machine (400 ms quiet, 1.5 s at most), plus a safety poll every 60 s or the refresh interval when shorter (0.9.1: also `runtime.clientEvents.subscribe`, a fixed 60 s safety poll and 15 s for CLI machines; see phase 4) |
 | Floating workspace | sqlite read of the session store + `orca agent show` per chat | Chats whose `workspaceId` is `global-floating-terminal` in this Mac's status stream, then `agent.show` per chat (verified: the same ids as the store) |
 | Writes, opening, Runs view | CLI and the local reveal socket | Unchanged (OrcaLink stays read-only) |
 
@@ -379,11 +382,11 @@ that advertise `agent-session.prompt-suggestions.v1` (the params are strict). Ne
 
 | Rule | Where |
 | --- | --- |
-| Setting **Suggested replies**, off by default | `Prefs.suggestedReplies`, Settings › Connection |
-| Watch only while the board window is visible (occlusion) or the quick switcher is open | `SuggestionScope` |
+| ~~Setting **Suggested replies**, off by default~~ Always on since 0.9.1 | – |
+| ~~Watch only while the board window is visible or the quick switcher is open~~ Removed in 0.9.1: watched whether or not the window shows | – |
 | Only `kind: chat` with an Orca session id, on hosts connected over OrcaLink that advertise the capability | `suggestionWorth`, `LinkStatus.suggestionsReady` |
 | Working chats (attached when the turn ends); chats that need the person or are done and unread, within 10 minutes of their last activity (to pick up the cached one) | `suggestionWorth` |
-| Only chats the host picker and filters show (not the search text); the switcher alone: the host picker | `BoardStore.syncSuggestions` |
+| Only chats the host picker and filters show (not the search text) | `BoardStore.syncSuggestions` |
 | At most 12 (`SUGGESTION_SUBSCRIPTION_CAP`), chats with an open reply field first, then newest activity | `suggestionTargets` |
 | One stream per session; a chat that leaves the set gets `agentSession.unsubscribe`; a refused or empty stream is not retried for 30 s | `SuggestionReader` |
 | Drop on `null`, on a frame with `working: true`, on a board read (begun after the suggestion came) showing the chat working, and when the stream ends | `SuggestionBook` |
@@ -397,8 +400,8 @@ fixtures keep the frames' shape with every text replaced by its length (`Suggest
 
 One small model request per turn that ends while the board watches the chat, on that chat's model: for Claude a
 cache-warm fork that the Orca window pays anyway when it shows the chat; for Codex a low-effort sample. Bounded by
-the rules above: at most 12 chats at a time, only working ones and those that just finished, only while someone can
-see the board.
+the rules above: at most 12 chats at a time, only working ones and those that just finished. Since 0.9.1 this runs
+whether or not the board window shows (the user's choice: a suggestion ready when they look, for a bounded cost).
 
 ### What phase 3 measured
 
@@ -415,3 +418,77 @@ their workspaces with `AGENTBOARD_ONLY`.
   after subscribing and at each turn start. 32 frames for a subscribe plus two short turns.
 - Tab, send, stale and the cap were checked in the app (see the 0.9.0 changelog); turning the setting off and
   hiding the window both took the open streams from 12 to 0 (logged 3 s later).
+
+## Phase 4: push for workspaces (0.9.1)
+
+### What Orca's own clients listen to
+
+Read from Orca 1.4.305's mobile web bundle (`out/mobile-web/assets/*.js.br`, decompressed with `brotli -dc`) and
+the desktop's remote-runtime client inside `app.asar` (read as text, never loaded):
+
+- Both open **`runtime.clientEvents.subscribe`** (params: none, or `{browserHostRequests?}`; `permission:
+  workspace`, the same as `worktree.ps`). The host answers `{type: "ready", subscriptionId, snapshot}`, then one
+  `{type, …}` frame per event, and `{type: "end"}` when the subscription is cleaned up (socket closed, or
+  `runtime.clientEvents.unsubscribe {subscriptionId}`).
+- The phone client's `worktree.ps` query refetches on exactly these types: `worktreesChanged`, `reposChanged`,
+  `worktreeRowsChanged`, `agentListChanged`, `pullRequestChanged`, `worktreeTerminalSleepState`,
+  `workspaceMetadataSet`. The desktop maps `worktreeRowsChanged` and `agentListChanged` to its agent rows and
+  `worktreesChanged`/`reposChanged` to its worktree catalog. The board refetches on the same seven
+  (`ClientEvent.refetchTypes`).
+- Where the host emits them: `worktreesChanged {repoId[, sortOrderOnly, sortOrders]}` on create, remove, rename,
+  folder moves and every `worktree.set` (unread, read, kanban status, display name, linked PR, comment);
+  `reposChanged` on repo add/remove; `worktreeRowsChanged` from a coalescer (500 ms, 2 s at most) whenever a
+  worktree's agent rows change, which is how terminal agents (hook-reported) start, change and stop;
+  `agentListChanged` when the agent list publication changes; `pullRequestChanged {repoId, worktreeId, branch}`;
+  `workspaceMetadataSet`; `worktreeTerminalSleepState` for sleeping or woken terminals.
+- Other types on the same stream are ignored by the board: `gitStatusChanged`, `terminalSideEffects`,
+  `activityMarksChanged`, `notificationAttentionAcknowledged`, `workspaceCleanupRunFinished`, `botsChanged`,
+  `settingsChanged` and more.
+- No capability names the stream. The board subscribes on every connection; `method_not_found`,
+  `invalid_params` or `forbidden` mark it absent for that connection (chat push stays, the rest waits for the safety
+  poll); any other end on a live socket reconnects, as for `subscribeStatus`.
+
+Other streams in the clients (`session.tabs.subscribe`, `terminal.subscribe`, `nativeChat.subscribe`,
+`accounts.subscribe`, `orchestration.workerDockSubscribe`, …) carry tab, terminal and account detail the board
+does not show.
+
+### What the board does
+
+| Rule | Where |
+| --- | --- |
+| One `runtime.clientEvents.subscribe` per connection, beside `subscribeStatus`; a refetch type emits `.changed`, the same event as a chat status change | `HostLink.startEventsStream`, `ClientEvent` |
+| Debounced per host: 400 ms quiet, 1.5 s at most | `Debouncer` (unchanged) |
+| Poll: a host with OrcaLink push every 60 s (safety); a host on the CLI, or a link without push, every 15 s; ⌘R reads everything | `PollPolicy`, `BoardStore.pollTick` |
+| No refresh setting: `refreshSeconds` is removed from the defaults at launch | `Prefs` |
+
+A paired device has `clientKind: "runtime"` on the host, so the host counts the board as a consumer of terminal side
+effects (`terminalSideEffects` frames, title scanning). Each listener gets its own copy, so nothing is taken from
+Orca's window; on a host with no window open it turns on the host's terminal title scanning while the board is
+connected, as a paired desktop does.
+
+### What phase 4 measured
+
+Orca 1.4.305, 2026-12-11; throwaway worktrees (`ab091-scratch-*`), a Claude Code terminal agent and Sonnet chats in
+them, removed afterwards; the board limited to them with `AGENTBOARD_ONLY`; time from the `orca` command returning
+to the board's digest line changing (event to board in brackets).
+
+| Change | This Mac | CachyOS |
+| --- | --- | --- |
+| Worktree created | 0.39 s (0.51 s) | 0.32 s (0.46 s) |
+| Worktree removed | 0.44 s, 0.75 s | 0.59 s (0.93 s) |
+| Unread, read, kanban, rename, linked PR set and cleared (CachyOS: unread, kanban, rename) | 0.43–0.45 s | 0.41–0.58 s |
+| Terminal agent started, from Orca's `agentListChanged` (Orca reports it about 4–5 s after the launch, while Claude Code starts) | 1.52 s | 0.73 s |
+| Terminal agent stopped (tab closed) | 0.93 s | 0.86 s |
+| Chat working, from its status frame | 0.49–0.99 s | 0.49–0.98 s |
+| Chat done, from its status frame | 0.47–1.03 s | 1.0 s |
+| Suggestion with the board window hidden, after the turn ended | 1.15 s, 1.20 s (turns 3, 4) | 2.06 s (turn 4; Claude gave none for turn 3) |
+
+Before, everything except chat status waited for the poll: up to 15 s. Winboat streamed the same events (connected,
+`ready`, `worktreesChanged`, `agentListChanged`, `worktreeRowsChanged`) but was not timed.
+
+**Still on the 60 s safety poll:** nothing that was tried. Pinning has no CLI flag and was not measured; if it does
+not raise one of the seven events, the safety poll shows it within 60 s. Hosts without `runtime.clientEvents.subscribe`
+get chat push only.
+
+Recorded frames for the tests: `Tests/AgentBoardLinkTests/Fixtures/client-events.jsonl` (256 frames from the three
+hosts during these checks, types and field names as received, values redacted).

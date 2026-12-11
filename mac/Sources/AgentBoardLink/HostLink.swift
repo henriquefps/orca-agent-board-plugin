@@ -6,7 +6,8 @@ import OrcaLink
 public enum HostLinkEvent: Sendable, Equatable {
     /// The connection state changed (for the health strip and Settings).
     case phase(LinkPhase)
-    /// The host's chats changed (`agentSession.subscribeStatus`): refetch it, debounced.
+    /// The host's chats changed (`agentSession.subscribeStatus`), or its workspaces, repos or terminal agents
+    /// (`runtime.clientEvents.subscribe`): refetch it, debounced.
     case changed
     /// A connection is up (first time or after a reconnect). Readers that hold per-connection streams, such as
     /// 0.9.0's `agentSession.subscribe` per chat, subscribe again on this.
@@ -29,6 +30,7 @@ public actor HostLink {
     private var conn: OrcaLinkConnection?
     private var generation = 0
     private var statusTask: Task<Void, Never>?
+    private var eventsTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var dialTask: Task<Void, Never>?
     /// Chats the status stream reported, with their workspace.
@@ -37,6 +39,8 @@ public actor HostLink {
     private var unsupported = false
     /// The host has no `subscribeStatus`: reads still work, only the polling catches changes.
     public private(set) var pushAvailable = true
+    /// The host has no `runtime.clientEvents.subscribe`: workspace, repo and terminal changes wait for the safety poll.
+    public private(set) var eventsAvailable = true
     public private(set) var hostStatus: HostStatus?
     private let store: CredentialStore
     private let options: OrcaLinkConnection.Options
@@ -112,6 +116,7 @@ public actor HostLink {
         case .teardown:
             generation += 1
             statusTask?.cancel(); statusTask = nil
+            eventsTask?.cancel(); eventsTask = nil
             retryTask?.cancel(); retryTask = nil
             dialTask?.cancel(); dialTask = nil
             conn?.onClose = nil
@@ -153,6 +158,7 @@ public actor HostLink {
             }
         case .subscribe:
             startStatusStream()
+            startEventsStream()
         }
     }
 
@@ -180,6 +186,7 @@ public actor HostLink {
         hostStatus = c.hostStatus
         unsupported = false
         pushAvailable = true
+        eventsAvailable = true
         c.onClose = { [weak self] err in
             Task { await self?.closed(err, gen: gen) }
         }
@@ -265,6 +272,44 @@ public actor HostLink {
         conn?.close()
     }
 
+    // MARK: Client events
+
+    private func startEventsStream() {
+        guard let c = conn else { return }
+        let gen = generation
+        let sub = c.subscribeClientEvents()
+        eventsTask = Task {
+            var ended: Error?
+            do {
+                for try await ev in sub.events { self.onClientEvent(ev, gen: gen) }
+            } catch {
+                ended = error
+            }
+            sub.cancel()
+            self.eventsEnded(ended, gen: gen)
+        }
+    }
+
+    private func onClientEvent(_ ev: LinkJSON, gen: Int) {
+        guard gen == generation else { return }
+        let type = ev["type"].string
+        let refetch = ClientEvent.refetches(ev)
+        if let sink = Self.debugSink { sink("\(target.host.label) client event \(type.isEmpty ? "?" : type) fields \(ev.object.keys.sorted())\(refetch ? " → refetch" : "")") }
+        if refetch { emit(key, .changed) }
+    }
+
+    private func eventsEnded(_ error: Error?, gen: Int) {
+        guard gen == generation, machine.phase == .connected else { return }
+        if let e = error as? RPCError, ClientEvent.absent(e.code) {
+            // A host without the stream: chat status still pushes; the rest waits for the safety poll.
+            eventsAvailable = false
+            Self.debugSink?("\(target.host.label) client events unavailable (\(e.code)); workspace changes on the safety poll")
+            return
+        }
+        // The stream died on a live socket: reconnect, which subscribes again.
+        conn?.close()
+    }
+
     // MARK: Reads
 
     /// The host's workspaces and repositories over OrcaLink. Throws when not connected or the host lacks a method
@@ -296,6 +341,25 @@ public actor HostLink {
         guard let c = conn, machine.phase == .connected else { return nil }
         return await LinkRead.floating(c, ids: ids)
     }
+}
+
+/// `runtime.clientEvents.subscribe` frames. The host sends many kinds (settings, bots, notes, accounts, …); the board
+/// refetches on the ones that change what `worktree.ps` and `repo.list` return, the same list Orca's phone client
+/// refetches its worktree list on.
+public enum ClientEvent {
+    public static let refetchTypes: Set<String> = [
+        "worktreesChanged",           // created, removed, renamed, moved, sort order
+        "reposChanged",               // projects added or removed
+        "worktreeRowsChanged",        // a worktree's rows: terminal agents starting, stopping, changing state (coalesced 0.5–2 s by the host)
+        "agentListChanged",           // the agent list
+        "pullRequestChanged",         // linked PR
+        "workspaceMetadataSet",       // unread, pinned, kanban, comment, …
+        "worktreeTerminalSleepState", // terminals put to sleep or woken
+    ]
+    /// The frame changes what the board shows: refetch the host (debounced).
+    public static func refetches(_ frame: LinkJSON) -> Bool { refetchTypes.contains(frame["type"].string) }
+    /// Errors that mean the host does not serve the stream (as opposed to a dropped one).
+    public static func absent(_ code: String) -> Bool { ["method_not_found", "invalid_params", "forbidden"].contains(code) }
 }
 
 /// The chats `agentSession.subscribeStatus` reported on one connection, with their workspace: enough to know the

@@ -175,6 +175,23 @@ public func linkDownForHealth(_ source: ReadSource) -> Bool {
     }
 }
 
+// MARK: Polling
+
+/// The fixed poll (0.9.1, no setting): a host whose OrcaLink pushes changes is read on each push and by a safety
+/// poll every 60 s; every other host (the CLI fallback, or a link without push) every 15 s.
+public enum PollPolicy {
+    public static let tickSeconds = 15
+    public static let safetySeconds = 60
+
+    /// What one tick reads, `sinceFull` seconds after the last full read: nil means every host; otherwise only
+    /// these hosts (empty: nothing).
+    public static func due(hosts: [String], pushed: Set<String>, sinceFull: Double) -> Set<String>? {
+        // Half a second of slack, so a 60 s safety poll does not slip to the next tick.
+        if sinceFull >= Double(safetySeconds) - 0.5 || pushed.isEmpty { return nil }
+        return Set(hosts.filter { !pushed.contains($0) })
+    }
+}
+
 // MARK: Debounce
 
 /// Collects keys (hosts) that changed and says when to act: `quietMs` after the last change, but never later

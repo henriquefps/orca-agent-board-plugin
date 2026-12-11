@@ -37,6 +37,9 @@ public enum LinkMethod {
     public static let repoList = "repo.list"
     public static let lineageList = "worktree.lineageList"
     public static let subscribeStatus = "agentSession.subscribeStatus"
+    /// The host's sidebar events (worktrees, repos, terminal agent rows, metadata, PR links), as Orca's desktop and
+    /// phone clients use them. No capability is advertised for it; a host without it answers `method_not_found`.
+    public static let clientEvents = "runtime.clientEvents.subscribe"
     public static let subscribe = "agentSession.subscribe"
     public static let unsubscribe = "agentSession.unsubscribe"
     /// One chat's card data (what `orca agent show` prints); the board reads floating-workspace chats with it.
@@ -58,6 +61,11 @@ extension OrcaLinkConnection {
     /// One stream for every chat on the host: a `snapshot`, then `status` events.
     public func subscribeStatus() -> LinkSubscription {
         subscribe(LinkMethod.subscribeStatus, params: [String: Any]())
+    }
+
+    /// The host's client events: a `ready` frame, then one `{type, …}` per change (see `ClientEvent`).
+    public func subscribeClientEvents() -> LinkSubscription {
+        subscribe(LinkMethod.clientEvents, params: [String: Any]())
     }
 
     /// One chat's stream. `promptSuggestions` is sent only when the host advertises it; it makes this client a

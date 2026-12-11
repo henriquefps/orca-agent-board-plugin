@@ -277,8 +277,8 @@ Nothing is sent without Send or Enter. The app uses `orca agent send`, never `--
   </tr>
 </table>
 
-Orca's chat composer suggests your next reply (ghost text, Tab accepts it). With **Settings › Connection ›
-Suggested replies** on (off by default), the board shows that same suggestion:
+Orca's chat composer suggests your next reply (ghost text, Tab accepts it). The board shows that same suggestion,
+always (no setting since 0.9.1), on machines connected over OrcaLink:
 
 - **On the card:** one quiet line, `↳ <suggestion>`, under the state row, truncated, the full text in the tooltip.
   A click opens the reply field with the text, all selected, so typing replaces it.
@@ -294,17 +294,17 @@ Suggested replies** on (off by default), the board shows that same suggestion:
 **What it costs.** Orca only makes a suggestion for a turn that ends while some reader (its window, the phone app,
 or now the board) watches the chat, so the board subscribes to chats over OrcaLink. Each turn that ends while the
 board watches a chat costs one small model request on that chat's model (Claude Code's own suggestion, on the warm
-cache; for Codex a low-effort sample). The board keeps that bounded:
+cache; for Codex a low-effort sample). It watches whether or not the board window shows, so the suggestion is
+ready when you look, and keeps the cost bounded:
 
-- only while the board window is visible or the quick switcher is open;
 - only chats on machines on OrcaLink that advertise `agent-session.prompt-suggestions.v1`;
 - only chats that are working (so the board is attached when the turn ends), and chats that need you or finished
   unread within the last 10 minutes (to pick up the suggestion Orca keeps);
 - only chats the board shows (host picker and filters), at most 12, newest first; a chat with an open reply field
-  comes first. Everything else is unsubscribed; turning the setting off unsubscribes everything.
+  comes first. Everything else is unsubscribed.
 
-A machine without OrcaLink or without the capability shows no suggestions; the Settings note says which machines
-give them. Suggestion text stays in memory: the log only has its first two words and length.
+A machine without OrcaLink or without the capability shows no suggestions; a note in Settings › Connection says
+which machines give them. Suggestion text stays in memory: the log only has its first two words and length.
 
 ### Quick switcher
 
@@ -426,9 +426,9 @@ In the search field letters type; only ↑/↓, Enter and Esc act.
 | Screen | What it changes |
 | --- | --- |
 | Appearance | System, Light or Dark |
-| Board | Default view, refresh interval, floating workspace chats, show bots board, Recent period, bring Orca to the front when opening |
+| Board | Default view, Recent period, floating workspace chats, show bots board, bring Orca to the front when opening |
 | Quick switcher | The global shortcut: on or off, and its keys |
-| Connection | Each machine's OrcaLink state, Pair and Unpair, Pair all, the SSH login used to pair a server, and Suggested replies (off by default) with the machines that give them |
+| Connection | Each machine's OrcaLink state, Pair and Unpair, Pair all, the SSH login used to pair a server, and which machines give suggested replies |
 | Window | Minimum and maximum width, always on top, width in AeroSpace and its path |
 | Orca | The Orca CLI path |
 
@@ -465,24 +465,27 @@ Per machine, one long-lived connection:
 
 - reads `worktree.ps` and `repo.list`, the same data `orca worktree ps` and `orca repo list` print, and annotates
   the rows the way the CLI does, so the same model code builds the same board;
-- keeps `agentSession.subscribeStatus` open: when a chat changes, that machine is read again after 400 ms of quiet
-  (1.5 s at most during a burst). A change reaches the board in about half a second;
-- still polls, as a safety net for what the stream does not push (terminal agents, new workspaces, unread marks):
-  every 60 s, or your refresh interval when that is shorter;
+- keeps two streams open: `agentSession.subscribeStatus` (every chat's status) and `runtime.clientEvents.subscribe`
+  (workspaces created, removed or renamed, unread, kanban, linked PRs, repos, terminal agents starting and
+  stopping). On a change that machine is read again after 400 ms of quiet (1.5 s at most during a burst): a change
+  reaches the board in about half a second, a terminal agent in 1–1.5 s;
+- still reads every machine every 60 s, as a safety net (for anything a stream might miss, or a host without the
+  event stream);
 - reconnects on its own with exponential backoff (1 s doubling to 60 s), and the health strip says how each machine
   is read: "via OrcaLink" or "via CLI" in the tooltip, **degraded · reconnecting** while a paired machine's link is
   down and the CLI covers it, **offline** when the CLI fails too.
 
-A machine that is not paired, cannot connect, or lacks a read the board needs is read with the **Orca CLI**,
-exactly as before 0.8.0, and switches back when OrcaLink recovers. Nothing is gated on Orca's version: features are
+A machine that is not paired, cannot connect, or lacks a read the board needs is read with the **Orca CLI** every
+15 s, as before 0.8.0, and switches back when OrcaLink recovers. There is no refresh setting; ⌘R reads everything
+now. Nothing is gated on Orca's version: features are
 used when the host advertises them. The CLI path: per machine, `environment list`, `repo list --environment <env>`
 and `worktree ps --limit 10000 --environment <env>`. The Runs view, while it shows, reads `orchestration run-list`,
 `worker-list`, `task-list`, `gate-list`, `inbox` and `dispatch-show` every 30 s (read-only; see the 0.7.0 notes in
 the [changelog](CHANGELOG.md)). Floating workspace chats come from this Mac's status stream and `agent.show` over
 OrcaLink, or without it from Orca's local session store, read-only with `/usr/bin/sqlite3`, then `agent show <id>`
 for each. Marking read runs
-`worktree set --environment <env> --worktree <selector> --read`. The slow calls are cached, so polling every
-15 s is cheap. Writes stay on the CLI and the local socket: opening, replies (`agent send`), marking read, closing
+`worktree set --environment <env> --worktree <selector> --read`. The slow calls are cached, so the 15 s CLI poll is
+cheap. Writes stay on the CLI and the local socket: opening, replies (`agent send`), marking read, closing
 worktrees and the Runs view. `Sources/AgentBoardCore/Sources.swift` turns the answers into the board.
 
 ### Opening an agent: the local reveal socket
@@ -559,11 +562,10 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_SELFTEST=resize` | Prints the window's width limits and what a programmatic resize ends up as, and quits. |
 | `AGENTBOARD_SELFTEST=close-list` | Prints every PR's state, the uncommitted check and the close sheet's rows (eligible or why not), and quits. Removes nothing. |
 | `AGENTBOARD_OPEN_CLOSE_SHEET=1` | Opens the "Close merged worktrees" sheet once PR states and the uncommitted check are in. |
-| `AGENTBOARD_ONLY=<text>` | Shows only workspaces whose name or path contains the text (for checks on a throwaway worktree). |
+| `AGENTBOARD_ONLY=<text>` | Shows only workspaces whose name or path contains the text (for checks on a throwaway worktree), and logs a one-line digest of them (agents and states, unread, kanban, PRs) whenever it changes, for timing pushed changes. |
 | `AGENTBOARD_PARITY=1` | Parity guard: each cycle also builds the CLI snapshot of the machines OrcaLink read and logs any field difference, redacted, to `~/Library/Logs/Agent Board/parity.log`. |
 | `AGENTBOARD_LINK_OUTAGE=<host>:<after s>:<for s>` | Test only: that machine's OrcaLink drops after a while and cannot reconnect for a while, to watch the CLI take over and the link come back. |
-| `AGENTBOARD_LINK_DEBUG=1` | Logs the status stream's frame types and counts (no content). |
-| `AGENTBOARD_SUGGESTIONS=1\|0` | Suggested replies on or off for this launch only (not saved). With `AGENTBOARD_ONLY`, for checks on throwaway chats. |
+| `AGENTBOARD_LINK_DEBUG=1` | Logs the status stream's frame types and counts, and each client event's type and field names (no content). |
 | `AGENTBOARD_SUGGESTION_RECORD=<file>` | Debug: appends every chat-stream frame, redacted to its shape (texts become their length), one JSON line each, for test fixtures. |
 | `AGENTBOARD_REPLY=<title>` (+ `AGENTBOARD_REPLY_TEXT`, `AGENTBOARD_REPLY_PREFILL=1`, `AGENTBOARD_REPLY_SEND=1`) | Demo data only: opens that card's reply field, types the text or takes the suggestion as a click on its line would, and sends (simulated). |
 
@@ -597,8 +599,8 @@ mac/
 
 ## Limits
 
-- Live events cover chats (`agentSession.subscribeStatus`); terminal agents and workspace changes still arrive
-  with the polling.
+- Live events cover chats, workspaces, repos and terminal agents over OrcaLink. A machine on the CLI is polled
+  every 15 s, and anything a stream misses (pinning was not measured) shows within the 60 s safety poll.
 - OrcaLink speaks an internal Orca protocol. It is capability-gated and every failure falls back to the CLI, but
   a breaking change in Orca would put the board back on the CLI until the app is updated.
 - Pairing a paired server needs key-based SSH from this Mac to it (Orca only runs pairing commands in a shell on

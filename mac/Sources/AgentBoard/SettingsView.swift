@@ -11,7 +11,7 @@ enum SettingsScreen: String, CaseIterable, Identifiable {
     var blurb: String {
         switch self {
         case .appearance: L("How Agent Board looks: light, dark, or the same as macOS.")
-        case .board: L("What the board reads and how often it refreshes.")
+        case .board: L("What the board reads and shows.")
         case .switcher: L("A shortcut that opens a search over every agent on every machine, from any app, and the board's own keys.")
         case .connection: L("How the board reaches each machine: OrcaLink, Orca's pairing protocol, or the Orca CLI.")
         case .window: L("The window's width, where it sits, and how a tiling window manager treats it.")
@@ -82,7 +82,7 @@ struct SettingsView: View {
     private func value(_ s: SettingsScreen) -> String {
         switch s {
         case .appearance: prefs.appearance.title
-        case .board: "\(prefs.refreshSeconds) s"
+        case .board: prefs.defaultView.title
         case .switcher: prefs.switcherEnabled ? GlobalHotKey.label(prefs.switcherShortcut) : L("Off")
         case .connection: "\(connections.linkedCount)/\(connections.rows.count)"
         case .window: "\(Int(prefs.minWidth))–\(Int(prefs.maxWidth))"
@@ -155,10 +155,6 @@ struct BoardScreen: View {
                 Picker(L("Default view"), selection: $prefs.defaultView) {
                     ForEach(ViewName.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.labelsHidden().frame(width: 130)
-            }
-            Hairline()
-            SettingRow(title: L("Refresh every"), help: L("How often the board asks Orca for the agents of every machine. Shorter is fresher and asks Orca more often.")) {
-                stepper("\(prefs.refreshSeconds) s", $prefs.refreshSeconds, 5...600, 5)
             }
             Hairline()
             SettingRow(title: L("Recent period"), help: L("How far back the Recent filter looks: it hides workspaces whose last activity is older. Workspaces that need you or run always show. The Recent pill on the board turns the filter on; right-click it to change the period there too.")) {

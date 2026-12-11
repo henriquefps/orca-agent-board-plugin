@@ -27,18 +27,6 @@ public struct SuggestionTarget: Hashable, Sendable {
     public init(host: String, sessionId: String) { self.host = host; self.sessionId = sessionId }
 }
 
-/// When the board is a reader at all: the setting is on and someone can see a suggestion (the board window is
-/// visible, or the quick switcher is open).
-public struct SuggestionScope: Equatable, Sendable {
-    public var enabled: Bool
-    public var boardVisible: Bool
-    public var switcherOpen: Bool
-    public init(enabled: Bool, boardVisible: Bool, switcherOpen: Bool) {
-        self.enabled = enabled; self.boardVisible = boardVisible; self.switcherOpen = switcherOpen
-    }
-    public var active: Bool { enabled && (boardVisible || switcherOpen) }
-}
-
 /// Why a chat is worth a reader now; nil when it is not.
 /// - working: the board must be attached when the turn ends (Claude only suggests for turns that end with a reader);
 /// - needs the person, or done and unread, within `SUGGESTION_IDLE_MS` of its last activity: the host keeps the last
@@ -57,9 +45,10 @@ public func suggestionWorth(_ a: BoardAgent, _ w: BoardWorkspace, now: Int64) ->
 /// first (their suggestion must stay fresh while the person writes). Only hosts in `capable` (OrcaLink up and the
 /// host advertises `agent-session.prompt-suggestions.v1`), only the chats the board shows (`visible`: the host picker
 /// and the filters already applied).
-public func suggestionTargets(_ visible: [VisibleWorkspace], scope: SuggestionScope, capable: Set<String>, pinned: Set<String> = [],
+/// Always on (0.9.1): whether the board window shows or not, so a suggestion is ready when the person looks.
+public func suggestionTargets(_ visible: [VisibleWorkspace], capable: Set<String>, pinned: Set<String> = [],
                               now: Int64, cap: Int = SUGGESTION_SUBSCRIPTION_CAP) -> [SuggestionTarget] {
-    guard scope.active, cap > 0 else { return [] }
+    guard cap > 0 else { return [] }
     var seen = Set<String>()
     var rows: [(t: SuggestionTarget, pinned: Bool, at: Int64)] = []
     for v in visible where capable.contains(v.ws.host) {

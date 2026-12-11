@@ -49,7 +49,6 @@ final class WindowHub {
     weak var window: NSWindow?
     private let clamp = ResizeClamp()
     private var lastAero: String?
-    private var occlusion: NSObjectProtocol?
 
     func adopt(_ w: NSWindow) {
         guard window !== w else { return }
@@ -64,11 +63,6 @@ final class WindowHub {
         w.collectionBehavior.insert(.fullScreenPrimary)
         w.standardWindowButton(.zoomButton)?.isEnabled = true
         if w.delegate !== clamp { clamp.original = w.delegate; w.delegate = clamp }
-        // Suggested replies are read only while someone can see the board.
-        occlusion = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: w, queue: .main) { [weak w] _ in
-            MainActor.assumeIsolated { BoardStore.shared.boardVisible = w.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false }
-        }
-        BoardStore.shared.boardVisible = w.isVisible && w.occlusionState.contains(.visible)
         // AppKit puts the focus in the first text field (search) when the window opens, which would turn the board's
         // keys (j, k, r) into typing. The board starts unfocused; ⌘F or a click focuses search.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { if w.firstResponder is NSText { w.makeFirstResponder(nil) } }
