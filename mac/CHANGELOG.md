@@ -2,6 +2,48 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.6.0
+
+### Reply from the card
+
+| | Dark | Light |
+| --- | --- | --- |
+| Reply field | ![Reply field, dark](docs/screenshots/reply-field-dark.png) | ![Reply field, light](docs/screenshots/reply-field-light.png) |
+| Sent / queued | ![Sent, dark](docs/screenshots/reply-sent-dark.png) | ![Queued, dark](docs/screenshots/reply-queued-dark.png) |
+| Failure keeps the text | ![Failed, dark](docs/screenshots/reply-failed-dark.png) | |
+| ⌘R from the quick switcher | ![Reply from the switcher, dark](docs/screenshots/reply-from-switcher-dark.png) | |
+
+- **Chat cards get an inline reply field.**
+  - It is multi-line and grows up to 6 lines.
+  - **Enter** sends, **Shift+Enter** (or ⌥Enter) adds a new line, and **Esc** cancels.
+  - It has visible **Send** and **Cancel** buttons.
+- **Which cards offer it** (`replyAffordance` in `AgentBoardCore/Reply.swift`):
+  - **A finished, unread turn** (the agent asked and stopped): a quiet **Reply** button in the state row.
+  - **Needs you** (blocked on a question tool or a permission prompt): **Answer in Orca**, which opens the chat, because a typed reply would only queue there. **Reply…** stays in the menu, and its field says the message queues until the prompt is answered in Orca.
+  - **Every other chat:** **Reply…** in the ⋯ / right-click menu, and the keyboard key.
+  - **Terminal agents** get nothing, because `orca agent send` refuses terminals.
+- **Keyboard**
+  - **Space** opens the selected chat's reply field.
+  - **⌘R** in the quick switcher shows the board with that card's field open.
+  - While the field has focus, every key goes to it.
+- **Sending**
+  - It uses `orca agent send --id=<orca_session_id:…> --text=<text> [--environment <host>] --json`, followed by `orca agent wait`.
+  - It never uses `--now`.
+  - `--text=` keeps a reply that starts with `--` from being read as a flag.
+  - Nothing is sent without an explicit Send or Enter.
+- **After sending**
+  - The card shows **Sent 14:32** when the turn took the message, or **Queued 14:32** when Orca queued it.
+  - A queued mark turns into Sent once a turn takes the message.
+- **Failures keep the text.**
+  - **A lost answer:** the button turns into **Retry**, which replays the same request with `--retry-request` and never sends twice.
+  - **`refused` / `fenced` from `agent wait`:** the text goes back into the field with the reason.
+  - **The card leaves the board while it holds text:** a banner keeps the text, with Copy and Discard.
+  - Nothing is ever retried automatically.
+- **Learned from real chats**
+  - A chat that ends its turn with a question shows as `done` + unread, not "needs you".
+  - Orca accepts a send to a chat whose worktree was removed; only `agent wait` reveals it.
+- **Tests:** 123 (18 new in `ReplyTests.swift`).
+
 ## 0.5.0
 
 ### Part A: PR status and closing merged worktrees
