@@ -74,7 +74,8 @@ struct AgentCard: View {
         let showProject = shows(.project) && context == .list
         let parent = (shows(.parent) && context == .list) ? parentRef(snap, f, w) : nil
         let showHost = shows(.host) && context == .list
-        let whereRow = showProject || showHost
+        let showPrs = shows(.pr) && context == .list && !w.prs.isEmpty
+        let whereRow = showProject || showHost || showPrs
         let stateRow = shows(.status) || showChildren || !tail.isEmpty
         if whereRow || stateRow || parent != nil {
             VStack(alignment: .leading, spacing: 4) {
@@ -86,6 +87,7 @@ struct AgentCard: View {
                                 .lineLimit(1).truncationMode(.middle).layoutPriority(0)
                         }
                         if showHost { HostBadge(host: w.host).layoutPriority(1) }
+                        if showPrs { PrBadges(prs: w.prs).layoutPriority(1) }
                     }
                 }
                 if stateRow {

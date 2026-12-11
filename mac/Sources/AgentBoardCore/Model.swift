@@ -69,6 +69,10 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
     public var lastAt: Int64
     /// The bot's name when this is a bot's home workspace (Orca's `botHome` + `bot`); nil for every other workspace.
     public var bot: String?
+    /// The bot's name when a bot works in this Git worktree (Orca's `bot` without `botHome`). Never closed by the app.
+    public var workBot: String?
+    /// How the Mac reaches this workspace's host over SSH (a paired server's endpoint host); nil for this Mac.
+    public var sshHost: String?
     /// Newest first.
     public var agents: [BoardAgent]
 
@@ -76,12 +80,12 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
                 selector: String? = nil, project: String = "", repo: String = "", name: String = "", branch: String = "",
                 path: String = "", kanban: String? = nil, unread: Bool = false, pinned: Bool = false, isMain: Bool = false,
                 floating: Bool = false, prs: [BoardPr] = [], parentId: String? = nil, parentMissing: Bool = false,
-                lastAt: Int64 = 0, bot: String? = nil, agents: [BoardAgent] = []) {
+                lastAt: Int64 = 0, bot: String? = nil, workBot: String? = nil, sshHost: String? = nil, agents: [BoardAgent] = []) {
         self.id = id; self.host = host; self.env = env; self.worktreeId = worktreeId; self.environmentId = environmentId
         self.selector = selector; self.project = project; self.repo = repo; self.name = name; self.branch = branch
         self.path = path; self.kanban = kanban; self.unread = unread; self.pinned = pinned; self.isMain = isMain
         self.floating = floating; self.prs = prs; self.parentId = parentId; self.parentMissing = parentMissing
-        self.lastAt = lastAt; self.bot = bot; self.agents = agents
+        self.lastAt = lastAt; self.bot = bot; self.workBot = workBot; self.sshHost = sshHost; self.agents = agents
     }
     public var isBot: Bool { bot != nil }
 }
@@ -562,12 +566,12 @@ public func parentLineText(_ r: ParentRef) -> String {
 // MARK: Card elements
 
 public enum CardElement: String, CaseIterable, Codable, Sendable {
-    case project, host, parent, reply, status, children, agent, time, subagents, terminal
+    case project, host, parent, reply, status, children, agent, time, subagents, terminal, pr
     public var label: String {
         switch self {
         case .project: L("Project / workspace"); case .host: L("Machine"); case .parent: L("Parent"); case .reply: L("Last reply")
         case .status: L("Status label"); case .children: L("Children summary"); case .agent: L("Agent kind"); case .time: L("Time")
-        case .subagents: L("Subagents"); case .terminal: L("Terminal tag")
+        case .subagents: L("Subagents"); case .terminal: L("Terminal tag"); case .pr: L("Pull requests")
         }
     }
 }

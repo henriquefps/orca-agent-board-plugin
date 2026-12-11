@@ -52,6 +52,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if stops.indices.contains(n) { BoardStore.shared.selection = stops[n] }
                 }
             }
+            if env["AGENTBOARD_OPEN_CLOSE_SHEET"] == "1" {
+                // For screenshots: opens the "Close merged worktrees" sheet once PRs and the uncommitted check are in.
+                Task { @MainActor in
+                    await SelfTest.waitForPullRequests()
+                    await BoardStore.shared.openCloseSheet()
+                }
+            }
             if let mode = env["AGENTBOARD_SELFTEST"] { SelfTest.run(mode) }
         }
     }
@@ -82,6 +89,8 @@ struct AgentBoardApp: App {
             }
             CommandGroup(after: .newItem) {
                 Button(L("Refresh")) { Task { await store.refresh() } }.keyboardShortcut("r")
+                Button(L("Close Merged Worktrees…")) { Task { await store.openCloseSheet() } }
+                    .disabled(store.closableCount == 0)
             }
         }
         Settings { SettingsView().environmentObject(prefs) }
@@ -92,7 +101,34 @@ struct AgentBoardApp: App {
 /// `AGENTBOARD_SELFTEST=resize` tries to make the window far wider than the maximum and prints the result.
 @MainActor
 enum SelfTest {
+    /// Waits for the first board read, then for the PR states and the uncommitted check.
+    static func waitForPullRequests() async {
+        let s = BoardStore.shared
+        for _ in 0..<150 where !s.loaded { try? await Task.sleep(for: .milliseconds(200)) }
+        try? await Task.sleep(for: .milliseconds(500))
+        for _ in 0..<600 where !s.prIdle { try? await Task.sleep(for: .milliseconds(200)) }
+        await s.refreshPullRequests()
+    }
+
     static func run(_ mode: String) {
+        if mode == "close-list" {
+            // Prints every PR's state and the close sheet's rows (eligible or why not), then quits. Removes nothing.
+            Task { @MainActor in
+                await waitForPullRequests()
+                let s = BoardStore.shared
+                for w in s.snapshot.workspaces where !w.prs.isEmpty {
+                    let prs = w.prs.map { pr in "#\(pr.number) \(s.prStatus(pr).map(prSummaryText) ?? "unknown")" }.joined(separator: ", ")
+                    print("pr: \(w.host) \(w.repo)/\(w.name)\(w.isMain ? " [main]" : "")\(w.isBot || w.workBot != nil ? " [bot]" : ""): \(prs)")
+                }
+                for (id, d) in s.dirty.sorted(by: { $0.key < $1.key }) { print("dirty: \(id) = \(d)") }
+                for r in s.closeRowsNow {
+                    print("close: \(r.eligible ? "ELIGIBLE" : "can't verify") \(r.ws.host) \(r.ws.repo)/\(r.ws.name) PR \(r.prNumbers) \(r.blocker ?? "")")
+                }
+                print("close: \(s.closableCount) eligible")
+                exit(0)
+            }
+            return
+        }
         if mode.hasPrefix("open:") {
             // `open:<orca session id>`: press that agent's card, print Orca's reply, quit.
             let id = String(mode.dropFirst(5))

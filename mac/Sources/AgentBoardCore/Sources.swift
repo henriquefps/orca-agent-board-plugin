@@ -11,7 +11,11 @@ private func asState(_ s: String) -> AgentState { AgentState(rawValue: s) ?? .do
 public struct CliHost: Equatable, Sendable {
     public var env: String, label: String
     public var id: String?
-    public init(env: String, label: String, id: String? = nil) { self.env = env; self.label = label; self.id = id }
+    /// The paired server's SSH target (its endpoint host), for the uncommitted-changes check.
+    public var sshHost: String?
+    public init(env: String, label: String, id: String? = nil, sshHost: String? = nil) {
+        self.env = env; self.label = label; self.id = id; self.sshHost = sshHost
+    }
 }
 
 /// This computer plus every paired Orca server.
@@ -19,7 +23,7 @@ public func hostsFromEnvironments(_ envList: JSON) -> [CliHost] {
     var hosts = [CliHost(env: "local", label: LOCAL_HOST)]
     for e in envList["environments"].array {
         let name = e["name"].string
-        if !name.isEmpty && name != "local" { hosts.append(CliHost(env: name, label: name, id: e["id"].optString)) }
+        if !name.isEmpty && name != "local" { hosts.append(CliHost(env: name, label: name, id: e["id"].optString, sshHost: sshHostOf(environment: e))) }
     }
     return hosts
 }
@@ -100,9 +104,7 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
                 .sorted { $0.updatedAt > $1.updatedAt }
             let identityKey = w["identity"]["key"].string
             let branch = w["branch"].string
-            let prs: [BoardPr] = w["linkedItems"].array
-                .filter { $0["type"].string == "pr" && !$0["url"].string.isEmpty }
-                .map { BoardPr(number: Int($0["number"].int), url: $0["url"].string) }
+            let prs = prsOf(w, remote: bot == nil ? project : nil)
             workspaces.append(BoardWorkspace(
                 id: id, host: h.label, env: address["environment"].optString ?? h.env, worktreeId: worktreeId,
                 environmentId: h.id, selector: address["worktree"].optString ?? "id:\(worktreeId)",
@@ -111,7 +113,8 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
                 branch: branch.hasPrefix("refs/heads/") ? String(branch.dropFirst("refs/heads/".count)) : branch,
                 path: w["path"].string, kanban: w["workspaceStatus"].optString,
                 unread: w["unread"].isTrue, pinned: w["isPinned"].isTrue, isMain: w["isMainWorktree"].isTrue,
-                prs: prs, lastAt: max(w["lastActivityAt"].int, agents.map(\.updatedAt).max() ?? 0), bot: bot, agents: agents))
+                prs: prs, lastAt: max(w["lastActivityAt"].int, agents.map(\.updatedAt).max() ?? 0), bot: bot,
+                workBot: bot == nil ? w["bot"].optString : nil, sshHost: h.sshHost, agents: agents))
             let p = w["parent"]
             if !p.isNull {
                 var envName = p["environment"]["name"].string
@@ -152,6 +155,25 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
     snap.workspaces = workspaces
     snap.errors = errors
     return snap
+}
+
+/// A workspace's pull requests: the PR Orca linked to it (`linkedPR`) and the ones its agents mentioned
+/// (`linkedItems` of type `pr`), once each by URL, in that order. A PR linked by number only (Orca has not
+/// looked it up yet) gets its URL from the repository's remote (`remote`, a `github.com/<owner>/<name>` key).
+public func prsOf(_ w: JSON, remote: String? = nil) -> [BoardPr] {
+    var out: [BoardPr] = []
+    let lp = w["linkedPR"]
+    let items = (lp.isNull ? [] : [lp]) + w["linkedItems"].array.filter { $0["type"].string == "pr" }
+    for p in items {
+        let n = Int(p["number"].int)
+        var url = p["url"].string
+        if url.isEmpty, let r = remote, r.lowercased().hasPrefix("github.com/"), r.split(separator: "/").count == 3 {
+            url = "https://\(r)/pull/\(n)"
+        }
+        if url.isEmpty || n <= 0 || out.contains(where: { $0.url == url }) { continue }
+        out.append(BoardPr(number: n, url: url))
+    }
+    return out
 }
 
 public let FLOATING_WORKSPACE_ID = "global-floating-terminal"

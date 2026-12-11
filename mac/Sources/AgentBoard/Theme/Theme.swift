@@ -33,6 +33,10 @@ enum Theme {
         static let waiting = dyn(light: rgb(0xb23a0a), dark: rgb(0xfdba74))
         static let unread = dyn(light: rgb(0x1d4ed8), dark: rgb(0x60a5fa))
         static let failed = dyn(light: rgb(0xb91c1c), dark: rgb(0xf87171))
+        // Pull requests: merged in Orca's purple (Tailwind purple-700 / purple-400 in its stylesheet), passing checks
+        // and approvals in its emerald (800 / 400), dark enough in light mode for text contrast.
+        static let merged = dyn(light: rgb(0x8200da), dark: rgb(0xc07eff))
+        static let passing = dyn(light: rgb(0x006045), dark: rgb(0x00d294))
     }
 
     static let background = Color(nsColor: Palette.background)
@@ -50,6 +54,8 @@ enum Theme {
     static let waiting = Color(nsColor: Palette.waiting)
     static let unread = Color(nsColor: Palette.unread)
     static let failed = Color(nsColor: Palette.failed)
+    static let merged = Color(nsColor: Palette.merged)
+    static let passing = Color(nsColor: Palette.passing)
 
     static func tint(_ s: AgentBoardStatus) -> Color {
         switch s { case .waiting: waiting; case .failed: failed; case .working: working; case .unread: unread; case .done: mutedForeground }

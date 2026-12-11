@@ -25,3 +25,12 @@ kanban
 arrow-up-right
 folder
 keyboard
+git-pull-request
+git-merge
+circle-dashed
+clock
+seal-check
+chat-circle-dots
+eye
+x
+broom

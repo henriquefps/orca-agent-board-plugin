@@ -13,7 +13,8 @@ import Testing
         let P = Theme.Palette.self
         let surfaces = [("background", P.background), ("card", P.card), ("cardHover", P.cardHover), ("muted", P.muted)]
         let texts = [("foreground", P.foreground), ("mutedForeground", P.mutedForeground), ("working", P.working),
-                     ("waiting", P.waiting), ("unread", P.unread), ("failed", P.failed)]
+                     ("waiting", P.waiting), ("unread", P.unread), ("failed", P.failed),
+                     ("merged", P.merged), ("passing", P.passing)]
         for (sn, s) in surfaces { for (tn, t) in texts {
             let r = Theme.contrast(resolve(t, dark: dark), on: resolve(s, dark: dark))
             #expect(r >= 4.5, "\(tn) on \(sn) \(dark ? "dark" : "light") = \(r)")

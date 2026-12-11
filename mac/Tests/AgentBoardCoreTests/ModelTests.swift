@@ -84,7 +84,7 @@ import Testing
         #expect(!titles(listItems(visibleWorkspaces(s, f, query()))).contains("Cart totals"))
         #expect(titles(listItems(visibleWorkspaces(s, f, query({ _ in }, { $0.hideChildren = false })))).contains("Cart totals"))
         let build = titles(listItems(visibleWorkspaces(s, f, query({ $0.host = "Build server" }, { $0.hideChildren = false }))))
-        #expect(build.sorted() == ["Approve the 2.4 release notes", "Fix flaky tests", "Home Chat", "Payment step"])
+        #expect(build.sorted() == ["Approve the 2.4 release notes", "Coupon codes", "Fix flaky tests", "Home Chat", "Payment step", "Webhook retries"])
         let found = titles(listItems(visibleWorkspaces(s, f, query({ $0.q = "ROTATE" }))))
         #expect(found == ["Rotate the signing keys"])
         // Workspace names and project names are searched too.
@@ -131,7 +131,7 @@ import Testing
     }
 
     @Test func cardElementsAndActions() {
-        #expect(CardElement.allCases.map(\.rawValue) == ["project", "host", "parent", "reply", "status", "children", "agent", "time", "subagents", "terminal"])
+        #expect(CardElement.allCases.map(\.rawValue) == ["project", "host", "parent", "reply", "status", "children", "agent", "time", "subagents", "terminal", "pr"])
         #expect(elementsTooltip([]) == "Card elements")
         #expect(elementsTooltip([.host, .time, .reply]) == "Card elements (3 hidden)")
         let a = ws(s, "main").agents[0]
