@@ -153,6 +153,12 @@ struct BoardScreen: View {
                 stepper("\(prefs.refreshSeconds) s", $prefs.refreshSeconds, 5...600, 5)
             }
             Hairline()
+            SettingRow(title: L("Recent period"), help: L("How far back the Recent filter looks: it hides workspaces whose last activity is older. Workspaces that need you or run always show. The Recent pill on the board turns the filter on; right-click it to change the period there too.")) {
+                Picker(L("Recent period"), selection: $prefs.filters.recentDays) {
+                    ForEach(RECENT_PERIODS, id: \.self) { Text(recentPeriodLabel($0)).tag($0) }
+                }.labelsHidden().frame(width: 130)
+            }
+            Hairline()
             SettingRow(title: L("Floating workspace chats"), help: L("Shows chats that Orca keeps outside any worktree. Off hides them from every view and from the menu bar count.")) {
                 Toggle("", isOn: $prefs.floatingChats).labelsHidden().toggleStyle(.switch)
             }

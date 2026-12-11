@@ -102,6 +102,12 @@
 "Could not mark %@ read: %@" = "Could not mark %@ read: %@";
 "Marked %@ read" = "Marked %@ read";
 "Refresh" = "Refresh";
+"Recent · %dd" = "Recent · %dd";
+"1 day" = "1 day";
+"%d days" = "%d days";
+"Recent period" = "Recent period";
+"Click to hide workspaces with no activity in the last %@. Right-click to change the period. Anything that needs you or runs always shows." = "Click to hide workspaces with no activity in the last %@. Right-click to change the period. Anything that needs you or runs always shows.";
+"How far back the Recent filter looks: it hides workspaces whose last activity is older. Workspaces that need you or run always show. The Recent pill on the board turns the filter on; right-click it to change the period there too." = "How far back the Recent filter looks: it hides workspaces whose last activity is older. Workspaces that need you or run always show. The Recent pill on the board turns the filter on; right-click it to change the period there too.";
 "Hide children" = "Hide children";
 "Hide idle" = "Hide idle";
 "All hosts" = "All hosts";

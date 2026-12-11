@@ -187,18 +187,47 @@ public func cardEmphasis(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> C
     childNeedsMe(f, a, w) ? .waiting : cardStatus(a, w).status
 }
 
-public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle }
+public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle, recent }
 public enum ViewName: String, CaseIterable, Codable, Sendable { case list, projects, tree
     public var title: String { switch self { case .list: L("List"); case .projects: L("Projects"); case .tree: L("Tree") } } }
 
 public struct Filters: Equatable, Codable, Sendable {
     public var needsMe = false, running = false, unread = false, hideChildren = true, hideIdle = true
+    /// "Recent": hides workspaces whose last activity is older than `recentDays` (unless they need the person or run).
+    public var recent = false
+    public var recentDays = RECENT_DEFAULT_DAYS
     public init() {}
     public subscript(key: FilterKey) -> Bool {
-        get { switch key { case .needsMe: needsMe; case .running: running; case .unread: unread; case .hideChildren: hideChildren; case .hideIdle: hideIdle } }
+        get { switch key { case .needsMe: needsMe; case .running: running; case .unread: unread; case .hideChildren: hideChildren; case .hideIdle: hideIdle; case .recent: recent } }
         set { switch key { case .needsMe: needsMe = newValue; case .running: running = newValue; case .unread: unread = newValue
-            case .hideChildren: hideChildren = newValue; case .hideIdle: hideIdle = newValue } }
+            case .hideChildren: hideChildren = newValue; case .hideIdle: hideIdle = newValue; case .recent: recent = newValue } }
     }
+    // Filters saved by an older version lack the newer keys: each falls back to its default instead of dropping them all.
+    private enum CodingKeys: String, CodingKey { case needsMe, running, unread, hideChildren, hideIdle, recent, recentDays }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        needsMe = try c.decodeIfPresent(Bool.self, forKey: .needsMe) ?? false
+        running = try c.decodeIfPresent(Bool.self, forKey: .running) ?? false
+        unread = try c.decodeIfPresent(Bool.self, forKey: .unread) ?? false
+        hideChildren = try c.decodeIfPresent(Bool.self, forKey: .hideChildren) ?? true
+        hideIdle = try c.decodeIfPresent(Bool.self, forKey: .hideIdle) ?? true
+        recent = try c.decodeIfPresent(Bool.self, forKey: .recent) ?? false
+        recentDays = recentPeriod(try c.decodeIfPresent(Int.self, forKey: .recentDays))
+    }
+}
+
+/// The periods the "Recent" pill offers, in days.
+public let RECENT_PERIODS = [1, 3, 7, 14, 30]
+public let RECENT_DEFAULT_DAYS = 7
+public func recentPeriod(_ days: Int?) -> Int { days.flatMap { RECENT_PERIODS.contains($0) ? $0 : nil } ?? RECENT_DEFAULT_DAYS }
+private let DAY_MS: Int64 = 86_400_000
+
+/// A workspace passes "Recent" when its last activity is at most `recentDays` before `now` (the boundary counts as
+/// recent), or when it needs the person or has a running agent, however old.
+public func passesRecent(_ query: BoardQuery, _ f: Family, _ w: BoardWorkspace) -> Bool {
+    guard query.filters.recent else { return true }
+    if w.lastAt >= query.now - Int64(query.filters.recentDays) * DAY_MS { return true }
+    return w.agents.contains { agentNeedsMe(f, $0, w) || agentRunning(f, $0, w) }
 }
 
 public enum AgentFilterKey: String, CaseIterable, Sendable { case needsMe, running, unread
@@ -218,15 +247,17 @@ public struct BoardQuery: Equatable, Sendable {
     public var host = ""
     public var q = ""
     public var filters = Filters()
-    public init(view: ViewName = .list, host: String = "", q: String = "", filters: Filters = Filters()) {
-        self.view = view; self.host = host; self.q = q; self.filters = filters
+    /// The clock the "Recent" cut-off counts from, ms since 1970 (the app's `store.now`; tests pass their own).
+    public var now: Int64 = 0
+    public init(view: ViewName = .list, host: String = "", q: String = "", filters: Filters = Filters(), now: Int64 = 0) {
+        self.view = view; self.host = host; self.q = q; self.filters = filters; self.now = now
     }
 }
 
-public func inScope(_ query: BoardQuery, _ w: BoardWorkspace) -> Bool {
+public func inScope(_ query: BoardQuery, _ f: Family, _ w: BoardWorkspace) -> Bool {
     if !query.host.isEmpty && w.host != query.host { return false }
     if query.view == .list && query.filters.hideChildren && w.parentId != nil { return false }
-    return true
+    return passesRecent(query, f, w)
 }
 
 public struct VisibleWorkspace: Identifiable, Equatable, Sendable {
@@ -242,7 +273,7 @@ public func visibleWorkspaces(_ snap: BoardSnapshot, _ f: Family, _ query: Board
     let active = AgentFilterKey.allCases.filter { query.filters[$0.filterKey] }
     var out: [VisibleWorkspace] = []
     for w in snap.workspaces {
-        if !inScope(query, w) { continue }
+        if !inScope(query, f, w) { continue }
         let wsText = [snap.projects[w.project] ?? "", w.repo, w.name, w.branch].joined(separator: " ").lowercased()
         let agents = w.agents.filter { a in
             for x in active where !x.test(f, a, w) { return false }
@@ -263,7 +294,7 @@ public struct FilterCounts: Equatable, Sendable { public var needsMe = 0, runnin
 
 public func filterCounts(_ snap: BoardSnapshot, _ f: Family, _ query: BoardQuery) -> FilterCounts {
     var c = FilterCounts()
-    for w in snap.workspaces where inScope(query, w) {
+    for w in snap.workspaces where inScope(query, f, w) {
         for a in w.agents {
             if AgentFilterKey.needsMe.test(f, a, w) { c.needsMe += 1 }
             if AgentFilterKey.running.test(f, a, w) { c.running += 1 }

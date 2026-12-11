@@ -14,6 +14,9 @@ needs you first, parents and children, one project per Git remote) in its own wi
 | Tree | ![Tree, dark](docs/screenshots/tree-dark.png) | ![Tree, light](docs/screenshots/tree-light.png) |
 | Settings | ![Settings, dark](docs/screenshots/settings-dark.png) | ![Settings, light](docs/screenshots/settings-light.png) |
 
+| Recent filter off / on / period menu (0.4.2) | ![Projects, Recent off](docs/screenshots/projects-recent-off-dark.png) | ![Projects, Recent 7d on](docs/screenshots/projects-recent-on-dark.png) |
+| Recent period menu (0.4.2) | ![Right-click menu with 1, 3, 7, 14 and 30 days](docs/screenshots/recent-period-menu-dark.png) | |
+
 Menu bar item: ![Menu bar item with the count of agents that need you](docs/screenshots/menubar.png).
 
 The screenshots use the invented data of demo mode (`AGENTBOARD_DEMO=1`), not anyone's chats.
@@ -29,6 +32,22 @@ then project / workspace in mono, a neutral host badge, the children summary, th
 No coloured bars: the status icon colour and the small state label say what needs you. The List is one flat list by
 last activity; Projects groups by project (unified across hosts by Git remote); Tree keeps parents and children.
 Text contrast is tested for every pair in both modes (`Tests/AgentBoardAppTests`).
+
+## 0.4.2 notes
+
+- **"Recent · 7d" filter pill**, next to Hide idle (pt-BR "Recentes · 7d"). One click toggles it; it is off by default.
+  It hides workspaces whose last activity (`lastAt`) is older than the period, in List, Projects, Tree and the pinned
+  Bots group. A project with no recent workspace vanishes. Anything that needs you (`agentNeedsMe`, including a
+  parent whose child waits) or has a running agent shows however old. The cut-off is `now - days`, and a workspace
+  exactly on it still counts as recent; `now` is the board's clock (`store.now`), never `Date()` inside Core.
+- **Period:** right-click the pill for 1, 3, 7, 14 or 30 days (the current one is checked; choosing one also turns
+  the filter on). Settings, Board has the same choice ("Recent period"). Default 7 days. On/off and the period are
+  saved in `Filters` (`recent`, `recentDays`); filters saved by 0.4.1 still load.
+- **Counts follow it** like the other scope rules: the pill counts, the "N agents · N workspaces" row and the
+  project header counts only include workspaces that pass. In Tree, a recent child under a hidden old parent shows
+  as a root with the "child of ..." line, as with other hidden parents. Hide idle stays separate (it hides
+  workspaces with no open agent, not old ones).
+- Demo data has three workspaces older than 7 days (one whole project), for the screenshots.
 
 ## 0.4.1 notes
 

@@ -42,7 +42,7 @@ final class BoardStore: ObservableObject {
     static let demo = ProcessInfo.processInfo.environment["AGENTBOARD_DEMO"] == "1"
 
     var needsMe: Int { needsMeCount(snapshot) }
-    var query: BoardQuery { BoardQuery(view: view, host: prefs.host, q: search, filters: prefs.filters) }
+    var query: BoardQuery { BoardQuery(view: view, host: prefs.host, q: search, filters: prefs.filters, now: now) }
 
     func start() {
         guard pollTask == nil else { return }
