@@ -34,3 +34,5 @@ chat-circle-dots
 eye
 x
 broom
+arrow-bend-up-left
+paper-plane-right

@@ -252,14 +252,19 @@ struct SwitcherScreen: View {
             Eyebrow(L("In the switcher"))
             SettingsCard {
                 keys([("↑ ↓", L("Move between agents")), ("↩", L("Open in Orca and close")), ("⌘↩", L("Open and bring Orca to the front, whatever the setting")),
-                      ("⌘C", L("Copy the Orca session id")), ("esc", L("Close (clicking elsewhere closes it too)"))])
+                      ("⌘C", L("Copy the Orca session id")), ("⌘R", L("Reply: show the chat on the board with its reply field open")),
+                      ("esc", L("Close (clicking elsewhere closes it too)"))])
             }
             Text(L("The switcher lists every agent on every machine: needs you first, then running, then by last activity; typing ranks them by title, project, workspace, bot name and last message. It follows the board's host picker and the Floating workspace chats setting, not the filter pills."))
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
             Eyebrow(L("On the board"))
             SettingsCard {
                 keys([("↑ ↓  j k", L("Move the selection between cards")), ("↩", L("Open the selected card")), ("R", L("Mark its workspace as read")),
-                      ("← →", L("Collapse or expand a Projects group")), ("⌘F", L("Search")), ("esc", L("Clear the search, then the selection"))])
+                      (L("Space"), L("Reply to the selected chat")), ("← →", L("Collapse or expand a Projects group")), ("⌘F", L("Search")), ("esc", L("Clear the search, then the selection"))])
+            }
+            Eyebrow(L("In a reply"))
+            SettingsCard {
+                keys([("↩", L("Send")), ("⇧↩", L("New line")), ("esc", L("Cancel"))])
             }
         }
     }
