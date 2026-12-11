@@ -111,10 +111,6 @@ struct RecentPill: View {
 func sectionId(_ key: String) -> String { "section:\(key)" }
 func blockId(_ wsId: String) -> String { "block:\(wsId)" }
 
-/// The stops drawn right now (cards and headers appear and disappear as the lazy board scrolls). Plain state, not
-/// published: it only decides how to scroll.
-@MainActor enum Realized { static var ids = Set<String>() }
-
 /// The keyboard selection's look: a ring in the focus colour of the search field, on the hover background. No
 /// coloured bar.
 struct SelectionRing: ViewModifier {
@@ -215,7 +211,7 @@ struct Board: View {
         let runs = store.view == .runs ? store.runsContentNow : RunsContent()
         ScrollViewReader { proxy in
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(snap.notices, id: \.self) { Banner(text: $0, tone: Theme.waiting) }
                 if !snap.errors.isEmpty { Banner(text: snap.errors.joined(separator: "\n"), tone: Theme.failed) }
                 ForEach(store.orphanReplies, id: \.id) { o in OrphanReplyBanner(id: o.id, title: o.title, text: o.text, error: o.error) }
@@ -268,33 +264,16 @@ struct Board: View {
         .background(Theme.background)
         .onChange(of: store.selection) { _, sel in
             guard let sel else { return }
-            reveal(sel, content: content, proxy: proxy)
+            reveal(sel, proxy: proxy)
         }
         }
         .overlay { if !store.loaded { ProgressView().controlSize(.small) } }
     }
 
-    /// Scrolls the selection into view (the least scrolling that shows it). The board's stack is lazy and only
-    /// knows its direct children until they are drawn, so a card not drawn yet is reached through its section or
-    /// workspace block first.
-    private func reveal(_ sel: NavStop, content: BoardContent, proxy: ScrollViewProxy) {
-        let target = sel.id
-        if Realized.ids.contains(target) {
-            withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(target) }
-            return
-        }
-        var container: String?
-        switch sel {
-        case .group(let k): container = sectionId(k)
-        case .card(_, let wid):
-            if content.pinned?.nodes.contains(where: { $0.ws.ws.id == wid }) == true { container = sectionId(BOTS_PROJECT) }
-            else if store.view == .tree { container = blockId(wid) }
-            else if store.view == .projects, let g = content.projects.first(where: { $0.nodes.contains { $0.ws.ws.id == wid } }) { container = sectionId(g.key) }
-            else if store.view == .runs, let g = store.runsContentNow.groups.first(where: { g in
-                g.coordinator?.ws.id == wid || g.items.contains { $0.ws?.id == wid } }) { container = sectionId(g.key) }
-        }
-        if let container { proxy.scrollTo(container, anchor: .top) }
-        DispatchQueue.main.async { proxy.scrollTo(target) }
+    /// Scrolls the selection into view (the least scrolling that shows it). The board is a plain stack, so every
+    /// card and header is laid out and has its id.
+    private func reveal(_ sel: NavStop, proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(sel.id) }
     }
 
     private var runsUpdatedText: String {
@@ -433,8 +412,6 @@ struct ProjectSection: View {
                 }
             }
             .id(stop.id)
-            .onAppear { Realized.ids.insert(stop.id) }
-            .onDisappear { Realized.ids.remove(stop.id) }
             if !closed {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(group.nodes) { WorkspaceBlock(node: $0, showProject: false, limitBotChats: group.key == BOTS_PROJECT) }

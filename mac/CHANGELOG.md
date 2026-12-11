@@ -2,6 +2,17 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.9.2
+
+- **The board no longer freezes.** In 0.9.1 the window could lock up at 100% CPU when a card's height changed
+  (for example a suggested reply appearing and going away) while the board was refreshing. The board now lays
+  out all its cards at once instead of building them while you scroll, which removes the loop. Scrolling to a
+  selected card or group works as before.
+- **Spinners cost nothing.** The turning icon of a running agent is now drawn by Core Animation instead of redrawing
+  the board 60 times a second, which the all-at-once layout would have made expensive (about 98% CPU with 100+ cards).
+- **A stall note in the log.** If the app's main thread stops answering for more than 3 seconds, one line
+  ("main thread stalled for N s") goes to `~/Library/Logs/Agent Board/agent-board.log`, so the next hang is visible.
+
 ## 0.9.1
 
 | | Dark | Light |

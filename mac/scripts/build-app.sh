@@ -11,7 +11,7 @@
 #   mac/scripts/build-app.sh [--debug] [--out <dir>]      -> <dir>/Agent Board.app (default mac/build)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CONFIG=release; OUT=build; VERSION=0.9.1
+CONFIG=release; OUT=build; VERSION=0.9.2
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) CONFIG=debug ;;

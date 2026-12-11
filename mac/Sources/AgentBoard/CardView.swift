@@ -67,8 +67,6 @@ struct AgentCard: View {
         .opacity(ws.staleSince != nil ? 0.7 : 1)
         .animation(.easeOut(duration: 0.12), value: hover)
         .id(stop.id)
-        .onAppear { Realized.ids.insert(stop.id) }
-        .onDisappear { Realized.ids.remove(stop.id) }
     }
 
     private var message: String? { agent.last ?? agent.prompt }

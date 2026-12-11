@@ -21,7 +21,7 @@ struct StatusIcon: View {
         // the rotation lives only in `SpinningIcon`, which exists only while the status is working.
         Group {
             if status == .working {
-                SpinningIcon(icon: statusIcon(status), size: size).foregroundStyle(Theme.tint(status))
+                SpinningIcon(icon: statusIcon(status), size: size, color: Theme.tint(status))
             } else {
                 statusIcon(status).image(size).foregroundStyle(Theme.tint(status))
             }
@@ -30,17 +30,53 @@ struct StatusIcon: View {
     }
 }
 
-/// Rotates from the angle of the current time, so it needs no state to start or stop.
-struct SpinningIcon: View {
+/// A spinning icon turned by Core Animation, off the main thread. (A `TimelineView(.animation)` re-renders the whole
+/// board 60 times a second for every running card; the board is a plain stack, so that is every card.)
+struct SpinningIcon: NSViewRepresentable {
     let icon: PhosphorIcon
     let size: CGFloat
-    var body: some View {
-        TimelineView(.animation) { ctx in
-            icon.image(size).rotationEffect(.degrees(SpinningIcon.angle(at: ctx.date)))
-        }
+    let color: Color
+    static let period = 1.1
+
+    func makeNSView(context: Context) -> SpinnerView { SpinnerView(icon: icon, size: size) }
+    func updateNSView(_ v: SpinnerView, context: Context) { v.color = NSColor(color) }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SpinnerView, context: Context) -> CGSize? { CGSize(width: size, height: size) }
+}
+
+final class SpinnerView: NSView {
+    private let shape = CAShapeLayer()
+    private let size: CGFloat
+    var color: NSColor = .labelColor { didSet { applyColor() } }
+
+    init(icon: PhosphorIcon, size: CGFloat) {
+        self.size = size
+        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        let root = CALayer()
+        layer = root
+        wantsLayer = true
+        let k = size / 256
+        var t = CGAffineTransform(a: k, b: 0, c: 0, d: -k, tx: 0, ty: size)
+        shape.path = icon.cgPath.copy(using: &t)
+        shape.fillRule = .nonZero
+        shape.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        shape.position = CGPoint(x: size / 2, y: size / 2)
+        root.addSublayer(shape)
     }
-    static func angle(at date: Date, period: Double = 1.1) -> Double {
-        (date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)) / period * 360
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: size, height: size) }
+    override func viewDidChangeEffectiveAppearance() { applyColor() }
+    override func viewDidMoveToWindow() { if window != nil { spin() } }
+    override func viewDidChangeBackingProperties() { shape.contentsScale = window?.backingScaleFactor ?? 2 }
+
+    private func applyColor() { effectiveAppearance.performAsCurrentDrawingAppearance { shape.fillColor = color.cgColor } }
+
+    private func spin() {
+        guard shape.animation(forKey: "spin") == nil else { return }
+        let a = CABasicAnimation(keyPath: "transform.rotation.z")
+        a.fromValue = 0; a.toValue = -2 * Double.pi
+        a.duration = SpinningIcon.period; a.repeatCount = .infinity
+        shape.add(a, forKey: "spin")
     }
 }
 

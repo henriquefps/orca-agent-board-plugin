@@ -22,7 +22,4 @@ import Testing
         let pr = Theme.contrast(resolve(P.primaryForeground, dark: dark), on: resolve(P.primary, dark: dark))
         #expect(pr >= 4.5, "primaryForeground on primary = \(pr)")
     }
-    @Test func spinnerAngleCycles() {
-        #expect(SpinningIcon.angle(at: Date(timeIntervalSinceReferenceDate: 0.55), period: 1.1) == 180)
-    }
 }
