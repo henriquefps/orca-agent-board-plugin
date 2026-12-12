@@ -4,7 +4,7 @@ import AgentBoardCore
 /// Keyboard navigation in the board window, as one local key monitor (it sees keys before the views and menus):
 /// ↑/↓ and j/k move the selection, Enter opens the card (or toggles a group), R marks its workspace read,
 /// Space opens the selected chat's reply field, ←/→ collapse and expand a Projects group, ⌘F focuses search, Esc
-/// clears the search and then the selection. While the reply field has focus every key goes to it.
+/// clears the search and then the selection. ⌘+ / ⌘− / ⌘0 zoom. While the reply field has focus every other key goes to it.
 /// While the search field has focus, letters type: only ↑/↓, Enter and Esc act there.
 @MainActor
 final class BoardKeys {
@@ -24,6 +24,7 @@ final class BoardKeys {
     /// True when the key was used.
     func handle(_ e: NSEvent) -> Bool {
         guard let win = e.window, win === WindowHub.shared.window, win.attachedSheet == nil else { return false }
+        if let z = zoomAction(e) { Prefs.shared.zoom(z); return true }
         // The reply field takes every key itself: Enter sends, Shift+Enter adds a line, Esc cancels, letters type.
         if win.firstResponder is ReplyTextView { return false }
         let store = BoardStore.shared
@@ -60,4 +61,10 @@ final class BoardKeys {
         }
         return true
     }
+}
+
+/// ⌘+ / ⌘= / ⌘⇧=, ⌘− and ⌘0 in the board window and the quick switcher (the View menu shows the same three).
+func zoomAction(_ e: NSEvent) -> Zoom.Action? {
+    let m = e.modifierFlags
+    return Zoom.action(characters: e.charactersIgnoringModifiers ?? "", command: m.contains(.command), option: m.contains(.option), control: m.contains(.control))
 }

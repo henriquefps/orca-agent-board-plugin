@@ -351,7 +351,10 @@ final class BoardStore: ObservableObject {
         if Self.parity, !fr.linkHosts.isEmpty, !parityRunning, let run = runner { runParity(run, fr) }
     }
 
+    private static let renderTiming = ProcessInfo.processInfo.environment["AGENTBOARD_RENDER_TIMING"] == "1"
+
     private func apply(_ s: BoardSnapshot) {
+        if Self.renderTiming { logRenderTime(cards: s.workspaces.reduce(0) { $0 + $1.agents.count }) }
         snapshot = s
         fam = family(s.workspaces)
         now = Int64(Date().timeIntervalSince1970 * 1000)
@@ -360,6 +363,17 @@ final class BoardStore: ObservableObject {
         if !Self.demo, suggestions.dropWorking(s.workspaces, readStartedAt: readStartedAt) { suggestionsChanged() }
         syncSuggestions()
         Task { await refreshPullRequests() }
+    }
+
+    /// AGENTBOARD_RENDER_TIMING=1: how long the main thread takes from a new snapshot until the frame is committed
+    /// (SwiftUI's update and layout, then Core Animation's commit), once per refresh.
+    private func logRenderTime(cards: Int) {
+        let t0 = CACurrentMediaTime(), zoom = prefs.zoom
+        let obs = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max) { o, _ in
+            BoardLog.note(String(format: "render after refresh: %.1f ms (%d cards, zoom %d%%)", (CACurrentMediaTime() - t0) * 1000, cards, zoom))
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes)
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), obs, .commonModes)
     }
 
     // MARK: Pull requests and the uncommitted check

@@ -18,9 +18,10 @@ func runItemIcon(_ s: RunItemState) -> PhosphorIcon {
 /// The quiet "Review" mark: a worker finished and its pull request waits for the person. Link blue, never the
 /// needs-you orange.
 struct ReviewTag: View {
+    @Environment(\.zoom) private var z
     var count: Int?
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 4 * z) {
             PhosphorIcon.eye.image(14)
             Text(count.map { L("%d to review", $0) } ?? L("Review")).font(Theme.Fonts.metaMedium)
         }
@@ -30,6 +31,7 @@ struct ReviewTag: View {
 }
 
 struct RunSection: View {
+    @Environment(\.zoom) private var z
     @EnvironmentObject var store: BoardStore
     @EnvironmentObject var prefs: Prefs
     let group: RunGroup
@@ -38,13 +40,13 @@ struct RunSection: View {
     private var stop: NavStop { .group(group.key) }
 
     private func countsRow(hosts: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 8 * z) {
             if hosts { ForEach(group.hosts, id: \.self) { HostBadge(host: $0) } }
-            HStack(spacing: 6) {
+            HStack(spacing: 6 * z) {
                 ForEach(group.counts.shown, id: \.status) { RunCountPair(status: $0.status, count: $0.count) }
             }
             if group.counts.review > 0 { ReviewTag(count: group.counts.review) }
-            Spacer(minLength: 4)
+            Spacer(minLength: 4 * z)
             Text(ago(group.lastAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).lineLimit(1)
         }
     }
@@ -52,11 +54,11 @@ struct RunSection: View {
     var body: some View {
         let closed = prefs.closedGroups.contains(group.key)
         let selected = store.selection == stop
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10 * z) {
+            HStack(alignment: .top, spacing: 8 * z) {
                 (closed ? PhosphorIcon.caretRight : PhosphorIcon.caretDown).image(14).foregroundStyle(Theme.mutedForeground)
-                    .frame(width: 14, height: 20)
-                VStack(alignment: .leading, spacing: 4) {
+                    .frame(width: 14 * z, height: 20 * z)
+                VStack(alignment: .leading, spacing: 4 * z) {
                     Text(group.run.run.objective.isEmpty ? group.run.run.id : group.run.run.objective)
                         .font(Theme.Fonts.headline).foregroundStyle(Theme.foreground)
                         .lineLimit(2).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
@@ -66,7 +68,7 @@ struct RunSection: View {
                     }
                 }
             }
-            .padding(.horizontal, 4).padding(.vertical, 6)
+            .padding(.horizontal, 4 * z).padding(.vertical, 6 * z)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover || selected ? Theme.muted : Color.clear))
             .modifier(SelectionRing(selected: selected, radius: 8))
             .contentShape(Rectangle())
@@ -83,15 +85,15 @@ struct RunSection: View {
             .help(group.run.run.objective)
             .id(stop.id)
             if !closed {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 10 * z) {
                     if let c = group.coordinator {
-                        Eyebrow(L("Coordinator")).padding(.leading, 4).padding(.top, 2)
+                        Eyebrow(L("Coordinator")).padding(.leading, 4 * z).padding(.top, 2 * z)
                         AgentCard(agent: c.agent, ws: c.ws, allAgents: c.ws.agents)
                     }
                     if !group.items.isEmpty {
                         let expanded = store.expandedRuns.contains(group.key)
                         let shown = runShownItems(group, expanded: expanded, searching: store.searching)
-                        Eyebrow(L(group.items.count == 1 ? "%d task" : "%d tasks", group.items.count)).padding(.leading, 4).padding(.top, 2)
+                        Eyebrow(L(group.items.count == 1 ? "%d task" : "%d tasks", group.items.count)).padding(.leading, 4 * z).padding(.top, 2 * z)
                         ForEach(shown.shown) { RunItemCard(item: $0) }
                         if shown.hidden > 0 {
                             ShowMoreButton(text: expanded ? L("Show less") : L("Show %d more", shown.hidden), expanded: expanded) {
@@ -101,14 +103,14 @@ struct RunSection: View {
                             }
                         }
                     } else if group.coordinator == nil {
-                        Text(L("No tasks yet.")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6)
+                        Text(L("No tasks yet.")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6 * z)
                     }
                 }
-                .padding(.leading, 22)
+                .padding(.leading, 22 * z)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.bottom, 8)
+        .padding(.bottom, 8 * z)
         .clipped()
     }
 }
@@ -121,6 +123,7 @@ func runsCountText(_ runs: Int, _ tasks: Int) -> String {
 /// "2 [icon]" in a Run header: tasks in one state. Waiting (a gate, a question or a prompt) has an hourglass, not the
 /// needs-you hand: only a worker's own prompt is "needs you".
 struct RunCountPair: View {
+    @Environment(\.zoom) private var z
     let status: CardStatus
     let count: Int
     private var label: String {
@@ -133,7 +136,7 @@ struct RunCountPair: View {
         }
     }
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 3 * z) {
             Text("\(count)").font(Theme.Fonts.metaMedium)
             (status == .waiting ? PhosphorIcon.hourglassMedium : statusIcon(status)).image(14)
         }
@@ -144,6 +147,7 @@ struct RunCountPair: View {
 
 /// One task of a Run and its worker: the task title, where the worker runs, its state, its agent and model, its PR.
 struct RunItemCard: View {
+    @Environment(\.zoom) private var z
     @EnvironmentObject var store: BoardStore
     @EnvironmentObject var prefs: Prefs
     let item: RunItem
@@ -158,25 +162,25 @@ struct RunItemCard: View {
         let selected = stop != nil && store.selection == stop
         let snap = store.snapshot
 
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6 * z) {
+            HStack(alignment: .top, spacing: 10 * z) {
                 Group {
                     if item.state == .running { SpinningIcon(icon: .circleNotch, size: 16, color: tint) } else { runItemIcon(item.state).image(16) }
                 }
-                .foregroundStyle(tint).frame(width: 20, height: 20)
+                .foregroundStyle(tint).frame(width: 20 * z, height: 20 * z)
                 Text(item.title).font(strong ? Theme.Fonts.cardTitle : Theme.Fonts.cardTitleCalm)
                     .foregroundStyle([.done, .queued, .blocked].contains(item.state) ? Theme.mutedForeground : Theme.foreground)
                     .lineLimit(2).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(ago(item.at, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20)
+                Text(ago(item.at, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z)
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4 * z) {
                 if let note = note {
-                    Text(note).font(Theme.Fonts.reply).foregroundStyle(Theme.mutedForeground).lineSpacing(3)
+                    Text(note).font(Theme.Fonts.reply).foregroundStyle(Theme.mutedForeground).lineSpacing(3 * z)
                         .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let w = item.ws {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 8 * z) {
                         Text("\(snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo) / \(w.name)")
                             .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
                             .lineLimit(1).truncationMode(.middle).layoutPriority(0)
@@ -184,12 +188,12 @@ struct RunItemCard: View {
                         if !w.prs.isEmpty { PrBadges(prs: w.prs).layoutPriority(1) }
                     }
                 } else if let d = item.dispatch, d.host != LOCAL_HOST || d.workspaceId != nil {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 8 * z) {
                         Text(L("workspace not on the board")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1)
                         HostBadge(host: d.host)
                     }
                 }
-                FlowRow(spacing: 10) {
+                FlowRow(spacing: 10 * z) {
                     StateText(text: item.label, color: tint)
                     if let m = agentModelLabel(item.dispatch, agent: item.agent) {
                         Text(m).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
@@ -197,9 +201,9 @@ struct RunItemCard: View {
                     if item.state == .review { ReviewTag() }
                 }
             }
-            .padding(.leading, Self.indent)
+            .padding(.leading, Self.indent * z)
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.horizontal, 16 * z).padding(.vertical, 14 * z)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(hover || selected ? Theme.cardHover : Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
         .modifier(SelectionRing(selected: selected, radius: Theme.Radius.card))

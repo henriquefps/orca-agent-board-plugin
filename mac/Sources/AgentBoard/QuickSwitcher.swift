@@ -124,6 +124,7 @@ final class SwitcherController: ObservableObject {
     /// is selected in the field), Esc closes. Everything else goes to the search field.
     func handle(_ e: NSEvent) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
+        if let z = zoomAction(e) { prefs.zoom(z); return true }
         switch Key(rawValue: e.keyCode) {
         case .esc: close(); return true
         case .down where mods.isEmpty: move(1); return true
@@ -196,6 +197,8 @@ final class SwitcherController: ObservableObject {
 // MARK: The view
 
 struct SwitcherView: View {
+    /// This view sets `\.zoom` for its content, so it reads the pref itself.
+    private var z: CGFloat { prefs.zoomScale }
     @EnvironmentObject var ctl: SwitcherController
     @EnvironmentObject var store: BoardStore
     @EnvironmentObject var prefs: Prefs
@@ -205,16 +208,17 @@ struct SwitcherView: View {
         let list = ctl.entries
         let current = list.first { $0.id == ctl.selected } ?? list.first
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: 12 * z) {
                 PhosphorIcon.magnifyingGlass.image(20).foregroundStyle(Theme.mutedForeground)
                 TextField(L("Jump to an agent on any machine"), text: $ctl.query)
                     .textFieldStyle(.plain).font(Theme.Fonts.inter(18)).focused($focus)
+                    .id(z) // a new AppKit field at each zoom (it keeps its old height when the font changes)
                 if !prefs.host.isEmpty { HostBadge(host: prefs.host).help(L("Only %@: the board's host picker", prefs.host)) }
             }
-            .padding(.horizontal, 18).frame(height: 58)
+            .padding(.horizontal, 18 * z).frame(height: 58 * z)
             Hairline()
             if list.isEmpty {
-                VStack(spacing: 6) {
+                VStack(spacing: 6 * z) {
                     Text(!store.loaded ? L("loading…") : ctl.query.isEmpty ? L("Nothing to show yet.") : L("No agent matches “%@”.", ctl.query))
                         .font(Theme.Fonts.body).foregroundStyle(Theme.mutedForeground)
                 }
@@ -222,14 +226,14 @@ struct SwitcherView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 2) {
+                        LazyVStack(spacing: 2 * z) {
                             ForEach(list.prefix(300)) { e in
                                 SwitcherRow(entry: e, selected: e.id == current?.id)
                                     .id(e.id)
                                     .onTapGesture { ctl.openCurrent(front: false, entry: e) }
                             }
                         }
-                        .padding(8)
+                        .padding(8 * z)
                     }
                     .onChange(of: ctl.selected) { _, id in if let id { proxy.scrollTo(id) } }
                     .onChange(of: ctl.query) { _, _ in if let f = list.first { proxy.scrollTo(f.id, anchor: .top) } }
@@ -238,6 +242,7 @@ struct SwitcherView: View {
             Hairline()
             footer(count: list.count)
         }
+        .overlay(alignment: .bottom) { ZoomBadge(percent: prefs.zoom).padding(.bottom, 48 * z) }
         .frame(width: SwitcherController.size.width, height: SwitcherController.size.height)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -245,24 +250,37 @@ struct SwitcherView: View {
         .agentBoardTheme()
         .onAppear { focus = true }
         .onChange(of: ctl.shown) { _, _ in focus = true }
+        .onChange(of: prefs.zoom) { _, _ in DispatchQueue.main.async { focus = true } }
+        .environment(\.zoom, prefs.zoomScale)
     }
 
     private func footer(count: Int) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 14 * z) {
             if let m = ctl.message {
                 Text(m.text).foregroundStyle(m.danger ? Theme.failed : Theme.mutedForeground).lineLimit(1).truncationMode(.middle)
             } else {
-                hint("↑↓", L("move")); hint("↩", L("open")); hint("⌘↩", L("open and show Orca")); hint("⌘R", L("reply")); hint("⌘C", L("copy id")); hint("esc", L("close"))
+                // Zoomed in, the hints that fit: the rarer ones give way first.
+                ViewThatFits(in: .horizontal) {
+                    hints(["↑↓", "↩", "⌘↩", "⌘R", "⌘C", "esc"])
+                    hints(["↑↓", "↩", "⌘R", "⌘C", "esc"])
+                    hints(["↑↓", "↩", "⌘R", "esc"])
+                    hints(["↩", "esc"])
+                }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 8 * z)
             Text(L(count == 1 ? "%d agent" : "%d agents", count)).foregroundStyle(Theme.mutedForeground).lineLimit(1).fixedSize()
         }
         .font(Theme.Fonts.meta)
-        .padding(.horizontal, 16).frame(height: 36)
+        .padding(.horizontal, 16 * z).frame(height: 36 * z)
+    }
+
+    private func hints(_ keys: [String]) -> some View {
+        let what = ["↑↓": L("move"), "↩": L("open"), "⌘↩": L("open and show Orca"), "⌘R": L("reply"), "⌘C": L("copy id"), "esc": L("close")]
+        return HStack(spacing: 14 * z) { ForEach(keys, id: \.self) { hint($0, what[$0] ?? "") } }
     }
 
     private func hint(_ key: String, _ what: String) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 5 * z) {
             Text(key).font(Theme.Fonts.metaMedium).foregroundStyle(Theme.foreground)
             Text(what).foregroundStyle(Theme.mutedForeground)
         }.lineLimit(1).fixedSize()
@@ -270,6 +288,7 @@ struct SwitcherView: View {
 }
 
 struct SwitcherRow: View {
+    @Environment(\.zoom) private var z
     @EnvironmentObject var store: BoardStore
     let entry: SwitcherEntry
     let selected: Bool
@@ -278,9 +297,9 @@ struct SwitcherRow: View {
     var body: some View {
         let a = entry.agent, w = entry.ws
         let status = cardEmphasis(store.fam, a, w)
-        HStack(spacing: 12) {
+        HStack(spacing: 12 * z) {
             StatusIcon(status: status)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 3 * z) {
                 Text(a.title ?? a.prompt ?? L("(untitled)"))
                     .font(status == .done ? Theme.Fonts.cardTitleCalm : Theme.Fonts.cardTitle)
                     .foregroundStyle(status == .done ? Theme.mutedForeground : Theme.foreground)
@@ -288,7 +307,7 @@ struct SwitcherRow: View {
                 if let s = store.suggestion(for: a) {
                     SuggestionText(text: s.text).help(L("Suggested reply: %@. ⌘R opens the reply field with it.", s.text))
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: 8 * z) {
                     Text(w.floating ? entry.project : "\(entry.project) / \(w.name)")
                         .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
                         .lineLimit(1).truncationMode(.middle)
@@ -298,7 +317,7 @@ struct SwitcherRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(ago(a.updatedAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .padding(.horizontal, 12 * z).padding(.vertical, 9 * z)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
             .fill(selected ? Theme.muted : hover ? Theme.cardHover : Color.clear))
         .contentShape(Rectangle())

@@ -35,6 +35,10 @@ final class Prefs: ObservableObject {
     @Published var hidden: HiddenElements { didSet { d.set(hidden.map(\.rawValue).sorted(), forKey: "hiddenElements") } }
     @Published var closedGroups: Set<String> { didSet { d.set(closedGroups.sorted(), forKey: "closedGroups") } }
     @Published var elementsOpen: Bool { didSet { d.set(elementsOpen, forKey: "elementsOpen") } }
+    /// The board window's and the quick switcher's zoom, in percent (one of `Zoom.steps`).
+    @Published var zoom: Int { didSet { d.set(zoom, forKey: "zoom") } }
+    var zoomScale: CGFloat { CGFloat(Zoom.scale(zoom)) }
+    func zoom(_ a: Zoom.Action) { zoom = Zoom.apply(a, to: zoom) }
     /// Bot blocks showing all their chats, by `botKey` (host and bot name).
     @Published var expandedBots: Set<String> { didSet { d.set(expandedBots.sorted(), forKey: "expandedBots") } }
 
@@ -65,5 +69,6 @@ final class Prefs: ObservableObject {
         closedGroups = Set(d.stringArray(forKey: "closedGroups") ?? [])
         elementsOpen = d.bool(forKey: "elementsOpen")
         expandedBots = Set(d.stringArray(forKey: "expandedBots") ?? [])
+        zoom = Zoom.clamp(d.object(forKey: "zoom") as? Int ?? Zoom.actualSize)
     }
 }

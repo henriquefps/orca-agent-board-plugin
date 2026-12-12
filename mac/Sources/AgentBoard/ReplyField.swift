@@ -34,7 +34,11 @@ struct ReplyEditor: NSViewRepresentable {
     /// Tab: true when it took the ghost suggestion (otherwise Tab does what it always does).
     var onTab: () -> Bool = { false }
 
-    static let font = NSFont(name: Theme.Fonts.Weight.regular.rawValue, size: 13) ?? .systemFont(ofSize: 13)
+    /// `Theme.Fonts.body` at a zoom.
+    static func font(_ zoom: CGFloat) -> NSFont {
+        let size = Theme.Fonts.body.size(zoom)
+        return NSFont(name: Theme.Fonts.Weight.regular.rawValue, size: size) ?? .systemFont(ofSize: size)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -48,7 +52,8 @@ struct ReplyEditor: NSViewRepresentable {
 
         let tv = ReplyTextView(frame: .zero)
         tv.delegate = context.coordinator
-        tv.font = Self.font
+        context.coordinator.zoom = context.environment.zoom
+        tv.font = Self.font(context.coordinator.zoom)
         tv.textColor = Theme.Palette.foreground
         tv.insertionPointColor = Theme.Palette.foreground
         tv.drawsBackground = false
@@ -86,6 +91,10 @@ struct ReplyEditor: NSViewRepresentable {
             c.measure()
         }
         if tv.isEditable != editable { tv.isEditable = editable }
+        if c.zoom != context.environment.zoom {
+            c.zoom = context.environment.zoom
+            tv.font = Self.font(c.zoom)
+        }
         if c.lastToken != focusToken { DispatchQueue.main.async { c.focus(token: focusToken) } }
         DispatchQueue.main.async { c.measure() }
     }
@@ -94,6 +103,7 @@ struct ReplyEditor: NSViewRepresentable {
         var parent: ReplyEditor
         weak var textView: ReplyTextView?
         var lastToken = -1
+        var zoom: CGFloat = 1
         init(_ p: ReplyEditor) { parent = p }
 
         func focus(token: Int) {
@@ -118,7 +128,7 @@ struct ReplyEditor: NSViewRepresentable {
         func measure() {
             guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer else { return }
             lm.ensureLayout(for: tc)
-            let line = lm.defaultLineHeight(for: ReplyEditor.font)
+            let line = lm.defaultLineHeight(for: ReplyEditor.font(zoom))
             let used = max(line, lm.usedRect(for: tc).height)
             let h = min(used, line * CGFloat(parent.maxLines)).rounded(.up)
             if abs(parent.height - h) > 0.5 { parent.height = h }
@@ -152,6 +162,7 @@ struct ReplyEditor: NSViewRepresentable {
 
 /// The inline reply field inside a card: the text, an optional note, the error, and Send and Cancel.
 struct ReplyBox: View {
+    @Environment(\.zoom) private var z
     @EnvironmentObject var store: BoardStore
     let agent: BoardAgent
     let ws: BoardWorkspace
@@ -163,9 +174,9 @@ struct ReplyBox: View {
         let focus = store.replyFocus?.id == agent.id ? store.replyFocus : nil
         let token = focus?.token ?? 0
         let ghost = d.ghost(store.suggestion(for: agent))
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8 * z) {
             if replyQueuesBehindPrompt(agent) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6 * z) {
                     PhosphorIcon.clock.image(14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
                     Text(L("This chat is waiting on a prompt in Orca: the message queues until the prompt is answered there."))
                         .fixedSize(horizontal: false, vertical: true)
@@ -175,11 +186,11 @@ struct ReplyBox: View {
             ZStack(alignment: .topLeading) {
                 if let g = ghost {
                     // Orca's suggested reply as ghost text, like its composer: Tab takes it, nothing is sent until Send.
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(verbatim: g).font(Theme.Fonts.body).italic().foregroundStyle(Theme.mutedForeground.opacity(0.85))
+                    HStack(alignment: .firstTextBaseline, spacing: 8 * z) {
+                        Text(verbatim: g).italic().font(Theme.Fonts.body).foregroundStyle(Theme.mutedForeground.opacity(0.85))
                             .lineLimit(3).truncationMode(.tail).fixedSize(horizontal: false, vertical: true)
                         Text(verbatim: "tab").font(Theme.Fonts.metaMedium).foregroundStyle(Theme.mutedForeground)
-                            .padding(.horizontal, 5).padding(.vertical, 0)
+                            .padding(.horizontal, 5 * z).padding(.vertical, 0 * z)
                             .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
                             .fixedSize()
                     }
@@ -196,12 +207,12 @@ struct ReplyBox: View {
                     .frame(height: height)
                     .opacity(d.editable ? 1 : 0.7)
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
+            .padding(.horizontal, 12 * z).padding(.vertical, 9 * z)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.background))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
                 .strokeBorder(focused ? Theme.primary.opacity(0.6) : Theme.input, lineWidth: 1))
             if d.outdated {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6 * z) {
                     PhosphorIcon.clock.image(14).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
                     Text(L("Outdated: the chat moved on after this suggestion. Edit the text or clear it to reply."))
                         .fixedSize(horizontal: false, vertical: true)
@@ -209,16 +220,16 @@ struct ReplyBox: View {
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.tint(.waiting))
             }
             if let e = d.error {
-                HStack(alignment: .top, spacing: 6) {
-                    PhosphorIcon.warningCircle.image(14).padding(.top, 1)
+                HStack(alignment: .top, spacing: 6 * z) {
+                    PhosphorIcon.warningCircle.image(14).padding(.top, 1 * z)
                     Text(e).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.failed)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 10 * z) {
                 Text(ghost != nil ? L("⇥ accept · ↩ send · esc cancel") : L("↩ send · ⇧↩ new line · esc cancel")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
                     .lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 6)
+                Spacer(minLength: 6 * z)
                 QuietButton(title: L("Cancel")) { store.cancelReply(agent.id) }.disabled(d.sending)
                 SendButton(title: d.sending ? L("Sending…") : d.pendingRetry != nil ? L("Retry") : L("Send"),
                            enabled: d.canSend, busy: d.sending, action: send)
@@ -236,6 +247,7 @@ struct ReplyBox: View {
 
 /// The filled Send button: primary colours, paper-plane icon.
 struct SendButton: View {
+    @Environment(\.zoom) private var z
     let title: String
     let enabled: Bool
     var busy = false
@@ -243,13 +255,14 @@ struct SendButton: View {
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 6 * z) {
                 if busy { ProgressView().controlSize(.mini).tint(Theme.primaryForeground) }
                 else { PhosphorIcon.paperPlaneRight.image(14) }
                 Text(title).font(Theme.Fonts.metaMedium)
             }
+            .lineLimit(1).fixedSize()
             .foregroundStyle(Theme.primaryForeground)
-            .padding(.horizontal, 12).padding(.vertical, 5)
+            .padding(.horizontal, 12 * z).padding(.vertical, 5 * z)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.primary.opacity(hover && enabled ? 0.88 : 1)))
             .opacity(enabled || busy ? 1 : 0.45)
             .contentShape(Rectangle())
@@ -261,14 +274,15 @@ struct SendButton: View {
 
 /// A plain text button in the meta style (Cancel).
 struct QuietButton: View {
+    @Environment(\.zoom) private var z
     let title: String
     let action: () -> Void
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            Text(title).font(Theme.Fonts.metaMedium)
+            Text(title).font(Theme.Fonts.metaMedium).lineLimit(1).fixedSize()
                 .foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
-                .padding(.horizontal, 10).padding(.vertical, 5)
+                .padding(.horizontal, 10 * z).padding(.vertical, 5 * z)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.muted : Color.clear))
                 .contentShape(Rectangle())
         }
@@ -278,6 +292,7 @@ struct QuietButton: View {
 
 /// The card's quiet reply action in its state row: "Reply" (opens the field) or "Answer in Orca" (opens the chat).
 struct ReplyAction: View {
+    @Environment(\.zoom) private var z
     let icon: PhosphorIcon
     let title: String
     let help: String
@@ -285,12 +300,12 @@ struct ReplyAction: View {
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: 4 * z) {
                 icon.image(14)
                 Text(title).font(Theme.Fonts.metaMedium)
             }
             .foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
-            .padding(.horizontal, 7).padding(.vertical, 1)
+            .padding(.horizontal, 7 * z).padding(.vertical, 1 * z)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? Theme.muted : Color.clear))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
             .contentShape(Rectangle())
@@ -302,10 +317,11 @@ struct ReplyAction: View {
 
 /// "Sent 14:32" / "Queued 14:32" after a reply.
 struct ReplyMarkLabel: View {
+    @Environment(\.zoom) private var z
     let mark: ReplyMark
     var body: some View {
         let t = clockTime(mark.at)
-        HStack(spacing: 4) {
+        HStack(spacing: 4 * z) {
             (mark.queued ? PhosphorIcon.clock : PhosphorIcon.check).image(14)
             Text(mark.queued ? L("Queued %@", t) : L("Sent %@", t)).font(Theme.Fonts.metaMedium)
         }

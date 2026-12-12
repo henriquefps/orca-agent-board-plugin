@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             BoardKeys.shared.install()
             let env = ProcessInfo.processInfo.environment
             if let a = env["AGENTBOARD_APPEARANCE"].flatMap(AppearanceChoice.init(rawValue:)) { Prefs.shared.appearance = a }
+            if let z = env["AGENTBOARD_ZOOM"].flatMap(Int.init) { Prefs.shared.zoom = Zoom.clamp(z) }
             if let v = env["AGENTBOARD_VIEW"].flatMap(ViewName.init(rawValue:)) { BoardStore.shared.view = v }
             if let sc = env["AGENTBOARD_SETTINGS_SCREEN"].flatMap(SettingsScreen.init(rawValue:)) { SettingsView.initialScreen = sc }
             if env["AGENTBOARD_OPEN_SETTINGS"] == "1" {
@@ -105,6 +106,12 @@ struct AgentBoardApp: App {
         .defaultSize(width: 470, height: 760)
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(after: .toolbar) {
+                // The board window's and the quick switcher's key monitors take these keys first (and ⌘= / ⌘⇧= too).
+                Button(L("Zoom In")) { prefs.zoom(.zoomIn) }.keyboardShortcut("+").disabled(prefs.zoom == Zoom.steps.last)
+                Button(L("Zoom Out")) { prefs.zoom(.zoomOut) }.keyboardShortcut("-").disabled(prefs.zoom == Zoom.steps.first)
+                Button(L("Actual Size")) { prefs.zoom(.actualSize) }.keyboardShortcut("0").disabled(prefs.zoom == Zoom.actualSize)
+            }
             CommandGroup(after: .windowArrangement) {
                 Toggle(L("Always on Top"), isOn: $prefs.alwaysOnTop).keyboardShortcut("t", modifiers: [.command, .option])
             }
