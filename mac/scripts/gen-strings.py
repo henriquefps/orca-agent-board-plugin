@@ -83,6 +83,8 @@ PT = {
 "Could not list paired servers: %@": "Não foi possível listar os servidores pareados: %@",
 "Demo data: nothing to open in Orca": "Dados de demonstração: nada para abrir no Orca",
 "Opened in Orca: %@": "Aberto no Orca: %@",
+"Showed %@; Orca could not select the chat tab": "Mostrado %@; o Orca não conseguiu selecionar a aba do chat",
+"Selected the chat tab, but Orca could not show %@ in this window": "A aba do chat foi selecionada, mas o Orca não conseguiu mostrar %@ nesta janela",
 "floating workspace": "workspace flutuante",
 "Could not open %@ agent in this window: %@": "Não foi possível abrir o agente de %@ nesta janela: %@",
 "Orca could not open this workspace.": "O Orca não conseguiu abrir este workspace.",

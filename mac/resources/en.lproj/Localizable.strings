@@ -115,6 +115,8 @@
 "Could not list paired servers: %@" = "Could not list paired servers: %@";
 "Demo data: nothing to open in Orca" = "Demo data: nothing to open in Orca";
 "Opened in Orca: %@" = "Opened in Orca: %@";
+"Showed %@; Orca could not select the chat tab" = "Showed %@; Orca could not select the chat tab";
+"Selected the chat tab, but Orca could not show %@ in this window" = "Selected the chat tab, but Orca could not show %@ in this window";
 "floating workspace" = "floating workspace";
 "Could not open %@ agent in this window: %@" = "Could not open %@ agent in this window: %@";
 "Orca could not open this workspace." = "Orca could not open this workspace.";

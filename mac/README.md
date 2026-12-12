@@ -625,6 +625,25 @@ reveal the agent with the local runtime call `terminal.reveal`.
 - Success is `result.reveal.navigated: true`. Otherwise the app shows the message; for this Mac's own workspaces
   it falls back to `orca worktree activate`.
 
+`terminal.reveal` only focuses **terminal** panes. For a chat it switches the window to the workspace and leaves
+whatever tab was showing (while still answering `navigated: true`). Since 0.10.4 a chat is opened by selecting its
+tab with `session.tabs.activate`, the call Orca's phone client makes, and switching the window with a placeholder
+`terminal.reveal` (a tab id that matches nothing, so the window keeps showing the selected tab):
+
+```json
+{"method": "session.tabs.activate",
+ "params": {"worktree": "id:<worktree id>", "tabId": "agent-session:<orcaSessionId>", "navigation": "host" | "clients"}}
+```
+
+- **This Mac's chat:** sent over the same local socket with `navigation: "host"`, **after** the switch. The host's
+  window only follows a chat-tab selection while it is on that workspace, so the old tab can show for a moment.
+- **A paired server's chat:** sent over that server's OrcaLink with `navigation: "clients"`, **before** the switch.
+  This Mac's window is a client of that server and keeps the selection while elsewhere, so it lands on the chat with
+  no flash. `clients` moves every window paired to that server that shows its tab list (another Mac viewing it
+  follows too); it never moves the server's own window. Without that server's OrcaLink the tab can't be selected.
+- The toast says "Opened" only when the host selected the tab; otherwise "Showed <workspace>; Orca could not select
+  the chat tab". Terminal agents and the floating workspace keep `terminal.reveal` with their own pane.
+
 Code: `Sources/AgentBoardCore/Reveal.swift`. The tests drive it with a fake transport and a real throwaway Unix
 socket. [docs/orca-data-sources.md](../docs/orca-data-sources.md) has what each Orca source gives.
 
@@ -727,7 +746,8 @@ mac/
 - Pairing a paired server needs key-based SSH from this Mac to it (Orca only runs pairing commands in a shell on
   the server).
 - Opening an agent on a paired server uses Orca's local `terminal.reveal`, which is not a public API; a later Orca
-  may change it. It needs Orca's window running on this Mac.
+  may change it. It needs Orca's window running on this Mac. Selecting a chat's tab (`session.tabs.activate`) is not
+  public either; on a paired server it moves every window paired to it that shows that workspace.
 - Closing merged worktrees on a paired server needs SSH from this Mac to that machine; Windows hosts can't be
   verified.
 

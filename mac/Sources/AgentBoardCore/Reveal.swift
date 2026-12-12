@@ -48,6 +48,49 @@ public func workspaceFocusTarget(_ w: BoardWorkspace) -> RevealTarget? {
                         executionHostId: runtimeExecutionHostId(environmentId: w.environmentId))
 }
 
+/// Selecting a chat's tab (0.10.4). `terminal.reveal` only focuses terminal panes: for a chat it switches the window to
+/// the workspace and leaves whatever tab was showing. `session.tabs.activate` (what Orca's phone client sends) selects
+/// the chat's tab on the host that owns the workspace. `navigation` says whose view follows: `host` moves that host's
+/// own window (this Mac's, for its own chats; it follows only while it is on that workspace, so the board switches the
+/// workspace first), `clients` moves the windows paired to that host (this Mac's window viewing a paired server's
+/// workspace; it keeps the selection while elsewhere, so the board selects first and switches after, with no flash).
+public struct ChatTabRequest: Equatable, Sendable {
+    public static let method = "session.tabs.activate"
+    /// A workspace selector, `id:<worktreeId>`.
+    public var worktree: String
+    /// `agent-session:<orca session id>`.
+    public var tabId: String
+    /// `host` for this Mac's chats, `clients` for a paired server's.
+    public var navigation: String
+
+    public var params: [String: String] { ["worktree": worktree, "tabId": tabId, "navigation": navigation] }
+    /// Remote chats are selected before the window switches to their workspace; local ones after.
+    public var selectsBeforeSwitch: Bool { navigation == "clients" }
+}
+
+/// The request selecting a chat's tab; nil for terminal agents (`terminal.reveal` focuses their pane), the floating
+/// workspace, and chats without a worktree or Orca session id.
+public func chatTabRequest(workspace w: BoardWorkspace, agent a: BoardAgent?) -> ChatTabRequest? {
+    guard let a, a.kind == .chat, !w.floating, !w.worktreeId.isEmpty, let ref = orcaSessionRef(a) else { return nil }
+    return ChatTabRequest(worktree: "id:\(w.worktreeId)", tabId: "agent-session:\(ref.dropFirst(ORCA_SESSION_PREFIX.count))",
+                          navigation: w.env == "local" ? "host" : "clients")
+}
+
+/// What became of a chat-tab selection. The reply's tab list is not read: over the runtime socket it can still be the
+/// list from before the selection, so "selected" means the host found the tab and took the request.
+public enum TabSelectOutcome: Equatable, Sendable {
+    case selected
+    case failed(code: String, message: String)
+
+    public var ok: Bool { self == .selected }
+    public var summary: String {
+        switch self {
+        case .selected: return "session.tabs.activate: ok"
+        case .failed(let c, let m): return "session.tabs.activate: \(c): \(m)"
+        }
+    }
+}
+
 public enum RevealOutcome: Equatable, Sendable {
     case navigated
     case notNavigated(String?)
@@ -67,14 +110,30 @@ public enum RevealOutcome: Equatable, Sendable {
 public enum RevealCodec {
     /// One request line, newline-terminated.
     public static func encode(id: String, authToken: String, target: RevealTarget) throws -> Data {
-        let msg: [String: Any] = [
-            "id": id, "authToken": authToken, "method": "terminal.reveal",
-            "params": ["worktreeId": target.worktreeId, "tabId": target.tabId, "leafId": target.leafId,
-                       "executionHostId": target.executionHostId],
-        ]
+        try encode(id: id, authToken: authToken, method: "terminal.reveal",
+                   params: ["worktreeId": target.worktreeId, "tabId": target.tabId, "leafId": target.leafId,
+                            "executionHostId": target.executionHostId])
+    }
+
+    /// Any method, one line.
+    public static func encode(id: String, authToken: String, method: String, params: [String: String]) throws -> Data {
+        let msg: [String: Any] = ["id": id, "authToken": authToken, "method": method, "params": params]
         var d = try JSONSerialization.data(withJSONObject: msg, options: [.withoutEscapingSlashes])
         d.append(0x0A)
         return d
+    }
+
+    /// A `session.tabs.activate` reply: `ok:true` is selected; `ok:false` (e.g. `tab_not_found`) is not.
+    public static func decodeTabSelect(_ frame: Data, expectedId: String) -> TabSelectOutcome {
+        guard let j = JSON.parse(frame), !j.object.isEmpty else {
+            return .failed(code: "invalid_runtime_response", message: "The Orca runtime returned an invalid response frame.")
+        }
+        if j["id"].string != expectedId {
+            return .failed(code: "invalid_runtime_response", message: "The Orca runtime returned a mismatched response id.")
+        }
+        if j["ok"].raw as? Bool == true { return .selected }
+        let e = j["error"]
+        return .failed(code: e["code"].optString ?? "error", message: e["message"].optString ?? "Orca refused the request")
     }
 
     public static func isKeepalive(_ frame: Data) -> Bool { JSON.parse(frame)?["_keepalive"].isNull == false }
@@ -202,18 +261,38 @@ public final class RevealClient: @unchecked Sendable {
     }
 
     public func reveal(_ target: RevealTarget) async -> RevealOutcome {
+        let r = await roundTrip(method: "terminal.reveal", params: ["worktreeId": target.worktreeId, "tabId": target.tabId,
+                                                                     "leafId": target.leafId, "executionHostId": target.executionHostId])
+        switch r {
+        case .failure(let e): return .failed(code: e.code, message: e.message)
+        case .success(let (frame, id)): return RevealCodec.decode(frame, expectedId: id)
+        }
+    }
+
+    /// Selects a chat's tab on this Mac's own Orca (`ChatTabRequest`, navigation `host`).
+    public func selectTab(_ r: ChatTabRequest) async -> TabSelectOutcome {
+        switch await roundTrip(method: ChatTabRequest.method, params: r.params) {
+        case .failure(let e): return .failed(code: e.code, message: e.message)
+        case .success(let (frame, id)): return RevealCodec.decodeTabSelect(frame, expectedId: id)
+        }
+    }
+
+    struct CallError: Error { let code: String; let message: String }
+
+    /// One request; the reply frame and the request id it must carry.
+    private func roundTrip(method: String, params: [String: String]) async -> Result<(Data, String), CallError> {
         let metadata = self.metadata, transport = self.transport, id = makeId(), timeout = self.timeout
         return await Task.detached {
             guard let meta = metadata() else {
-                return .failed(code: "runtime_unavailable", message: "Orca is not running (no runtime metadata).")
+                return .failure(CallError(code: "runtime_unavailable", message: "Orca is not running (no runtime metadata)."))
             }
             do {
-                let req = try RevealCodec.encode(id: id, authToken: meta.authToken, target: target)
+                let req = try RevealCodec.encode(id: id, authToken: meta.authToken, method: method, params: params)
                 let frames = try transport.roundTrip(req, endpoint: meta.endpoint, timeout: timeout)
-                guard let last = frames.last else { return .failed(code: "runtime_unavailable", message: "Orca did not answer.") }
-                return RevealCodec.decode(last, expectedId: id)
+                guard let last = frames.last else { return .failure(CallError(code: "runtime_unavailable", message: "Orca did not answer.")) }
+                return .success((last, id))
             } catch {
-                return .failed(code: "runtime_unavailable", message: "\(error)")
+                return .failure(CallError(code: "runtime_unavailable", message: "\(error)"))
             }
         }.value
     }
