@@ -221,7 +221,7 @@ public actor HostLink {
         }
     }
 
-    static func short(_ error: Error) -> String {
+    public static func short(_ error: Error) -> String {
         let s = String(describing: error)
         return s.count > 160 ? String(s.prefix(160)) + "…" : s
     }
@@ -318,11 +318,37 @@ public actor HostLink {
         guard machine.phase == .connected, !unsupported, let c = conn else { throw LinkReadError.notConnected }
         let gen = generation
         do {
-            return try await LinkRead.hostData(c, target: target, localInstallationId: localInstallationId)
+            async let data = LinkRead.hostData(c, target: target, localInstallationId: localInstallationId)
+            async let listed = LinkRead.bots(c)
+            var d = try await data
+            d.forks = sessions.forks
+            if var bots = await listed {
+                for i in bots.indices { bots[i].png = await avatar(bots[i], c) }
+                d.bots = bots
+            }
+            return d
         } catch let e as RPCError where e.code == "method_not_found" {
             if gen == generation { unsupported = true; emit(key, .phase(machine.phase)) }
             throw e
         }
+    }
+
+    /// Uploaded bot pictures by bot id, with the `avatar` value they were read for (a new upload changes it).
+    private var avatars: [String: (version: String, png: Data?)] = [:]
+
+    /// A bot's uploaded picture, read once per version (`bots.avatar.read`); nil for mascots, emoji and failures.
+    private func avatar(_ b: BotInfo, _ c: OrcaLinkConnection) async -> Data? {
+        guard let v = b.uploadVersion else { return nil }
+        if let hit = avatars[b.id], hit.version == v { return hit.png }
+        let png = await LinkRead.avatar(c, botId: b.id)
+        avatars[b.id] = (v, png)
+        return png
+    }
+
+    /// One request over the live connection (0.10.0: renaming a chat). Throws when the host is not connected.
+    public func call(_ method: String, params: [String: Any], timeout: TimeInterval = 15) async throws -> LinkJSON {
+        guard machine.phase == .connected, let c = conn else { throw LinkReadError.notConnected }
+        return try await c.call(method, params: params, timeout: timeout)
     }
 
     /// Floating-workspace chat ids from the status stream (this Mac only), or nil when the stream has not given
@@ -368,6 +394,9 @@ public enum ClientEvent {
 public struct SessionList: Equatable, Sendable {
     public private(set) var order: [String] = []
     public private(set) var workspace: [String: String] = [:]
+    /// Forked chats: session id → the session it was forked from (`forkedFrom.sessionId`, in session and naming
+    /// frames alike). A fork never changes source, so entries stay until the chat is removed.
+    public private(set) var forks: [String: String] = [:]
     /// The session snapshot has arrived (before it the list says nothing).
     public private(set) var complete = false
 
@@ -381,6 +410,7 @@ public struct SessionList: Equatable, Sendable {
             guard ev.object["sessions"] != nil else { return false }
             if ev.object["conversationNames"] != nil {
                 for s in ev["sessions"].array { note(s) }
+                for s in ev["conversationNames"].array { noteFork(s) }
                 return complete
             }
             order = []; workspace = [:]
@@ -391,14 +421,20 @@ public struct SessionList: Equatable, Sendable {
             note(ev["session"])
             return true
         case "removed":
-            for id in ev["sessionIds"].array.compactMap(\.optString) { workspace[id] = nil; order.removeAll { $0 == id } }
+            for id in ev["sessionIds"].array.compactMap(\.optString) { workspace[id] = nil; forks[id] = nil; order.removeAll { $0 == id } }
             return true
         default:
             return true
         }
     }
 
+    private mutating func noteFork(_ s: LinkJSON) {
+        guard let id = s["sessionId"].optString, let src = s["forkedFrom"]["sessionId"].optString, src != id else { return }
+        forks[id] = src
+    }
+
     private mutating func note(_ s: LinkJSON) {
+        noteFork(s)
         guard let id = s["sessionId"].optString else { return }
         if workspace[id] == nil { order.append(id) }
         // A status event may carry only what changed: keep the workspace already known.

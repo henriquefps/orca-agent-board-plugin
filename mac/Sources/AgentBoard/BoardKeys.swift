@@ -3,7 +3,7 @@ import AgentBoardCore
 
 /// Keyboard navigation in the board window, as one local key monitor (it sees keys before the views and menus):
 /// ↑/↓ and j/k move the selection, Enter opens the card (or toggles a group), R marks its workspace read,
-/// Space opens the selected chat's reply field, ←/→ collapse and expand a Projects group, ⌘F focuses search, Esc
+/// Space opens the selected chat's reply field, E renames it, ←/→ collapse and expand a Projects group, ⌘F focuses search, Esc
 /// clears the search and then the selection. ⌘+ / ⌘− / ⌘0 zoom. While the reply field has focus every other key goes to it.
 /// While the search field has focus, letters type: only ↑/↓, Enter and Esc act there.
 @MainActor
@@ -27,6 +27,8 @@ final class BoardKeys {
         if let z = zoomAction(e) { Prefs.shared.zoom(z); return true }
         // The reply field takes every key itself: Enter sends, Shift+Enter adds a line, Esc cancels, letters type.
         if win.firstResponder is ReplyTextView { return false }
+        // So does a card's title while it is being renamed: Enter saves, Esc cancels.
+        if let tv = win.firstResponder as? NSTextView, tv.delegate is RenameTextField { return false }
         let store = BoardStore.shared
         let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
         let editing = win.firstResponder is NSText
@@ -54,6 +56,7 @@ final class BoardKeys {
         case (_, "j"): store.moveSelection(by: 1)
         case (_, "k"): store.moveSelection(by: -1)
         case (_, "r"): store.markSelectionRead()
+        case (_, "e"): return store.renameSelection()
         case (_, " "): return store.replyToSelection()
         case (.left, _): return store.collapseOrExpand(open: false)
         case (.right, _): return store.collapseOrExpand(open: true)

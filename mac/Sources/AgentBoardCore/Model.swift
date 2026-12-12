@@ -26,15 +26,20 @@ public struct BoardAgent: Identifiable, Equatable, Sendable {
     /// Milliseconds since 1970.
     public var updatedAt: Int64
     public var unread: Bool
+    /// The Orca session this chat was forked from (`forkedFrom.sessionId` in OrcaLink's chat status). Nil when it
+    /// is not a fork, or when the host is read through the CLI, which does not say.
+    public var forkedFrom: String?
+    /// This is its bot's Home Chat (bot workspaces only).
+    public var home: Bool
 
     public init(id: String, sessionId: String? = nil, orcaSessionId: String? = nil, paneKey: String? = nil, terminal: String? = nil,
                 kind: AgentKind = .chat, agent: String? = nil, state: AgentState = .done, outcome: String? = nil,
                 interrupted: Bool = false, title: String? = nil, prompt: String? = nil, last: String? = nil,
-                subagents: Int = 0, updatedAt: Int64 = 0, unread: Bool = false) {
+                subagents: Int = 0, updatedAt: Int64 = 0, unread: Bool = false, forkedFrom: String? = nil, home: Bool = false) {
         self.id = id; self.sessionId = sessionId; self.orcaSessionId = orcaSessionId; self.paneKey = paneKey
         self.terminal = terminal; self.kind = kind; self.agent = agent; self.state = state; self.outcome = outcome
         self.interrupted = interrupted; self.title = title; self.prompt = prompt; self.last = last
-        self.subagents = subagents; self.updatedAt = updatedAt; self.unread = unread
+        self.subagents = subagents; self.updatedAt = updatedAt; self.unread = unread; self.forkedFrom = forkedFrom; self.home = home
     }
 }
 
@@ -71,6 +76,8 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
     public var bot: String?
     /// The bot's name when a bot works in this Git worktree (Orca's `bot` without `botHome`). Never closed by the app.
     public var workBot: String?
+    /// A bot home's picture (`bots.list` over OrcaLink); `.initial` when the host does not say (CLI) or has none.
+    public var avatar: BotAvatar = .initial
     /// How the Mac reaches this workspace's host over SSH (a paired server's endpoint host); nil for this Mac.
     public var sshHost: String?
     /// Newest first.
@@ -92,6 +99,15 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
         self.lastAt = lastAt; self.bot = bot; self.workBot = workBot; self.sshHost = sshHost; self.agents = agents
     }
     public var isBot: Bool { bot != nil }
+}
+
+/// How a bot's picture is drawn: the image Orca serves (`bots.avatar.read`), the emoji the person picked, or a
+/// circle with the bot's initial (also for Orca's mascots, which Orca draws in JavaScript and the board does not copy).
+public enum BotAvatar: Equatable, Sendable {
+    /// PNG bytes, and a key that changes when the picture does (`<host>|<bot id>|<avatar version>`).
+    case image(key: String, png: Data)
+    case emoji(String)
+    case initial
 }
 
 public struct BoardSnapshot: Equatable, Sendable {
@@ -136,18 +152,35 @@ public func cardStatus(_ a: BoardAgent, _ w: BoardWorkspace) -> (status: CardSta
 public struct Family {
     public var byId: [String: BoardWorkspace]
     public var kids: [String: [BoardWorkspace]]
-    public init(byId: [String: BoardWorkspace] = [:], kids: [String: [BoardWorkspace]] = [:]) { self.byId = byId; self.kids = kids }
+    /// Every agent with an Orca session id, by `<host>|<session id>` (fork sources are looked up here).
+    public var bySession: [String: SessionHit]
+    public init(byId: [String: BoardWorkspace] = [:], kids: [String: [BoardWorkspace]] = [:], bySession: [String: SessionHit] = [:]) {
+        self.byId = byId; self.kids = kids; self.bySession = bySession
+    }
 }
+
+public struct SessionHit: Equatable, Sendable { public var agent: BoardAgent; public var wsId: String }
 
 public func family(_ workspaces: [BoardWorkspace]) -> Family {
     var byId: [String: BoardWorkspace] = [:]
-    for w in workspaces { byId[w.id] = w }
+    var bySession: [String: SessionHit] = [:]
+    for w in workspaces {
+        byId[w.id] = w
+        for a in w.agents { if let s = a.orcaSessionId { bySession["\(w.host)|\(s)"] = SessionHit(agent: a, wsId: w.id) } }
+    }
     var kids: [String: [BoardWorkspace]] = [:]
     for w in workspaces {
         guard let p = w.parentId, byId[p] != nil else { continue }
         kids[p, default: []].append(w)
     }
-    return Family(byId: byId, kids: kids)
+    return Family(byId: byId, kids: kids, bySession: bySession)
+}
+
+/// "Hide children" hides a workspace only when its parent is on the board and in the same project (the key the
+/// board groups by). A child of another project's workspace, or of a bot's home, stays with its "child of" line.
+public func hiddenAsChild(_ f: Family, _ w: BoardWorkspace) -> Bool {
+    guard let p = w.parentId, let parent = f.byId[p] else { return false }
+    return parent.project == w.project
 }
 
 public func descendants(_ f: Family, _ w: BoardWorkspace) -> [BoardWorkspace] {
@@ -198,7 +231,7 @@ public func cardEmphasis(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> C
     childNeedsMe(f, a, w) ? .waiting : cardStatus(a, w).status
 }
 
-public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle, recent, review }
+public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle, recent, review, main }
 public enum ViewName: String, CaseIterable, Codable, Sendable { case list, projects, tree, runs
     public var title: String { switch self { case .list: L("List"); case .projects: L("Projects"); case .tree: L("Tree"); case .runs: L("Runs") } } }
 
@@ -209,14 +242,17 @@ public struct Filters: Equatable, Codable, Sendable {
     public var recentDays = RECENT_DEFAULT_DAYS
     /// "Review" (Runs view only): workers that finished with an open pull request.
     public var review = false
+    /// "Main": only each project's primary workspace (Orca's `isMainWorktree`); bots and the floating workspace stay.
+    public var main = false
     public init() {}
     public subscript(key: FilterKey) -> Bool {
-        get { switch key { case .needsMe: needsMe; case .running: running; case .unread: unread; case .hideChildren: hideChildren; case .hideIdle: hideIdle; case .recent: recent; case .review: review } }
+        get { switch key { case .needsMe: needsMe; case .running: running; case .unread: unread; case .hideChildren: hideChildren; case .hideIdle: hideIdle; case .recent: recent; case .review: review; case .main: main } }
         set { switch key { case .needsMe: needsMe = newValue; case .running: running = newValue; case .unread: unread = newValue
-            case .hideChildren: hideChildren = newValue; case .hideIdle: hideIdle = newValue; case .recent: recent = newValue; case .review: review = newValue } }
+            case .hideChildren: hideChildren = newValue; case .hideIdle: hideIdle = newValue; case .recent: recent = newValue; case .review: review = newValue
+            case .main: main = newValue } }
     }
     // Filters saved by an older version lack the newer keys: each falls back to its default instead of dropping them all.
-    private enum CodingKeys: String, CodingKey { case needsMe, running, unread, hideChildren, hideIdle, recent, recentDays, review }
+    private enum CodingKeys: String, CodingKey { case needsMe, running, unread, hideChildren, hideIdle, recent, recentDays, review, main }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         needsMe = try c.decodeIfPresent(Bool.self, forKey: .needsMe) ?? false
@@ -227,6 +263,7 @@ public struct Filters: Equatable, Codable, Sendable {
         recent = try c.decodeIfPresent(Bool.self, forKey: .recent) ?? false
         recentDays = recentPeriod(try c.decodeIfPresent(Int.self, forKey: .recentDays))
         review = try c.decodeIfPresent(Bool.self, forKey: .review) ?? false
+        main = try c.decodeIfPresent(Bool.self, forKey: .main) ?? false
     }
 }
 
@@ -271,7 +308,8 @@ public struct BoardQuery: Equatable, Sendable {
 
 public func inScope(_ query: BoardQuery, _ f: Family, _ w: BoardWorkspace) -> Bool {
     if !query.host.isEmpty && w.host != query.host { return false }
-    if query.view == .list && query.filters.hideChildren && w.parentId != nil { return false }
+    if query.view == .list && query.filters.hideChildren && hiddenAsChild(f, w) { return false }
+    if query.filters.main && !w.isMain && !w.isBot && !w.floating { return false }
     return passesRecent(query, f, w)
 }
 
@@ -467,23 +505,32 @@ public let BOT_CHAT_LIMIT = 3
 public func botKey(_ w: BoardWorkspace) -> String { "\(w.host)|\(w.bot ?? w.name)" }
 
 public struct BotChats: Equatable, Sendable {
-    /// The chats to draw, newest first.
+    /// The chats to draw: the Home Chat first (when the bot has one and it passes the filters), then the others
+    /// newest first.
     public var shown: [BoardAgent]
     /// How many chats the collapsed block leaves out (0: no "Show more / Show less" row).
     public var hidden: Int
     public init(shown: [BoardAgent], hidden: Int) { self.shown = shown; self.hidden = hidden }
 }
 
-/// A bot block's chats: the `limit` newest, plus every chat that needs the person or is running, in their order.
-/// Expanded, or while searching, every chat shows; `hidden` still says what collapsing would leave out (0 when searching).
+/// A bot block's chats: its Home Chat first, whatever its age, then the `limit` newest others plus every other chat
+/// that needs the person or is running, in their order. Expanded, or while searching, every chat shows; `hidden`
+/// still says what collapsing would leave out (0 when searching). The Home Chat obeys the filters like any chat
+/// (it is in `w.agents` only when it passes them) and never counts against the limit.
 public func botChats(_ f: Family, _ w: VisibleWorkspace, limit: Int = BOT_CHAT_LIMIT, expanded: Bool, searching: Bool) -> BotChats {
-    if searching || !w.ws.isBot { return BotChats(shown: w.agents, hidden: 0) }
-    let collapsed = w.agents.enumerated().filter { i, a in
+    if !w.ws.isBot { return BotChats(shown: w.agents, hidden: 0) }
+    let home = w.agents.filter(\.home)
+    let others = w.agents.filter { !$0.home }
+    if searching { return BotChats(shown: home + others, hidden: 0) }
+    let collapsed = others.enumerated().filter { i, a in
         i < limit || agentNeedsMe(f, a, w.ws) || agentRunning(f, a, w.ws)
     }.map(\.element)
-    let hidden = w.agents.count - collapsed.count
-    return BotChats(shown: expanded ? w.agents : collapsed, hidden: hidden)
+    let hidden = others.count - collapsed.count
+    return BotChats(shown: home + (expanded ? others : collapsed), hidden: hidden)
 }
+
+/// The key a bot's sub-group is collapsed by in `closedGroups` (next to the project keys).
+public func botGroupKey(_ w: BoardWorkspace) -> String { "bot:" + botKey(w) }
 
 /// What the board draws for one view. With `pinBots` the Bots group is taken out of the regular content and
 /// drawn on top in every view; `visible` still has every workspace, for the counts row.
@@ -493,8 +540,46 @@ public struct BoardContent: Equatable, Sendable {
     public var list: [ListItem] = []
     public var tree: [TreeNode] = []
     public var projects: [ProjectGroup] = []
-    /// The Projects groups the Collapse all button acts on (the pinned Bots group first).
-    public var groupKeys: [String] { (pinned.map { [$0.key] } ?? []) + projects.map(\.key) }
+    /// The groups the Collapse all button acts on: the pinned Bots group first, the Projects groups, and every
+    /// bot's sub-group in the Bots group.
+    public var groupKeys: [String] {
+        let groups = (pinned.map { [$0] } ?? []) + projects
+        return groups.map(\.key) + groups.filter { $0.key == BOTS_PROJECT }.flatMap { $0.nodes.map { botGroupKey($0.ws.ws) } }
+    }
+}
+
+/// The board's keyboard stops (`navStops`) with each bot's sub-group: a header stop before the bot's chats, and no
+/// chats while the sub-group is collapsed.
+public func boardStops(_ content: BoardContent, view: ViewName, f: Family, closed: Set<String>, expandedBots: Set<String>,
+                       searching: Bool) -> [NavStop] {
+    let stops = navStops(content, view: view, f: f, closed: closed, expandedBots: expandedBots, searching: searching)
+    let bots = ((content.pinned.map { [$0] } ?? []) + content.projects).first { $0.key == BOTS_PROJECT }
+    guard let bots, !closed.contains(BOTS_PROJECT) else { return stops }
+    var botOfWs: [String: BoardWorkspace] = [:]
+    for n in bots.nodes { botOfWs[n.ws.ws.id] = n.ws.ws }
+    var out: [NavStop] = []
+    var inBots = false
+    var lastBot: String?
+    for s in stops {
+        switch s {
+        case .group(let k):
+            inBots = k == BOTS_PROJECT
+            lastBot = nil
+            out.append(s)
+            if inBots {
+                // Bots with no chat shown still get their header (in the order the group draws them).
+                for n in bots.nodes where !stops.contains(where: { if case .card(_, let ws) = $0 { return ws == n.ws.ws.id } else { return false } }) {
+                    out.append(.group(botGroupKey(n.ws.ws)))
+                }
+            }
+        case .card(_, let ws):
+            guard inBots, let w = botOfWs[ws] else { out.append(s); continue }
+            let key = botGroupKey(w)
+            if lastBot != key { out.append(.group(key)); lastBot = key }
+            if !closed.contains(key) { out.append(s) }
+        }
+    }
+    return out
 }
 
 public func boardContent(_ snap: BoardSnapshot, _ f: Family, _ query: BoardQuery, pinBots: Bool) -> BoardContent {
@@ -575,15 +660,47 @@ public func parentLineText(_ r: ParentRef) -> String {
     return L("child of %@", who) + (r.chat.map { " · \($0)" } ?? "")
 }
 
+/// The parent line in three parts, so a view can draw the bot's avatar before a bot parent's name:
+/// `child of ` · `Bots/Researcher` · ` · Compare plans` (the words around the name follow the language).
+public func parentLineParts(_ r: ParentRef) -> (before: String, label: String, after: String) {
+    let full = parentLineText(r)
+    guard let at = full.range(of: r.label) else { return (full, "", "") }
+    return (String(full[..<at.lowerBound]), r.label, String(full[at.upperBound...]))
+}
+
+// MARK: Fork line
+
+public struct ForkRef: Equatable, Sendable {
+    /// The source chat's title, or nil when it is not on the board.
+    public var title: String?
+    /// The source chat's last activity (ms since 1970), when it is on the board.
+    public var updatedAt: Int64?
+}
+
+/// Where a forked chat came from: the source chat on the same host, when the board has it. Nil when the chat is
+/// not a fork (or its host is read through the CLI, which does not say).
+public func forkRef(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> ForkRef? {
+    guard let src = a.forkedFrom, !src.isEmpty else { return nil }
+    guard let hit = f.bySession["\(w.host)|\(src)"] else { return ForkRef(title: nil, updatedAt: nil) }
+    let t = nonEmpty(hit.agent.title) ?? nonEmpty(hit.agent.prompt) ?? L("(untitled)")
+    return ForkRef(title: t, updatedAt: hit.agent.updatedAt == 0 ? nil : hit.agent.updatedAt)
+}
+
+/// `forked from Checkout redesign · 2h`, or `forked from another chat`.
+public func forkLineText(_ r: ForkRef, now: Int64) -> String {
+    guard let t = r.title else { return L("forked from another chat") }
+    return L("forked from %@", t) + (r.updatedAt.map { " · \(ago($0, now: now))" } ?? "")
+}
+
 // MARK: Card elements
 
 public enum CardElement: String, CaseIterable, Codable, Sendable {
-    case project, host, parent, reply, status, children, agent, time, subagents, terminal, pr
+    case project, host, parent, reply, status, children, agent, time, subagents, terminal, pr, fork
     public var label: String {
         switch self {
         case .project: L("Project / workspace"); case .host: L("Machine"); case .parent: L("Parent"); case .reply: L("Last reply")
         case .status: L("Status label"); case .children: L("Children summary"); case .agent: L("Agent kind"); case .time: L("Time")
-        case .subagents: L("Subagents"); case .terminal: L("Terminal tag"); case .pr: L("Pull requests")
+        case .subagents: L("Subagents"); case .terminal: L("Terminal tag"); case .pr: L("Pull requests"); case .fork: L("Fork source")
         }
     }
 }

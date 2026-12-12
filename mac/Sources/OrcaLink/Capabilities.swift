@@ -29,7 +29,8 @@ public enum ClientCapabilities {
     ]
 }
 
-/// The RPC methods OrcaLink uses, all read-only except the one-time pairing exchange.
+/// The RPC methods OrcaLink uses, all read-only except the one-time pairing exchange and (0.10.0) renaming a chat,
+/// which the board sends through `HostLink.call` (see `ChatRename`).
 public enum LinkMethod {
     public static let status = "status.get"
     public static let exchangeTicket = "pairing.exchangeTicket"
@@ -44,6 +45,10 @@ public enum LinkMethod {
     public static let unsubscribe = "agentSession.unsubscribe"
     /// One chat's card data (what `orca agent show` prints); the board reads floating-workspace chats with it.
     public static let agentShow = "agent.show"
+    /// 0.10.0: the host's bots (`{bots: [{id, name, folderWorkspaceId, avatar, chatSessionId, …}], botsEnabled}`).
+    public static let botsList = "bots.list"
+    /// 0.10.0: one bot's uploaded picture, `{botId}` → `{png: <base64> | null}`.
+    public static let botsAvatar = "bots.avatar.read"
 }
 
 extension OrcaLinkConnection {

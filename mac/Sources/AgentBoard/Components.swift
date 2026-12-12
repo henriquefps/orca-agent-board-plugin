@@ -346,3 +346,42 @@ struct HealthStrip: View {
         .buttonStyle(.plain).help(help(h))
     }
 }
+
+/// A bot's picture: the image Orca serves, the emoji picked in Orca, or a circle with the bot's initial in an Orca
+/// colour picked from its name. `size` is at 100%: it follows the zoom.
+struct BotAvatarView: View {
+    @Environment(\.zoom) private var z
+    let avatar: BotAvatar
+    let name: String
+    var size: CGFloat = 24
+
+    private static let images = NSCache<NSString, NSImage>()
+    private static let tints = [Theme.unread, Theme.merged, Theme.passing, Theme.working, Theme.waiting, Theme.failed]
+
+    /// Decoded once per picture version, then cached.
+    static func image(key: String, png: Data) -> NSImage? {
+        if let hit = images.object(forKey: key as NSString) { return hit }
+        guard let img = NSImage(data: png) else { return nil }
+        images.setObject(img, forKey: key as NSString)
+        return img
+    }
+
+    var body: some View {
+        let d = size * z
+        Group {
+            if case .image(let key, let png) = avatar, let img = Self.image(key: key, png: png) {
+                Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(width: d, height: d).clipShape(Circle())
+            } else if case .emoji(let e) = avatar {
+                Text(verbatim: e).font(Theme.Fonts.inter(max(12, size * 0.62)))
+                    .frame(width: d, height: d).background(Circle().fill(Theme.muted))
+            } else {
+                let tint = Self.tints[avatarColorIndex(name, count: Self.tints.count)]
+                Text(verbatim: botInitial(name)).font(Theme.Fonts.inter(max(12, size * 0.55), .semibold)).foregroundStyle(tint)
+                    .lineLimit(1)
+                    .frame(width: d, height: d).background(Circle().fill(tint.opacity(0.18)))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}

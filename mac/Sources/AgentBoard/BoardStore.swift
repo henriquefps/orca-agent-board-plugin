@@ -54,6 +54,12 @@ struct ClosingRun: Equatable {
 
 struct ReplyFocus: Equatable { var id: String; var token: Int; var selectAll = false }
 
+/// The title being edited on a card (Rename…).
+struct RenameDraft: Equatable { var agentId: String; var text: String }
+
+/// A new title shown on the card until the board's read has it (or 10 s pass).
+struct PendingTitle: Equatable { var title: String; var until: Int64 }
+
 struct Toast: Equatable, Identifiable { let id = UUID(); var text: String; var tone: Tone
     enum Tone { case info, success, warning, danger } }
 
@@ -115,6 +121,13 @@ final class BoardStore: ObservableObject {
     private var prBusy = false
     private var dirtyBusy = false
     private var demoRemoved: Set<String> = []
+    /// Demo data: titles renamed on the cards, by agent id.
+    private var demoTitles: [String: String] = [:]
+
+    /// The card whose title is being edited, and the text so far.
+    @Published var renaming: RenameDraft?
+    /// Titles just saved, shown until the board's read catches up, by agent id.
+    @Published private(set) var pendingTitles: [String: PendingTitle] = [:]
 
     private let cache = ReadCache()
     /// One OrcaLink connection per paired host (OrcaLink first, the CLI as fallback, per host).
@@ -233,6 +246,12 @@ final class BoardStore: ObservableObject {
                 SuggestionRecorder.append(line, to: path)
             }
         }
+        if let path = ProcessInfo.processInfo.environment["AGENTBOARD_BOTS_RECORD"], !path.isEmpty {
+            // Debug: each `bots.list` answer, redacted (no names, texts, ids or pictures), one JSON line each, for test fixtures.
+            LinkRead.botsRecordSink = { frame in
+                SuggestionRecorder.append(SuggestionRecorder.json(["frame": frame] as [String: Any]) + "\n", to: path)
+            }
+        }
     }
 
     private func linkEvent(_ key: String, _ event: HostLinkEvent) {
@@ -325,6 +344,9 @@ final class BoardStore: ObservableObject {
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
             var s = Self.demoHealth == nil ? demoSnapshot(now: nowMs) : demoHealthSnapshot(now: nowMs)
             s.workspaces.removeAll { demoRemoved.contains($0.id) }
+            for i in s.workspaces.indices { for j in s.workspaces[i].agents.indices {
+                if let t = demoTitles[s.workspaces[i].agents[j].id] { s.workspaces[i].agents[j].title = t }
+            } }
             s.tookMs = 42
             apply(s); return
         }
@@ -358,6 +380,11 @@ final class BoardStore: ObservableObject {
         snapshot = s
         fam = family(s.workspaces)
         now = Int64(Date().timeIntervalSince1970 * 1000)
+        if !pendingTitles.isEmpty {
+            pendingTitles = pendingTitles.filter { id, p in
+                p.until > now && fam.byId.values.contains { $0.agents.contains { $0.id == id && $0.title != p.title } }
+            }
+        }
         loaded = true
         if !prefs.host.isEmpty && !s.hosts.isEmpty && !s.hosts.contains(prefs.host) { prefs.host = "" }
         if !Self.demo, suggestions.dropWorking(s.workspaces, readStartedAt: readStartedAt) { suggestionsChanged() }
@@ -776,7 +803,7 @@ final class BoardStore: ObservableObject {
             return runStops(runsContentNow.groups, closed: prefs.closedGroups, expanded: expandedRuns, searching: searching)
         }
         let content = boardContent(snapshot, fam, query, pinBots: prefs.showBotsBoard)
-        return navStops(content, view: view, f: fam, closed: prefs.closedGroups, expandedBots: prefs.expandedBots, searching: searching)
+        return boardStops(content, view: view, f: fam, closed: prefs.closedGroups, expandedBots: prefs.expandedBots, searching: searching)
     }
 
     func moveSelection(by delta: Int) {
@@ -1052,6 +1079,71 @@ final class BoardStore: ObservableObject {
         if let e = r.error { say(L("Could not mark %@ read: %@", "\(w.repo)/\(w.name)", e), .danger); return }
         say(L("Marked %@ read", "\(w.repo)/\(w.name)"), .success)
         await refresh()
+    }
+
+    // MARK: Rename
+
+    /// What the card's title shows: a title just saved, until the board's read has it.
+    func cardTitle(_ a: BoardAgent) -> String? { pendingTitles[a.id]?.title ?? a.title }
+
+    func renameAvailability(_ a: BoardAgent, _ w: BoardWorkspace) -> RenameAvailability {
+        if Self.demo { return AgentBoardCore.renameAvailability(a, w, linked: true, capable: true) }
+        let st = links.status(label: w.host)
+        return AgentBoardCore.renameAvailability(a, w, linked: st?.source == .link, capable: st?.rename ?? false)
+    }
+
+    /// Rename…: the card's title becomes a field with the current title selected.
+    func startRename(_ a: BoardAgent, in w: BoardWorkspace) {
+        guard renameAvailability(a, w) == .available else { return }
+        selection = .card(agent: a.id, ws: w.id)
+        renaming = RenameDraft(agentId: a.id, text: cardTitle(a) ?? "")
+    }
+
+    func cancelRename() { renaming = nil }
+
+    /// E: renames the selected chat, when its menu would offer Rename….
+    func renameSelection() -> Bool {
+        guard let (a, w) = selectedCard, renameAvailability(a, w) == .available else { return false }
+        startRename(a, in: w)
+        return true
+    }
+
+    /// Enter in the title field: sends the rename over the host's OrcaLink, shows the new title at once, and lets the
+    /// push bring Orca's answer. An empty title changes nothing (Orca has no way back to its automatic name).
+    func commitRename() {
+        guard let d = renaming else { return }
+        renaming = nil
+        guard let (a, w) = agentById(d.agentId) else { return }
+        if normalizedChatName(d.text).isEmpty { say(L("A chat name can't be empty"), .warning); return }
+        guard let req = renameRequest(sessionId: a.orcaSessionId, title: d.text, current: cardTitle(a)) else { return }
+        pendingTitles[a.id] = PendingTitle(title: req.optimisticTitle, until: now + 10_000)
+        if Self.demo {
+            demoTitles[a.id] = req.optimisticTitle
+            Task { await refresh() }
+            return
+        }
+        Task {
+            do {
+                try await links.rename(label: w.host, req)
+                await refresh(only: [w.host])
+            } catch {
+                pendingTitles[a.id] = nil
+                say(renameErrorText(error), .danger)
+            }
+        }
+    }
+
+    private func agentById(_ id: String) -> (BoardAgent, BoardWorkspace)? {
+        for w in snapshot.workspaces { if let a = w.agents.first(where: { $0.id == id }) { return (a, w) } }
+        return nil
+    }
+
+    private func renameErrorText(_ e: Error) -> String {
+        switch e {
+        case LinkManager.RenameError.notConnected: return L("Could not rename the chat: its machine is not connected over OrcaLink.")
+        case LinkManager.RenameError.notApplied: return L("Orca did not apply the new name. Try again.")
+        default: return L("Could not rename the chat: %@", HostLink.short(e))
+        }
     }
 
     func say(_ text: String, _ tone: Toast.Tone = .info) {

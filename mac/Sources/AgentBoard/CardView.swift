@@ -24,7 +24,7 @@ struct AgentCard: View {
     var body: some View {
         let snap = store.snapshot, f = store.fam, w = self.w
         let st = cardStatus(agent, w)
-        let title = agent.title ?? agent.prompt ?? L("(untitled)")
+        let title = store.cardTitle(agent) ?? agent.prompt ?? L("(untitled)")
         let strong = st.status == .waiting || st.status == .unread || st.status == .failed
         let stop = NavStop.card(agent: agent.id, ws: ws.id)
         let selected = store.selection == stop
@@ -32,10 +32,31 @@ struct AgentCard: View {
         VStack(alignment: .leading, spacing: 6 * z) {
             HStack(alignment: .top, spacing: 10 * z) {
                 StatusIcon(status: st.status)
-                Text(title).font(strong || st.status == .working ? Theme.Fonts.cardTitle : Theme.Fonts.cardTitleCalm)
-                    .foregroundStyle(st.status == .done ? Theme.mutedForeground : Theme.foreground)
-                    .lineLimit(2).multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .top, spacing: 6 * z) {
+                    if agent.home && ws.isBot {
+                        PhosphorIcon.house.image(14).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z)
+                            .help(L("Home Chat")).accessibilityLabel(L("Home Chat"))
+                    }
+                    if agent.forkedFrom != nil {
+                        PhosphorIcon.gitFork.image(14).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z)
+                            .help(L("Forked chat")).accessibilityLabel(L("Forked chat"))
+                    }
+                    if let d = store.renaming, d.agentId == agent.id {
+                        RenameField(text: Binding(get: { store.renaming?.text ?? "" }, set: { store.renaming?.text = $0 }),
+                                    onSubmit: { store.commitRename() }, onCancel: { store.cancelRename() })
+                            .frame(height: Theme.Fonts.cardTitle.lineHeight(z))
+                            .padding(.horizontal, 6 * z).padding(.vertical, 1 * z)
+                            .background(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous).fill(Theme.background))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous).strokeBorder(Theme.primary.opacity(0.6), lineWidth: 1))
+                            .help(L("Enter saves, Esc cancels"))
+                    } else {
+                        Text(title).font(strong || st.status == .working ? Theme.Fonts.cardTitle : Theme.Fonts.cardTitleCalm)
+                            .foregroundStyle(st.status == .done ? Theme.mutedForeground : Theme.foreground)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                            .opacity(store.pendingTitles[agent.id] != nil ? 0.7 : 1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if shows(.time) { Text(ago(agent.updatedAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z) }
                 CardMenu(agent: agent, ws: w).frame(height: 20 * z)
             }
@@ -84,6 +105,7 @@ struct AgentCard: View {
         ].compactMap { $0 }
         let showProject = shows(.project) && context == .list
         let parent = (shows(.parent) && context == .list) ? parentRef(snap, f, w) : nil
+        let fork = shows(.fork) ? forkRef(f, agent, w) : nil
         let showHost = shows(.host) && context == .list
         let showPrs = shows(.pr) && context == .list && !w.prs.isEmpty
         let whereRow = showProject || showHost || showPrs
@@ -91,11 +113,12 @@ struct AgentCard: View {
         let action = store.replies[agent.id] == nil && mark == nil ? replyAffordance(agent, w) : .none
         let quiet = action == .reply || action == .answerInOrca
         let stateRow = shows(.status) || showChildren || !tail.isEmpty || mark != nil || quiet
-        if whereRow || stateRow || parent != nil {
+        if whereRow || stateRow || parent != nil || fork != nil {
             VStack(alignment: .leading, spacing: 4 * z) {
                 if whereRow {
                     HStack(spacing: 8 * z) {
                         if showProject {
+                            if w.isBot { BotAvatarView(avatar: w.avatar, name: w.bot ?? w.name, size: 16) }
                             Text(w.floating ? L("Floating workspace") : "\(snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo) / \(w.name)")
                                 .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
                                 .lineLimit(1).truncationMode(.middle).layoutPriority(0)
@@ -124,7 +147,20 @@ struct AgentCard: View {
                 if let p = parent {
                     HStack(spacing: 5 * z) {
                         PhosphorIcon.gitBranch.image(14)
-                        Text(parentLineText(p)).lineLimit(1).truncationMode(.tail)
+                        if p.parent.isBot {
+                            let parts = parentLineParts(p)
+                            Text(parts.before).lineLimit(1).fixedSize()
+                            BotAvatarView(avatar: p.parent.avatar, name: p.parent.bot ?? p.parent.name, size: 16)
+                            Text(parts.label + parts.after).lineLimit(1).truncationMode(.tail)
+                        } else {
+                            Text(parentLineText(p)).lineLimit(1).truncationMode(.tail)
+                        }
+                    }.font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+                }
+                if let fork {
+                    HStack(spacing: 5 * z) {
+                        PhosphorIcon.gitFork.image(14)
+                        Text(forkLineText(fork, now: store.now)).lineLimit(1).truncationMode(.tail)
                     }.font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
                 }
             }
@@ -201,6 +237,13 @@ struct CardActions: View {
             Button(L("Reply…")) { store.selection = .card(agent: agent.id, ws: ws.id); store.openReply(agent) }
             Divider()
         }
+        let rename = store.renameAvailability(agent, ws)
+        if rename != .notAChat {
+            Button(L("Rename…")) { store.startRename(agent, in: ws) }
+                .disabled(rename != .available)
+                .help(renameHelp(rename))
+            if rename != .available { Text(verbatim: renameHelp(rename)) }
+        }
         Button(L("Copy Orca session id")) { if let ref { store.copy(ref, what: ref) } }
             .disabled(ref == nil)
         if canMarkRead(agent, ws) {
@@ -208,6 +251,15 @@ struct CardActions: View {
         }
         if canCopyPath(ws) { Button(L("Copy workspace path")) { store.copy(ws.path, what: L("workspace path")) } }
         if ref == nil { Text(verbatim: NO_ORCA_SESSION) }
+    }
+}
+
+/// Why Rename… is off, or what it does.
+func renameHelp(_ r: RenameAvailability) -> String {
+    switch r {
+    case .available, .notAChat: return L("Rename chat")
+    case .needsPairing: return L("Renaming needs this machine paired over OrcaLink (Settings › Connection)")
+    case .unsupported: return L("This machine's Orca does not let paired devices rename chats")
     }
 }
 

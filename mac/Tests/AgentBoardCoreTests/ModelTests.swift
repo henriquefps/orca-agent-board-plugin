@@ -131,7 +131,7 @@ import Testing
     }
 
     @Test func cardElementsAndActions() {
-        #expect(CardElement.allCases.map(\.rawValue) == ["project", "host", "parent", "reply", "status", "children", "agent", "time", "subagents", "terminal", "pr"])
+        #expect(CardElement.allCases.map(\.rawValue) == ["project", "host", "parent", "reply", "status", "children", "agent", "time", "subagents", "terminal", "pr", "fork"])
         #expect(elementsTooltip([]) == "Card elements")
         #expect(elementsTooltip([.host, .time, .reply]) == "Card elements (3 hidden)")
         let a = ws(s, "main").agents[0]
