@@ -134,6 +134,9 @@ struct Tag: View {
     }
 }
 
+/// The header's controls (pills, the machines chip, the view control, the gear) share one height, at 100%.
+let HEADER_CONTROL_HEIGHT: CGFloat = 28
+
 struct SegmentedControl: View {
     @Environment(\.zoom) private var z
     let items: [ViewName]
@@ -146,11 +149,12 @@ struct SegmentedControl: View {
                     Text(item.title)
                         .font(selection == item ? Theme.Fonts.bodyMedium : Theme.Fonts.body)
                         .foregroundStyle(selection == item ? Theme.foreground : Theme.mutedForeground)
-                        .padding(.horizontal, 12 * z).padding(.vertical, 5 * z)
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 11 * z).frame(maxHeight: .infinity)
                         .background {
                             if selection == item {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card)
-                                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.card)
+                                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
                                     .matchedGeometryEffect(id: "seg", in: ns)
                             }
                         }
@@ -158,36 +162,138 @@ struct SegmentedControl: View {
                 }.buttonStyle(.plain)
             }
         }
-        .padding(3 * z)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.muted))
+        .padding(2 * z)
+        .frame(height: HEADER_CONTROL_HEIGHT * z)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.muted))
     }
 }
 
-struct FilterPill: View {
+/// A small floating label under a control while the pointer is on it: at once (`.help` waits about a second), drawn
+/// over what is below, so nothing moves. `detail` is an optional second, muted line. For controls of the header's height.
+struct HoverLabel: ViewModifier {
+    @Environment(\.zoom) private var z
+    let title: String
+    var detail: String?
+    let shown: Bool
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if shown {
+                VStack(spacing: 2 * z) {
+                    Text(title).font(Theme.Fonts.metaMedium).foregroundStyle(Theme.foreground)
+                    if let detail, !detail.isEmpty {
+                        Text(detail).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).multilineTextAlignment(.center)
+                    }
+                }
+                .lineLimit(2).fixedSize()
+                .padding(.horizontal, 8 * z).padding(.vertical, 4 * z)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.input, lineWidth: 1))
+                .shadow(color: .black.opacity(0.16), radius: 6, y: 2)
+                .offset(y: (HEADER_CONTROL_HEIGHT + 6) * z)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .accessibilityHidden(true)
+            }
+        }
+        .zIndex(shown ? 10 : 0)
+    }
+}
+
+extension View {
+    func hoverLabel(_ title: String, detail: String? = nil, shown: Bool) -> some View {
+        modifier(HoverLabel(title: title, detail: detail, shown: shown))
+    }
+}
+
+/// A filter pill: its icon and, for the status pills, its count. The name shows in a floating label on hover.
+/// On, it is filled; off, it is outlined with the icon in its status colour.
+struct FilterPill<Icon: View>: View {
     @Environment(\.zoom) private var z
     let label: String
-    var icon: PhosphorIcon?
-    var tint: Color = Theme.mutedForeground
     var count: Int?
+    /// Text after the icon that is not a count (Recent's period).
+    var text: String?
     let on: Bool
-    var help: String? = nil
+    /// A second line in the hover label.
+    var detail: String?
+    /// For VoiceOver: what the pill does (the long explanation).
+    var hint: String?
+    @ViewBuilder let icon: (_ on: Bool) -> Icon
     let action: () -> Void
     @State private var hover = false
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5 * z) {
-                if let icon { icon.image(14).foregroundStyle(on ? Theme.primaryForeground : tint) }
-                Text(label).font(on ? Theme.Fonts.metaMedium : Theme.Fonts.meta)
-                if let count { Text("\(count)").font(Theme.Fonts.mono(12)).foregroundStyle(on ? Theme.primaryForeground : Theme.mutedForeground) }
+                icon(on)
+                if let count { Text(verbatim: "\(count)").font(Theme.Fonts.mono(12)).foregroundStyle(on ? Theme.primaryForeground : Theme.mutedForeground) }
+                if let text { Text(verbatim: text).font(on ? Theme.Fonts.metaMedium : Theme.Fonts.meta).foregroundStyle(on ? Theme.primaryForeground : Theme.foreground) }
             }
-            .foregroundStyle(on ? Theme.primaryForeground : Theme.foreground)
-            .padding(.horizontal, 11 * z).padding(.vertical, 4 * z)
+            .lineLimit(1).fixedSize()
+            .padding(.horizontal, (count == nil && text == nil ? 7 : 10) * z)
+            .frame(minWidth: HEADER_CONTROL_HEIGHT * z, minHeight: HEADER_CONTROL_HEIGHT * z, maxHeight: HEADER_CONTROL_HEIGHT * z)
             .background(Capsule().fill(on ? Theme.primary : (hover ? Theme.accent : Color.clear)))
             .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.input, lineWidth: 1))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .help(help ?? "")
+        // A menu (Recent's right-click) takes the pointer: the label goes, rather than staying under the menu.
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in hover = false }
+        .hoverLabel(label, detail: detail, shown: hover)
+        .accessibilityLabel(pillAccessibilityLabel(label, count: count, text: text))
+        .accessibilityValue(on ? L("On") : L("Off"))
+        .accessibilityHint(hint ?? "")
+    }
+}
+
+func pillAccessibilityLabel(_ label: String, count: Int?, text: String?) -> String {
+    [label, count.map(String.init), text].compactMap { $0 }.joined(separator: ", ")
+}
+
+extension FilterPill where Icon == PillIcon {
+    init(label: String, icon: PhosphorIcon, tint: Color = Theme.mutedForeground, count: Int? = nil, text: String? = nil, on: Bool,
+         detail: String? = nil, hint: String? = nil, slashed: Bool = false, action: @escaping () -> Void) {
+        self.init(label: label, count: count, text: text, on: on, detail: detail, hint: hint,
+                  icon: { on in PillIcon(icon: icon, color: on ? Theme.primaryForeground : tint, slashed: slashed) }, action: action)
+    }
+}
+
+/// A pill's 14 pt icon, optionally crossed by a slash (Hide children: the branch icon, struck through).
+struct PillIcon: View {
+    @Environment(\.zoom) private var z
+    let icon: PhosphorIcon
+    let color: Color
+    var slashed = false
+    var body: some View {
+        let s = 14 * z
+        if slashed {
+            icon.image(14)
+                .overlay(Slash().stroke(style: StrokeStyle(lineWidth: 4 * z, lineCap: .round)).blendMode(.destinationOut))
+                .compositingGroup()
+                .overlay(Slash().stroke(style: StrokeStyle(lineWidth: 1.5 * z, lineCap: .round)))
+                .frame(width: s, height: s)
+                .foregroundStyle(color)
+        } else {
+            icon.image(14).foregroundStyle(color)
+        }
+    }
+    /// Top left to bottom right, inset a little.
+    struct Slash: Shape {
+        func path(in r: CGRect) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: r.minX + r.width * 0.12, y: r.minY + r.height * 0.12))
+            p.addLine(to: CGPoint(x: r.maxX - r.width * 0.12, y: r.maxY - r.height * 0.12))
+            return p
+        }
+    }
+}
+
+/// The thin line between the status pills and the scope pills.
+struct PillDivider: View {
+    @Environment(\.zoom) private var z
+    var body: some View {
+        Rectangle().fill(Theme.input).frame(width: 1, height: 16 * z).frame(height: HEADER_CONTROL_HEIGHT * z).padding(.horizontal, 2 * z)
+            .accessibilityHidden(true)
     }
 }
 
@@ -197,17 +303,18 @@ struct IconButton: View {
     var help: String
     var on = false
     var tint: Color? = nil
+    var size: CGFloat = 32
     let action: () -> Void
     @State private var hover = false
     var body: some View {
         Button(action: action) {
             icon.image(16)
                 .foregroundStyle(tint ?? (on || hover ? Theme.foreground : Theme.mutedForeground))
-                .frame(width: 32 * z, height: 32 * z)
+                .frame(width: size * z, height: size * z)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? Theme.accent : (hover ? Theme.muted : Color.clear)))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { hover = $0 }.help(help)
+        .buttonStyle(.plain).onHover { hover = $0 }.help(help).accessibilityLabel(help)
     }
 }
 
@@ -273,15 +380,16 @@ struct PrBadges: View {
     }
 }
 
-// MARK: Machine health strip
+// MARK: Machines chip
 
-/// One quiet row under the filter pills: a dot per machine. All online: the dots and "3 machines online". Otherwise
-/// each machine by name, with a short reason and age when it is not online. A click sets the host picker to that
-/// machine, another click clears it.
-struct HealthStrip: View {
+/// `● 4` in the title row: every machine's health in one dot, and the host picker. A click opens the machine menu
+/// (All machines, then each machine with its dot, state and how the board reads it); with one machine picked it
+/// shows that machine's name. Hover for each machine's last fetch, error and timing.
+struct MachinesChipView: View {
     @Environment(\.zoom) private var z
     @EnvironmentObject var store: BoardStore
     @EnvironmentObject var prefs: Prefs
+    @State private var hover = false
 
     static func color(_ s: HostState) -> Color {
         switch s {
@@ -292,58 +400,69 @@ struct HealthStrip: View {
         }
     }
 
+    static func color(_ t: MachinesChip.Tone) -> Color {
+        switch t {
+        case .ok: Theme.passing
+        case .warning: Theme.working
+        case .error: Theme.failed
+        case .unknown: Theme.mutedForeground.opacity(0.5)
+        }
+    }
+
+    /// A coloured dot for a menu item (menus draw template images in one colour, so this one is not a template).
+    static func menuDot(_ s: HostState) -> NSImage {
+        let img = NSImage(size: NSSize(width: 10, height: 10), flipped: false) { r in
+            NSColor(color(s)).setFill()
+            NSBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+
+    private func line(_ h: HostHealth) -> String {
+        let state = h.statusText(now: store.now)
+        let via = h.via.map { $0 == .link ? "OrcaLink" : "CLI" }
+        return ([h.host, state.isEmpty ? nil : state, via].compactMap { $0 }).joined(separator: " · ")
+    }
+
+    private var tooltip: String {
+        var t = store.snapshot.health.map { $0.tooltip(now: store.now) }.joined(separator: "\n\n")
+        let stale = Set(store.snapshot.workspaces.filter { $0.staleSince != nil }.map(\.host))
+        if !stale.isEmpty { t += "\n\n" + L("Its cards show the last data seen, dimmed.") }
+        return t
+    }
+
     var body: some View {
-        let hs = store.snapshot.health
-        let allOnline = hs.allSatisfy { $0.state == .online || $0.state == .unknown }
-        if hs.count > 1 || !allOnline {
-            if allOnline {
-                HStack(spacing: 6 * z) {
-                    ForEach(hs) { h in dot(h) }
-                    Text(L("%d machines online", hs.count)).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
-                }
-            } else {
-                FlowRow(spacing: 6 * z, lineSpacing: 4 * z) {
-                    ForEach(hs) { h in item(h) }
+        // Every machine the board reads, even before its health is known (demo data has none).
+        let known = store.snapshot.health
+        let hs = known + store.snapshot.hosts.filter { h in !known.contains { $0.host == h } }.map(HostHealth.init(host:))
+        let chip = machinesChip(hs, picked: prefs.host)
+        Menu {
+            Button { prefs.host = "" } label: { Text(verbatim: (prefs.host.isEmpty ? "✓ " : "") + L("All machines")) }
+            Divider()
+            ForEach(hs) { h in
+                Button { prefs.host = h.host } label: {
+                    Label { Text(verbatim: (prefs.host == h.host ? "✓ " : "") + line(h)) } icon: { Image(nsImage: Self.menuDot(h.state)) }
                 }
             }
-        }
-    }
-
-    private func pick(_ h: HostHealth) { prefs.host = prefs.host == h.host ? "" : h.host }
-
-    private func help(_ h: HostHealth) -> String {
-        var t = h.tooltip(now: store.now)
-        if store.snapshot.workspaces.contains(where: { $0.host == h.host && $0.staleSince != nil }) {
-            t += "\n" + L("Its cards show the last data seen, dimmed.")
-        }
-        return t + "\n" + (prefs.host == h.host ? L("Click to show all machines") : L("Click to show only this machine"))
-    }
-
-    private func dot(_ h: HostHealth) -> some View {
-        Button { pick(h) } label: {
-            Circle().fill(Self.color(h.state)).frame(width: 8 * z, height: 8 * z)
-                .padding(5 * z).background(Circle().fill(prefs.host == h.host ? Theme.accent : Color.clear))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain).help(help(h))
-    }
-
-    private func item(_ h: HostHealth) -> some View {
-        let text = h.statusText(now: store.now)
-        let on = prefs.host == h.host
-        return Button { pick(h) } label: {
+        } label: {
             HStack(spacing: 6 * z) {
-                Circle().fill(Self.color(h.state)).frame(width: 8 * z, height: 8 * z)
-                Text(h.host).font(h.state == .online ? Theme.Fonts.meta : Theme.Fonts.metaMedium)
-                    .foregroundStyle(h.state == .online ? Theme.mutedForeground : Theme.foreground)
-                if !text.isEmpty { Text(text).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground) }
+                Circle().fill(Self.color(chip.tone)).frame(width: 8 * z, height: 8 * z)
+                Text(verbatim: chip.text).font(chip.picked ? Theme.Fonts.metaMedium : Theme.Fonts.mono(12))
+                    .foregroundStyle(chip.picked || chip.tone != .ok ? Theme.foreground : Theme.mutedForeground)
+                    .lineLimit(1).fixedSize()
             }
-            .lineLimit(1)
-            .padding(.horizontal, 8 * z).padding(.vertical, 3 * z)
-            .background(Capsule().fill(on ? Theme.accent : Color.clear))
+            .padding(.horizontal, 10 * z)
+            .frame(height: HEADER_CONTROL_HEIGHT * z)
+            .background(Capsule().fill(chip.picked ? Theme.accent : (hover ? Theme.muted : Color.clear)))
+            .overlay(Capsule().strokeBorder(Theme.input, lineWidth: 1))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain).help(help(h))
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .onHover { hover = $0 }
+        .help(tooltip)
+        .accessibilityLabel(chip.picked ? L("Machine: %@", chip.text) : L("Machines: %@ online", chip.text))
     }
 }
 

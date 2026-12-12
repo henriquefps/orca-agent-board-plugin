@@ -4,14 +4,15 @@ import AgentBoardCore
 /// Settings in the kit's shape: a short list of grouped rows on the left, one screen per row on the right,
 /// every screen and control saying what it changes. Preferences save on change.
 enum SettingsScreen: String, CaseIterable, Identifiable {
-    case appearance, board, switcher, connection, window, orca
+    case appearance, board, profiles, switcher, connection, window, orca
     var id: String { rawValue }
-    var title: String { switch self { case .appearance: L("Appearance"); case .board: L("Board"); case .switcher: L("Quick switcher"); case .connection: L("Connection"); case .window: L("Window"); case .orca: "Orca" } }
-    var icon: PhosphorIcon { switch self { case .appearance: .circleHalf; case .board: .kanban; case .switcher: .keyboard; case .connection: .plugsConnected; case .window: .desktop; case .orca: .gitBranch } }
+    var title: String { switch self { case .appearance: L("Appearance"); case .board: L("Board"); case .profiles: L("Profiles"); case .switcher: L("Quick switcher"); case .connection: L("Connection"); case .window: L("Window"); case .orca: "Orca" } }
+    var icon: PhosphorIcon { switch self { case .appearance: .circleHalf; case .board: .kanban; case .profiles: .folder; case .switcher: .keyboard; case .connection: .plugsConnected; case .window: .desktop; case .orca: .gitBranch } }
     var blurb: String {
         switch self {
         case .appearance: L("How Agent Board looks: light, dark, or the same as macOS.")
         case .board: L("What the board reads and shows.")
+        case .profiles: L("Named sets of projects and bots. The picker at the top of the board shows one profile, or All; the quick switcher and the menu bar count always cover everything.")
         case .switcher: L("A shortcut that opens a search over every agent on every machine, from any app, and the board's own keys.")
         case .connection: L("How the board reaches each machine: OrcaLink, Orca's pairing protocol, or the Orca CLI.")
         case .window: L("The window's width, where it sits, and how a tiling window manager treats it.")
@@ -23,13 +24,15 @@ enum SettingsScreen: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @EnvironmentObject var prefs: Prefs
     nonisolated(unsafe) static var initialScreen: SettingsScreen = .appearance
+    /// The screen to show when the Settings window next appears ("Edit profiles…" before Settings is open).
+    nonisolated(unsafe) static var pendingScreen: SettingsScreen?
     @State private var screen: SettingsScreen = SettingsView.initialScreen
     @ObservedObject private var connections = ConnectionsModel.shared
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 18) {
-                group(L("Preferences"), [.appearance, .board, .switcher])
+                group(L("Preferences"), [.appearance, .board, .profiles, .switcher])
                 group(L("App"), [.connection, .window, .orca])
                 Spacer()
             }
@@ -48,7 +51,13 @@ struct SettingsView: View {
             .background(Theme.background)
         }
         .frame(width: 800, height: 580)
-        .onAppear { connections.reload() }
+        .onAppear {
+            connections.reload()
+            if let p = SettingsView.pendingScreen { screen = p; SettingsView.pendingScreen = nil }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .showSettingsScreen)) { n in
+            if let s = (n.object as? String).flatMap(SettingsScreen.init(rawValue:)) { screen = s }
+        }
         .agentBoardTheme()
         .background(Theme.background)
     }
@@ -83,6 +92,7 @@ struct SettingsView: View {
         switch s {
         case .appearance: prefs.appearance.title
         case .board: prefs.defaultView.title
+        case .profiles: prefs.activeProfileName ?? L("All")
         case .switcher: prefs.switcherEnabled ? GlobalHotKey.label(prefs.switcherShortcut) : L("Off")
         case .connection: "\(connections.linkedCount)/\(connections.rows.count)"
         case .window: "\(Int(prefs.minWidth))–\(Int(prefs.maxWidth))"
@@ -94,6 +104,7 @@ struct SettingsView: View {
         switch screen {
         case .appearance: AppearanceScreen()
         case .board: BoardScreen()
+        case .profiles: ProfilesScreen()
         case .switcher: SwitcherScreen()
         case .connection: ConnectionScreen()
         case .window: WindowScreen()
@@ -344,4 +355,131 @@ struct ShortcutRecorder: View {
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
         if recording { recording = false; HotKeyWiring.apply() }
     }
+}
+
+/// Profiles: the list (add, rename, reorder, delete) and the selected profile's projects and bots.
+struct ProfilesScreen: View {
+    @EnvironmentObject var prefs: Prefs
+    @EnvironmentObject var store: BoardStore
+    @State private var selected: String?
+
+    private var current: Int? {
+        let id = selected ?? prefs.profiles.first?.id
+        return prefs.profiles.firstIndex { $0.id == id }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Eyebrow(L("Profiles"))
+                Spacer()
+                QuietButton(title: L("Add profile")) { add() }
+            }
+            if prefs.profiles.isEmpty {
+                SettingsCard {
+                    Text(L("No profiles yet. Add one, pick its projects, then choose it from the picker at the top of the board (⌘1 to ⌘9)."))
+                        .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                SettingsCard {
+                    ForEach(Array(prefs.profiles.enumerated()), id: \.element.id) { i, p in
+                        if i > 0 { Hairline() }
+                        row(i, p)
+                    }
+                }
+                if let i = current { members(i) }
+            }
+        }
+        // The first name field would take the focus (its text selected) whenever the screen opens.
+        .onAppear { DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) } }
+    }
+
+    private func row(_ i: Int, _ p: BoardProfile) -> some View {
+        let on = current == i
+        return HStack(spacing: 10) {
+            Text(verbatim: i < 9 ? "⌘\(i + 1)" : "").font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(width: 28, alignment: .leading)
+            TextField(L("Name"), text: Binding(get: { prefs.profiles[safe: i]?.name ?? "" }, set: { v in
+                if prefs.profiles.indices.contains(i) { prefs.profiles[i].name = v }
+            }))
+            .textFieldStyle(.plain).font(on ? Theme.Fonts.bodyMedium : Theme.Fonts.body)
+            Text(L("%d selected", p.members.count)).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1).fixedSize()
+            small(.arrowUp, L("Move up"), disabled: i == 0) { move(i, by: -1) }
+            small(.arrowDown, L("Move down"), disabled: i == prefs.profiles.count - 1) { move(i, by: 1) }
+            small(.trash, L("Delete profile")) { delete(i) }
+        }
+        .padding(.horizontal, 16).frame(minHeight: 44)
+        .background(on ? Theme.muted : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture { selected = p.id }
+    }
+
+    private func small(_ icon: PhosphorIcon, _ help: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            icon.image(14).foregroundStyle(Theme.mutedForeground).frame(width: 24, height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.35 : 1).help(help).accessibilityLabel(help)
+    }
+
+    private func members(_ i: Int) -> some View {
+        let p = prefs.profiles[i]
+        let all = profileCandidates(store.snapshot, prefs.profiles)
+        let projects = all.filter { $0.kind == .project }, bots = all.filter { $0.kind == .bot }
+        return VStack(alignment: .leading, spacing: 10) {
+            Eyebrow(L("In %@", p.name.isEmpty ? L("this profile") : p.name))
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    checklist(L("Projects"), projects, i)
+                    if !bots.isEmpty { Hairline(); checklist(L("Bots"), bots, i) }
+                }
+            }
+            Text(L("A project counts on every machine it is on. Muted names are saved here but not on the board now; they stay until you untick them."))
+                .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func checklist(_ title: String, _ items: [ProfileCandidate], _ i: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(Theme.Fonts.bodyMedium)
+            if items.isEmpty {
+                Text(L("Nothing on the board yet.")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 8) {
+                ForEach(items) { c in
+                    Toggle(isOn: Binding(get: { prefs.profiles[safe: i]?.members.contains(c.key) ?? false }, set: { _ in
+                        if prefs.profiles.indices.contains(i) { prefs.profiles[i] = toggleMember(prefs.profiles[i], c.key) }
+                    })) {
+                        Text(verbatim: c.name).font(Theme.Fonts.meta).foregroundStyle(c.seen ? Theme.foreground : Theme.mutedForeground).lineLimit(1)
+                    }
+                    .toggleStyle(.checkbox)
+                    .help(c.seen ? c.key : L("%@: not on the board now", c.key))
+                }
+            }
+        }
+        .padding(16)
+    }
+
+    private func add() {
+        let n = prefs.profiles.count + 1
+        let p = BoardProfile(name: L("Profile %d", n))
+        prefs.profiles.append(p)
+        selected = p.id
+    }
+
+    private func move(_ i: Int, by d: Int) {
+        let j = i + d
+        guard prefs.profiles.indices.contains(i), prefs.profiles.indices.contains(j) else { return }
+        prefs.profiles.swapAt(i, j)
+    }
+
+    private func delete(_ i: Int) {
+        guard prefs.profiles.indices.contains(i) else { return }
+        let id = prefs.profiles[i].id
+        prefs.profiles.remove(at: i)
+        if selected == id { selected = prefs.profiles.first?.id }
+    }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

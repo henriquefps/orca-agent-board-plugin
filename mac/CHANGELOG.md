@@ -2,6 +2,33 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.10.2
+
+- **A compact header.** Three rows before the first card instead of five: the profile picker, the view control, the
+  machines chip and ⚙; search; one row of pills. The board reads cleaner and shows more cards.
+- **Pills: icon and count.** Needs you, Running and Unread show their icon and count; Main (house), Recent (clock and
+  its period, "3d"), Hide children (a struck-through branch) and Hide idle (moon) show their icon. Status pills and
+  scope pills sit on one row with a thin divider between them. Hover a pill and its name shows at once in a small
+  label under it, drawn over the board so nothing moves; VoiceOver reads the name, the count and on or off. Right-click
+  Recent still picks the period. At 150% zoom and up the row may wrap.
+- **The machines chip.** `● 4` in the title row replaces the row of dots and the monitor button: green when every
+  machine is online, amber `● 3/4` when one is offline (amber `● 4` when one is only slow), red when one fails to
+  authenticate. A click opens the machine menu, each machine with its dot, state and OrcaLink or CLI; a picked machine
+  shows its name. Hover for each machine's last fetch.
+- **Refresh moved.** The refresh button is gone: click "updated …" at the end of the count row, or press ⌘R. ⚙ opens
+  the Card elements switches (the sliders button before).
+- **Profiles.** The "Agent Board" title is now a profile picker: "All", or a profile, a name and a set of projects
+  (merged across machines, as in the Projects view) and bots (by bot). A profile filters every view before the pills,
+  counts included; the quick switcher and the menu-bar count still cover everything. Manage them in Settings,
+  Profiles, or tick a project in a profile from a project header's or a card's **Profiles ▸** menu. ⌘1 to ⌘9 pick a
+  profile, ⌥⌘0 picks All. Saved projects not on the board now stay in the list, muted.
+
+| | Dark | Light |
+| --- | --- | --- |
+| The header | ![List view with the compact header, dark](docs/screenshots/list-prs-dark.png) | ![List view with the compact header, light](docs/screenshots/list-prs-light.png) |
+| The profile picker | ![Profile picker open, dark](docs/screenshots/profile-menu-dark.png) | ![Profile picker open, light](docs/screenshots/profile-menu-light.png) |
+| Settings, Profiles | ![Settings Profiles screen, dark](docs/screenshots/settings-profiles-dark.png) | ![Settings Profiles screen, light](docs/screenshots/settings-profiles-light.png) |
+
 ## 0.10.1
 
 - **The quick switcher finds projects and workspaces.** Typing a project's name lists the project, one row per

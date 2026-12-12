@@ -183,7 +183,7 @@ final class BoardStore: ObservableObject {
     /// `AGENTBOARD_DEMO_HEALTH=online|offline|degraded` (demo data only): three hosts; `offline` takes Build server
     /// away for a few minutes, `degraded` makes Home server slow.
     static let demoHealth = ProcessInfo.processInfo.environment["AGENTBOARD_DEMO_HEALTH"]
-    var query: BoardQuery { BoardQuery(view: view, host: prefs.host, q: search, filters: prefs.filters, now: now) }
+    var query: BoardQuery { BoardQuery(view: view, host: prefs.host, q: search, filters: prefs.filters, now: now, profile: prefs.profileScope) }
 
     /// `AGENTBOARD_PARITY=1`: each cycle also builds the CLI snapshot of the hosts OrcaLink read and logs any field
     /// difference, redacted (`~/Library/Logs/Agent Board/parity.log`). A debug switch, off in normal use.
@@ -573,7 +573,9 @@ final class BoardStore: ObservableObject {
         }
         let fr = HostRead(hosts: data.map(\.host), data: data, fetches: fetches,
                           endpoints: ["Build server": "WebSocket", "Home server": "WebSocket", LOCAL_HOST: L("this Mac")])
-        return buildSnapshot(fr, now: now)
+        var s = buildSnapshot(fr, now: now)
+        s.at = now
+        return s
     }
 
     /// One host through the CLI: `repo list` (cached 60 s) and `worktree ps`, as before 0.8.0.
@@ -1023,7 +1025,7 @@ final class BoardStore: ObservableObject {
             return
         }
         // The board's own chats: the host picker and the filters, not the search text.
-        let q = BoardQuery(view: view == .runs ? .list : view, host: prefs.host, q: "", filters: prefs.filters, now: now)
+        let q = BoardQuery(view: view == .runs ? .list : view, host: prefs.host, q: "", filters: prefs.filters, now: now, profile: prefs.profileScope)
         let visible = visibleWorkspaces(snapshot, fam, q)
         let capable = Set(links.all.filter(\.suggestionsReady).map(\.label))
         let targets = suggestionTargets(visible, capable: capable, pinned: Set(replies.keys), now: now)

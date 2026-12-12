@@ -177,7 +177,7 @@ final class SwitcherController: ObservableObject {
         guard canReply(a) else { message = (L("Only chats take a reply; this is a terminal agent."), true); return }
         let stop = NavStop.card(agent: a.id, ws: e.ws.id)
         if !store.stops.contains(stop) && store.searching { store.search = "" }
-        guard store.stops.contains(stop) else { message = (L("The board's filters hide this chat: turn them off to reply from its card."), true); return }
+        guard store.stops.contains(stop) else { message = (L("The board's filters or profile hide this chat: turn them off or pick All to reply from its card."), true); return }
         close()
         WindowHub.shared.show()
         store.selection = stop

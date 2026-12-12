@@ -92,8 +92,13 @@ and [AeroSpace](https://github.com/nikitabobko/AeroSpace) if you tile windows.
 - **Tree:** the whole parent and child chain across machines and projects.
 - **Runs:** Orca's orchestration Runs: the coordinator, then every worker it dispatched, with which ones are
   finished and waiting for your review ([below](#runs-view)).
-- **Filters:** Needs you, Running, Unread, Main, Hide children, Hide idle and Recent, a host picker, and search over
-  titles, projects, workspaces and messages. The **Card elements** switches pick which parts of a card show.
+- **Header:** the profile picker ("All ▾", [below](#profiles)), the view control, the machines chip and ⚙ on one
+  row; search; then one row of filter pills: **Needs you**, **Running** and **Unread** with their counts, a thin
+  divider, then **Main** (house), **Recent** (clock and its period, "3d"), **Hide children** (a struck-through branch,
+  List only) and **Hide idle** (moon). A pill shows only its icon and count; hover it and its name shows at once in a
+  small label under it, without moving anything. A pill that is on is filled. At 150% zoom and up the row may wrap.
+- **Search** over titles, projects, workspaces and messages. **⚙** opens the **Card elements** switches, which pick
+  which parts of a card show. "updated 2m" at the end of the count row refreshes on a click (so does ⌘R).
 - **Needs you** means an agent waiting or blocked on you, or the latest chat of a workspace whose child waits.
   Unread is its own filter.
 
@@ -111,6 +116,30 @@ Orca marks each project's primary workspace (`isMainWorktree`), where work usual
 only those. Bot chats always stay, and so does the floating workspace when it is shown. The pill is saved with the
 other filters and is off by default; the quick switcher ignores it, like every pill.
 
+### Profiles
+
+<table>
+  <tr><th>The picker</th><th>Settings, Profiles</th></tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/profile-menu-dark.png"><img src="docs/screenshots/profile-menu-light.png" width="300" alt="The profile picker open at the top of the board: All, Personal, Client work (checked) and Side business with ⌘1 to ⌘3, then Edit profiles…"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-profiles-dark.png"><img src="docs/screenshots/settings-profiles-light.png" width="420" alt="Settings, Profiles: three profiles with their shortcuts, move and delete buttons, and the selected profile's projects and bots as checkboxes"></picture></td>
+  </tr>
+</table>
+
+A profile is a name and a set of projects (the key the Projects view groups by, so a project counts on every machine
+it is on) and bots (by bot). Pick one where the title used to be: the board then shows only its projects and bots, in
+every view, before the pills, and the pill counts and the group headers count only them. **All** is the board as
+before. A project can be in several profiles.
+
+- **Pick:** the picker at the top left, the **Profiles** menu, or ⌘1 to ⌘9 (⌥⌘0 for All).
+- **Edit:** Settings, Profiles adds, renames, reorders and deletes profiles, each with a checklist of the projects and
+  bots on the board. A project saved in a profile but not on the board now stays in the list, muted, until you untick
+  it. On the board, right-click a project header in Projects, or use a card's ⋯ or right-click menu, then
+  **Profiles ▸** to tick or untick it in each profile.
+- **Not filtered:** the quick switcher and the menu-bar count always cover everything, like the pills.
+- A Run shows in the Runs view when its coordinator or one of its workers is in the profile. A profile with nothing
+  to show says so, with an **Edit profiles…** button.
+
 ### Forks
 
 <picture>
@@ -123,25 +152,26 @@ source chat's last activity), like the "child of …" line. When the source chat
 from another chat". The fork comes from OrcaLink's chat status (`forkedFrom.sessionId`); a machine read through the
 CLI shows nothing, rather than guessing. The line is the **Fork source** card element.
 
-### Machine health strip
+### Machines chip
 
 <table>
   <tr>
-    <th>All online</th>
+    <th>All online, menu open</th>
     <th>One machine offline</th>
     <th>One machine slow</th>
   </tr>
   <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/health-online-dark.png"><img src="docs/screenshots/health-online-light.png" width="260" alt="Three machines online: three green dots and a muted count"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/health-offline-dark.png"><img src="docs/screenshots/health-offline-light.png" width="260" alt="Build server offline for 4 minutes: its cards stay on the board, dimmed, with an offline mark"></picture></td>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/health-degraded-dark.png"><img src="docs/screenshots/health-degraded-light.png" width="260" alt="Home server slow: a yellow dot and 'slow 12s'"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/health-online-dark.png"><img src="docs/screenshots/health-online-light.png" width="260" alt="The machines chip with a green dot and 3, its menu open: All machines, then each machine with its dot and OrcaLink or CLI"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/health-offline-dark.png"><img src="docs/screenshots/health-offline-light.png" width="260" alt="The chip amber with 2/3, its menu saying Build server offline for 4 minutes; its cards stay on the board, dimmed, with an offline mark"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/health-degraded-dark.png"><img src="docs/screenshots/health-degraded-light.png" width="260" alt="The chip amber with 3, its menu saying Home server slow 12s"></picture></td>
   </tr>
 </table>
 
-A quiet row under the filter pills has one dot per machine: green online, yellow degraded, red offline. With every
-machine online it collapses to "3 machines online". Otherwise it names the machine and says why ("offline · 4m",
-"slow · 12s", "error · auth"); hover for the last good fetch, the last error and how long the fetch took. Click a
-dot to show only that machine, click again to show all.
+The chip in the title row sums up every machine in one dot: **● 4** green when all are online, **● 3/4** amber when one
+is offline (amber **● 4** when one is only slow or reconnecting), red when one fails to authenticate. It is also the
+machine picker: a click opens the menu with **All machines** and each machine with its dot, what is wrong ("offline ·
+4m", "slow · 12s", "error · auth") and how the board reads it (OrcaLink or CLI). With one machine picked the chip shows
+its name ("● Build server"). Hover the chip for each machine's last good fetch, last error and how long the fetch took.
 
 When a machine drops off, its workspaces and cards stay on the board, dimmed and marked offline, instead of
 vanishing. They leave the Needs you, Running and Unread counts and the menu bar count, and go after 30 minutes.
@@ -215,16 +245,16 @@ closes or opens every visible group at once.
 
 <table>
   <tr>
-    <th>Recent · 7d on</th>
+    <th>Recent on (7d)</th>
     <th>Right-click for the period</th>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/projects-recent-on-dark.png" width="300" alt="Projects view with the Recent 7d pill on"></td>
+    <td><img src="docs/screenshots/projects-recent-on-dark.png" width="300" alt="Projects view with the Recent pill on: the clock and 7d, filled"></td>
     <td><img src="docs/screenshots/recent-period-menu-dark.png" width="360" alt="The Recent pill's menu: 1, 3, 7, 14 and 30 days"></td>
   </tr>
 </table>
 
-The **Recent · 7d** pill hides workspaces with no activity in the period. Anything that needs you or is running
+The **Recent** pill (a clock and its period, "7d") hides workspaces with no activity in the period. Anything that needs you or is running
 shows however old it is, and the counts follow the filter. Right-click the pill to pick 1, 3, 7, 14 or 30 days;
 Settings, Board has the same choice.
 
@@ -349,7 +379,7 @@ ready when you look, and keeps the cost bounded:
 - only chats on machines on OrcaLink that advertise `agent-session.prompt-suggestions.v1`;
 - only chats that are working (so the board is attached when the turn ends), and chats that need you or finished
   unread within the last 10 minutes (to pick up the suggestion Orca keeps);
-- only chats the board shows (host picker and filters), at most 12, newest first; a chat with an open reply field
+- only chats the board shows (machine picker, profile and filters), at most 12, newest first; a chat with an open reply field
   comes first. Everything else is unsubscribed.
 
 A machine without OrcaLink or without the capability shows no suggestions; a note in Settings › Connection says
@@ -396,7 +426,7 @@ board window is hidden or on another AeroSpace workspace. It is not a second boa
 - **Settings › Quick switcher** changes or turns off the shortcut, and turns on a macOS notification when an agent
   starts needing you (off by default); clicking it opens the switcher on that agent.
 
-The switcher follows the board's host picker and the Floating workspace chats setting, not the filter pills. It
+The switcher follows the board's machine picker (the chip) and the Floating workspace chats setting, not the filter pills or the profile. It
 needs no Accessibility permission, and the panel is not a window AeroSpace tiles.
 
 ### Keyboard selection
@@ -490,7 +520,9 @@ worktree's own machine; the local branch stays.
 | ← → | Board | Collapse or expand the selected group (← on a card in a group collapses it and selects its header) |
 | ⌘F | Board | Focuses search |
 | Esc | Board | Clears the search, then the selection |
-| ⌘R | Board | Refreshes now |
+| ⌘R | Board | Refreshes now (so does a click on "updated …") |
+| ⌘1 … ⌘9 | Board | Shows that profile (in the order of Settings, Profiles) |
+| ⌥⌘0 | Board | Shows All (no profile) |
 | ⌥⌘T | Board | Always on top |
 | ⌘, | Board | Settings |
 | ⌘+ (also ⌘= and ⌘⇧=) | Board, quick switcher | Zoom in: 80, 90, 100, 110, 125, 150, 175% (View menu) |
@@ -510,6 +542,7 @@ width; the content reflows. Text never goes under 12 pt, so at 80% the smallest 
 | --- | --- |
 | Appearance | System, Light or Dark |
 | Board | Default view, Recent period, floating workspace chats, show bots board, bring Orca to the front when opening |
+| Profiles | Add, rename, reorder and delete profiles; each profile's projects and bots ([Profiles](#profiles)) |
 | Quick switcher | The global shortcut: on or off, and its keys |
 | Connection | Each machine's OrcaLink state, Pair and Unpair, Pair all, the SSH login used to pair a server, and which machines give suggested replies |
 | Window | Minimum and maximum width, always on top, width in AeroSpace and its path |
@@ -554,7 +587,7 @@ Per machine, one long-lived connection:
   reaches the board in about half a second, a terminal agent in 1–1.5 s;
 - still reads every machine every 60 s, as a safety net (for anything a stream might miss, or a host without the
   event stream);
-- reconnects on its own with exponential backoff (1 s doubling to 60 s), and the health strip says how each machine
+- reconnects on its own with exponential backoff (1 s doubling to 60 s), and the machines chip says how each machine
   is read: "via OrcaLink" or "via CLI" in the tooltip, **degraded · reconnecting** while a paired machine's link is
   down and the CLI covers it, **offline** when the CLI fails too.
 
@@ -640,10 +673,11 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_APPEARANCE=light\|dark\|system`, `AGENTBOARD_VIEW=list\|projects\|tree\|runs` | Starts in that appearance (saved) and view, for screenshots. Demo mode keeps its own settings. |
 | `AGENTBOARD_ZOOM=<percent>` | Starts at that zoom (saved, moved to the nearest step). |
 | `AGENTBOARD_RENDER_TIMING=1` | Logs how long the main thread takes from each refresh's new snapshot to the committed frame ("render after refresh"). |
-| `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|switcher\|connection\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
+| `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|profiles\|switcher\|connection\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
 | `AGENTBOARD_SWITCHER=1` (+ `AGENTBOARD_SWITCHER_QUERY=<text>`, `AGENTBOARD_SWITCHER_MOVE=<n>`) | Opens the quick switcher 2 s after launch, with that text typed and the selection moved down n rows. |
 | `AGENTBOARD_SELECT=<n>` | Selects the board's n-th keyboard stop (0 is the first) 2 s after launch. |
-| `AGENTBOARD_WIDTH=<pt>` | Sizes the window to that width 9 s after launch (float it in AeroSpace first). |
+| `AGENTBOARD_WIDTH=<pt>` (+ `AGENTBOARD_HEIGHT=<pt>`, `AGENTBOARD_ORIGIN=<x>,<y>`) | Sizes the window to that width (and height, and moves its top-left corner there) 9 s after launch (float it in AeroSpace first). |
+| `AGENTBOARD_PROFILE=<id or name>` | Demo data only: starts on that profile (empty for All). |
 | `AGENTBOARD_STATUS_FRAME=1` | Prints the menu bar item's screen frame, to capture it with `screencapture -R`. |
 | `AGENTBOARD_SELFTEST=resize` | Prints the window's width limits and what a programmatic resize ends up as, and quits. |
 | `AGENTBOARD_SELFTEST=close-list` | Prints every PR's state, the uncommitted check and the close sheet's rows (eligible or why not), and quits. Removes nothing. |

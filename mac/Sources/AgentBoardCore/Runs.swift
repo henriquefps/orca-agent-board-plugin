@@ -540,11 +540,14 @@ public struct RunsQuery: Equatable, Sendable {
     public var now: Int64 = 0
     /// "Show older": no age limit.
     public var showOlder = false
-    public init(host: String = "", q: String = "", filters: Filters = Filters(), now: Int64 = 0, showOlder: Bool = false) {
-        self.host = host; self.q = q; self.filters = filters; self.now = now; self.showOlder = showOlder
+    /// The active profile's members; nil is "All". A Run shows when its coordinator or one of its workers is in it.
+    public var profile: Set<String>?
+    public init(host: String = "", q: String = "", filters: Filters = Filters(), now: Int64 = 0, showOlder: Bool = false,
+                profile: Set<String>? = nil) {
+        self.host = host; self.q = q; self.filters = filters; self.now = now; self.showOlder = showOlder; self.profile = profile
     }
     public init(_ b: BoardQuery, showOlder: Bool = false) {
-        self.init(host: b.host, q: b.q, filters: b.filters, now: b.now, showOlder: showOlder)
+        self.init(host: b.host, q: b.q, filters: b.filters, now: b.now, showOlder: showOlder, profile: b.profile)
     }
     /// The period the view covers: Recent's when it is on, else 14 days.
     public var days: Int { filters.recent ? filters.recentDays : RUNS_DEFAULT_DAYS }
@@ -604,6 +607,10 @@ public func runsContent(_ runs: [BoardRun], _ snap: BoardSnapshot, _ f: Family, 
         var hosts = [r.run.host]
         for i in all { if let h = i.ws?.host ?? i.dispatch?.host, !hosts.contains(h) { hosts.append(h) } }
         if !query.host.isEmpty && !hosts.contains(query.host) { continue }
+        if let scope = query.profile {
+            let wss = all.compactMap(\.ws) + (coord.map { [$0.ws] } ?? [])
+            if !wss.contains(where: { inProfile(scope, $0) }) { continue }
+        }
         let live = all.contains { $0.state == .running && $0.dispatch?.liveness == "live" }
         if r.run.id == UNBOUND_RUN && !live { continue }
         // However old, a Run shows while a worker is live or something waits on a person, a gate or a question.

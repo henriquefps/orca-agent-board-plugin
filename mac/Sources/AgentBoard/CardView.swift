@@ -251,6 +251,10 @@ struct CardActions: View {
         }
         if canCopyPath(ws) { Button(L("Copy workspace path")) { store.copy(ws.path, what: L("workspace path")) } }
         if ref == nil { Text(verbatim: NO_ORCA_SESSION) }
+        if !Prefs.shared.profiles.isEmpty {
+            Divider()
+            ProfilesSubmenu(key: profileMemberKey(ws))
+        }
     }
 }
 
