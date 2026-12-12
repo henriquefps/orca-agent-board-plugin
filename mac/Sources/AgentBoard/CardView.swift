@@ -310,7 +310,7 @@ struct FlowRow: Layout {
         for s in subviews {
             var sz = s.sizeThatFits(.unspecified)
             if sz.width > width { sz.width = width }
-            if x > 0 && x + sz.width > width { x = 0; y += rowH + lineSpacing; rowH = 0 }
+            if x > 0 && x + sz.width > width + 0.5 { x = 0; y += rowH + lineSpacing; rowH = 0 }
             out.append(CGPoint(x: x, y: y))
             x += sz.width + spacing; rowH = max(rowH, sz.height); maxX = max(maxX, x - spacing)
         }

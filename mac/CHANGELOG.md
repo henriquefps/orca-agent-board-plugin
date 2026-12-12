@@ -2,6 +2,10 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.10.3
+
+- **Pill row no longer wraps its last pill at fractional zoom.** At 110% the Hide idle pill dropped to a second line and overlapped the header below; the wrap test now tolerates sub-point rounding.
+
 ## 0.10.2
 
 - **A compact header.** Three rows before the first card instead of five: the profile picker, the view control, the
