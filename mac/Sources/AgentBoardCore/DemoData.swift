@@ -96,7 +96,7 @@ public func demoHostData(now: Int64, third: Bool = false) -> [CliHostData] {
        "agents":[\(chat("c-price", title: "Price check for the promo", updated: NOW - 50 * MIN))]},
       {"worktreeId":"repo-pay::/home/dev/code/payments-api","repoId":"repo-pay","repo":"payments-api","identity":{"key":"wt2:local:pay-main"},
        "address":{"environment":"local","worktree":"identity:wt2:local:pay-main"},"path":"/home/dev/code/payments-api",
-       "branch":"refs/heads/main","displayName":"key-rotation","lastActivityAt":\(NOW - 2 * MIN),
+       "branch":"refs/heads/main","displayName":"key-rotation","isMainWorktree":true,"lastActivityAt":\(NOW - 2 * MIN),
        "agents":[\(chat("c-keys", state: "waiting", title: "Rotate the signing keys", updated: NOW - 2 * MIN))]},
       {"worktreeId":"repo-notes::/home/dev/notes","repoId":"repo-notes","repo":"notes","identity":{"key":"wt2:local:notes"},
        "address":{"environment":"local","worktree":"identity:wt2:local:notes"},"path":"/home/dev/notes","branch":"refs/heads/main",

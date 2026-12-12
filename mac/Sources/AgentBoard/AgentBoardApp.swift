@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             status = StatusItemController(store: .shared, prefs: .shared)
             BoardStore.shared.start()
             HotKeyWiring.start()
+            NeedsYouNotifier.shared.start()
             BoardKeys.shared.install()
             let env = ProcessInfo.processInfo.environment
             if let a = env["AGENTBOARD_APPEARANCE"].flatMap(AppearanceChoice.init(rawValue:)) { Prefs.shared.appearance = a }
@@ -46,6 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     SwitcherController.shared.show()
                     if let q = env["AGENTBOARD_SWITCHER_QUERY"] { SwitcherController.shared.query = q }
+                    // AGENTBOARD_SWITCHER_MOVE=<n>: ↓ n times (to show rows below the fold).
+                    if let n = env["AGENTBOARD_SWITCHER_MOVE"].flatMap(Int.init) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { SwitcherController.shared.move(n) }
+                    }
                     // Demo data only: ⌘R on the first row (the board opens with that chat's reply field).
                     if BoardStore.demo && env["AGENTBOARD_SWITCHER_REPLY"] == "1" {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SwitcherController.shared.replyCurrent() }

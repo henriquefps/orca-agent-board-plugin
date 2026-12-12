@@ -39,6 +39,15 @@ public func revealTarget(workspace w: BoardWorkspace, agent a: BoardAgent?) -> R
                         executionHostId: runtimeExecutionHostId(environmentId: w.environmentId))
 }
 
+/// A workspace with no agent to reveal: `terminal.reveal` with a placeholder tab. Orca switches the window to the
+/// workspace first (also a paired server's, as `runtime:<id>`) and keeps showing its own tabs, since the placeholder
+/// matches none. Nil for the floating workspace and when the server did not give a worktree id.
+public func workspaceFocusTarget(_ w: BoardWorkspace) -> RevealTarget? {
+    guard !w.floating, !w.worktreeId.isEmpty else { return nil }
+    return RevealTarget(worktreeId: w.worktreeId, tabId: "agent-board-focus", leafId: "agent-board-focus",
+                        executionHostId: runtimeExecutionHostId(environmentId: w.environmentId))
+}
+
 public enum RevealOutcome: Equatable, Sendable {
     case navigated
     case notNavigated(String?)

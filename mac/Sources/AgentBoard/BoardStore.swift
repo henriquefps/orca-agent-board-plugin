@@ -749,9 +749,11 @@ final class BoardStore: ObservableObject {
 
     /// Opens the agent (or the workspace's newest agent) in this Mac's Orca window. `bringToFront` overrides the
     /// setting (the switcher's ⌘Enter). Returns whether Orca opened it; the toast says what happened either way.
+    /// The switcher's Recent list remembers `remember` (by default the agent, or the workspace without one).
     @discardableResult
-    func open(_ a: BoardAgent?, in w: BoardWorkspace, bringToFront: Bool? = nil) async -> Bool {
+    func open(_ a: BoardAgent?, in w: BoardWorkspace, bringToFront: Bool? = nil, remember: String? = nil) async -> Bool {
         let front = bringToFront ?? prefs.bringOrcaToFront
+        prefs.rememberOpen(remember ?? a.map { recentKey(agent: $0.id) } ?? recentKey(workspace: w.id))
         if Self.demo { say(L("Demo data: nothing to open in Orca"), .info); return false }
         if let target = revealTarget(workspace: w, agent: a) {
             let out = await reveal.reveal(target)
@@ -766,7 +768,17 @@ final class BoardStore: ObservableObject {
             return false
         }
         if w.env == "local", w.selector != nil, await activateLocal(w, front: front) { return true }
-        say(w.env == "local" ? L("Orca could not open this workspace.") : L("%@ workspace: open one of its agents to show it here.", w.host), .warning)
+        // No agent to reveal (a paired server's workspace, or `worktree activate` failed): switch to the workspace.
+        if let target = workspaceFocusTarget(w) {
+            let out = await reveal.reveal(target)
+            lastReveal = out.summary
+            if out.ok {
+                say(L("Opened in Orca: %@", "\(w.repo)/\(w.name)"), .success)
+                if front { Self.activateOrca() }
+                return true
+            }
+        }
+        say(L("Orca could not open this workspace."), .warning)
         return false
     }
 

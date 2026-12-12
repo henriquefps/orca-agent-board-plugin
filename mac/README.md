@@ -363,16 +363,41 @@ which machines give them. Suggestion text stays in memory: the log only has its 
     <th>With a query</th>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/switcher-empty-dark.png" width="400" alt="Quick switcher before typing: needs you first, then running"></td>
-    <td><img src="docs/screenshots/switcher-query-dark.png" width="400" alt="Quick switcher with pay typed: fuzzy matches across projects"></td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/switcher-empty-dark.png">
+        <img src="docs/screenshots/switcher-empty-light.png" width="400" alt="Quick switcher before typing: Needs you first, then Recent with a project, a chat and a workspace">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/switcher-query-dark.png">
+        <img src="docs/screenshots/switcher-query-light.png" width="400" alt="Quick switcher with pay typed: the Payments API project first, then matching chats across machines">
+      </picture>
+    </td>
   </tr>
 </table>
 
-**⌥Space** from any app opens a Spotlight-like panel with every agent on every machine, even when the board
-window is hidden or on another AeroSpace workspace. Before you type, what needs you comes first, then what runs.
-Typing ranks fuzzily over title, project, workspace, bot name and last message ("rps" finds "Rewrite product
-search"). Enter opens the agent in this Mac's Orca; ⌘C copies its session id. The shortcut can be changed or
-turned off in Settings. It needs no Accessibility permission, and the panel is not a window AeroSpace tiles.
+**⌥Space** from any app opens a Spotlight-like panel to find something and go there, on any machine, even when the
+board window is hidden or on another AeroSpace workspace. It is not a second board: no previews, no new chats.
+
+- **Before you type:** what needs you comes first, then **Recent** (the last 20 agents, projects and workspaces you
+  opened from the switcher or the board, newest first), then the other agents: running first, then by last activity.
+- **Typing** ranks fuzzily over title, project, workspace, bot name and last message ("rps" finds "Rewrite product
+  search"). It also lists **projects** (folder icon, one row per machine) and **workspaces with no chat**
+  (branch icon: terminal-only or empty). A full or prefix match on a project's name puts the project above its
+  chats. A recent item only wins a tie.
+- **Enter** opens the agent in this Mac's Orca. On a project it opens the project's main workspace on that machine;
+  on a workspace, that workspace. Both work for this Mac and for paired servers: the workspace's newest agent is
+  revealed when it has one, otherwise the workspace itself is focused. **⌘C** copies an agent's session id and
+  **⌘R** replies from the board (agents only).
+- **The menu-bar item** shows how many agents need you. When that is above 0, a left click opens the switcher with
+  the first of them selected; a right click shows the menu.
+- **Settings › Quick switcher** changes or turns off the shortcut, and turns on a macOS notification when an agent
+  starts needing you (off by default); clicking it opens the switcher on that agent.
+
+The switcher follows the board's host picker and the Floating workspace chats setting, not the filter pills. It
+needs no Accessibility permission, and the panel is not a window AeroSpace tiles.
 
 ### Keyboard selection
 
@@ -451,10 +476,12 @@ worktree's own machine; the local branch stays.
 | Keys | Where | What it does |
 | --- | --- | --- |
 | ⌥Space | Anywhere | Opens or closes the quick switcher (changeable in Settings) |
-| ↑ ↓, ⌃N ⌃P, Page Up/Down | Quick switcher | Move between agents |
-| Enter | Quick switcher | Opens the agent in this Mac's Orca and closes the panel |
-| ⌘Enter | Quick switcher | Opens the agent and brings Orca to the front |
-| ⌘C | Quick switcher | Copies the agent's `orca_session_id:` |
+| Left click on the menu-bar count | Anywhere | When something needs you: opens the quick switcher on the first agent that needs you (otherwise the board) |
+| ↑ ↓, ⌃N ⌃P, Page Up/Down | Quick switcher | Move between rows |
+| Enter | Quick switcher | Opens the agent, the project's main workspace or the workspace in this Mac's Orca and closes the panel |
+| ⌘Enter | Quick switcher | Opens it and brings Orca to the front |
+| ⌘R | Quick switcher | Shows the chat on the board with its reply field open (agents only) |
+| ⌘C | Quick switcher | Copies the agent's `orca_session_id:` (agents only) |
 | Esc | Quick switcher | Closes it (so does clicking elsewhere) |
 | ↑ ↓ or j k | Board | Move the selection over cards and group headers |
 | Enter | Board | Opens the selected card, or toggles the selected group |
@@ -614,7 +641,7 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_ZOOM=<percent>` | Starts at that zoom (saved, moved to the nearest step). |
 | `AGENTBOARD_RENDER_TIMING=1` | Logs how long the main thread takes from each refresh's new snapshot to the committed frame ("render after refresh"). |
 | `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|switcher\|connection\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
-| `AGENTBOARD_SWITCHER=1` (+ `AGENTBOARD_SWITCHER_QUERY=<text>`) | Opens the quick switcher 2 s after launch, with that text typed. |
+| `AGENTBOARD_SWITCHER=1` (+ `AGENTBOARD_SWITCHER_QUERY=<text>`, `AGENTBOARD_SWITCHER_MOVE=<n>`) | Opens the quick switcher 2 s after launch, with that text typed and the selection moved down n rows. |
 | `AGENTBOARD_SELECT=<n>` | Selects the board's n-th keyboard stop (0 is the first) 2 s after launch. |
 | `AGENTBOARD_WIDTH=<pt>` | Sizes the window to that width 9 s after launch (float it in AeroSpace first). |
 | `AGENTBOARD_STATUS_FRAME=1` | Prints the menu bar item's screen frame, to capture it with `screencapture -R`. |
