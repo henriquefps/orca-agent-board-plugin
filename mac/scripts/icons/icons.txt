@@ -9,9 +9,7 @@ dots-three
 git-branch
 magnifying-glass
 x-circle
-arrows-clockwise
 desktop
-sliders-horizontal
 caret-down
 caret-right
 house
@@ -44,3 +42,7 @@ plugs-connected
 plug
 link-break
 git-fork
+plus
+trash
+arrow-up
+arrow-down

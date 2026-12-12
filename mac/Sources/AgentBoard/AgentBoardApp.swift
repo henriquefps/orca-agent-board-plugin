@@ -19,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let a = env["AGENTBOARD_APPEARANCE"].flatMap(AppearanceChoice.init(rawValue:)) { Prefs.shared.appearance = a }
             if let z = env["AGENTBOARD_ZOOM"].flatMap(Int.init) { Prefs.shared.zoom = Zoom.clamp(z) }
             if let v = env["AGENTBOARD_VIEW"].flatMap(ViewName.init(rawValue:)) { BoardStore.shared.view = v }
+            // Demo data only: starts on that profile (its id or name; empty for All).
+            if BoardStore.demo, let p = env["AGENTBOARD_PROFILE"] {
+                Prefs.shared.activeProfile = Prefs.shared.profiles.first { $0.id == p || $0.name == p }?.id ?? ""
+            }
             if let sc = env["AGENTBOARD_SETTINGS_SCREEN"].flatMap(SettingsScreen.init(rawValue:)) { SettingsView.initialScreen = sc }
             if env["AGENTBOARD_OPEN_SETTINGS"] == "1" {
                 // For screenshots: open Settings, and with AGENTBOARD_SETTINGS_ONLY=1 close the board window.
@@ -39,7 +43,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let wd = env["AGENTBOARD_WIDTH"].flatMap(Double.init) {
                 // For screenshots at a given width: waits for the window, then sizes it (float it in AeroSpace first).
                 DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
-                    if let w = WindowHub.shared.window { var sz = w.contentRect(forFrameRect: w.frame).size; sz.width = wd; w.setContentSize(sz) }
+                    if let w = WindowHub.shared.window {
+                        var sz = w.contentRect(forFrameRect: w.frame).size; sz.width = wd
+                        if let h = env["AGENTBOARD_HEIGHT"].flatMap(Double.init) { sz.height = h }
+                        w.setContentSize(sz)
+                        // AGENTBOARD_ORIGIN=x,y: the window's top-left corner, in screen points from the top-left.
+                        let o = (env["AGENTBOARD_ORIGIN"] ?? "").split(separator: ",").compactMap { Double($0) }
+                        if o.count == 2, let screen = NSScreen.screens.first { w.setFrameTopLeftPoint(NSPoint(x: o[0], y: screen.frame.maxY - o[1])) }
+                    }
                 }
             }
             if env["AGENTBOARD_SWITCHER"] == "1" {
@@ -117,6 +128,7 @@ struct AgentBoardApp: App {
                 Button(L("Zoom Out")) { prefs.zoom(.zoomOut) }.keyboardShortcut("-").disabled(prefs.zoom == Zoom.steps.first)
                 Button(L("Actual Size")) { prefs.zoom(.actualSize) }.keyboardShortcut("0").disabled(prefs.zoom == Zoom.actualSize)
             }
+            CommandMenu(L("Profiles")) { ProfileMenuItems(shortcuts: true).environmentObject(prefs) }
             CommandGroup(after: .windowArrangement) {
                 Toggle(L("Always on Top"), isOn: $prefs.alwaysOnTop).keyboardShortcut("t", modifiers: [.command, .option])
             }
@@ -126,7 +138,7 @@ struct AgentBoardApp: App {
                     .disabled(store.closableCount == 0)
             }
         }
-        Settings { SettingsView().environmentObject(prefs) }
+        Settings { SettingsView().environmentObject(prefs).environmentObject(store) }
     }
 }
 
@@ -231,4 +243,8 @@ enum HotKeyWiring {
     static func apply() { GlobalHotKey.shared.update(enabled: Prefs.shared.switcherEnabled, shortcut: Prefs.shared.switcherShortcut) }
 }
 
-extension Notification.Name { static let openAgentBoardSettings = Notification.Name("AgentBoardOpenSettings") }
+extension Notification.Name {
+    static let openAgentBoardSettings = Notification.Name("AgentBoardOpenSettings")
+    /// Settings shows the screen named by the object (a `SettingsScreen` raw value).
+    static let showSettingsScreen = Notification.Name("AgentBoardShowSettingsScreen")
+}

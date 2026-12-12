@@ -46,6 +46,17 @@ final class Prefs: ObservableObject {
     func rememberOpen(_ key: String) { let n = rememberOpened(recentOpened, key); if n != recentOpened { recentOpened = n } }
     /// Bot blocks showing all their chats, by `botKey` (host and bot name).
     @Published var expandedBots: Set<String> { didSet { d.set(expandedBots.sorted(), forKey: "expandedBots") } }
+    /// Profiles (0.10.2), in their order, and the active one's id ("" is All).
+    @Published var profiles: [BoardProfile] {
+        didSet {
+            if let e = try? JSONEncoder().encode(profiles) { d.set(e, forKey: "profiles") }
+            if !activeProfile.isEmpty && !profiles.contains(where: { $0.id == activeProfile }) { activeProfile = "" }
+        }
+    }
+    @Published var activeProfile: String { didSet { d.set(activeProfile, forKey: "activeProfile") } }
+    /// The active profile's members, or nil for All.
+    var profileScope: Set<String>? { AgentBoardCore.profileScope(profiles, active: activeProfile) }
+    var activeProfileName: String? { profiles.first { $0.id == activeProfile }?.name }
 
     static let widthRange: ClosedRange<Double> = 300...1400
 
@@ -77,5 +88,10 @@ final class Prefs: ObservableObject {
         notifyNeedsYou = d.bool(forKey: "notifyNeedsYou")
         recentOpened = d.stringArray(forKey: "recentOpened") ?? []
         zoom = Zoom.clamp(d.object(forKey: "zoom") as? Int ?? Zoom.actualSize)
+        // Before 0.10.2 there were no profiles: the board is "All". Demo mode starts with the demo profiles.
+        let ps = BoardStore.demo && d.data(forKey: "profiles") == nil ? demoProfiles() : decodeProfiles(d.data(forKey: "profiles"))
+        let active = d.string(forKey: "activeProfile") ?? ""
+        profiles = ps
+        activeProfile = ps.contains { $0.id == active } ? active : ""
     }
 }

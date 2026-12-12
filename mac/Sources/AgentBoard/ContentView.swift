@@ -8,7 +8,7 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Header()
+            Header().zIndex(1)
             Hairline()
             Board().overlay(alignment: .top) { ZoomBadge(percent: prefs.zoom).padding(.top, 12) }
         }
@@ -76,73 +76,163 @@ struct Header: View {
     @EnvironmentObject var store: BoardStore
     @EnvironmentObject var prefs: Prefs
 
+    private var gear: some View {
+        IconButton(icon: .gear, help: elementsTooltip(prefs.hidden), on: prefs.elementsOpen,
+                   tint: prefs.hidden.isEmpty || prefs.elementsOpen ? nil : Theme.primary, size: HEADER_CONTROL_HEIGHT) {
+            withAnimation(.easeOut(duration: 0.18)) { prefs.elementsOpen.toggle() }
+        }
+    }
+
     var body: some View {
-        let counts = filterCounts(store.snapshot, store.fam, store.query)
-        let runs = store.view == .runs ? store.runsContentNow.counts : RunsFilterCounts()
-        VStack(alignment: .leading, spacing: 14 * z) {
+        VStack(alignment: .leading, spacing: 12 * z) {
+            // The profile picker, the view control, the machines chip and the gear; narrow, the view control gets its own row.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10 * z) {
-                    Text("Agent Board").font(Theme.Fonts.windowTitle).lineLimit(1).fixedSize()
+                HStack(spacing: 8 * z) {
+                    ProfilePicker()
                     Spacer(minLength: 8 * z)
                     SegmentedControl(items: ViewName.allCases, selection: $store.view)
+                    MachinesChipView()
+                    gear
                 }
-                HStack { Spacer(minLength: 0); SegmentedControl(items: ViewName.allCases, selection: $store.view) }
-            }
-            HStack(spacing: 4 * z) {
-                SearchField(text: $store.search, focusToken: store.focusSearch,
-                            placeholder: store.view == .runs ? L("Search Runs, tasks, branches or PRs") : L("Search agents, projects or messages"))
-                HostPicker()
-                IconButton(icon: .slidersHorizontal, help: elementsTooltip(prefs.hidden), on: prefs.elementsOpen,
-                           tint: prefs.hidden.isEmpty || prefs.elementsOpen ? nil : Theme.primary) {
-                    withAnimation(.easeOut(duration: 0.18)) { prefs.elementsOpen.toggle() }
+                VStack(alignment: .leading, spacing: 10 * z) {
+                    HStack(spacing: 8 * z) { ProfilePicker(); Spacer(minLength: 8 * z); MachinesChipView(); gear }
+                    SegmentedControl(items: ViewName.allCases, selection: $store.view)
                 }
-                IconButton(icon: .arrowsClockwise, help: L("Refresh")) { Task { await store.refreshNow() } }
             }
+            .zIndex(1)
+            SearchField(text: $store.search, focusToken: store.focusSearch,
+                        placeholder: store.view == .runs ? L("Search Runs, tasks, branches or PRs") : L("Search agents, projects or messages"))
             if prefs.elementsOpen { ElementsPanel().transition(.opacity.combined(with: .move(edge: .top))) }
-            if store.view == .runs {
-                // The Runs view's own pills: Needs you and Running count tasks' workers; Review is only here.
-                FlowRow(spacing: 8 * z, lineSpacing: 8 * z) {
-                    FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: runs.needsMe, on: prefs.filters.needsMe) { prefs.filters.needsMe.toggle() }
-                    FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: runs.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
-                    FilterPill(label: L("Review"), icon: .eye, tint: Theme.unread, count: runs.review, on: prefs.filters.review) { prefs.filters.review.toggle() }
-                        .help(L("Workers that finished with an open pull request, waiting for you to review or merge it"))
-                    RecentPill()
-                }
-            } else {
-                FlowRow(spacing: 8 * z, lineSpacing: 8 * z) {
-                    FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: counts.needsMe, on: prefs.filters.needsMe,
-                               help: staleCountNote(store.snapshot)) { prefs.filters.needsMe.toggle() }
-                    FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: counts.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
-                    FilterPill(label: L("Unread"), icon: .bellSimple, tint: Theme.unread, count: counts.unread, on: prefs.filters.unread) { prefs.filters.unread.toggle() }
-                    FilterPill(label: L("Main"), icon: .house, on: prefs.filters.main,
-                               help: L("Only each project's main workspace, where work usually starts. Bots and the floating workspace always show.")) { prefs.filters.main.toggle() }
-                    if store.view == .list {
-                        FilterPill(label: L("Hide children"), on: prefs.filters.hideChildren,
-                                   help: L("Hide workspaces whose parent is in the same project. A child of another project's workspace, or of a bot, stays with its “child of” line.")) { prefs.filters.hideChildren.toggle() }
-                    }
-                    FilterPill(label: L("Hide idle"), on: prefs.filters.hideIdle) { prefs.filters.hideIdle.toggle() }
-                    RecentPill()
-                }
-            }
-            HealthStrip()
+            FilterPills().zIndex(2)
         }
-        .padding(.horizontal, 20 * z).padding(.top, 18 * z).padding(.bottom, 16 * z)
+        .padding(.horizontal, 20 * z).padding(.top, 16 * z).padding(.bottom, 12 * z)
     }
 }
 
-/// "Recent · 7d": a click toggles it, a right-click picks the period (and turns it on).
+/// One row (wrapping when zoomed in): the status pills, a thin divider, then the scope pills.
+struct FilterPills: View {
+    @Environment(\.zoom) private var z
+    @EnvironmentObject var store: BoardStore
+    @EnvironmentObject var prefs: Prefs
+
+    var body: some View {
+        FlowRow(spacing: 6 * z, lineSpacing: 8 * z) {
+            if store.view == .runs {
+                // The Runs view's own pills: Needs you and Running count tasks' workers; Review is only here.
+                let runs = store.runsContentNow.counts
+                FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: runs.needsMe, on: prefs.filters.needsMe) { prefs.filters.needsMe.toggle() }
+                FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: runs.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
+                FilterPill(label: L("Review"), icon: .eye, tint: Theme.unread, count: runs.review, on: prefs.filters.review,
+                           hint: L("Workers that finished with an open pull request, waiting for you to review or merge it")) { prefs.filters.review.toggle() }
+                PillDivider()
+                RecentPill()
+            } else {
+                let counts = filterCounts(store.snapshot, store.fam, store.query)
+                FilterPill(label: L("Needs you"), icon: .handPalm, tint: Theme.waiting, count: counts.needsMe, on: prefs.filters.needsMe,
+                           detail: staleCountNote(store.snapshot)) { prefs.filters.needsMe.toggle() }
+                FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: counts.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
+                FilterPill(label: L("Unread"), icon: .bellSimple, tint: Theme.unread, count: counts.unread, on: prefs.filters.unread) { prefs.filters.unread.toggle() }
+                PillDivider()
+                FilterPill(label: L("Main"), icon: .house, on: prefs.filters.main,
+                           hint: L("Only each project's main workspace, where work usually starts. Bots and the floating workspace always show.")) { prefs.filters.main.toggle() }
+                RecentPill()
+                if store.view == .list {
+                    FilterPill(label: L("Hide children"), icon: .gitBranch, on: prefs.filters.hideChildren,
+                               hint: L("Hide workspaces whose parent is in the same project. A child of another project's workspace, or of a bot, stays with its “child of” line."),
+                               slashed: true) { prefs.filters.hideChildren.toggle() }
+                }
+                FilterPill(label: L("Hide idle"), icon: .moon, on: prefs.filters.hideIdle) { prefs.filters.hideIdle.toggle() }
+            }
+        }
+    }
+}
+
+/// The clock and the period ("3d"): a click toggles it, a right-click picks the period (and turns it on).
 struct RecentPill: View {
     @EnvironmentObject var prefs: Prefs
     var body: some View {
-        FilterPill(label: L("Recent · %dd", prefs.filters.recentDays), on: prefs.filters.recent) { prefs.filters.recent.toggle() }
-            .contextMenu {
-                ForEach(RECENT_PERIODS, id: \.self) { d in
-                    Button { prefs.filters.recentDays = d; prefs.filters.recent = true } label: {
-                        Text(verbatim: (prefs.filters.recentDays == d ? "✓ " : "") + recentPeriodLabel(d))
-                    }
+        FilterPill(label: L("Recent: last %@", recentPeriodLabel(prefs.filters.recentDays)), icon: .clock,
+                   text: L("%dd", prefs.filters.recentDays), on: prefs.filters.recent,
+                   detail: L("Right-click to change the period"),
+                   hint: L("Click to hide workspaces with no activity in the last %@. Right-click to change the period. Anything that needs you or runs always shows.", recentPeriodLabel(prefs.filters.recentDays))) {
+            prefs.filters.recent.toggle()
+        }
+        .contextMenu {
+            ForEach(RECENT_PERIODS, id: \.self) { d in
+                Button { prefs.filters.recentDays = d; prefs.filters.recent = true } label: {
+                    Text(verbatim: (prefs.filters.recentDays == d ? "✓ " : "") + recentPeriodLabel(d))
                 }
             }
-            .help(L("Click to hide workspaces with no activity in the last %@. Right-click to change the period. Anything that needs you or runs always shows.", recentPeriodLabel(prefs.filters.recentDays)))
+        }
+    }
+}
+
+/// "All ▾" or the active profile's name, where the title was: picks the profile the board shows.
+struct ProfilePicker: View {
+    @Environment(\.zoom) private var z
+    @EnvironmentObject var prefs: Prefs
+    @State private var hover = false
+    var body: some View {
+        Menu {
+            ProfileMenuItems(shortcuts: true)
+        } label: {
+            HStack(spacing: 6 * z) {
+                Text(verbatim: prefs.activeProfileName ?? L("All")).font(Theme.Fonts.windowTitle).foregroundStyle(Theme.foreground)
+                    .lineLimit(1).truncationMode(.tail)
+                PhosphorIcon.caretDown.image(12).foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
+            }
+            .padding(.horizontal, 8 * z)
+            .frame(height: HEADER_CONTROL_HEIGHT * z)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Theme.muted : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .padding(.leading, -8 * z)
+        .onHover { hover = $0 }
+        .help(L("Profile: which projects the board shows"))
+        .accessibilityLabel(L("Profile: %@", prefs.activeProfileName ?? L("All")))
+    }
+}
+
+/// All, each profile with a check (and its ⌘1…⌘9 shortcut), then Edit profiles…: the picker's menu and the View menu.
+struct ProfileMenuItems: View {
+    @EnvironmentObject var prefs: Prefs
+    var shortcuts = false
+    var body: some View {
+        Toggle(L("All"), isOn: Binding(get: { prefs.activeProfile.isEmpty }, set: { if $0 { prefs.activeProfile = "" } }))
+            .keyboardShortcut(shortcuts ? KeyboardShortcut("0", modifiers: [.command, .option]) : nil)
+        ForEach(Array(prefs.profiles.enumerated()), id: \.element.id) { i, p in
+            Toggle(isOn: Binding(get: { prefs.activeProfile == p.id }, set: { if $0 { prefs.activeProfile = p.id } })) { Text(verbatim: p.name) }
+                .keyboardShortcut(shortcuts && i < 9 ? KeyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command) : nil)
+        }
+        Divider()
+        Button(L("Edit profiles…")) { openProfilesSettings() }
+    }
+}
+
+@MainActor func openProfilesSettings() {
+    SettingsView.pendingScreen = .profiles
+    NotificationCenter.default.post(name: .showSettingsScreen, object: SettingsScreen.profiles.rawValue)
+    NSApp.activate(ignoringOtherApps: true)
+    NotificationCenter.default.post(name: .openAgentBoardSettings, object: nil)
+}
+
+/// "Profiles ▸" with a check per profile: adds or removes a project (or a bot) from each. Nothing when there is no profile.
+struct ProfilesSubmenu: View {
+    @EnvironmentObject var prefs: Prefs
+    let key: String
+    var body: some View {
+        if !prefs.profiles.isEmpty {
+            Menu(L("Profiles")) {
+                ForEach(prefs.profiles) { p in
+                    Toggle(isOn: Binding(get: { p.members.contains(key) }, set: { _ in
+                        if let i = prefs.profiles.firstIndex(where: { $0.id == p.id }) { prefs.profiles[i] = toggleMember(prefs.profiles[i], key) }
+                    })) { Text(verbatim: p.name) }
+                }
+                Divider()
+                Button(L("Edit profiles…")) { openProfilesSettings() }
+            }
+        }
     }
 }
 
@@ -165,30 +255,6 @@ struct SelectionRing: ViewModifier {
 }
 
 func recentPeriodLabel(_ d: Int) -> String { d == 1 ? L("1 day") : L("%d days", d) }
-
-struct HostPicker: View {
-    @Environment(\.zoom) private var z
-    @EnvironmentObject var store: BoardStore
-    @EnvironmentObject var prefs: Prefs
-    @State private var hover = false
-    var body: some View {
-        Menu {
-            Button(L("All hosts")) { prefs.host = "" }
-            Divider()
-            ForEach(store.snapshot.hosts, id: \.self) { h in
-                Button { prefs.host = h } label: { Text(verbatim: (prefs.host == h ? "✓ " : "") + h) }
-            }
-        } label: {
-            PhosphorIcon.desktop.image(16)
-                .foregroundStyle(prefs.host.isEmpty ? (hover ? Theme.foreground : Theme.mutedForeground) : Theme.primary)
-                .frame(width: 32 * z, height: 32 * z)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(!prefs.host.isEmpty ? Theme.accent : (hover ? Theme.muted : Color.clear)))
-        }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .onHover { hover = $0 }
-        .help(prefs.host.isEmpty ? L("Filter by host: all hosts") : L("Filter by host: %@", prefs.host))
-    }
-}
 
 struct SearchField: View {
     @Environment(\.zoom) private var z
@@ -265,7 +331,7 @@ struct Board: View {
                         Text(runsCountText(runs.groups.count, runs.groups.reduce(0) { $0 + $1.items.count })).lineLimit(1)
                         CollapseAllButton(keys: runs.groupKeys)
                         Spacer()
-                        Text(runsUpdatedText)
+                        UpdatedButton(text: runsUpdatedText)
                     }
                     .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 4 * z).padding(.bottom, 2 * z)
                 } else {
@@ -274,7 +340,7 @@ struct Board: View {
                     if store.view == .projects { CollapseAllButton(keys: content.groupKeys) }
                     Spacer()
                     CloseMergedButton()
-                    Text(updatedText)
+                    UpdatedButton(text: updatedText)
                 }
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 4 * z).padding(.bottom, 2 * z)
                 }
@@ -293,14 +359,22 @@ struct Board: View {
                     ForEach(runs.groups) { g in RunSection(group: g).id(sectionId(g.key)) }
                     ShowOlderRow(older: runs.older)
                     if runs.groups.isEmpty {
-                        Text(!store.runsLoaded ? L("Reading Runs…") : store.searching || prefs.filters.needsMe || prefs.filters.running || prefs.filters.review
-                             ? L("Nothing matches these filters.") : L("No Runs in the last %@.", recentPeriodLabel(store.runsQuery.days)))
-                            .foregroundStyle(Theme.mutedForeground).frame(maxWidth: .infinity).padding(.vertical, 30 * z)
+                        if store.runsLoaded, let name = prefs.activeProfileName {
+                            ProfileEmptyState(name: name, members: profileMembersSeen)
+                        } else {
+                            Text(!store.runsLoaded ? L("Reading Runs…") : store.searching || prefs.filters.needsMe || prefs.filters.running || prefs.filters.review
+                                 ? L("Nothing matches these filters.") : L("No Runs in the last %@.", recentPeriodLabel(store.runsQuery.days)))
+                                .foregroundStyle(Theme.mutedForeground).frame(maxWidth: .infinity).padding(.vertical, 30 * z)
+                        }
                     }
                 }
                 if vis.isEmpty && store.loaded && store.view != .runs {
-                    Text(snap.workspaces.isEmpty ? L("Nothing to show yet.") : L("Nothing matches these filters."))
-                        .foregroundStyle(Theme.mutedForeground).frame(maxWidth: .infinity).padding(.vertical, 30 * z)
+                    if let name = prefs.activeProfileName {
+                        ProfileEmptyState(name: name, members: profileMembersSeen)
+                    } else {
+                        Text(snap.workspaces.isEmpty ? L("Nothing to show yet.") : L("Nothing matches these filters."))
+                            .foregroundStyle(Theme.mutedForeground).frame(maxWidth: .infinity).padding(.vertical, 30 * z)
+                    }
                 }
             }
             .padding(.horizontal, 16 * z).padding(.top, 14 * z).padding(.bottom, 28 * z)
@@ -320,6 +394,12 @@ struct Board: View {
         withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(sel.id) }
     }
 
+    /// The active profile has at least one project or bot on the board now.
+    private var profileMembersSeen: Bool {
+        guard let scope = prefs.profileScope else { return true }
+        return store.snapshot.workspaces.contains { inProfile(scope, $0) }
+    }
+
     private var runsUpdatedText: String {
         if !store.runsLoaded { return L("loading…") }
         return L("updated %@", ago(store.runsAt, now: store.now))
@@ -329,6 +409,41 @@ struct Board: View {
         if store.refreshing && !store.loaded { return L("loading…") }
         if !store.loaded { return "" }
         return L("updated %@", ago(store.snapshot.at, now: store.now))
+    }
+}
+
+/// "updated 2m" at the end of the count row: a click refreshes now (as ⌘R does).
+struct UpdatedButton: View {
+    @EnvironmentObject var store: BoardStore
+    let text: String
+    @State private var hover = false
+    var body: some View {
+        Button { Task { await store.refreshNow() } } label: {
+            Text(text).underline(hover).foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground).lineLimit(1).fixedSize()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            hover = inside
+            if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+        .help(L("Refresh now (⌘R)"))
+        .accessibilityLabel(text).accessibilityHint(L("Refresh now (⌘R)"))
+    }
+}
+
+/// A profile that shows nothing: no project of it on the board yet, or nothing passing the pills and search.
+struct ProfileEmptyState: View {
+    @Environment(\.zoom) private var z
+    let name: String
+    let members: Bool
+    var body: some View {
+        VStack(spacing: 12 * z) {
+            Text(members ? L("Nothing in %@ matches these filters.", name) : L("No projects in %@ yet", name))
+                .foregroundStyle(Theme.mutedForeground).multilineTextAlignment(.center)
+            QuietButton(title: L("Edit profiles…")) { openProfilesSettings() }
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 30 * z)
     }
 }
 
@@ -460,6 +575,7 @@ struct ProjectSection: View {
                     if closed { prefs.closedGroups.remove(group.key) } else { prefs.closedGroups.insert(group.key) }
                 }
             }
+            .contextMenu { if group.key != BOTS_PROJECT { ProfilesSubmenu(key: group.key) } }
             .id(stop.id)
             if !closed {
                 VStack(alignment: .leading, spacing: 10 * z) {
@@ -543,6 +659,7 @@ struct WorkspaceBlock: View {
                     Divider()
                     Button(L("Close worktree…")) { Task { await store.openCloseSheet(only: w.id) } }
                 }
+                ProfilesSubmenu(key: profileMemberKey(w))
             }
             .help(w.staleSince.map { staleTooltip(host: w.host, since: $0) } ?? L("Open workspace in Orca"))
             if node.ws.agents.isEmpty {
@@ -606,6 +723,7 @@ struct BotBlock: View {
                     Button(L("Mark workspace as read")) { Task { await store.markRead(w) } }
                 }
                 if canCopyPath(w) { Button(L("Copy workspace path")) { store.copy(w.path, what: L("workspace path")) } }
+                ProfilesSubmenu(key: profileMemberKey(w))
             }
             .help(w.staleSince.map { staleTooltip(host: w.host, since: $0) } ?? (closed ? L("Show this bot's chats") : L("Hide this bot's chats")))
             .id(stop.id)

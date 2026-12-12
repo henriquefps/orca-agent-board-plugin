@@ -301,12 +301,16 @@ public struct BoardQuery: Equatable, Sendable {
     public var filters = Filters()
     /// The clock the "Recent" cut-off counts from, ms since 1970 (the app's `store.now`; tests pass their own).
     public var now: Int64 = 0
-    public init(view: ViewName = .list, host: String = "", q: String = "", filters: Filters = Filters(), now: Int64 = 0) {
-        self.view = view; self.host = host; self.q = q; self.filters = filters; self.now = now
+    /// The active profile's members (`profileScope`); nil is "All".
+    public var profile: Set<String>?
+    public init(view: ViewName = .list, host: String = "", q: String = "", filters: Filters = Filters(), now: Int64 = 0,
+                profile: Set<String>? = nil) {
+        self.view = view; self.host = host; self.q = q; self.filters = filters; self.now = now; self.profile = profile
     }
 }
 
 public func inScope(_ query: BoardQuery, _ f: Family, _ w: BoardWorkspace) -> Bool {
+    if !inProfile(query.profile, w) { return false }
     if !query.host.isEmpty && w.host != query.host { return false }
     if query.view == .list && query.filters.hideChildren && hiddenAsChild(f, w) { return false }
     if query.filters.main && !w.isMain && !w.isBot && !w.floating { return false }

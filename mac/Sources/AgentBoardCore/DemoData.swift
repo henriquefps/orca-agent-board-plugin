@@ -360,3 +360,11 @@ public func demoSuggestions(now: Int64) -> SuggestionBook {
     for (sid, t) in texts.sorted(by: { $0.key < $1.key }) { b.apply(sid, .set(id: "demo-\(sid)", text: t), now: now) }
     return b
 }
+
+/// The demo profiles (fixed ids, so screenshots can pick one): Storefront is in two of them.
+public func demoProfiles() -> [BoardProfile] {
+    [BoardProfile(id: "demo-personal", name: "Personal", members: ["\(LOCAL_HOST):/home/dev/notes", profileBotKey("Researcher")]),
+     BoardProfile(id: "demo-client", name: "Client work",
+                  members: ["github.com/acme/web-shop", "github.com/acme/payments-api", profileBotKey("Release Watcher")]),
+     BoardProfile(id: "demo-side", name: "Side business", members: ["github.com/acme/web-shop", "github.com/acme/legacy-importer"])]
+}
