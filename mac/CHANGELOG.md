@@ -18,6 +18,7 @@ Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots ar
 - **Optional notification** (Settings, Quick switcher, off by default): a macOS notification when an agent starts
   needing you. Clicking it opens the switcher on that agent.
 - A workspace on a paired server with no agent to reveal now opens in this Mac's Orca too.
+- Bot chats in the switcher show the bot's avatar (16 pt, like List cards) before "Bots / <bot>".
 
 | | Dark | Light |
 | --- | --- | --- |

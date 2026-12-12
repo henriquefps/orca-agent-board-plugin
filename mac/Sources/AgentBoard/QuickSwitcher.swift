@@ -364,6 +364,7 @@ struct SwitcherRow: View {
 
     private func detail(_ text: String) -> some View {
         HStack(spacing: 8 * z) {
+            if entry.ws.isBot { BotAvatarView(avatar: entry.ws.avatar, name: entry.ws.bot ?? entry.ws.name, size: 16) }
             Text(text)
                 .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
                 .lineLimit(1).truncationMode(.middle)
