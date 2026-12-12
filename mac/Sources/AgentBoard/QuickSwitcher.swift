@@ -212,7 +212,7 @@ struct SwitcherView: View {
                 PhosphorIcon.magnifyingGlass.image(20).foregroundStyle(Theme.mutedForeground)
                 TextField(L("Jump to an agent on any machine"), text: $ctl.query)
                     .textFieldStyle(.plain).font(Theme.Fonts.inter(18)).focused($focus)
-                    .id(z) // a new AppKit field at each zoom (it keeps its old height when the font changes)
+                    .frame(height: Theme.Fonts.inter(18).lineHeight(z))
                 if !prefs.host.isEmpty { HostBadge(host: prefs.host).help(L("Only %@: the board's host picker", prefs.host)) }
             }
             .padding(.horizontal, 18 * z).frame(height: 58 * z)
@@ -250,7 +250,6 @@ struct SwitcherView: View {
         .agentBoardTheme()
         .onAppear { focus = true }
         .onChange(of: ctl.shown) { _, _ in focus = true }
-        .onChange(of: prefs.zoom) { _, _ in DispatchQueue.main.async { focus = true } }
         .environment(\.zoom, prefs.zoomScale)
     }
 

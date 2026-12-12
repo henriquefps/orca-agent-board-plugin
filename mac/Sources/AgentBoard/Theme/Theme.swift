@@ -152,6 +152,13 @@ struct ThemeFont: Equatable {
     let weight: Theme.Fonts.Weight?
     /// The size at a zoom, never under 12 pt.
     func size(_ zoom: CGFloat) -> CGFloat { CGFloat(Zoom.fontSize(Double(size), scale: Double(zoom))) }
+    /// The line height at a zoom. A text field's height, set explicitly: AppKit's field keeps its old height when only
+    /// the font changes, which clipped the text after a zoom change.
+    func lineHeight(_ zoom: CGFloat) -> CGFloat {
+        let s = size(zoom)
+        let f = weight.flatMap { NSFont(name: $0.rawValue, size: s) } ?? .monospacedSystemFont(ofSize: s, weight: .regular)
+        return ceil(NSLayoutManager().defaultLineHeight(for: f))
+    }
     func font(_ zoom: CGFloat) -> Font {
         if let weight { return .custom(weight.rawValue, fixedSize: size(zoom)) }
         return .system(size: size(zoom), design: .monospaced)

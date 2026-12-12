@@ -197,7 +197,7 @@ struct SearchField: View {
             PhosphorIcon.magnifyingGlass.image(16).foregroundStyle(Theme.mutedForeground)
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain).font(Theme.Fonts.body).focused($focus)
-                .id(z) // AppKit's field keeps its old height when the font changes: a new one at each zoom
+                .frame(height: Theme.Fonts.body.lineHeight(z))
             if !text.isEmpty {
                 Button { text = "" } label: { PhosphorIcon.xCircle.image(16).foregroundStyle(Theme.mutedForeground) }.buttonStyle(.plain)
             }
