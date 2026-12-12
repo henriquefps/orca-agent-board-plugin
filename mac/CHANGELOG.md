@@ -2,6 +2,29 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.10.1
+
+- **The quick switcher finds projects and workspaces.** Typing a project's name lists the project, one row per
+  machine it is on (folder icon, machine chip); Enter opens its main workspace in Orca. A full or prefix match on
+  the name puts the project above its own chats, so "pay" and Enter lands on Payments API's main workspace.
+  Workspaces with no chat (terminal-only or empty) are rows too (branch icon); Enter opens them. Before typing, the
+  list stays as short as before: projects and workspaces only show there when you opened them recently.
+- **Recent first.** The last 20 agents, projects and workspaces you opened (from the switcher or the board) are
+  remembered. Before typing: what needs you, then Recent (newest first), then the rest, without duplicates. While
+  typing, a recent item only wins a tie.
+- **The menu-bar count jumps.** When something needs you, a left click on the menu-bar item opens the quick switcher
+  with the first agent that needs you selected. A right click still shows the menu; with nothing waiting, a left
+  click still shows the board.
+- **Optional notification** (Settings, Quick switcher, off by default): a macOS notification when an agent starts
+  needing you. Clicking it opens the switcher on that agent.
+- A workspace on a paired server with no agent to reveal now opens in this Mac's Orca too.
+- Bot chats in the switcher show the bot's avatar (16 pt, like List cards) before "Bots / <bot>".
+
+| | Dark | Light |
+| --- | --- | --- |
+| Before typing: Needs you, then Recent | ![Switcher before typing, dark](docs/screenshots/switcher-empty-dark.png) | ![Switcher before typing, light](docs/screenshots/switcher-empty-light.png) |
+| "pay": the project first, then chats | ![Switcher with a query, dark](docs/screenshots/switcher-query-dark.png) | ![Switcher with a query, light](docs/screenshots/switcher-query-light.png) |
+
 ## 0.10.0
 
 | | Dark | Light |

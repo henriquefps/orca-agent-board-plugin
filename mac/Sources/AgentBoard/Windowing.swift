@@ -152,7 +152,11 @@ final class StatusItemController: NSObject {
 
     @objc private func clicked(_ sender: NSStatusBarButton) {
         let e = NSApp.currentEvent
-        if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true { showMenu() } else { WindowHub.shared.show() }
+        switch menuBarAction(rightClick: e?.type == .rightMouseUp, control: e?.modifierFlags.contains(.control) == true, needsYou: store.needsMe) {
+        case .menu: showMenu()
+        case .switcher: SwitcherController.shared.show(needsYou: true)
+        case .board: WindowHub.shared.show()
+        }
     }
 
     private func showMenu() {

@@ -132,3 +132,14 @@ struct Failing: RuntimeTransport {
         #expect(RevealCodec.decode(frames.last!, expectedId: "abc") == .navigated)
     }
 }
+
+@Suite struct WorkspaceFocusTests {
+    @Test func placeholderTabOnTheWorkspacesHost() {
+        let remote = BoardWorkspace(id: "CachyOS|x", host: "CachyOS", worktreeId: "repo::/p", environmentId: "env 1")
+        let t = workspaceFocusTarget(remote)
+        #expect(t?.worktreeId == "repo::/p" && t?.executionHostId == "runtime:env%201" && t?.tabId == "agent-board-focus")
+        #expect(workspaceFocusTarget(BoardWorkspace(id: "Local|y", worktreeId: "r::/q"))?.executionHostId == "local")
+        #expect(workspaceFocusTarget(BoardWorkspace(id: "Local|f", worktreeId: "f", floating: true)) == nil)
+        #expect(workspaceFocusTarget(BoardWorkspace(id: "Local|z")) == nil)
+    }
+}

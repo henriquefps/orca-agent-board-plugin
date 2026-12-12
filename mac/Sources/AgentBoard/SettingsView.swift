@@ -249,14 +249,19 @@ struct SwitcherScreen: View {
                     }
                     .disabled(!prefs.switcherEnabled)
                 }
+                Hairline()
+                SettingRow(title: L("Notify when an agent needs you"), help: L("A macOS notification when an agent starts needing you; clicking it opens the switcher on that agent. The menu bar count is always there: clicking it opens the switcher on the first agent that needs you.")) {
+                    Toggle("", isOn: $prefs.notifyNeedsYou).labelsHidden().toggleStyle(.switch)
+                        .onChange(of: prefs.notifyNeedsYou) { _, on in if on { NeedsYouNotifier.shared.requestPermission() } }
+                }
             }
             Eyebrow(L("In the switcher"))
             SettingsCard {
-                keys([("↑ ↓", L("Move between agents")), ("↩", L("Open in Orca and close")), ("⌘↩", L("Open and bring Orca to the front, whatever the setting")),
+                keys([("↑ ↓", L("Move between rows")), ("↩", L("Open in Orca and close")), ("⌘↩", L("Open and bring Orca to the front, whatever the setting")),
                       ("⌘C", L("Copy the Orca session id")), ("⌘R", L("Reply: show the chat on the board with its reply field open")),
                       ("esc", L("Close (clicking elsewhere closes it too)"))])
             }
-            Text(L("The switcher lists every agent on every machine: needs you first, then running, then by last activity; typing ranks them by title, project, workspace, bot name and last message. It follows the board's host picker and the Floating workspace chats setting, not the filter pills."))
+            Text(L("The switcher lists every agent on every machine: needs you first, then what you opened last (Recent), then running, then by last activity. Typing also finds projects (↩ opens the project's main workspace) and workspaces without a chat, and ranks everything by name, title, project, workspace, bot name and last message. It follows the board's host picker and the Floating workspace chats setting, not the filter pills."))
                 .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
             Eyebrow(L("On the board"))
             SettingsCard {

@@ -39,6 +39,11 @@ final class Prefs: ObservableObject {
     @Published var zoom: Int { didSet { d.set(zoom, forKey: "zoom") } }
     var zoomScale: CGFloat { CGFloat(Zoom.scale(zoom)) }
     func zoom(_ a: Zoom.Action) { zoom = Zoom.apply(a, to: zoom) }
+    /// A macOS notification when an agent starts needing you. Off by default.
+    @Published var notifyNeedsYou: Bool { didSet { d.set(notifyNeedsYou, forKey: "notifyNeedsYou") } }
+    /// What was last opened from the switcher or the board (`SwitcherEntry.id` keys), newest first, at most 20.
+    @Published var recentOpened: [String] { didSet { d.set(recentOpened, forKey: "recentOpened") } }
+    func rememberOpen(_ key: String) { let n = rememberOpened(recentOpened, key); if n != recentOpened { recentOpened = n } }
     /// Bot blocks showing all their chats, by `botKey` (host and bot name).
     @Published var expandedBots: Set<String> { didSet { d.set(expandedBots.sorted(), forKey: "expandedBots") } }
 
@@ -69,6 +74,8 @@ final class Prefs: ObservableObject {
         closedGroups = Set(d.stringArray(forKey: "closedGroups") ?? [])
         elementsOpen = d.bool(forKey: "elementsOpen")
         expandedBots = Set(d.stringArray(forKey: "expandedBots") ?? [])
+        notifyNeedsYou = d.bool(forKey: "notifyNeedsYou")
+        recentOpened = d.stringArray(forKey: "recentOpened") ?? []
         zoom = Zoom.clamp(d.object(forKey: "zoom") as? Int ?? Zoom.actualSize)
     }
 }

@@ -6,7 +6,8 @@ import Testing
     let s = fixtureSnapshot()
     var f: Family { family(s.workspaces) }
     func titles(_ q: String, host: String = "", floating: Bool = true) -> [String] {
-        switcherEntries(s, f, host: host, floating: floating, query: q).map { $0.agent.title ?? "" }
+        // Agent rows only; projects and workspaces have their own tests below.
+        switcherEntries(s, f, host: host, floating: floating, query: q).compactMap { $0.agent.map { $0.title ?? "" } }
     }
 
     @Test func emptyQueryIsPeopleFirst() {
@@ -31,7 +32,7 @@ import Testing
         var snap = s
         snap.workspaces.append(BoardWorkspace(id: "Local|floating", floating: true, agents: [BoardAgent(id: "fl|1", title: "Loose idea", updatedAt: NOW)]))
         let fam = family(snap.workspaces)
-        #expect(switcherEntries(snap, fam, host: "", floating: true, query: "loose").map(\.agent.title) == ["Loose idea"])
+        #expect(switcherEntries(snap, fam, host: "", floating: true, query: "loose").map(\.agent?.title) == ["Loose idea"])
         #expect(switcherEntries(snap, fam, host: "", floating: false, query: "loose").isEmpty)
     }
 
@@ -88,8 +89,121 @@ import Testing
         let b = BoardAgent(id: "w2|b", state: .waiting, title: "Deploy docs", updatedAt: NOW - 10 * MIN)
         var snap = BoardSnapshot()
         snap.workspaces = [BoardWorkspace(id: "w1", repo: "r", name: "one", agents: [a]), BoardWorkspace(id: "w2", repo: "r", name: "two", agents: [b])]
-        let t = switcherEntries(snap, family(snap.workspaces), host: "", floating: true, query: "deploy").map(\.agent.id)
+        let t = switcherEntries(snap, family(snap.workspaces), host: "", floating: true, query: "deploy").map(\.agent?.id)
         #expect(t == ["w2|b", "w1|a"])
+    }
+}
+
+@Suite struct SwitcherPlacesTests {
+    let mac = LOCAL_HOST, cachy = "CachyOS"
+    func chat(_ id: String, _ title: String, state: AgentState = .done, at: Int64 = NOW) -> BoardAgent {
+        BoardAgent(id: id, state: state, title: title, updatedAt: at)
+    }
+    /// mtcnc on this Mac and on CachyOS (main workspaces with chats), a terminal-only and an empty workspace.
+    func snap() -> BoardSnapshot {
+        var s = BoardSnapshot()
+        s.projects = ["github.com/me/mtcnc": "mtcnc", "github.com/me/notes": ""]
+        s.workspaces = [
+            BoardWorkspace(id: "Local|m", host: mac, project: "github.com/me/mtcnc", repo: "mtcnc", name: "main", branch: "refs/heads/main", isMain: true,
+                           lastAt: NOW - 50 * MIN, agents: [chat("Local|m|1", "mtcnc release checklist", at: NOW - 50 * MIN)]),
+            BoardWorkspace(id: "Local|f", host: mac, project: "github.com/me/mtcnc", repo: "mtcnc", name: "fix-spindle", branch: "refs/heads/spindle",
+                           lastAt: NOW - 5 * MIN, agents: [chat("Local|f|1", "Spindle speed for mtcnc", state: .waiting, at: NOW - 5 * MIN)]),
+            BoardWorkspace(id: "CachyOS|m", host: cachy, project: "github.com/me/mtcnc", repo: "mtcnc", name: "main", branch: "refs/heads/main", isMain: true,
+                           lastAt: NOW - 90 * MIN, agents: []),
+            BoardWorkspace(id: "CachyOS|t", host: cachy, project: "github.com/me/notes", repo: "notes", name: "scratch", branch: "refs/heads/scratch",
+                           lastAt: NOW - 20 * MIN, agents: [BoardAgent(id: "CachyOS|t|p", paneKey: "tab:1", kind: .terminal, title: "htop", updatedAt: NOW - 20 * MIN)]),
+            BoardWorkspace(id: "Local|e", host: mac, project: "github.com/me/notes", repo: "notes", name: "empty", lastAt: NOW - 30 * MIN),
+        ]
+        return s
+    }
+    func rows(_ q: String, host: String = "", recent: [String] = []) -> [SwitcherEntry] {
+        let s = snap()
+        return switcherEntries(s, family(s.workspaces), host: host, floating: true, query: q, recent: recent)
+    }
+
+    @Test func emptyQueryHidesProjectsAndWorkspaces() {
+        let r = rows("")
+        #expect(r.allSatisfy { $0.kind == .agent })
+        #expect(r.map(\.id) == ["agent:Local|f|1", "agent:CachyOS|t|p", "agent:Local|m|1"])
+    }
+
+    @Test func oneProjectRowPerHostOpeningItsMainWorkspace() {
+        let p = rows("mtcnc").filter { $0.kind == .project }
+        #expect(p.map(\.ws.id).sorted() == ["CachyOS|m", "Local|m"])
+        #expect(p.allSatisfy { $0.ws.isMain && $0.project == "mtcnc" && $0.agent == nil })
+        #expect(Set(p.map(\.id)) == ["project:Local|github.com/me/mtcnc", "project:CachyOS|github.com/me/mtcnc"])
+    }
+
+    @Test func projectNameBeatsItsChats() {
+        // Exact name and prefix: the project rows come before the chats whose title starts with it.
+        #expect(rows("mtcnc").prefix(2).allSatisfy { $0.kind == .project })
+        #expect(rows("mtc").prefix(2).allSatisfy { $0.kind == .project })
+        #expect(rows("mtcnc").contains { $0.agent?.title == "mtcnc release checklist" })
+        // The host picker keeps one host's row.
+        #expect(rows("mtcnc", host: cachy).first?.ws.id == "CachyOS|m")
+    }
+
+    @Test func workspacesWithoutAChatAreRows() {
+        let w = rows("scratch").first
+        #expect(w?.kind == .workspace && w?.ws.id == "CachyOS|t")
+        #expect(rows("empty").first?.kind == .workspace)
+        // A workspace with a chat is reached through the chat; a main workspace through its project row.
+        #expect(!rows("fix-spindle").contains { $0.kind == .workspace })
+        #expect(!rows("main").contains { $0.kind == .workspace })
+    }
+
+    @Test func recentComesAfterNeedsYouWithoutDuplicates() {
+        let recent = ["project:CachyOS|github.com/me/mtcnc", "agent:Local|f|1", "ws:Local|e", "agent:Local|m|1", "agent:gone"]
+        let r = rows("", recent: recent)
+        #expect(r.map(\.id) == ["agent:Local|f|1", "project:CachyOS|github.com/me/mtcnc", "ws:Local|e", "agent:Local|m|1", "agent:CachyOS|t|p"])
+        #expect(r.map(\.section) == [.needsYou, .recent, .recent, .recent, .rest])
+        #expect(Set(r.map(\.id)).count == r.count)
+        #expect(firstNeedsYou(r)?.id == "agent:Local|f|1")
+    }
+
+    @Test func recentIsOnlyATieBreakWhenTyping() {
+        // Two equal matches: the recent one first. A better match still wins over a recent one.
+        let tie = rows("notes", recent: ["ws:Local|e"]).filter { $0.kind == .workspace }
+        #expect(tie.map(\.ws.id) == ["Local|e", "CachyOS|t"])
+        let tie2 = rows("notes", recent: ["ws:CachyOS|t"]).filter { $0.kind == .workspace }
+        #expect(tie2.map(\.ws.id) == ["CachyOS|t", "Local|e"])
+        #expect(rows("mtcnc", recent: ["agent:Local|m|1"]).first?.kind == .project)
+        #expect(rows("scratch").allSatisfy { $0.section == .rest })
+    }
+
+    @Test func rememberedListIsCappedAndDeduped() {
+        var l: [String] = []
+        for i in 0..<25 { l = rememberOpened(l, "agent:\(i)") }
+        #expect(l.count == RECENT_OPENED_CAP && RECENT_OPENED_CAP == 20)
+        #expect(l.first == "agent:24" && l.last == "agent:5")
+        l = rememberOpened(l, "agent:10")
+        #expect(l.first == "agent:10" && l.filter { $0 == "agent:10" }.count == 1 && l.count == 20)
+    }
+
+    @Test func menuBarClick() {
+        #expect(menuBarAction(rightClick: true, control: false, needsYou: 3) == .menu)
+        #expect(menuBarAction(rightClick: false, control: true, needsYou: 3) == .menu)
+        #expect(menuBarAction(rightClick: false, control: false, needsYou: 3) == .switcher)
+        #expect(menuBarAction(rightClick: false, control: false, needsYou: 0) == .board)
+        #expect(menuBarAction(rightClick: true, control: false, needsYou: 0) == .menu)
+    }
+
+    @Test func notifiesOnlyWhatStartedNeedingYou() {
+        let s = snap()
+        let now = needsYouKeys(s, family(s.workspaces))
+        #expect(now == ["agent:Local|f|1"])
+        #expect(newlyNeedingYou(before: nil, now: now).isEmpty)           // the first read only sets the baseline
+        #expect(newlyNeedingYou(before: [], now: now) == now)
+        #expect(newlyNeedingYou(before: Set(now), now: now).isEmpty)
+        // A host that goes away keeps its agents in the list, so they are not new when it comes back.
+        var stale = s; stale.workspaces[1].staleSince = NOW
+        #expect(needsYouKeys(stale, family(stale.workspaces)) == now)
+    }
+
+    @Test func demoHasAProjectRow() {
+        let s = fixtureSnapshot()
+        let r = switcherEntries(s, family(s.workspaces), host: "", floating: true, query: "payments")
+        #expect(r.first?.kind == .project && r.first?.project == "Payments API")
     }
 }
 

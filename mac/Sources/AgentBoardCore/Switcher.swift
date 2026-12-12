@@ -2,16 +2,45 @@ import Foundation
 
 // The global quick switcher's rules: which agents it lists, in what order, and how a query ranks them. Pure.
 
-/// One row of the switcher: an agent and its workspace (with every agent of the workspace, so "latest" and the
-/// child rules see what the board sees).
+/// What a switcher row opens: an agent, a project's primary workspace on one host, or a workspace with no chat.
+public enum SwitcherKind: String, Sendable, Equatable { case agent, project, workspace }
+
+/// Where a row sits when there is no query: needs you, then Recent, then everything else (people-first).
+public enum SwitcherSection: Sendable, Equatable { case needsYou, recent, rest }
+
+/// One row of the switcher. For an agent, its workspace (with every agent of the workspace, so "latest" and the
+/// child rules see what the board sees); for a project, its primary (`isMain`) workspace on that host; for a
+/// workspace, itself.
 public struct SwitcherEntry: Identifiable, Equatable, Sendable {
-    public var agent: BoardAgent
+    public var kind: SwitcherKind
+    /// The agent of an `.agent` row; nil for projects and workspaces.
+    public var agent: BoardAgent?
     public var ws: BoardWorkspace
     /// The project's display name ("Payments API"), or the repo folder when it has none.
     public var project: String
     /// 0 when there is no query; higher ranks first.
     public var score: Int
-    public var id: String { agent.id }
+    public var section: SwitcherSection = .rest
+    /// The key the Recent list remembers: `agent:<agent id>`, `project:<host>|<project key>` or `ws:<workspace id>`.
+    public var id: String {
+        switch kind {
+        case .agent: return recentKey(agent: agent?.id ?? "")
+        case .project: return recentKey(project: ws.project, host: ws.host)
+        case .workspace: return recentKey(workspace: ws.id)
+        }
+    }
+}
+
+public func recentKey(agent id: String) -> String { "agent:\(id)" }
+public func recentKey(project key: String, host: String) -> String { "project:\(host)|\(key)" }
+public func recentKey(workspace id: String) -> String { "ws:\(id)" }
+
+/// How many opened items the Recent list keeps.
+public let RECENT_OPENED_CAP = 20
+
+/// The Recent list after opening `key`: moved (or added) to the front, without duplicates, at most `cap` long.
+public func rememberOpened(_ list: [String], _ key: String, cap: Int = RECENT_OPENED_CAP) -> [String] {
+    Array(([key] + list.filter { $0 != key }).prefix(cap))
 }
 
 /// The people-first rank before typing: needs you (0), then running (1), then everything else (2).
@@ -23,31 +52,96 @@ public func switcherTier(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> I
 
 /// Every agent the switcher can reach: all hosts, or only `host` when the board's host picker has one; the floating
 /// workspace only when `floating` (Settings, Floating workspace chats). The board's pills are ignored on purpose.
-/// Without a query: needs you first, then running, then by last activity. With one: by `switcherScore`, ties in the
-/// same people-first order; agents that do not match are left out.
-public func switcherEntries(_ snap: BoardSnapshot, _ f: Family, host: String, floating: Bool, query: String) -> [SwitcherEntry] {
+/// Besides agents: one row per project and host (opens its primary workspace) and one per workspace with no chat.
+///
+/// Without a query: agents that need you, then the `recent` keys still on the board (newest first, projects and
+/// workspaces included), then the other agents people-first (running, then by last activity). Projects and
+/// workspaces that are not recent wait for a query. With a query: by `switcherScore`, a recent item first on a tie,
+/// then the same people-first order; rows that do not match are left out.
+public func switcherEntries(_ snap: BoardSnapshot, _ f: Family, host: String, floating: Bool, query: String,
+                            recent: [String] = []) -> [SwitcherEntry] {
     let tokens = searchTokens(query)
-    var out: [(entry: SwitcherEntry, tier: Int)] = []
+    let recentRank = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+    var out: [(entry: SwitcherEntry, tier: Int, at: Int64)] = []
+    var projectsSeen = Set<String>()
+    func add(_ e: SwitcherEntry, fields: [SwitcherField], tier: Int, at: Int64, prefixBonus: Int = 1) {
+        var e = e
+        if !tokens.isEmpty {
+            guard let s = switcherScore(tokens, fields: fields, prefixBonus: prefixBonus) else { return }
+            e.score = s
+        } else if e.kind != .agent && recentRank[e.id] == nil {
+            return
+        }
+        out.append((e, tier, at))
+    }
     for w in snap.workspaces {
         if !host.isEmpty && w.host != host { continue }
         if w.floating && !floating { continue }
         let project = w.floating ? L("Floating workspace") : (nonEmptyName(snap.projects[w.project]) ?? w.repo)
         for a in w.agents {
-            var score = 0
-            if !tokens.isEmpty {
-                guard let s = switcherScore(tokens, fields: switcherFields(a, w, project: project)) else { continue }
-                score = s
-            }
-            out.append((SwitcherEntry(agent: a, ws: w, project: project, score: score), switcherTier(f, a, w)))
+            add(SwitcherEntry(kind: .agent, agent: a, ws: w, project: project, score: 0),
+                fields: switcherFields(a, w, project: project), tier: switcherTier(f, a, w), at: a.updatedAt)
+        }
+        if w.floating || w.isBot { continue }
+        if w.isMain, projectsSeen.insert(recentKey(project: w.project, host: w.host)).inserted {
+            // A project name typed in full or from its start beats its own chats (their project field matches too).
+            add(SwitcherEntry(kind: .project, ws: w, project: project, score: 0),
+                fields: [SwitcherField(project, weight: 6), SwitcherField(w.repo, weight: 4)], tier: 2, at: w.lastAt, prefixBonus: 2)
+        }
+        // A project's main workspace is already its project row.
+        if !w.isMain, !w.agents.contains(where: { $0.kind == .chat }) {
+            add(SwitcherEntry(kind: .workspace, ws: w, project: project, score: 0),
+                fields: [SwitcherField(w.name, weight: 6), SwitcherField(project, weight: 4), SwitcherField(w.repo, weight: 3),
+                         SwitcherField(shortBranch(w.branch), weight: 3)], tier: 2, at: w.lastAt)
         }
     }
+    if tokens.isEmpty {
+        for i in out.indices {
+            out[i].entry.section = out[i].entry.kind == .agent && out[i].tier == 0 ? .needsYou : recentRank[out[i].entry.id] != nil ? .recent : .rest
+        }
+    }
+    func order(_ s: SwitcherSection) -> Int { s == .needsYou ? 0 : s == .recent ? 1 : 2 }
     out.sort { x, y in
         if x.entry.score != y.entry.score { return x.entry.score > y.entry.score }
+        if x.entry.section != y.entry.section { return order(x.entry.section) < order(y.entry.section) }
+        let rx = recentRank[x.entry.id] ?? Int.max, ry = recentRank[y.entry.id] ?? Int.max
+        if (x.entry.section == .recent || !tokens.isEmpty) && rx != ry { return rx < ry }
         if x.tier != y.tier { return x.tier < y.tier }
-        if x.entry.agent.updatedAt != y.entry.agent.updatedAt { return x.entry.agent.updatedAt > y.entry.agent.updatedAt }
+        if x.at != y.at { return x.at > y.at }
         return x.entry.id < y.entry.id
     }
     return out.map(\.entry)
+}
+
+/// `refs/heads/main` -> `main`.
+public func shortBranch(_ b: String) -> String { b.hasPrefix("refs/heads/") ? String(b.dropFirst(11)) : b }
+
+/// The first agent that needs you, in the switcher's order (what the menu-bar click selects).
+public func firstNeedsYou(_ entries: [SwitcherEntry]) -> SwitcherEntry? { entries.first { $0.section == .needsYou } }
+
+// MARK: Notifications
+
+/// The agents that need you, by id (the agent's `SwitcherEntry.id`), host by host as the board reads them. A host
+/// that is away keeps its last answer here, so its agents do not count as new when it comes back.
+public func needsYouKeys(_ snap: BoardSnapshot, _ f: Family) -> [String] {
+    snap.workspaces.flatMap { w in w.agents.filter { agentNeedsMe(f, $0, w) }.map { recentKey(agent: $0.id) } }
+}
+
+/// What started needing you since `before` (nil: the first read, which only sets the baseline), in `now`'s order.
+public func newlyNeedingYou(before: Set<String>?, now: [String]) -> [String] {
+    guard let before else { return [] }
+    return now.filter { !before.contains($0) }
+}
+
+// MARK: Menu bar
+
+public enum MenuBarAction: Equatable, Sendable { case menu, switcher, board }
+
+/// A right click (or ⌃click) shows the menu; a left click opens the quick switcher on the first agent that needs
+/// you when anything does, and the board otherwise (as before 0.10.1).
+public func menuBarAction(rightClick: Bool, control: Bool, needsYou: Int) -> MenuBarAction {
+    if rightClick || control { return .menu }
+    return needsYou > 0 ? .switcher : .board
 }
 
 private func nonEmptyName(_ s: String?) -> String? { (s?.isEmpty ?? true) ? nil : s }
@@ -80,8 +174,8 @@ public func searchTokens(_ query: String) -> [String] {
 func fold(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased() }
 
 /// The sum, over tokens, of each token's best weighted match; nil when a token matches nothing. A query that is
-/// the start of the title, or the title itself, gets a bonus on top.
-public func switcherScore(_ tokens: [String], fields: [SwitcherField]) -> Int? {
+/// the start of the title, or the title itself, gets a bonus on top (`prefixBonus` times; a project's name doubles it).
+public func switcherScore(_ tokens: [String], fields: [SwitcherField], prefixBonus: Int = 1) -> Int? {
     let folded = fields.map { (text: fold($0.text), field: $0) }
     var total = 0
     for t in tokens {
@@ -95,7 +189,7 @@ public func switcherScore(_ tokens: [String], fields: [SwitcherField]) -> Int? {
     }
     if let title = folded.first?.text, !title.isEmpty {
         let whole = tokens.joined(separator: " ")
-        if title == whole { total += 400 } else if title.hasPrefix(whole) { total += 200 }
+        if title == whole { total += 400 * prefixBonus } else if title.hasPrefix(whole) { total += 200 * prefixBonus }
     }
     return total
 }

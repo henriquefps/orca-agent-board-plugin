@@ -46,7 +46,7 @@ final class SwitcherController: ObservableObject {
     static let size = NSSize(width: 640, height: 452)
 
     @Published var query = "" { didSet { if query != oldValue { selected = nil; message = nil } } }
-    /// The selected row's agent id; nil means the first row.
+    /// The selected row's id (`SwitcherEntry.id`); nil means the first row.
     @Published var selected: String?
     /// A line in the footer instead of the key hints: what was copied, or why Orca could not open the agent.
     @Published var message: (text: String, danger: Bool)?
@@ -61,7 +61,7 @@ final class SwitcherController: ObservableObject {
     var isVisible: Bool { panel?.isVisible ?? false }
 
     var entries: [SwitcherEntry] {
-        switcherEntries(store.snapshot, store.fam, host: prefs.host, floating: prefs.floatingChats, query: query)
+        switcherEntries(store.snapshot, store.fam, host: prefs.host, floating: prefs.floatingChats, query: query, recent: prefs.recentOpened)
     }
 
     var current: SwitcherEntry? {
@@ -71,11 +71,12 @@ final class SwitcherController: ObservableObject {
 
     func toggle() { isVisible ? close() : show() }
 
-    func show() {
+    /// `needsYou`: the menu-bar click, with the first agent that needs you selected.
+    func show(needsYou: Bool = false) {
         let p = panel ?? makePanel()
         panel = p
         query = ""
-        selected = nil
+        selected = needsYou ? firstNeedsYou(entries)?.id : nil
         message = nil
         busy = false
         p.appearance = NSApp.appearance
@@ -161,7 +162,8 @@ final class SwitcherController: ObservableObject {
         busy = true
         message = (L("Opening in Orca…"), false)
         Task {
-            let ok = await store.open(e.agent, in: e.ws, bringToFront: front ? true : nil)
+            // A project or workspace shows its newest agent's tab when it has one (that also focuses the workspace).
+            let ok = await store.open(e.agent ?? latestOf(e.ws), in: e.ws, bringToFront: front ? true : nil, remember: e.id)
             busy = false
             if ok { close() } else { message = (store.toast?.text ?? L("Orca could not open this agent."), true) }
         }
@@ -171,8 +173,9 @@ final class SwitcherController: ObservableObject {
     /// its reply field. Nothing is sent from here.
     func replyCurrent() {
         guard let e = current else { return }
-        guard canReply(e.agent) else { message = (L("Only chats take a reply; this is a terminal agent."), true); return }
-        let stop = NavStop.card(agent: e.agent.id, ws: e.ws.id)
+        guard let a = e.agent else { message = (L("Projects and workspaces have no chat to reply to."), true); return }
+        guard canReply(a) else { message = (L("Only chats take a reply; this is a terminal agent."), true); return }
+        let stop = NavStop.card(agent: a.id, ws: e.ws.id)
         if !store.stops.contains(stop) && store.searching { store.search = "" }
         guard store.stops.contains(stop) else { message = (L("The board's filters hide this chat: turn them off to reply from its card."), true); return }
         close()
@@ -180,13 +183,14 @@ final class SwitcherController: ObservableObject {
         store.selection = stop
         // With a suggestion the field opens with it, all selected (like the card's suggestion line); a chat blocked
         // on a prompt keeps it as ghost text in the field.
-        let s = store.suggestion(for: e.agent)
-        store.openReply(e.agent, prefill: showsSuggestionLine(e.agent, e.ws, suggestion: s, replyOpen: false) ? s : nil)
+        let s = store.suggestion(for: a)
+        store.openReply(a, prefill: showsSuggestionLine(a, e.ws, suggestion: s, replyOpen: false) ? s : nil)
     }
 
     func copyCurrent() {
         guard let e = current else { return }
-        guard let ref = orcaSessionRef(e.agent) else { message = (NO_ORCA_SESSION, true); return }
+        guard let a = e.agent else { message = (L("Projects and workspaces have no Orca session id."), true); return }
+        guard let ref = orcaSessionRef(a) else { message = (NO_ORCA_SESSION, true); return }
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(ref, forType: .string)
@@ -210,7 +214,7 @@ struct SwitcherView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12 * z) {
                 PhosphorIcon.magnifyingGlass.image(20).foregroundStyle(Theme.mutedForeground)
-                TextField(L("Jump to an agent on any machine"), text: $ctl.query)
+                TextField(L("Jump to an agent, project or workspace"), text: $ctl.query)
                     .textFieldStyle(.plain).font(Theme.Fonts.inter(18)).focused($focus)
                     .frame(height: Theme.Fonts.inter(18).lineHeight(z))
                 if !prefs.host.isEmpty { HostBadge(host: prefs.host).help(L("Only %@: the board's host picker", prefs.host)) }
@@ -219,7 +223,7 @@ struct SwitcherView: View {
             Hairline()
             if list.isEmpty {
                 VStack(spacing: 6 * z) {
-                    Text(!store.loaded ? L("loading…") : ctl.query.isEmpty ? L("Nothing to show yet.") : L("No agent matches “%@”.", ctl.query))
+                    Text(!store.loaded ? L("loading…") : ctl.query.isEmpty ? L("Nothing to show yet.") : L("Nothing matches “%@”.", ctl.query))
                         .font(Theme.Fonts.body).foregroundStyle(Theme.mutedForeground)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -227,7 +231,10 @@ struct SwitcherView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 2 * z) {
-                            ForEach(list.prefix(300)) { e in
+                            let shown = Array(list.prefix(300))
+                            let labelled = shown.contains { $0.section == .recent }
+                            ForEach(Array(shown.enumerated()), id: \.element.id) { i, e in
+                                if labelled, i == 0 || shown[i - 1].section != e.section { SectionLabel(section: e.section, first: i == 0) }
                                 SwitcherRow(entry: e, selected: e.id == current?.id)
                                     .id(e.id)
                                     .onTapGesture { ctl.openCurrent(front: false, entry: e) }
@@ -267,7 +274,7 @@ struct SwitcherView: View {
                 }
             }
             Spacer(minLength: 8 * z)
-            Text(L(count == 1 ? "%d agent" : "%d agents", count)).foregroundStyle(Theme.mutedForeground).lineLimit(1).fixedSize()
+            Text(L(count == 1 ? "%d result" : "%d results", count)).foregroundStyle(Theme.mutedForeground).lineLimit(1).fixedSize()
         }
         .font(Theme.Fonts.meta)
         .padding(.horizontal, 16 * z).frame(height: 36 * z)
@@ -286,6 +293,20 @@ struct SwitcherView: View {
     }
 }
 
+/// The small label above each block of the list when it has a Recent block: Needs you, Recent, Agents.
+struct SectionLabel: View {
+    @Environment(\.zoom) private var z
+    let section: SwitcherSection
+    let first: Bool
+    var body: some View {
+        Text(section == .needsYou ? L("Needs you") : section == .recent ? L("Recent") : L("Agents"))
+            .font(Theme.Fonts.metaMedium).foregroundStyle(Theme.mutedForeground)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12 * z).padding(.top, (first ? 4 : 10) * z).padding(.bottom, 2 * z)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 struct SwitcherRow: View {
     @Environment(\.zoom) private var z
     @EnvironmentObject var store: BoardStore
@@ -294,27 +315,8 @@ struct SwitcherRow: View {
     @State private var hover = false
 
     var body: some View {
-        let a = entry.agent, w = entry.ws
-        let status = cardEmphasis(store.fam, a, w)
         HStack(spacing: 12 * z) {
-            StatusIcon(status: status)
-            VStack(alignment: .leading, spacing: 3 * z) {
-                Text(a.title ?? a.prompt ?? L("(untitled)"))
-                    .font(status == .done ? Theme.Fonts.cardTitleCalm : Theme.Fonts.cardTitle)
-                    .foregroundStyle(status == .done ? Theme.mutedForeground : Theme.foreground)
-                    .lineLimit(1).truncationMode(.tail)
-                if let s = store.suggestion(for: a) {
-                    SuggestionText(text: s.text).help(L("Suggested reply: %@. ⌘R opens the reply field with it.", s.text))
-                }
-                HStack(spacing: 8 * z) {
-                    Text(w.floating ? entry.project : "\(entry.project) / \(w.name)")
-                        .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
-                        .lineLimit(1).truncationMode(.middle)
-                    HostBadge(host: w.host, fill: selected ? Theme.accent : Theme.muted).layoutPriority(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(ago(a.updatedAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
+            if let a = entry.agent { agentRow(a) } else { placeRow }
         }
         .padding(.horizontal, 12 * z).padding(.vertical, 9 * z)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
@@ -323,5 +325,50 @@ struct SwitcherRow: View {
         .onHover { hover = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private func agentRow(_ a: BoardAgent) -> some View {
+        let w = entry.ws
+        let status = cardEmphasis(store.fam, a, w)
+        StatusIcon(status: status)
+        VStack(alignment: .leading, spacing: 3 * z) {
+            Text(a.title ?? a.prompt ?? L("(untitled)"))
+                .font(status == .done ? Theme.Fonts.cardTitleCalm : Theme.Fonts.cardTitle)
+                .foregroundStyle(status == .done ? Theme.mutedForeground : Theme.foreground)
+                .lineLimit(1).truncationMode(.tail)
+            if let s = store.suggestion(for: a) {
+                SuggestionText(text: s.text).help(L("Suggested reply: %@. ⌘R opens the reply field with it.", s.text))
+            }
+            detail(w.floating ? entry.project : "\(entry.project) / \(w.name)")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(ago(a.updatedAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
+    }
+
+    /// A project (folder icon, opens its main workspace) or a workspace with no chat (branch icon).
+    @ViewBuilder private var placeRow: some View {
+        let w = entry.ws, project = entry.kind == .project
+        (project ? PhosphorIcon.folder : PhosphorIcon.gitBranch).image(16).foregroundStyle(Theme.mutedForeground)
+            .frame(width: 20 * z, height: 20 * z)
+        VStack(alignment: .leading, spacing: 3 * z) {
+            Text(project ? entry.project : w.name)
+                .font(Theme.Fonts.cardTitle).foregroundStyle(Theme.foreground)
+                .lineLimit(1).truncationMode(.tail)
+            let branch = shortBranch(w.branch)
+            detail(project ? [w.repo, branch].filter { !$0.isEmpty }.joined(separator: " · ")
+                           : [entry.project, branch == w.name ? "" : branch].filter { !$0.isEmpty }.joined(separator: " / "))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(project ? L("project") : L("workspace")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
+    }
+
+    private func detail(_ text: String) -> some View {
+        HStack(spacing: 8 * z) {
+            if entry.ws.isBot { BotAvatarView(avatar: entry.ws.avatar, name: entry.ws.bot ?? entry.ws.name, size: 16) }
+            Text(text)
+                .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
+                .lineLimit(1).truncationMode(.middle)
+            HostBadge(host: entry.ws.host, fill: selected ? Theme.accent : Theme.muted).layoutPriority(1)
+        }
     }
 }
