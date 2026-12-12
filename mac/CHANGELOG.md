@@ -2,6 +2,15 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.10.4
+
+- **Opening a chat selects its tab.** Clicking a chat's card (or picking it in the quick switcher, a Runs item, or
+  the menu-bar list) used to switch Orca to the chat's workspace and leave whatever tab was showing there, while the
+  toast said "Opened". The board now selects the chat's own tab with Orca's `session.tabs.activate`: for this Mac's
+  chats after switching the workspace, for a paired server's chats before (no flash of the old tab). The toast says
+  "Opened" only when the tab was selected; otherwise "Showed <workspace>; Orca could not select the chat tab" (e.g.
+  the server isn't connected over OrcaLink). Terminal agents still open on their own pane.
+
 ## 0.10.3
 
 - **Pill row no longer wraps its last pill at fractional zoom.** At 110% the Hide idle pill dropped to a second line and overlapped the header below; the wrap test now tolerates sub-point rounding.

@@ -181,6 +181,13 @@ public final class LinkManager: LinkReading, @unchecked Sendable {
 
     public enum RenameError: Error, Equatable { case notConnected, notApplied }
 
+    /// One request to the host labelled `label` over its live link (0.10.4: selecting a chat's tab). Throws
+    /// `RenameError.notConnected` when the link is not up.
+    public func call(label: String, _ method: String, params: [String: Any], timeout: TimeInterval = 15) async throws -> LinkJSON {
+        guard let st = status(label: label), st.phase == .connected, let l = link(st.key) else { throw RenameError.notConnected }
+        return try await l.call(method, params: params, timeout: timeout)
+    }
+
     // MARK: Pairing
 
     public struct PairOutcome: Sendable {

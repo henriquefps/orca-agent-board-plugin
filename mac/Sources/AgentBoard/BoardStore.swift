@@ -757,6 +757,7 @@ final class BoardStore: ObservableObject {
         let front = bringToFront ?? prefs.bringOrcaToFront
         prefs.rememberOpen(remember ?? a.map { recentKey(agent: $0.id) } ?? recentKey(workspace: w.id))
         if Self.demo { say(L("Demo data: nothing to open in Orca"), .info); return false }
+        if let req = chatTabRequest(workspace: w, agent: a) { return await openChat(req, in: w, front: front) }
         if let target = revealTarget(workspace: w, agent: a) {
             let out = await reveal.reveal(target)
             lastReveal = out.summary
@@ -782,6 +783,54 @@ final class BoardStore: ObservableObject {
         }
         say(L("Orca could not open this workspace."), .warning)
         return false
+    }
+
+    /// A chat: selects its tab (`session.tabs.activate`) and switches this Mac's window to its workspace. A paired
+    /// server's chat is selected first (this Mac's window keeps that selection until it shows the workspace, so there is
+    /// no flash of another tab); this Mac's own chat after the switch (its window only follows while on the workspace).
+    /// The toast says "Opened" only when the tab was selected.
+    private func openChat(_ req: ChatTabRequest, in w: BoardWorkspace, front: Bool) async -> Bool {
+        var tab: TabSelectOutcome?
+        if req.selectsBeforeSwitch { tab = await selectTab(req, in: w) }
+        var shown = false
+        var switchReply = "no workspace target"
+        if let target = workspaceFocusTarget(w) {
+            let out = await reveal.reveal(target)
+            shown = out.ok; switchReply = out.summary
+        }
+        if !shown, w.env == "local", let sel = w.selector, let run = runner,
+           await run.run(["worktree", "activate", "--environment", w.env, "--worktree", sel]).error == nil {
+            shown = true; switchReply = "worktree activate"
+        }
+        if !req.selectsBeforeSwitch, shown { tab = await selectTab(req, in: w) }
+        lastReveal = [tab?.summary, switchReply].compactMap { $0 }.joined(separator: "; ")
+        let name = "\(w.repo)/\(w.name)"
+        switch (shown, tab?.ok == true) {
+        case (true, true):
+            say(L("Opened in Orca: %@", name), .success)
+        case (true, false):
+            say(L("Showed %@; Orca could not select the chat tab", name), .warning)
+        case (false, true):
+            say(L("Selected the chat tab, but Orca could not show %@ in this window", name), .warning)
+        case (false, false):
+            say(L("Could not open %@ agent in this window: %@", w.host, switchReply), .danger)
+            return false
+        }
+        if front { Self.activateOrca() }
+        return shown && tab?.ok == true
+    }
+
+    /// This Mac's chats through its runtime socket; a paired server's over its OrcaLink.
+    private func selectTab(_ req: ChatTabRequest, in w: BoardWorkspace) async -> TabSelectOutcome {
+        if w.env == "local" { return await reveal.selectTab(req) }
+        do {
+            _ = try await links.call(label: w.host, ChatTabRequest.method, params: req.params)
+            return .selected
+        } catch LinkManager.RenameError.notConnected {
+            return .failed(code: "not_connected", message: "\(w.host) is not connected over OrcaLink")
+        } catch {
+            return .failed(code: "error", message: HostLink.short(error))
+        }
     }
 
     private func activateLocal(_ w: BoardWorkspace, front: Bool) async -> Bool {

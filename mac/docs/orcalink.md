@@ -357,7 +357,8 @@ anonymized) prove the two answers build an identical `BoardSnapshot`.
 - `orca environment list`: which machines are paired with this Mac's Orca is local Orca configuration, not
   something a host serves.
 - Writes and opening: `agent send`, `agent wait`, `worktree rm`, `worktree set --read`, `worktree activate` and the
-  local `terminal.reveal` socket. OrcaLink stays read-only by design.
+  local `terminal.reveal` socket. OrcaLink stays read-only by design, except renaming a chat (0.10.0) and selecting
+  a paired server's chat tab with `session.tabs.activate` (0.10.4, see the README's "Opening an agent").
 - The Runs view (`orchestration run-list`, `worker-list`, `task-list`, `gate-list`, `inbox`, `dispatch-show`, read
   only while it shows, every 30 s). Each command has a matching RPC (`orchestration.runList`, `workerList`,
   `taskList`, `gateList`, `inbox`, `dispatchShow`, permission `workspace` like `worktree.ps`), but their answers
