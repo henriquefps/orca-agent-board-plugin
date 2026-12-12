@@ -135,13 +135,29 @@ import Testing
         return (f, VisibleWorkspace(ws: w, agents: w.agents, allAgents: w.agents))
     }
 
-    @Test func aBotShowsItsThreeNewestChats() {
+    @Test func aBotShowsItsHomeChatThenItsThreeNewestChats() {
         let (f, w) = researcher()
+        let c = botChats(f, w, expanded: false, searching: false)
+        #expect(c.shown.compactMap(\.title) == ["Home Chat", "Summarise this week's changelog", "Compare three hosting plans", "Draft the onboarding survey"])
+        #expect(c.shown.first?.home == true, "the Home Chat is first although it is older than the others")
+        #expect(c.hidden == 2, "the Home Chat never counts against the limit")
+        let open = botChats(f, w, expanded: true, searching: false)
+        #expect(open.shown.count == 6 && open.hidden == 2, "expanded shows all and keeps the count for Show less")
+        #expect(open.shown.first?.home == true)
+    }
+
+    @Test func aBotWithoutHomeChatShowsNothingThere() {
+        let (f, w) = researcher { agents in for i in agents.indices { agents[i].home = false } }
         let c = botChats(f, w, expanded: false, searching: false)
         #expect(c.shown.compactMap(\.title) == ["Summarise this week's changelog", "Compare three hosting plans", "Draft the onboarding survey"])
         #expect(c.hidden == 3)
-        let open = botChats(f, w, expanded: true, searching: false)
-        #expect(open.shown.count == 6 && open.hidden == 3, "expanded shows all and keeps the count for Show less")
+    }
+
+    @Test func theHomeChatObeysTheFilters() {
+        let (f, w) = researcher()
+        // "Running" on: only the working chat passes, the idle Home Chat does not show ("Needs you" and the others are strict).
+        let running = VisibleWorkspace(ws: w.ws, agents: w.agents.filter { $0.state == .working }, allAgents: w.allAgents)
+        #expect(botChats(f, running, expanded: false, searching: false).shown.compactMap(\.title) == ["Summarise this week's changelog"])
     }
 
     @Test func needsYouAndRunningChatsAlwaysShowInOrder() {
@@ -150,10 +166,11 @@ import Testing
             agents[5].state = .working      // Translate the FAQ, 400 min
         }
         let c = botChats(f, w, expanded: false, searching: false)
-        #expect(c.shown.compactMap(\.title) == ["Summarise this week's changelog", "Compare three hosting plans",
-                                                 "Draft the onboarding survey", "Home Chat", "Translate the FAQ"])
+        #expect(c.shown.compactMap(\.title) == ["Home Chat", "Summarise this week's changelog", "Compare three hosting plans",
+                                                 "Draft the onboarding survey", "Translate the FAQ"])
         #expect(c.hidden == 1)
-        #expect(c.shown.map(\.updatedAt) == c.shown.map(\.updatedAt).sorted(by: >), "newest first")
+        let others = c.shown.dropFirst().map(\.updatedAt)
+        #expect(others == others.sorted(by: >), "the others newest first")
     }
 
     @Test func noLimitWhileSearchingOrForOtherWorkspaces() {

@@ -70,6 +70,28 @@ public enum LinkRead {
         return CliHostData(host: target.host, ps: JSON(obj), repos: reposFromCli(host: target.host.label, JSON(reposJ.raw)))
     }
 
+    /// The host's bots (`bots.list`): Home Chat session and picture reference. Nil when the host does not answer
+    /// it (an older host, or a refusal): the board then reads bot homes the CLI's way.
+    public static func bots(_ c: OrcaLinkConnection, timeout: TimeInterval = 5) async -> [BotInfo]? {
+        guard let j = try? await c.call(LinkMethod.botsList, timeout: timeout) else { return nil }
+        if let sink = HostLink.debugSink {
+            let first = j["bots"].array.first?.object.keys.sorted() ?? []
+            sink("bots.list: \(j["bots"].array.count) bots, fields \(first)")
+        }
+        if let r = botsRecordSink { r(BotsFrame.redacted(j.raw)) }
+        return botsFromList(JSON(j.raw))
+    }
+
+    /// Optional sink for `bots.list` answers, redacted (`BotsFrame.redacted`), for recording fixtures. Debug only.
+    public nonisolated(unsafe) static var botsRecordSink: (@Sendable (Any) -> Void)?
+
+    /// A bot's uploaded picture (`bots.avatar.read {botId}` → `{png: <base64> | null}`), decoded; never logged.
+    public static func avatar(_ c: OrcaLinkConnection, botId: String, timeout: TimeInterval = 15) async -> Data? {
+        guard let j = try? await c.call(LinkMethod.botsAvatar, params: ["botId": botId], timeout: timeout),
+              let b64 = j["png"].optString else { return nil }
+        return Data(base64Encoded: b64, options: .ignoreUnknownCharacters)
+    }
+
     /// This machine's installation id (`worktree.lineageList`), for parents that live in another store.
     public static func installationId(_ c: OrcaLinkConnection) async -> String? {
         try? await c.call(LinkMethod.lineageList, timeout: 10)["installationId"].optString
@@ -88,5 +110,50 @@ public enum LinkRead {
             return out
         }
         return floatingWorkspace(shows.sorted { $0.0 < $1.0 }.map(\.1))
+    }
+}
+
+/// `bots.list` answers with every name, text and id replaced, for test fixtures: the keys, types and nesting stay;
+/// ids become `id-1`, `id-2`, … (the same id the same placeholder, so a bot's home chat and folder still match);
+/// `avatar` keeps its kind (`mascot:<Orca's mascot id>`, `upload:v<n>`, an emoji) and nothing else; other
+/// strings become `<n chars>`. Pictures are never part of it.
+public enum BotsFrame {
+    static let idKeys: Set<String> = ["id", "botId", "folderWorkspaceId", "chatSessionId", "sessionId", "worktreeId", "accountId", "teamId", "userId", "channelId"]
+
+    /// A dictionary key or value that is an id rather than a field name: a UUID-like run of hex and dashes, or
+    /// anything with `:` or `/` (`folder:…`, paths).
+    static func looksLikeId(_ s: String) -> Bool {
+        if s.contains(":") || s.contains("/") { return true }
+        return s.count >= 16 && s.allSatisfy { $0.isHexDigit || $0 == "-" }
+    }
+
+    public static func redacted(_ raw: Any?) -> Any {
+        var ids: [String: String] = [:]
+        func placeholder(_ s: String) -> String {
+            if let hit = ids[s] { return hit }
+            let p = "id-\(ids.count + 1)"; ids[s] = p; return p
+        }
+        func walk(_ v: Any?, key: String, depth: Int) -> Any {
+            switch v {
+            case let d as [String: Any]:
+                if depth > 6 { return "<object>" }
+                var out: [String: Any] = [:]
+                for (k, x) in d { out[looksLikeId(k) ? placeholder(k) : k] = walk(x, key: k, depth: depth + 1) }
+                return out
+            case let a as [Any]:
+                return a.prefix(20).map { walk($0, key: key, depth: depth + 1) }
+            case let s as String:
+                if key == "avatar" {
+                    if s.hasPrefix("mascot:") { return s }
+                    if s.hasPrefix("upload:") { return "upload:v\(s.count)" }
+                    return s.count <= 4 ? "🙂" : "<\(s.count) chars>"
+                }
+                if idKeys.contains(key) || key.hasSuffix("Id") || looksLikeId(s) { return placeholder(s) }
+                return "<\(s.count) chars>"
+            case nil, is NSNull: return NSNull()
+            default: return v!
+            }
+        }
+        return walk(raw, key: "", depth: 0)
     }
 }

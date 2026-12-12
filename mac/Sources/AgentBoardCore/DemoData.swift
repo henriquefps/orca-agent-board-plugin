@@ -23,7 +23,12 @@ private let replies: [String: String] = [
     "Verify the nightly backups": "Restoring last night's backup into a scratch database; 3 of 5 checks done.",
     "Approve the 2.4 release notes": "The draft is ready. Should the breaking change to the export format go first or last?",
     "Search filters": "Brand and price filters are in, with tests; PR #61 is open for your review.",
+    "Checkout copy, shorter variant": "Same checkout plan with half the words on each step; the copy is in the PR description.",
+    "Price check for the promo": "Competitors list the bundle 8 to 12% lower; the summary is in the Researcher's notes.",
 ]
+
+/// The demo Researcher bot's picture (invented: a ring on a blue-green gradient), as `bots.avatar.read` returns it.
+public let DEMO_AVATAR_PNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAADcElEQVR42uWa11PbQBCH9efYYIwxxkAIIYSQP4z03nsjhRTTO6aYXlJIIb33Xl8yk7eN7laeyUSSI2nvjGf24fcmzHyf7du9XRvrmn5CY9MPaFz/HbPhG6wV2fgVs+kLNGwW+QwNWz7JrNn6EbPtg0z99vdQv0PkHdTvfCuzetcbzO7XMnV7XkHdXpGXULfvBawS2f8cc+AZ1IocfAq1h0SewMrDjzFHHmGOPoQakWMPoOa4yH1YceIe5uRdmepTdzCnl6C6eQmqmm9D1ZlbmLM3oVLk3A3M+UWobFkEgzN8suW6KYAxfPLCNUsAU3gUwBg+efEqGJzhK6QAxvAVl65YApjCowDG8BWXF8DgDJ9ISQF84ROpeVMAY/hE6xwK4AovBXCGL2+btQQwhUcBjOHL22dQQL7gf/0GT8kXvBSgG94rtFt0wsc7pk0BBQyfjS74eKcUoB5eFbhNhGL4eOeUKWAZ4N0OPC9/qxI+3jWJAvIB7/e0zylBEbwUkI/vfNBS5ypAEXxZ94QloADhswee2+uqgEcBBQyfPfBcJRDhy3rGUQC1ydEJnz3wnP4HFV4K0NHh6Wpv7QJo8LHejClAQ3vrBd5W4z00OY6fAgJ8rE8KoF1s/NR5AU+p807PU+BjfWOmAOKtzg+80zvvWONz1HlHAQHhY/2jYFCvtE4CgsJ7qfM2AQT4UimAeJ+3XWVzHHheBeRqcpwEBIUvHRixBBCGGY4CArS3Xpucf5+lwKMA4iTHzzDDlwCXJscmgABfOjgMBnWMZRPwnzpPgXcWEBw+KgUQZ3iuUxyfvb2X9tbpeQp8dChtCiAOMIOOsfy+8+KwcxMQFD6algLo01ubAE0zPNXw0fQQGCpG147jK83wIlT4kuFBSwBxbq97huf2+lR4FKBoaaFrhqcTvmRkwBKgaGOjeoanGx4FKFxXBW1v/cBLAYrgS0b7wVC9q/PS6fmp8zrhI1KAhkWlrsWIavjIWJ8pQOOWVhm4wu/83/CRjBSgd0VdyPCRTC8Y+dzPe4VW0eF5gS8e77EELNOPE6jDDCo8CmAMXzzRjQK4wksBnOGLJrssAUzhUQBj+KKpTlMAY/iiaVMAZ/jwdIcpgDF8eKbdEsAUHgUwhg/PtoHBGT4kBTCGD821WgKYwqMAxvCh+ZQpgDF8aCEFfwAKxcLCFYp7nwAAAABJRU5ErkJggg==")!
 
 /// A bot chat as `worktree ps` reports it: the bot's name in `conversationName`, the chat's own title in `activity.title`.
 private func botChat(_ id: String, bot: String, state: String = "done", title: String, updated: Int64, unread: Bool = false) -> String {
@@ -82,7 +87,13 @@ public func demoHostData(now: Int64, third: Bool = false) -> [CliHostData] {
       {"worktreeId":"repo-shop::/home/dev/wt/search-filters","repoId":"repo-shop","repo":"web-shop","identity":{"key":"wt2:local:shop-filters"},
        "address":{"environment":"local","worktree":"identity:wt2:local:shop-filters"},"path":"/home/dev/wt/search-filters",
        "branch":"refs/heads/search-filters","displayName":"search-filters","linkedPR":{"number":61,"url":"https://github.com/acme/web-shop/pull/61"},"lastActivityAt":\(NOW - 45 * MIN),
-       "agents":[\(chat("c-filters", title: "Search filters", updated: NOW - 45 * MIN))]},
+       "agents":[\(chat("c-filters", title: "Search filters", updated: NOW - 45 * MIN)),
+                 \(chat("c-checkout-copy", title: "Checkout copy, shorter variant", updated: NOW - 70 * MIN))]},
+      {"worktreeId":"repo-shop::/home/dev/wt/price-check","repoId":"repo-shop","repo":"web-shop","identity":{"key":"wt2:local:shop-price"},
+       "address":{"environment":"local","worktree":"identity:wt2:local:shop-price"},"path":"/home/dev/wt/price-check",
+       "branch":"refs/heads/price-check","displayName":"price-check","lastActivityAt":\(NOW - 50 * MIN),
+       "parent":{"selector":"folder:bot-researcher"},
+       "agents":[\(chat("c-price", title: "Price check for the promo", updated: NOW - 50 * MIN))]},
       {"worktreeId":"repo-pay::/home/dev/code/payments-api","repoId":"repo-pay","repo":"payments-api","identity":{"key":"wt2:local:pay-main"},
        "address":{"environment":"local","worktree":"identity:wt2:local:pay-main"},"path":"/home/dev/code/payments-api",
        "branch":"refs/heads/main","displayName":"key-rotation","lastActivityAt":\(NOW - 2 * MIN),
@@ -142,9 +153,15 @@ public func demoHostData(now: Int64, third: Bool = false) -> [CliHostData] {
        "agents":[\(botChat("b-rel-home", bot: "Release Watcher", title: "Home", updated: NOW - 500 * MIN)),
                  \(botChat("b-rel-notes", bot: "Release Watcher", state: "waiting", title: "Approve the 2.4 release notes", updated: NOW - 15 * MIN))]}]}
     """)
+    // What OrcaLink adds: each host's bots (Home Chat, picture) and the forked chat ("Checkout copy" from "Checkout redesign").
     var out = [
-        CliHostData(host: hosts[0], ps: localPs, repos: reposFromCli(host: "Local", localRepos)),
-        CliHostData(host: hosts[1], ps: buildPs, repos: reposFromCli(host: "Build server", buildRepos)),
+        CliHostData(host: hosts[0], ps: localPs, repos: reposFromCli(host: "Local", localRepos),
+                    bots: [BotInfo(id: "bot-res", name: "Researcher", folderWorkspaceId: "bot-researcher", avatar: "upload:3",
+                                   homeSessionId: "b-res-home", png: DEMO_AVATAR_PNG)],
+                    forks: ["c-checkout-copy": "c-main-new"]),
+        CliHostData(host: hosts[1], ps: buildPs, repos: reposFromCli(host: "Build server", buildRepos),
+                    bots: [BotInfo(id: "bot-rel", name: "Release Watcher", folderWorkspaceId: "bot-release", avatar: "mascot:A1",
+                                   homeSessionId: "b-rel-home")]),
     ]
     if third {
         let homeRepos = json("""

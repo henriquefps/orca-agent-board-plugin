@@ -60,9 +60,77 @@ public struct CliHostData {
     public var error: String?
     /// This is the host's last good answer, shown while it is away (since this ms).
     public var staleSince: Int64?
-    public init(host: CliHost, ps: JSON? = nil, repos: [RepoRow] = [], error: String? = nil, staleSince: Int64? = nil) {
+    /// The host's bots (`bots.list` over OrcaLink): Home Chat and picture. Nil through the CLI, which does not say.
+    public var bots: [BotInfo]?
+    /// Forked chats: session id → the session it was forked from (OrcaLink's chat status). Empty through the CLI.
+    public var forks: [String: String] = [:]
+    public init(host: CliHost, ps: JSON? = nil, repos: [RepoRow] = [], error: String? = nil, staleSince: Int64? = nil,
+                bots: [BotInfo]? = nil, forks: [String: String] = [:]) {
         self.host = host; self.ps = ps; self.repos = repos; self.error = error; self.staleSince = staleSince
+        self.bots = bots; self.forks = forks
     }
+}
+
+// MARK: Bots
+
+/// One bot from `bots.list`: `{id, name, folderWorkspaceId, avatar, chatSessionId, …}`. `avatar` is
+/// `mascot:<id>`, `upload:<version>` (a picture read with `bots.avatar.read {botId}`), an emoji, or null;
+/// `chatSessionId` is the bot's Home Chat (one per bot; a new home replaces it).
+public struct BotInfo: Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var folderWorkspaceId: String
+    public var avatar: String?
+    public var homeSessionId: String?
+    /// The uploaded picture's PNG, once read (`bots.avatar.read`).
+    public var png: Data?
+    public init(id: String, name: String, folderWorkspaceId: String = "", avatar: String? = nil, homeSessionId: String? = nil, png: Data? = nil) {
+        self.id = id; self.name = name; self.folderWorkspaceId = folderWorkspaceId; self.avatar = avatar
+        self.homeSessionId = homeSessionId; self.png = png
+    }
+    /// The picture needs `bots.avatar.read`: `avatar` is `upload:<version>`.
+    public var uploadVersion: String? {
+        guard let a = avatar, a.hasPrefix("upload:") else { return nil }
+        let v = String(a.dropFirst("upload:".count))
+        return v.isEmpty ? nil : v
+    }
+    /// What the board draws: the uploaded picture once read, the emoji, else the initial (mascots included: Orca
+    /// draws them in JavaScript and the board does not copy its artwork).
+    public func boardAvatar(host: String) -> BotAvatar {
+        if let v = uploadVersion, let png, !png.isEmpty { return .image(key: "\(host)|\(id)|\(v)", png: png) }
+        guard let a = avatar?.trimmingCharacters(in: .whitespaces), !a.isEmpty, !a.hasPrefix("mascot:"), !a.hasPrefix("upload:") else { return .initial }
+        return a.count <= 4 ? .emoji(a) : .initial
+    }
+}
+
+/// A stable pick among `count` colours for a bot's initial circle (FNV-1a of the name, so it never changes between
+/// launches, unlike Swift's `hashValue`).
+public func avatarColorIndex(_ name: String, count: Int) -> Int {
+    guard count > 0 else { return 0 }
+    var h: UInt32 = 2_166_136_261
+    for b in name.utf8 { h = (h ^ UInt32(b)) &* 16_777_619 }
+    return Int(h % UInt32(count))
+}
+
+/// The letter of a bot's initial circle.
+public func botInitial(_ name: String) -> String {
+    name.trimmingCharacters(in: .whitespaces).first.map { String($0).uppercased() } ?? "?"
+}
+
+/// `bots.list`'s answer (tolerant: a bot without an id or a name is skipped). An empty list when bots are off.
+public func botsFromList(_ j: JSON) -> [BotInfo] {
+    if j["botsEnabled"].raw as? Bool == false { return [] }
+    return j["bots"].array.compactMap { b in
+        guard let id = b["id"].optString, let name = b["name"].optString else { return nil }
+        return BotInfo(id: id, name: name, folderWorkspaceId: b["folderWorkspaceId"].string, avatar: b["avatar"].optString,
+                       homeSessionId: b["chatSessionId"].optString)
+    }
+}
+
+/// The bot a home workspace belongs to: by its folder workspace (`folder:<id>` in `worktree.ps`), else by name.
+public func botInfo(for worktreeId: String, name: String, in bots: [BotInfo]) -> BotInfo? {
+    bots.first { !$0.folderWorkspaceId.isEmpty && ($0.folderWorkspaceId == worktreeId || "folder:" + $0.folderWorkspaceId == worktreeId) }
+        ?? bots.first { $0.name == name }
 }
 
 private struct ParentLink { var host: String?; var keys: [String] }
@@ -97,10 +165,16 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
             let project = bot != nil ? BOTS_PROJECT : (projectOf["\(h.label)|\(w["repoId"].string)"] ?? "\(h.label):\(repo)")
             if names[project] == nil { names[project] = bot != nil ? (repo.isEmpty ? BOTS_NAME : repo) : repo }
             let address = w["address"]
+            let info = bot.flatMap { b in d.bots.flatMap { botInfo(for: worktreeId, name: b, in: $0) } }
             let agents = w["agents"].array.enumerated()
                 .map { e -> BoardAgent in
                     var a = agentFromCli(wsId: id, e.element, index: e.offset)
-                    if bot != nil { a.title = botChatTitle(activityTitle: e.element["activity"]["title"].raw as? String, fallback: a.title).flatMap { clip($0, 200) } }
+                    a.forkedFrom = a.orcaSessionId.flatMap { d.forks[$0] }
+                    if bot != nil {
+                        let activityTitle = e.element["activity"]["title"].raw as? String
+                        a.title = botChatTitle(activityTitle: activityTitle, fallback: a.title).flatMap { clip($0, 200) }
+                        a.home = isHomeChat(a, activityTitle: activityTitle, info: info)
+                    }
                     return a
                 }
                 .sorted { $0.updatedAt > $1.updatedAt }
@@ -118,6 +192,7 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
                 prs: prs, lastAt: max(w["lastActivityAt"].int, agents.map(\.updatedAt).max() ?? 0), bot: bot,
                 workBot: bot == nil ? w["bot"].optString : nil, sshHost: h.sshHost, agents: agents,
                 staleSince: d.staleSince))
+            if let info { workspaces[workspaces.count - 1].avatar = info.boardAvatar(host: h.label) }
             let p = w["parent"]
             if !p.isNull {
                 var envName = p["environment"]["name"].string
@@ -158,6 +233,18 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
     snap.workspaces = workspaces
     snap.errors = errors
     return snap
+}
+
+/// A bot chat is its bot's Home Chat: the session `bots.list` names (`chatSessionId`) when the host listed the bot
+/// (none when it names none), else (the CLI) the chat Orca's sidebar titles "Home" (`activity.title`, empty on a
+/// new home).
+public func isHomeChat(_ a: BoardAgent, activityTitle: String?, info: BotInfo?) -> Bool {
+    if let info {
+        guard let home = info.homeSessionId, let s = a.orcaSessionId else { return false }
+        return home == s
+    }
+    guard let t = activityTitle?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+    return t.isEmpty || t == "Home"
 }
 
 /// A workspace's pull requests: the PR Orca linked to it (`linkedPR`) and the ones its agents mentioned

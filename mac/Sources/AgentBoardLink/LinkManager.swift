@@ -15,6 +15,8 @@ public struct LinkStatus: Equatable, Sendable {
     public var unsupported = false
     /// The live connection's host advertises `agent-session.prompt-suggestions.v1` (0.9.0 suggested replies).
     public var suggestions = false
+    /// The live connection's host lets paired devices rename chats (`agent-session.rename.phone.v1`, 0.10.0).
+    public var rename = false
     public init(key: String, label: String, address: String? = nil, phase: LinkPhase = .unpaired, push: Bool = true, unsupported: Bool = false) {
         self.key = key; self.label = label; self.address = address; self.phase = phase; self.push = push; self.unsupported = unsupported
     }
@@ -97,7 +99,11 @@ public final class LinkManager: LinkReading, @unchecked Sendable {
         let push = await l.pushAvailable
         let unsupported = await l.source == .cli(.unsupported)
         let suggestions = await l.hostStatus?.supports(HostCapability.promptSuggestions) ?? false
-        lock.withLock { statuses[key]?.push = push; statuses[key]?.unsupported = unsupported; statuses[key]?.suggestions = suggestions }
+        let rename = await l.hostStatus?.supports(ChatRename.capability) ?? false
+        lock.withLock {
+            statuses[key]?.push = push; statuses[key]?.unsupported = unsupported; statuses[key]?.suggestions = suggestions
+            statuses[key]?.rename = rename
+        }
     }
 
     // MARK: Hosts
@@ -163,6 +169,17 @@ public final class LinkManager: LinkReading, @unchecked Sendable {
             return (nil, .cli(.readFailed), HostLink.short(error))
         }
     }
+
+    // MARK: Rename
+
+    /// Renames a chat on the host labelled `label`. Throws when the host is not connected, refuses, or did not apply it.
+    public func rename(label: String, _ r: RenameRequest) async throws {
+        guard let st = status(label: label), st.phase == .connected, let l = link(st.key) else { throw RenameError.notConnected }
+        let j = try await l.call(r.method, params: r.params)
+        if j["applied"].raw as? Bool == false { throw RenameError.notApplied }
+    }
+
+    public enum RenameError: Error, Equatable { case notConnected, notApplied }
 
     // MARK: Pairing
 

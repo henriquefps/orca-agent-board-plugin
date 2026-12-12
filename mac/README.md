@@ -85,15 +85,43 @@ and [AeroSpace](https://github.com/nikitabobko/AeroSpace) if you tile windows.
 ### Four views
 
 - **List:** every agent by last activity. "Hide children" keeps only the chats you talk to; each one says how many
-  child workspaces it has and how many of them need you, run, or are unread.
+  child workspaces it has and how many of them need you, run, or are unread. It hides a child only when its parent
+  is in the **same project** (the key the board groups by): a child of another project's workspace, or of a bot,
+  stays on the list with its "child of …" line.
 - **Projects:** one group per Git remote, merged across machines, with children nested under their parent.
 - **Tree:** the whole parent and child chain across machines and projects.
 - **Runs:** Orca's orchestration Runs: the coordinator, then every worker it dispatched, with which ones are
   finished and waiting for your review ([below](#runs-view)).
-- **Filters:** Needs you, Running, Unread, Hide children, Hide idle and Recent, a host picker, and search over
+- **Filters:** Needs you, Running, Unread, Main, Hide children, Hide idle and Recent, a host picker, and search over
   titles, projects, workspaces and messages. The **Card elements** switches pick which parts of a card show.
 - **Needs you** means an agent waiting or blocked on you, or the latest chat of a workspace whose child waits.
   Unread is its own filter.
+
+### Main: only the primary workspaces
+
+<table>
+  <tr><th>Main on</th><th>Light</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/filters-main-dark.png" width="300" alt="The filter row with Main on: only Storefront's main workspace and the bots remain"></td>
+    <td><img src="docs/screenshots/filters-main-light.png" width="300" alt="The same in light mode"></td>
+  </tr>
+</table>
+
+Orca marks each project's primary workspace (`isMainWorktree`), where work usually starts. The **Main** pill shows
+only those. Bot chats always stay, and so does the floating workspace when it is shown. The pill is saved with the
+other filters and is off by default; the quick switcher ignores it, like every pill.
+
+### Forks
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fork-line-dark.png">
+  <img src="docs/screenshots/fork-line-light.png" width="340" alt="A forked chat: Orca's fork icon before the title and the line forked from Checkout redesign · 4m; above it a child of a bot with the bot's avatar in its child of line">
+</picture>
+
+A chat forked in Orca shows the fork icon before its title and a line "forked from <source chat> · <age>" (the
+source chat's last activity), like the "child of …" line. When the source chat is not on the board it says "forked
+from another chat". The fork comes from OrcaLink's chat status (`forkedFrom.sessionId`); a machine read through the
+CLI shows nothing, rather than guessing. The line is the **Fork source** card element.
 
 ### Machine health strip
 
@@ -160,22 +188,28 @@ closes or opens every visible group at once.
 ### Bots
 
 <table>
+  <tr><th>Dark</th><th>Light</th></tr>
   <tr>
-    <th>One Bots group across machines</th>
-    <th>Bots board, three chats per bot</th>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/projects-bots-dark.png" width="300" alt="Projects view with one Bots group holding the bots of two machines"></td>
-    <td><img src="docs/screenshots/list-bots-board-dark.png" width="300" alt="List view with the Bots group pinned on top and a Show 3 more row under a bot"></td>
+    <td><img src="docs/screenshots/bots-by-bot-dark.png" width="300" alt="The Bots group: Release Watcher collapsed with its status counts, Researcher open with its picture, its Home Chat first, three newer chats and Show 2 more"></td>
+    <td><img src="docs/screenshots/bots-by-bot-light.png" width="300" alt="The same in light mode"></td>
   </tr>
 </table>
 
-- **One Bots group.** Orca's bot homes from every machine share one "Bots" group, with a host badge per machine.
-  Each bot is one block, and each chat shows its own title, as in Orca's sidebar.
+- **One Bots group.** Orca's bots from every machine share one "Bots" group, with a host badge per machine, and
+  each chat shows its own title, as in Orca's sidebar.
+- **One sub-group per bot.** Its header has the bot's avatar, name and machine, and its status counts while
+  collapsed. Bots collapse like project groups (remembered, and **Collapse all** covers them); on the keyboard each
+  bot header is a stop, and ← on a bot's chat collapses that bot.
+- **Home Chat first.** Each bot has one Home Chat (Orca's house icon), shown first however old or idle it is. A bot
+  without one shows nothing there. The Home Chat obeys the filters like any chat.
+- **Then three chats.** After the Home Chat, the bot's 3 newest other chats, plus every chat that needs you or is
+  running. "Show N more" opens the rest, "Show less" closes them again, remembered per bot.
+- **Avatars.** The picture you uploaded in Orca (read once per version over OrcaLink and cached), or the emoji you
+  picked. Orca draws its mascots itself, so a mascot (and any bot on a machine read through the CLI) shows a circle
+  with the bot's initial in a colour taken from its name. List cards and the "child of …" line show the same avatar,
+  smaller, before "Bots / <bot>".
 - **Show bots board** (Settings, Board): pins the Bots group at the top of every view and takes it out of the
   regular list, so a bot chat never shows twice.
-- **Three chats per bot.** Each bot shows its 3 newest chats, plus every chat that needs you or is running.
-  "Show N more" opens the rest, "Show less" closes them again, remembered per bot.
 
 ### Recent filter
 
@@ -204,6 +238,7 @@ Settings, Board has the same choice.
 The ⋯ at the right of each card title, or a right-click anywhere on the card, offers:
 
 - **Reply…**, on chat cards: opens the [reply field](#reply-from-the-card).
+- **Rename…**, on chat cards: [renames the chat](#rename-a-chat) in Orca.
 - **Copy Orca session id:** `orca_session_id:…`, the address other agents and the `orca` CLI take.
 - **Mark workspace as read**, when the card or its workspace is unread.
 - **Copy workspace path:** the folder on its machine.
@@ -231,6 +266,20 @@ A left click still opens the agent.
     </td>
   </tr>
 </table>
+
+### Rename a chat
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/rename-dark.png">
+  <img src="docs/screenshots/rename-light.png" width="340" alt="A card's title turned into a field with the current title selected">
+</picture>
+
+**Rename…** (⋯ menu, right-click, or **E** on the selected card) turns the title into a field with the current title
+selected. Enter saves, Esc or a click elsewhere cancels. The card shows the new title at once, and Orca's own window,
+sidebar and phone get it too. The board sends `agentSession.rename` over the machine's OrcaLink, offered when the
+machine advertises renaming for paired devices (`agent-session.rename.phone.v1`). A machine read through the CLI
+shows the item disabled, with "needs pairing". An empty title changes nothing: Orca has no way back to its automatic
+name once a chat is renamed.
 
 ### Reply from the card
 
@@ -410,6 +459,7 @@ worktree's own machine; the local branch stays.
 | ↑ ↓ or j k | Board | Move the selection over cards and group headers |
 | Enter | Board | Opens the selected card, or toggles the selected group |
 | R | Board | Marks the selected card's workspace read |
+| E | Board | Renames the selected chat (Enter saves, Esc cancels) |
 | ← → | Board | Collapse or expand the selected group (← on a card in a group collapses it and selects its header) |
 | ⌘F | Board | Focuses search |
 | Esc | Board | Clears the search, then the selection |
@@ -492,7 +542,8 @@ OrcaLink, or without it from Orca's local session store, read-only with `/usr/bi
 for each. Marking read runs
 `worktree set --environment <env> --worktree <selector> --read`. The slow calls are cached, so the 15 s CLI poll is
 cheap. Writes stay on the CLI and the local socket: opening, replies (`agent send`), marking read, closing
-worktrees and the Runs view. `Sources/AgentBoardCore/Sources.swift` turns the answers into the board.
+worktrees and the Runs view; the one write over OrcaLink is renaming a chat (0.10.0). Each read over OrcaLink also
+asks `bots.list` (each bot's Home Chat and picture) and keeps the forks the status stream reports. `Sources/AgentBoardCore/Sources.swift` turns the answers into the board.
 
 ### Opening an agent: the local reveal socket
 
@@ -574,6 +625,7 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_PARITY=1` | Parity guard: each cycle also builds the CLI snapshot of the machines OrcaLink read and logs any field difference, redacted, to `~/Library/Logs/Agent Board/parity.log`. |
 | `AGENTBOARD_LINK_OUTAGE=<host>:<after s>:<for s>` | Test only: that machine's OrcaLink drops after a while and cannot reconnect for a while, to watch the CLI take over and the link come back. |
 | `AGENTBOARD_LINK_DEBUG=1` | Logs the status stream's frame types and counts, and each client event's type and field names (no content). |
+| `AGENTBOARD_BOTS_RECORD=<file>` | Debug: appends each `bots.list` answer, redacted (no names, texts, ids or pictures), one JSON line each, for test fixtures. |
 | `AGENTBOARD_SUGGESTION_RECORD=<file>` | Debug: appends every chat-stream frame, redacted to its shape (texts become their length), one JSON line each, for test fixtures. |
 | `AGENTBOARD_REPLY=<title>` (+ `AGENTBOARD_REPLY_TEXT`, `AGENTBOARD_REPLY_PREFILL=1`, `AGENTBOARD_REPLY_SEND=1`) | Demo data only: opens that card's reply field, types the text or takes the suggestion as a click on its line would, and sends (simulated). |
 

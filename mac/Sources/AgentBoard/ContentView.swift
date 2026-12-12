@@ -114,7 +114,12 @@ struct Header: View {
                                help: staleCountNote(store.snapshot)) { prefs.filters.needsMe.toggle() }
                     FilterPill(label: L("Running"), icon: .circleNotch, tint: Theme.working, count: counts.running, on: prefs.filters.running) { prefs.filters.running.toggle() }
                     FilterPill(label: L("Unread"), icon: .bellSimple, tint: Theme.unread, count: counts.unread, on: prefs.filters.unread) { prefs.filters.unread.toggle() }
-                    if store.view == .list { FilterPill(label: L("Hide children"), on: prefs.filters.hideChildren) { prefs.filters.hideChildren.toggle() } }
+                    FilterPill(label: L("Main"), icon: .house, on: prefs.filters.main,
+                               help: L("Only each project's main workspace, where work usually starts. Bots and the floating workspace always show.")) { prefs.filters.main.toggle() }
+                    if store.view == .list {
+                        FilterPill(label: L("Hide children"), on: prefs.filters.hideChildren,
+                                   help: L("Hide workspaces whose parent is in the same project. A child of another project's workspace, or of a bot, stays with its “child of” line.")) { prefs.filters.hideChildren.toggle() }
+                    }
                     FilterPill(label: L("Hide idle"), on: prefs.filters.hideIdle) { prefs.filters.hideIdle.toggle() }
                     RecentPill()
                 }
@@ -458,7 +463,11 @@ struct ProjectSection: View {
             .id(stop.id)
             if !closed {
                 VStack(alignment: .leading, spacing: 10 * z) {
-                    ForEach(group.nodes) { WorkspaceBlock(node: $0, showProject: false, limitBotChats: group.key == BOTS_PROJECT) }
+                    if group.key == BOTS_PROJECT {
+                        ForEach(group.nodes) { BotBlock(node: $0) }
+                    } else {
+                        ForEach(group.nodes) { WorkspaceBlock(node: $0, showProject: false) }
+                    }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
@@ -499,8 +508,6 @@ struct WorkspaceBlock: View {
     @EnvironmentObject var prefs: Prefs
     let node: TreeNode
     let showProject: Bool
-    /// In the Bots group: a bot shows its newest chats (and any that need you or run) until "Show N more".
-    var limitBotChats = false
     @State private var hover = false
 
     var body: some View {
@@ -541,21 +548,9 @@ struct WorkspaceBlock: View {
             if node.ws.agents.isEmpty {
                 Text(L("no open agent")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6 * z)
             } else {
-                let key = botKey(w)
-                let expanded = prefs.expandedBots.contains(key)
-                let chats = limitBotChats
-                    ? botChats(store.fam, node.ws, expanded: expanded, searching: !store.search.trimmingCharacters(in: .whitespaces).isEmpty)
-                    : BotChats(shown: node.ws.agents, hidden: 0)
                 VStack(spacing: 10 * z) {
-                    ForEach(chats.shown) { AgentCard(agent: $0, ws: w, allAgents: node.ws.allAgents) }
+                    ForEach(node.ws.agents) { AgentCard(agent: $0, ws: w, allAgents: node.ws.allAgents) }
                 }.environment(\.cardContext, .grouped)
-                if chats.hidden > 0 {
-                    ShowMoreButton(text: expanded ? L("Show less") : L("Show %d more", chats.hidden), expanded: expanded) {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            if expanded { prefs.expandedBots.remove(key) } else { prefs.expandedBots.insert(key) }
-                        }
-                    }
-                }
             }
         }
         .opacity(w.staleSince != nil ? 0.7 : 1)
@@ -563,6 +558,78 @@ struct WorkspaceBlock: View {
         .overlay(alignment: .leading) {
             if node.depth > 0 { Hairline(axis: .vertical).padding(.leading, (CGFloat(node.depth) * 18 - 9) * z) }
         }
+    }
+}
+
+/// One bot in the Bots group: a header (avatar, name, machine; status counts while collapsed) that collapses like a
+/// project group, its Home Chat first, then its other chats newest first up to "Show N more".
+struct BotBlock: View {
+    @Environment(\.zoom) private var z
+    @EnvironmentObject var store: BoardStore
+    @EnvironmentObject var prefs: Prefs
+    let node: TreeNode
+    @State private var hover = false
+
+    var body: some View {
+        let w = node.ws.ws
+        let key = botGroupKey(w)
+        let closed = prefs.closedGroups.contains(key)
+        let stop = NavStop.group(key)
+        let selected = store.selection == stop
+        VStack(alignment: .leading, spacing: 8 * z) {
+            HStack(spacing: 8 * z) {
+                (closed ? PhosphorIcon.caretRight : PhosphorIcon.caretDown).image(12).foregroundStyle(Theme.mutedForeground).frame(width: 12 * z)
+                BotAvatarView(avatar: w.avatar, name: w.bot ?? w.name, size: 24)
+                if w.unread { Circle().fill(Theme.unread).frame(width: 8 * z, height: 8 * z) }
+                Text(w.bot ?? w.name).font(Theme.Fonts.bodyMedium).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.tail)
+                HostBadge(host: w.host, stale: w.staleSince != nil)
+                Spacer(minLength: 4 * z)
+                if closed {
+                    HStack(spacing: 6 * z) {
+                        ForEach(statusCounts([node.ws]).shown, id: \.status) { StatusCountPair(status: $0.status, count: $0.count) }
+                    }
+                }
+                Text(ago(w.lastAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+            }
+            .padding(.horizontal, 6 * z).padding(.vertical, 4 * z)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover || selected ? Theme.muted : Color.clear))
+            .modifier(SelectionRing(selected: selected, radius: 8))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+            .onTapGesture {
+                store.selection = stop
+                store.setGroup(key, open: closed)
+            }
+            .contextMenu {
+                Button(L("Open in Orca")) { Task { await store.open(w.agents.first(where: \.home) ?? w.agents.first, in: w) } }
+                if let a = w.agents.first, canMarkRead(a, w) {
+                    Button(L("Mark workspace as read")) { Task { await store.markRead(w) } }
+                }
+                if canCopyPath(w) { Button(L("Copy workspace path")) { store.copy(w.path, what: L("workspace path")) } }
+            }
+            .help(w.staleSince.map { staleTooltip(host: w.host, since: $0) } ?? (closed ? L("Show this bot's chats") : L("Hide this bot's chats")))
+            .id(stop.id)
+            if !closed {
+                if node.ws.agents.isEmpty {
+                    Text(L("no open agent")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).padding(.leading, 6 * z)
+                } else {
+                    let ek = botKey(w)
+                    let expanded = prefs.expandedBots.contains(ek)
+                    let chats = botChats(store.fam, node.ws, expanded: expanded, searching: store.searching)
+                    VStack(spacing: 10 * z) {
+                        ForEach(chats.shown) { AgentCard(agent: $0, ws: w, allAgents: node.ws.allAgents) }
+                    }.environment(\.cardContext, .grouped)
+                    if chats.hidden > 0 {
+                        ShowMoreButton(text: expanded ? L("Show less") : L("Show %d more", chats.hidden), expanded: expanded) {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                if expanded { prefs.expandedBots.remove(ek) } else { prefs.expandedBots.insert(ek) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .opacity(w.staleSince != nil ? 0.7 : 1)
     }
 }
 

@@ -176,6 +176,9 @@ the host scopes subscriptions to the connection.
 | `agentSession.unsubscribe` | `{sessionId}` | Drop the reader at once |
 | `agent.show` | `{id}` | One chat's card data, as `orca agent show` prints it (the board's floating-workspace chats) |
 | `rpc.readStagedReply` | `{replyId, offset}` | Parts of a large reply |
+| `bots.list` | – | 0.10.0: each bot's `id, name, folderWorkspaceId, avatar` (`mascot:<id>`, `upload:<version>`, an emoji or null) and `chatSessionId` (its Home Chat), with `botsEnabled` |
+| `bots.avatar.read` | `{botId}` | 0.10.0: an uploaded picture, `{png: <base64> \| null}`, read once per `upload:` version |
+| `agentSession.rename` | `{sessionId, name}` | 0.10.0, the one write: renames a chat (`name` 1–4096 characters; answer `{name, applied}`), offered when the host advertises `agent-session.rename.phone.v1` |
 
 Host capabilities checked: none for `runtime.clientEvents.subscribe` (Orca advertises none for it; a host without
 it answers `method_not_found`, and its own clients treat that the same way), `agent-session.prompt-suggestions.v1` (the subscribe params are strict, so
@@ -194,6 +197,8 @@ Stream shapes observed on Orca 1.4.305:
   created or renamed: its `sessions` must never replace the list (phase 2's parity guard caught exactly that). A session
   carries `sessionId, workspaceId, agent, status (working|idle|…), statusStartedAt, turnOutcome, conversationName,
   latestPrompt, lastAssistantMessage, model, effort, permissionMode, runtimePermission, forkedFrom, updatedAt`.
+  `forkedFrom` is `{sessionId[, plainName]}` on a forked chat (also in the naming snapshot's `conversationNames`);
+  0.10.0 keeps it per session (`SessionList.forks`) for the cards' fork line.
 - `agentSession.subscribe`: a `snapshot` (`page, activity, commands, queuedMessages, backgroundTasks, …`), then
   `batch` frames with `working`, `latestTurn` and `batch {items, …}`. The suggestion arrives as a `batch` with
   `promptSuggestion: {id, text}`; `promptSuggestion: null` clears it (on subscribe when there is none, and at

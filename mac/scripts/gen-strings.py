@@ -264,6 +264,19 @@ PT = {
 "OrcaLink reconnecting (%@): read through the CLI": "OrcaLink reconectando (%@): lida pela CLI",
 "connection lost": "conexão perdida", "reconnecting": "reconectando",
 "via CLI": "pela CLI", "via OrcaLink": "pelo OrcaLink",
+"Main": "Principal",
+"Only each project's main workspace, where work usually starts. Bots and the floating workspace always show.": "Só o workspace principal de cada projeto, onde o trabalho costuma começar. Bots e o workspace flutuante sempre aparecem.",
+"Hide workspaces whose parent is in the same project. A child of another project's workspace, or of a bot, stays with its “child of” line.": "Oculta os workspaces cujo pai está no mesmo projeto. Um filho do workspace de outro projeto, ou de um bot, continua visível com a linha “filho de”.",
+"Fork source": "Origem do fork", "Forked chat": "Chat derivado (fork)",
+"forked from %@": "derivado de %@", "forked from another chat": "derivado de outro chat",
+"Rename…": "Renomear…", "Rename chat": "Renomear chat", "Enter saves, Esc cancels": "Enter salva, Esc cancela",
+"A chat name can't be empty": "O nome do chat não pode ficar vazio",
+"Renaming needs this machine paired over OrcaLink (Settings › Connection)": "Renomear exige esta máquina pareada pelo OrcaLink (Ajustes › Conexão)",
+"This machine's Orca does not let paired devices rename chats": "O Orca desta máquina não deixa dispositivos pareados renomear chats",
+"Could not rename the chat: %@": "Não foi possível renomear o chat: %@",
+"Could not rename the chat: its machine is not connected over OrcaLink.": "Não foi possível renomear o chat: a máquina dele não está conectada pelo OrcaLink.",
+"Orca did not apply the new name. Try again.": "O Orca não aplicou o novo nome. Tente de novo.",
+"Show this bot's chats": "Mostrar os chats deste bot", "Hide this bot's chats": "Ocultar os chats deste bot",
 }
 used = set()
 for f in glob.glob("Sources/**/*.swift", recursive=True):

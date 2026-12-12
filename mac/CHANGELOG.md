@@ -2,6 +2,43 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.10.0
+
+| | Dark | Light |
+| --- | --- | --- |
+| Bots, one sub-group per bot | ![Bots, dark](docs/screenshots/bots-by-bot-dark.png) | ![Bots, light](docs/screenshots/bots-by-bot-light.png) |
+| Fork line, and a bot avatar in a "child of" line | ![Fork, dark](docs/screenshots/fork-line-dark.png) | ![Fork, light](docs/screenshots/fork-line-light.png) |
+| Main pill on | ![Main, dark](docs/screenshots/filters-main-dark.png) | ![Main, light](docs/screenshots/filters-main-light.png) |
+| Rename on the card | ![Rename, dark](docs/screenshots/rename-dark.png) | ![Rename, light](docs/screenshots/rename-light.png) |
+
+- **Main pill.** Shows only each project's primary workspace (Orca's `isMainWorktree`), where work usually starts.
+  Bot chats and the floating workspace stay. Saved with the other filters, off by default; the quick switcher
+  ignores it, like every pill.
+- **Hide children hides only same-project children.** A child is hidden only when its parent is on the board in the
+  same project (the key the board groups by). A child of another project's workspace, or of a bot, stays visible
+  with its "child of …" line (for example a worktree started from a bot's Home Chat). The counts follow the same rule.
+- **Forks.** A forked chat shows Orca's fork icon before its title and "forked from <source> · <age>" (or "forked from
+  another chat" when the source is not on the board). The fork comes from `forkedFrom.sessionId` in OrcaLink's chat
+  status stream; machines read through the CLI show nothing. New card element: **Fork source**.
+- **Rename a chat** from the card: **Rename…** in the ⋯ and right-click menus, or **E** on the selected card. The
+  title becomes a field with the text selected; Enter saves, Esc cancels. Sent as `agentSession.rename {sessionId,
+  name}` over OrcaLink (checked: `applied`), offered when the machine advertises `agent-session.rename.phone.v1`, as
+  Orca's phone client does; disabled with "needs pairing" on CLI machines. The card shows the new title at once and
+  Orca's push confirms it. An empty title changes nothing: the name must not be empty, and
+  `agentSession.regenerateName` keeps a name the person set, so there is no way back to the automatic name.
+- **Bots, organised by bot.** In the Bots group (pinned bots board and Projects view) each bot is a sub-group:
+  avatar, name and machine in the header, status counts while collapsed, its **Home Chat** first (house icon,
+  however old), then its 3 newest other chats and "Show N more". Bot sub-groups collapse like project groups
+  (`closedGroups`, Collapse all, a keyboard stop each). Home Chat and pictures come from `bots.list` over OrcaLink
+  (`chatSessionId`, `avatar`); a CLI machine falls back to the chat Orca titles "Home".
+- **Avatars.** An uploaded picture (`avatar: "upload:<version>"`, read once per version with `bots.avatar.read
+  {botId}` and cached), an emoji, or for Orca's mascots and CLI machines a circle with the bot's initial in a colour
+  taken from its name (Orca draws mascots in JavaScript; the board does not copy them). 24 pt in bot headers, 16 pt
+  before "Bots / <bot>" on List cards and in "child of" lines. Everything new follows the zoom.
+- **Tests:** the children rule, the Main filter, fork lines, bot grouping (Home Chat first, the limit, collapse keys
+  and keyboard stops), rename requests, and `bots.list` parsing on frames recorded from three machines
+  (`Tests/AgentBoardLinkTests/Fixtures/bots-list.jsonl`, redacted with `AGENTBOARD_BOTS_RECORD`).
+
 ## 0.9.3
 
 - **Zoom with ⌘+ / ⌘− / ⌘0.** The board window and the quick switcher zoom like a browser: 80, 90, 100, 110, 125,
