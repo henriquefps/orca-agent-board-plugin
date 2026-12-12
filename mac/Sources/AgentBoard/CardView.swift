@@ -7,6 +7,7 @@ private struct CardContextKey: EnvironmentKey { static let defaultValue = CardCo
 extension EnvironmentValues { var cardContext: CardContext { get { self[CardContextKey.self] } set { self[CardContextKey.self] = newValue } } }
 
 struct AgentCard: View {
+    @Environment(\.zoom) private var z
     @EnvironmentObject var store: BoardStore
     @EnvironmentObject var prefs: Prefs
     @Environment(\.cardContext) private var context
@@ -28,34 +29,34 @@ struct AgentCard: View {
         let stop = NavStop.card(agent: agent.id, ws: ws.id)
         let selected = store.selection == stop
 
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6 * z) {
+            HStack(alignment: .top, spacing: 10 * z) {
                 StatusIcon(status: st.status)
                 Text(title).font(strong || st.status == .working ? Theme.Fonts.cardTitle : Theme.Fonts.cardTitleCalm)
                     .foregroundStyle(st.status == .done ? Theme.mutedForeground : Theme.foreground)
                     .lineLimit(2).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if shows(.time) { Text(ago(agent.updatedAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20) }
-                CardMenu(agent: agent, ws: w).frame(height: 20)
+                if shows(.time) { Text(ago(agent.updatedAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z) }
+                CardMenu(agent: agent, ws: w).frame(height: 20 * z)
             }
             if shows(.reply), let m = message {
-                Text(m).font(Theme.Fonts.reply).foregroundStyle(Theme.mutedForeground).lineSpacing(3)
-                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Self.indent)
+                Text(m).font(Theme.Fonts.reply).foregroundStyle(Theme.mutedForeground).lineSpacing(3 * z)
+                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Self.indent * z)
             }
-            meta(st: st, snap: snap, f: f, w: w).padding(.leading, Self.indent)
+            meta(st: st, snap: snap, f: f, w: w).padding(.leading, Self.indent * z)
             if let s = store.suggestion(for: agent), showsSuggestionLine(agent, w, suggestion: s, replyOpen: store.replies[agent.id] != nil) {
                 SuggestionLine(text: s.text) {
                     store.selection = stop
                     store.openReply(agent, prefill: s)
                 }
-                .padding(.leading, Self.indent)
+                .padding(.leading, Self.indent * z)
             }
             if store.replies[agent.id] != nil {
-                ReplyBox(agent: agent, ws: w).padding(.leading, Self.indent).padding(.top, 4)
+                ReplyBox(agent: agent, ws: w).padding(.leading, Self.indent * z).padding(.top, 4 * z)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.horizontal, 16 * z).padding(.vertical, 14 * z)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(hover || selected ? Theme.cardHover : Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
         .modifier(SelectionRing(selected: selected, radius: Theme.Radius.card))
@@ -91,9 +92,9 @@ struct AgentCard: View {
         let quiet = action == .reply || action == .answerInOrca
         let stateRow = shows(.status) || showChildren || !tail.isEmpty || mark != nil || quiet
         if whereRow || stateRow || parent != nil {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4 * z) {
                 if whereRow {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 8 * z) {
                         if showProject {
                             Text(w.floating ? L("Floating workspace") : "\(snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo) / \(w.name)")
                                 .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
@@ -104,7 +105,7 @@ struct AgentCard: View {
                     }
                 }
                 if stateRow {
-                    FlowRow(spacing: 10) {
+                    FlowRow(spacing: 10 * z) {
                         if shows(.status) { StateLabel(status: st.status, text: st.label) }
                         if !tail.isEmpty { Text(tail.joined(separator: " · ")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground) }
                         if showChildren { ChildrenSummary(sum: sum) }
@@ -121,7 +122,7 @@ struct AgentCard: View {
                     }
                 }
                 if let p = parent {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 5 * z) {
                         PhosphorIcon.gitBranch.image(14)
                         Text(parentLineText(p)).lineLimit(1).truncationMode(.tail)
                     }.font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
@@ -133,12 +134,13 @@ struct AgentCard: View {
 
 /// "↳ suggestion": Orca's suggested reply, one quiet line in muted italics, truncated, the full text in the tooltip.
 struct SuggestionText: View {
+    @Environment(\.zoom) private var z
     let text: String
     var color = Theme.mutedForeground
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 6 * z) {
             Text(verbatim: "↳").font(Theme.Fonts.reply)
-            Text(verbatim: text.replacingOccurrences(of: "\n", with: " ")).font(Theme.Fonts.reply).italic()
+            Text(verbatim: text.replacingOccurrences(of: "\n", with: " ")).italic().font(Theme.Fonts.reply)
                 .lineLimit(1).truncationMode(.tail)
         }
         .foregroundStyle(color)
@@ -165,6 +167,7 @@ struct SuggestionLine: View {
 
 /// "3 children · 1 needs you": a child that needs the person shows here, in the status colour, and nowhere else.
 struct ChildrenSummary: View {
+    @Environment(\.zoom) private var z
     let sum: ChildSummary
     var body: some View {
         let parts: [(CardStatus, String)] = [
@@ -173,7 +176,7 @@ struct ChildrenSummary: View {
             sum.working > 0 ? (.working, L("%d running", sum.working)) : nil,
             sum.unread > 0 ? (.unread, L("%d unread", sum.unread)) : nil,
         ].compactMap { $0 }
-        HStack(spacing: 5) {
+        HStack(spacing: 5 * z) {
             PhosphorIcon.gitBranch.image(14).foregroundStyle(Theme.mutedForeground)
             Text(L(sum.count > 1 ? "%d children" : "%d child", sum.count)).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
             ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
@@ -211,6 +214,7 @@ struct CardActions: View {
 /// The ⋯ button. A SwiftUI `Menu` with the borderless style draws its label through AppKit, which dims a custom
 /// colour; the `.button` menu style with a plain button style keeps the label as drawn here.
 struct CardMenu: View {
+    @Environment(\.zoom) private var z
     let agent: BoardAgent
     let ws: BoardWorkspace
     @State private var hover = false
@@ -221,7 +225,7 @@ struct CardMenu: View {
         } label: {
             PhosphorIcon.dotsThree.image(18)
                 .foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
-                .frame(width: 28, height: 24)
+                .frame(width: 28 * z, height: 24 * z)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? Theme.muted : Color.clear))
                 .contentShape(Rectangle())
         }

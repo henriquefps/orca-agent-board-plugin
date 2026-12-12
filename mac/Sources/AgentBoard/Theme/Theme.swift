@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import AgentBoardCore
 import SwiftUI
 
 /// The hfps kit's macOS structure (dynamic colours, Inter, Phosphor, hairlines, one card per item) with Orca's
@@ -66,11 +67,12 @@ enum Theme {
 
     // MARK: Fonts
 
+    /// Fonts are tokens: `.font(Theme.Fonts.meta)` resolves them at the view's zoom (`\.zoom`), never under 12 pt.
     enum Fonts {
         enum Weight: String, CaseIterable { case regular = "Inter-Regular", medium = "Inter-Medium", semibold = "Inter-SemiBold" }
-        static let minimumSize: CGFloat = 12
-        static func inter(_ size: CGFloat, _ weight: Weight = .regular) -> Font { .custom(weight.rawValue, fixedSize: max(minimumSize, size)) }
-        static func mono(_ size: CGFloat = 12) -> Font { .system(size: max(minimumSize, size), design: .monospaced) }
+        static let minimumSize = CGFloat(Zoom.minimumFontSize)
+        static func inter(_ size: CGFloat, _ weight: Weight = .regular) -> ThemeFont { ThemeFont(size: size, weight: weight) }
+        static func mono(_ size: CGFloat = 12) -> ThemeFont { ThemeFont(size: size, weight: nil) }
 
         static let windowTitle = inter(16, .semibold)
         static let cardTitle = inter(14, .semibold)
@@ -131,12 +133,47 @@ struct Eyebrow: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text.uppercased()).font(Theme.Fonts.eyebrow).tracking(Theme.Fonts.eyebrowTracking)
+        Text(text.uppercased()).tracking(Theme.Fonts.eyebrowTracking).font(Theme.Fonts.eyebrow)
             .foregroundStyle(Theme.mutedForeground).accessibilityLabel(text).accessibilityAddTraits(.isHeader)
     }
 }
 
+// MARK: Zoom
+
+private struct ZoomKey: EnvironmentKey { static let defaultValue: CGFloat = 1 }
+extension EnvironmentValues {
+    /// The board window's and the quick switcher's zoom (1 is 100%). Settings never set it, so they stay at 100%.
+    var zoom: CGFloat { get { self[ZoomKey.self] } set { self[ZoomKey.self] = newValue } }
+}
+
+/// An Inter face (or the system mono with no weight) at a 100% size.
+struct ThemeFont: Equatable {
+    let size: CGFloat
+    let weight: Theme.Fonts.Weight?
+    /// The size at a zoom, never under 12 pt.
+    func size(_ zoom: CGFloat) -> CGFloat { CGFloat(Zoom.fontSize(Double(size), scale: Double(zoom))) }
+    /// The line height at a zoom. A text field's height, set explicitly: AppKit's field keeps its old height when only
+    /// the font changes, which clipped the text after a zoom change.
+    func lineHeight(_ zoom: CGFloat) -> CGFloat {
+        let s = size(zoom)
+        let f = weight.flatMap { NSFont(name: $0.rawValue, size: s) } ?? .monospacedSystemFont(ofSize: s, weight: .regular)
+        return ceil(NSLayoutManager().defaultLineHeight(for: f))
+    }
+    func font(_ zoom: CGFloat) -> Font {
+        if let weight { return .custom(weight.rawValue, fixedSize: size(zoom)) }
+        return .system(size: size(zoom), design: .monospaced)
+    }
+}
+
+private struct ZoomedFont: ViewModifier {
+    let font: ThemeFont
+    @Environment(\.zoom) private var zoom
+    func body(content: Content) -> some View { content.font(font.font(zoom)) }
+}
+
 extension View {
+    func font(_ f: ThemeFont) -> some View { modifier(ZoomedFont(font: f)) }
+
     func agentBoardTheme() -> some View {
         self.font(Theme.Fonts.body).foregroundStyle(Theme.foreground).tint(Theme.primary)
     }

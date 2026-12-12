@@ -38,6 +38,7 @@ PT = {
 "Nothing needs you": "Nada precisa de você",
 "Show Agent Board": "Mostrar o Agent Board",
 "Always on Top": "Sempre no topo",
+"Zoom In": "Ampliar", "Zoom Out": "Reduzir", "Actual Size": "Tamanho real", "Zoom %d%%": "Zoom %d%%",
 "Settings…": "Ajustes…",
 "Quit Agent Board": "Sair do Agent Board",
 "Appearance": "Aparência", "Board": "Quadro", "Window": "Janela",

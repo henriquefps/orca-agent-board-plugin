@@ -416,8 +416,14 @@ worktree's own machine; the local branch stays.
 | ⌘R | Board | Refreshes now |
 | ⌥⌘T | Board | Always on top |
 | ⌘, | Board | Settings |
+| ⌘+ (also ⌘= and ⌘⇧=) | Board, quick switcher | Zoom in: 80, 90, 100, 110, 125, 150, 175% (View menu) |
+| ⌘− | Board, quick switcher | Zoom out |
+| ⌘0 | Board, quick switcher | Actual size (100%) |
 
 In the search field letters type; only ↑/↓, Enter and Esc act.
+
+Zoom scales the board's and the switcher's text, icons, spinners and spacing, and is remembered. The window keeps its
+width; the content reflows. Text never goes under 12 pt, so at 80% the smallest text stays at 12. Settings stay at 100%.
 
 ## Settings
 
@@ -554,6 +560,8 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_SELFTEST=open:<orca session id>` | Reads the board, "presses" that agent's card, prints Orca's reply and quits. |
 | `AGENTBOARD_SELFTEST=runs\|runs-older` | Reads the orchestration Runs (read-only), prints what the Runs view would draw (with older Runs for `runs-older`) and quits. |
 | `AGENTBOARD_APPEARANCE=light\|dark\|system`, `AGENTBOARD_VIEW=list\|projects\|tree\|runs` | Starts in that appearance (saved) and view, for screenshots. Demo mode keeps its own settings. |
+| `AGENTBOARD_ZOOM=<percent>` | Starts at that zoom (saved, moved to the nearest step). |
+| `AGENTBOARD_RENDER_TIMING=1` | Logs how long the main thread takes from each refresh's new snapshot to the committed frame ("render after refresh"). |
 | `AGENTBOARD_OPEN_SETTINGS=1` (+ `AGENTBOARD_SETTINGS_SCREEN=appearance\|board\|switcher\|connection\|window\|orca`, `AGENTBOARD_SETTINGS_ONLY=1`) | Opens Settings at start (and hides the board window). |
 | `AGENTBOARD_SWITCHER=1` (+ `AGENTBOARD_SWITCHER_QUERY=<text>`) | Opens the quick switcher 2 s after launch, with that text typed. |
 | `AGENTBOARD_SELECT=<n>` | Selects the board's n-th keyboard stop (0 is the first) 2 s after launch. |

@@ -5,6 +5,7 @@ import AgentBoardCore
 /// that can't be verified (unchecked, disabled, with the reason), then progress and a summary. Nothing is removed
 /// before "Close" is pressed, and only the checked rows are sent.
 struct CloseMergedSheet: View {
+    @Environment(\.zoom) private var z
     @EnvironmentObject var store: BoardStore
     @Environment(\.dismiss) private var dismiss
     let request: CloseSheetRequest
@@ -21,35 +22,35 @@ struct CloseMergedSheet: View {
     private var started: Bool { run != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 16 * z) {
+            VStack(alignment: .leading, spacing: 6 * z) {
                 Text(request.single ? L("Close worktree") : L("Close merged worktrees")).font(Theme.Fonts.inter(16, .semibold))
                 Text(L("Every linked pull request is merged and there are no uncommitted changes. Closing runs orca worktree rm --force on the worktree's host; its local branch stays."))
                     .font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 14 * z) {
                     if !eligible.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 6 * z) {
                             Eyebrow(L("Ready to close · %d", eligible.count))
                             ForEach(eligible) { row($0) }
                         }
                     }
                     if !blocked.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 6 * z) {
                             Eyebrow(L("Can't verify · %d", blocked.count))
                             ForEach(blocked) { row($0) }
                         }
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 2 * z)
             }
             .frame(maxHeight: 440)
             .fixedSize(horizontal: false, vertical: request.rows.count < 8)
             Hairline()
             footer
         }
-        .padding(22)
+        .padding(22 * z)
         .frame(width: 520)
         .background(Theme.background)
         .interactiveDismissDisabled(started && run?.finished != true)
@@ -59,19 +60,19 @@ struct CloseMergedSheet: View {
         let snap = store.snapshot
         let on = Binding(get: { r.eligible && selected.contains(r.id) },
                          set: { v in if v { selected.insert(r.id) } else { selected.remove(r.id) } })
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 10 * z) {
             Toggle("", isOn: on).toggleStyle(.checkbox).labelsHidden()
                 .disabled(!r.eligible || started)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3 * z) {
+                HStack(spacing: 8 * z) {
                     Text("\(snap.projects[r.ws.project].flatMap { $0.isEmpty ? nil : $0 } ?? r.ws.repo) / \(r.ws.name)")
                         .font(Theme.Fonts.mono(12)).foregroundStyle(r.eligible ? Theme.foreground : Theme.mutedForeground)
                         .lineLimit(1).truncationMode(.middle)
                     HostBadge(host: r.ws.host)
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 4 * z)
                     Text(r.prNumbers.map { "#\($0)" }.joined(separator: " ")).font(Theme.Fonts.mono(12))
                         .foregroundStyle(Theme.merged).lineLimit(1).fixedSize()
-                    outcomeIcon(r.id).frame(width: 16)
+                    outcomeIcon(r.id).frame(width: 16 * z)
                 }
                 if let why = r.blocker {
                     Text(why).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground)
@@ -85,7 +86,7 @@ struct CloseMergedSheet: View {
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .padding(.horizontal, 12 * z).padding(.vertical, 9 * z)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.card))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
         .opacity(r.eligible ? 1 : 0.75)
@@ -101,12 +102,12 @@ struct CloseMergedSheet: View {
             case .failed: PhosphorIcon.xCircle.image(16).foregroundStyle(Theme.failed)
             }
         } else {
-            Color.clear.frame(width: 16, height: 16)
+            Color.clear.frame(width: 16 * z, height: 16 * z)
         }
     }
 
     @ViewBuilder private var footer: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 10 * z) {
             if let run, run.finished {
                 Text(run.summary).font(Theme.Fonts.bodyMedium)
                 Spacer()

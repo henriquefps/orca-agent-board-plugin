@@ -2,6 +2,14 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.9.3
+
+- **Zoom with ⌘+ / ⌘− / ⌘0.** The board window and the quick switcher zoom like a browser: 80, 90, 100, 110, 125,
+  150 and 175%, from the View menu or the keys (⌘= and ⌘⇧= zoom in too, on every keyboard layout). Text, icons,
+  spinners, padding, pills and buttons all scale, and the level is remembered. The window keeps its width and the
+  content reflows. Text never goes under 12 pt. For about a second after a change, a small "125%" label shows the level.
+  Settings stay at 100%.
+
 ## 0.9.2
 
 - **The board no longer freezes.** In 0.9.1 the window could lock up at 100% CPU when a card's height changed

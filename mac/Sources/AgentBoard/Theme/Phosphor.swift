@@ -9,10 +9,8 @@ import SwiftUI
 /// on demand (crisp at any size, no bitmaps kept around) and, being a template, it tints with
 /// `foregroundStyle` exactly like an SF Symbol, in SwiftUI views and in native menus alike.
 extension PhosphorIcon {
-    /// SwiftUI image, `size` x `size` points, tinted by the current foreground style.
-    func image(_ size: CGFloat = 16) -> Image {
-        Image(nsImage: nsImage(size)).renderingMode(.template)
-    }
+    /// SwiftUI image, `size` x `size` points at 100% (scaled by the view's zoom), tinted by the current foreground style.
+    func image(_ size: CGFloat = 16) -> PhosphorImage { PhosphorImage(icon: self, size: size) }
 
     /// Template `NSImage`, `size` x `size` points. Cached per icon and size.
     func nsImage(_ size: CGFloat = 16) -> NSImage {
@@ -21,6 +19,13 @@ extension PhosphorIcon {
 
     /// The outline in the 256 x 256 Phosphor grid, top-left origin.
     var cgPath: CGPath { PhosphorCache.shared.path(self) }
+}
+
+struct PhosphorImage: View {
+    let icon: PhosphorIcon
+    let size: CGFloat
+    @Environment(\.zoom) private var zoom
+    var body: some View { Image(nsImage: icon.nsImage((size * zoom).rounded())).renderingMode(.template) }
 }
 
 /// Small lock-protected cache: a parsed `CGPath` per icon and an `NSImage` per icon and size.
