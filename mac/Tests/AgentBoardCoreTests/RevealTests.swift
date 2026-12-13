@@ -107,7 +107,12 @@ struct Failing: RuntimeTransport {
         let dir = NSTemporaryDirectory() + "abs-\(Int.random(in: 0..<99999))"
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let path = dir + "/s.sock"
-        let srv = socket(AF_UNIX, SOCK_STREAM, 0)
+        #if canImport(Darwin)
+        let streamType = SOCK_STREAM
+#else
+        let streamType = Int32(SOCK_STREAM.rawValue)
+#endif
+        let srv = socket(AF_UNIX, streamType, 0)
         var addr = sockaddr_un(); addr.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8)
         withUnsafeMutableBytes(of: &addr.sun_path) { b in for (i, c) in bytes.enumerated() { b[i] = c }; b[bytes.count] = 0 }

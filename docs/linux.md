@@ -77,3 +77,20 @@ The board's rules live in Swift and are shared by both apps.
    - the global switcher shortcut;
    - notifications;
    - packaging for CachyOS.
+
+## Building on Linux
+
+The toolchain is per user, with no sudo.
+
+- **Install:** `swiftly` (from download.swift.org) in `~/.local/share/swiftly`, then `swiftly install latest --use`. Installed: **Swift 6.4.3** (x86_64-unknown-linux-gnu). swiftly doesn't know CachyOS, so `swiftly init` needs `--platform ubuntu24.04`.
+- **Shell:** `. ~/.local/share/swiftly/env.sh` puts `swift` on the PATH. `swiftly` writes a `.swift-version` into the current folder; don't commit it.
+- **Arch libraries:** the toolchain links `libncurses.so.6` and `libxml2.so.2`; Arch ships `libncursesw.so.6` and `libxml2.so.16`. Per-user symlinks in the toolchain's own folder fix it:
+
+  ```sh
+  L=~/.local/share/swiftly/toolchains/<version>/usr/lib/swift/linux
+  ln -sf /usr/lib/libncursesw.so.6 $L/libncurses.so.6
+  ln -sf /usr/lib/libxml2.so.16 $L/libxml2.so.2
+  ```
+
+  Repeat after installing another toolchain version.
+- **Build and test:** `cd mac && swift build --target AgentBoardCore && swift test`. On Linux `Package.swift` declares only `AgentBoardCore` and `AgentBoardCoreTests`; the Apple-only targets (AgentBoard, OrcaLink, AgentBoardLink, OrcaLinkProbe and their tests, plus the swift-sodium dependency) are inside `#if os(macOS)`.
