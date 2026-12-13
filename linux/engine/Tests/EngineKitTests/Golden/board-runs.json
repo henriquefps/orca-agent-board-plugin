@@ -1,0 +1,394 @@
+{
+  "collapseAll" : {
+    "allCollapsed" : false,
+    "keys" : [
+      "run:Local|run_d1a2b3c4d5e6",
+      "run:Build server|run_b7c8d9e0f1a2"
+    ],
+    "label" : "Collapse all"
+  },
+  "count" : "2 Runs · 8 tasks",
+  "errors" : [
+
+  ],
+  "items" : [
+    {
+      "coordinator" : {
+        "agentKind" : "chat",
+        "canMarkRead" : false,
+        "children" : {
+          "count" : 2,
+          "failed" : 0,
+          "unread" : 1,
+          "waiting" : 1,
+          "working" : 1
+        },
+        "emphasis" : "waiting",
+        "forked" : false,
+        "homeChat" : false,
+        "host" : "Local",
+        "id" : "Local|repo-shop::/home/dev/code/web-shop|c-main-new",
+        "kind" : "card",
+        "message" : "I split the checkout into three steps and the payment step is in progress on the build server.",
+        "path" : "/home/dev/code/web-shop",
+        "projectLine" : "Storefront / main",
+        "prs" : [
+          {
+            "ci" : "passing",
+            "number" : 42,
+            "review" : "approved",
+            "state" : "open",
+            "url" : "https://github.com/acme/web-shop/pull/42"
+          }
+        ],
+        "rename" : {
+          "available" : true,
+          "help" : "Rename chat"
+        },
+        "sessionRef" : "orca_session_id:c-main-new",
+        "showStatus" : true,
+        "status" : "done",
+        "statusLabel" : "done",
+        "strong" : false,
+        "tail" : "claude",
+        "time" : "4m",
+        "title" : "Checkout redesign",
+        "workspaceId" : "Local|repo-shop::/home/dev/code/web-shop"
+      },
+      "counts" : [
+        {
+          "count" : 1,
+          "label" : "1 running",
+          "status" : "working"
+        },
+        {
+          "count" : 1,
+          "label" : "1 waiting (gate, question or a prompt)",
+          "status" : "waiting"
+        },
+        {
+          "count" : 1,
+          "label" : "1 failed",
+          "status" : "failed"
+        },
+        {
+          "count" : 2,
+          "label" : "2 finished",
+          "status" : "done"
+        }
+      ],
+      "hosts" : [
+        "Local",
+        "Build server"
+      ],
+      "key" : "run:Local|run_d1a2b3c4d5e6",
+      "kind" : "run",
+      "open" : true,
+      "runId" : "run_d1a2b3c4d5e6",
+      "tasks" : [
+        {
+          "agentId" : "Local|repo-shop::/home/dev/code/web-shop-cart|c-cart",
+          "dispatchId" : "ctx_cart01",
+          "host" : "Local",
+          "id" : "Local|run_d1a2b3c4d5e6|task_cart01",
+          "label" : "running",
+          "model" : "claude · opus-5-5",
+          "muted" : false,
+          "note" : "Recomputing totals with tax rounding per line item; 14 of 20 cases done.",
+          "prs" : [
+            {
+              "ci" : "pending",
+              "number" : 57,
+              "review" : "reviewRequired",
+              "state" : "open",
+              "url" : "https://github.com/acme/web-shop/pull/57"
+            }
+          ],
+          "sessionRef" : "orca_session_id:c-cart",
+          "state" : "running",
+          "status" : "working",
+          "strong" : true,
+          "taskId" : "task_cart01",
+          "time" : "20m",
+          "title" : "Cart totals with tax rounding per line",
+          "where" : "Storefront / cart-totals",
+          "workspaceId" : "Local|repo-shop::/home/dev/code/web-shop-cart"
+        },
+        {
+          "agentId" : "Build server|repo-b-shop::/srv/work/payment-step|c-pay",
+          "dispatchId" : "ctx_pay001",
+          "host" : "Build server",
+          "id" : "Local|run_d1a2b3c4d5e6|task_pay001",
+          "label" : "needs you",
+          "model" : "claude · opus-5-5",
+          "muted" : false,
+          "note" : "Blocked: the sandbox payment provider needs a webhook secret I do not have.",
+          "prs" : [
+            {
+              "ci" : "none",
+              "number" : 58,
+              "review" : "none",
+              "state" : "draft",
+              "url" : "https://github.com/acme/web-shop/pull/58"
+            }
+          ],
+          "sessionRef" : "orca_session_id:c-pay",
+          "state" : "needsYou",
+          "status" : "waiting",
+          "strong" : true,
+          "taskId" : "task_pay001",
+          "time" : "10m",
+          "title" : "Payment step against the sandbox provider",
+          "where" : "Storefront / payment-step",
+          "workspaceId" : "Build server|repo-b-shop::/srv/work/payment-step"
+        },
+        {
+          "agentId" : "Local|repo-shop::/home/dev/wt/search-filters|c-filters",
+          "dispatchId" : "ctx_filt01",
+          "host" : "Local",
+          "id" : "Local|run_d1a2b3c4d5e6|task_filt01",
+          "label" : "done",
+          "model" : "claude · sonnet-5-5",
+          "muted" : false,
+          "note" : "Brand and price filters are in, with tests; PR #61 is open for your review.",
+          "prs" : [
+            {
+              "ci" : "passing",
+              "number" : 61,
+              "review" : "reviewRequired",
+              "state" : "open",
+              "url" : "https://github.com/acme/web-shop/pull/61"
+            }
+          ],
+          "sessionRef" : "orca_session_id:c-filters",
+          "state" : "review",
+          "status" : "done",
+          "strong" : true,
+          "taskId" : "task_filt01",
+          "time" : "45m",
+          "title" : "Search filters on the product list",
+          "where" : "Storefront / search-filters",
+          "workspaceId" : "Local|repo-shop::/home/dev/wt/search-filters"
+        },
+        {
+          "agentId" : "Build server|repo-b-pay::/srv/work/flaky|c-flaky",
+          "dispatchId" : "ctx_flak01",
+          "host" : "Build server",
+          "id" : "Local|run_d1a2b3c4d5e6|task_flak01",
+          "label" : "failed",
+          "model" : "claude · opus-5-5",
+          "muted" : false,
+          "note" : "The retry helper still times out on the slow runner; I stopped after three attempts.",
+          "prs" : [
+            {
+              "ci" : "failing",
+              "number" : 55,
+              "review" : "changesRequested",
+              "state" : "open",
+              "url" : "https://github.com/acme/payments-api/pull/55"
+            }
+          ],
+          "sessionRef" : "orca_session_id:c-flaky",
+          "state" : "failed",
+          "status" : "failed",
+          "strong" : true,
+          "taskId" : "task_flak01",
+          "time" : "1h",
+          "title" : "Fix the flaky payment tests",
+          "where" : "Payments API / flaky-tests",
+          "workspaceId" : "Build server|repo-b-pay::/srv/work/flaky"
+        },
+        {
+          "agentId" : "Local|repo-shop::/home/dev/wt/promo-banner|c-promo",
+          "dispatchId" : "ctx_prom01",
+          "host" : "Local",
+          "id" : "Local|run_d1a2b3c4d5e6|task_prom01",
+          "label" : "done",
+          "model" : "claude · sonnet-5-5",
+          "muted" : true,
+          "note" : "The banner ships behind the promo flag; both PRs are merged.",
+          "prs" : [
+            {
+              "ci" : "none",
+              "number" : 47,
+              "review" : "none",
+              "state" : "merged",
+              "url" : "https://github.com/acme/web-shop/pull/47"
+            },
+            {
+              "ci" : "none",
+              "number" : 48,
+              "review" : "none",
+              "state" : "merged",
+              "url" : "https://github.com/acme/web-shop/pull/48"
+            }
+          ],
+          "sessionRef" : "orca_session_id:c-promo",
+          "state" : "done",
+          "status" : "done",
+          "strong" : false,
+          "taskId" : "task_prom01",
+          "time" : "2d",
+          "title" : "Promo banner behind the promo flag",
+          "where" : "Storefront / promo-banner",
+          "workspaceId" : "Local|repo-shop::/home/dev/wt/promo-banner"
+        }
+      ],
+      "time" : "10m",
+      "title" : "Spring release: checkout in three steps, search filters and the flaky payment tests"
+    },
+    {
+      "counts" : [
+        {
+          "count" : 2,
+          "label" : "2 waiting (gate, question or a prompt)",
+          "status" : "waiting"
+        },
+        {
+          "count" : 1,
+          "label" : "1 finished",
+          "status" : "done"
+        }
+      ],
+      "hosts" : [
+        "Build server"
+      ],
+      "key" : "run:Build server|run_b7c8d9e0f1a2",
+      "kind" : "run",
+      "open" : true,
+      "runId" : "run_b7c8d9e0f1a2",
+      "tasks" : [
+        {
+          "dispatchId" : "ctx_docs01",
+          "host" : "Build server",
+          "id" : "Build server|run_b7c8d9e0f1a2|task_docs01",
+          "label" : "asked a question",
+          "model" : "claude · opus-5-5",
+          "muted" : false,
+          "note" : "Should the docs still show the v1 payload, or only v2?",
+          "prs" : [
+
+          ],
+          "state" : "question",
+          "status" : "waiting",
+          "strong" : true,
+          "taskId" : "task_docs01",
+          "time" : "1h",
+          "title" : "Document the retry policy for integrators",
+          "where" : "workspace not on the board"
+        },
+        {
+          "id" : "Build server|run_b7c8d9e0f1a2|task_v1pay1",
+          "label" : "waiting on a gate",
+          "muted" : false,
+          "note" : "Drop the v1 payload now, or keep it for one more release?",
+          "prs" : [
+
+          ],
+          "state" : "gate",
+          "status" : "waiting",
+          "strong" : true,
+          "taskId" : "task_v1pay1",
+          "time" : "5h",
+          "title" : "Retire the v1 webhook payload"
+        },
+        {
+          "agentId" : "Build server|repo-b-pay::/srv/work/webhook-retries|c-hooks",
+          "dispatchId" : "ctx_hook01",
+          "host" : "Build server",
+          "id" : "Build server|run_b7c8d9e0f1a2|task_hook01",
+          "label" : "done",
+          "model" : "claude · opus-5-5",
+          "muted" : true,
+          "note" : "Retries now back off exponentially; merged after review.",
+          "prs" : [
+            {
+              "ci" : "none",
+              "number" : 60,
+              "review" : "none",
+              "state" : "merged",
+              "url" : "https://github.com/acme/payments-api/pull/60"
+            }
+          ],
+          "sessionRef" : "orca_session_id:c-hooks",
+          "state" : "done",
+          "status" : "done",
+          "strong" : false,
+          "taskId" : "task_hook01",
+          "time" : "1d",
+          "title" : "Webhook retries with exponential backoff",
+          "where" : "Payments API / webhook-retries",
+          "workspaceId" : "Build server|repo-b-pay::/srv/work/webhook-retries"
+        }
+      ],
+      "time" : "1h",
+      "title" : "Payments API: webhook retries with backoff, and retiring the v1 payload"
+    }
+  ],
+  "loaded" : true,
+  "notices" : [
+
+  ],
+  "pills" : {
+    "scope" : [
+      {
+        "detail" : "Right-click to change the period",
+        "hint" : "Click to hide workspaces with no activity in the last 7 days. Right-click to change the period. Anything that needs you or runs always shows.",
+        "key" : "recent",
+        "label" : "Recent: last 7 days",
+        "on" : false,
+        "slashed" : false,
+        "text" : "7d"
+      }
+    ],
+    "status" : [
+      {
+        "count" : 2,
+        "key" : "needsMe",
+        "label" : "Needs you",
+        "on" : false,
+        "slashed" : false
+      },
+      {
+        "count" : 1,
+        "key" : "running",
+        "label" : "Running",
+        "on" : false,
+        "slashed" : false
+      },
+      {
+        "count" : 1,
+        "hint" : "Workers that finished with an open pull request, waiting for you to review or merge it",
+        "key" : "review",
+        "label" : "Review",
+        "on" : false,
+        "slashed" : false
+      }
+    ]
+  },
+  "recentPeriods" : [
+    1,
+    3,
+    7,
+    14,
+    30
+  ],
+  "refreshing" : false,
+  "showOlder" : {
+    "on" : false,
+    "text" : "Show 1 older Run"
+  },
+  "stops" : [
+    "group:run:Local|run_d1a2b3c4d5e6",
+    "card:Local|repo-shop::/home/dev/code/web-shop|c-main-new",
+    "card:Local|repo-shop::/home/dev/code/web-shop-cart|c-cart",
+    "card:Build server|repo-b-shop::/srv/work/payment-step|c-pay",
+    "card:Local|repo-shop::/home/dev/wt/search-filters|c-filters",
+    "card:Build server|repo-b-pay::/srv/work/flaky|c-flaky",
+    "card:Local|repo-shop::/home/dev/wt/promo-banner|c-promo",
+    "group:run:Build server|run_b7c8d9e0f1a2",
+    "card:Build server|repo-b-pay::/srv/work/webhook-retries|c-hooks"
+  ],
+  "updated" : "updated now",
+  "view" : "runs"
+}

@@ -405,3 +405,8 @@
 "this profile" = "this profile";
 "Named sets of projects and bots. The picker at the top of the board shows one profile, or All; the quick switcher and the menu bar count always cover everything." = "Named sets of projects and bots. The picker at the top of the board shows one profile, or All; the quick switcher and the menu bar count always cover everything.";
 "No profiles yet. Add one, pick its projects, then choose it from the picker at the top of the board (⌘1 to ⌘9)." = "No profiles yet. Add one, pick its projects, then choose it from the picker at the top of the board (⌘1 to ⌘9).";
+"this computer" = "this computer";
+"%@ (this computer)" = "%@ (this computer)";
+"Paired over SSH as %@: this computer is device %@ on %@." = "Paired over SSH as %@: this computer is device %@ on %@.";
+"Paired: this computer is device %@ on %@." = "Paired: this computer is device %@ on %@.";
+"Orca's SSH-managed runtime on another machine, not a machine of its own" = "Orca's SSH-managed runtime on another machine, not a machine of its own";

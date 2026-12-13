@@ -44,6 +44,8 @@ public final class CliRunner: @unchecked Sendable {
     private let gate: AsyncGate
 
     public init(command: String, limit: Int = 4) { self.command = command; self.fake = nil; self.gate = AsyncGate(limit) }
+    /// The executable it runs ("" for a fake).
+    public var commandPath: String { command }
     /// Test seam.
     public init(fake: @escaping Fake) { self.command = ""; self.fake = fake; self.gate = AsyncGate(8) }
 

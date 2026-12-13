@@ -405,3 +405,8 @@
 "this profile" = "este perfil";
 "Named sets of projects and bots. The picker at the top of the board shows one profile, or All; the quick switcher and the menu bar count always cover everything." = "Conjuntos nomeados de projetos e bots. O seletor no topo do quadro mostra um perfil, ou Todos; o seletor rápido e a contagem na barra de menus sempre cobrem tudo.";
 "No profiles yet. Add one, pick its projects, then choose it from the picker at the top of the board (⌘1 to ⌘9)." = "Nenhum perfil ainda. Adicione um, escolha seus projetos e selecione-o no seletor no topo do quadro (⌘1 a ⌘9).";
+"this computer" = "este computador";
+"%@ (this computer)" = "%@ (este computador)";
+"Paired over SSH as %@: this computer is device %@ on %@." = "Pareado por SSH como %@: este computador é o dispositivo %@ em %@.";
+"Paired: this computer is device %@ on %@." = "Pareado: este computador é o dispositivo %@ em %@.";
+"Orca's SSH-managed runtime on another machine, not a machine of its own" = "Runtime do Orca gerenciado por SSH em outra máquina, não uma máquina própria";

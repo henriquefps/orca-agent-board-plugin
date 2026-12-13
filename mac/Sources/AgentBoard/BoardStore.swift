@@ -969,29 +969,5 @@ final class BoardStore: ObservableObject {
     }
 }
 
-/// The calls `openAgent` makes, on this Mac: `terminal.reveal` and this Mac's chat tabs over the runtime socket, a
-/// paired server's chat tab over its OrcaLink, `worktree activate` through the CLI of the last read.
-struct MacOpener: OrcaOpening {
-    let client: RevealClient
-    let links: LinkManager
-    let runner: CliRunner?
-
-    func reveal(_ target: RevealTarget) async -> RevealOutcome { await client.reveal(target) }
-
-    func selectTab(_ req: ChatTabRequest, in w: BoardWorkspace) async -> TabSelectOutcome {
-        if w.env == "local" { return await client.selectTab(req) }
-        do {
-            _ = try await links.call(label: w.host, ChatTabRequest.method, params: req.params)
-            return .selected
-        } catch LinkManager.RenameError.notConnected {
-            return .failed(code: "not_connected", message: "\(w.host) is not connected over OrcaLink")
-        } catch {
-            return .failed(code: "error", message: HostLink.short(error))
-        }
-    }
-
-    func activateWorktree(env: String, selector: String) async -> Bool {
-        guard let run = runner else { return false }
-        return await run.run(["worktree", "activate", "--environment", env, "--worktree", selector]).error == nil
-    }
-}
+/// The calls `openAgent` makes, on this Mac (`BoardOpener`, shared with the Linux engine).
+typealias MacOpener = BoardOpener

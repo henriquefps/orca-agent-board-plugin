@@ -80,6 +80,26 @@ public struct PairingRunner: Sendable {
         return (r, answer.route)
     }
 
+    /// An access link from the Orca behind an SSH login, for a machine this computer's Orca does not know yet (it is
+    /// then saved with `orca environment add`). `address` is the host the link should dial. The link is a secret:
+    /// it is returned, never logged.
+    public func offer(sshLogin login: String, address: String) async throws -> String {
+        let detect = await ssh(Self.sshOptions + [login, "echo %OS%"])
+        guard detect.ok else { throw Failure.ssh("SSH to \(login) failed: \(Self.scrub(detect.stderr.trimmingCharacters(in: .whitespacesAndNewlines)))") }
+        let windows = detect.stdout.contains("Windows_NT")
+        let r = await ssh(Self.sshOptions + [login, Self.remoteCommand(["pair", "--address", address, "--json"], windows: windows)])
+        guard let link = Self.extractLink(Data(r.stdout.utf8)) else {
+            let why = Self.errorOf(Data(r.stdout.utf8)) ?? r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw Failure.noLink("orca pair on \(login) printed no access link: \(Self.scrub(why))")
+        }
+        return link
+    }
+
+    /// The host part of an SSH login (`user@host` → `host`).
+    public static func hostOf(login: String) -> String {
+        String(login.split(separator: "@").last ?? Substring(login)).trimmingCharacters(in: .whitespaces)
+    }
+
     /// `orca pair revoke <id>` on the target's host.
     public func revoke(_ deviceId: String, on t: LinkTarget, sshLogin: String?) async throws {
         let answer = try await run(["pair", "revoke", deviceId], on: t, sshLogin: sshLogin)

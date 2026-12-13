@@ -54,6 +54,20 @@ import OrcaLink
         #expect(calls.ssh.last?.last == "orca pair revoke cba710fa --json")
     }
 
+    @Test func anOfferComesFromTheMachineOverSSH() async throws {
+        let calls = Calls()
+        let r = PairingRunner(cli: { _ in Issue.record("no local CLI"); return CliRaw(stdout: Data(), stderr: Data(), timedOut: false) },
+                              ssh: { a in
+                                  calls.lock.withLock { calls.ssh.append(a) }
+                                  if a.last == "echo %OS%" { return ShellResult(status: 0, stdout: "Windows_NT\r\n", stderr: "") }
+                                  return ShellResult(status: 0, stdout: #"{"ok":true,"result":{"link":"orca://pair?code=abc"}}"#, stderr: "")
+                              })
+        let link = try await r.offer(sshLogin: "henrique@100.104.128.114", address: "100.104.128.114")
+        #expect(link == "orca://pair?code=abc")
+        #expect(calls.ssh.last?.last == "orca pair --address 100.104.128.114 --json")
+        #expect(PairingRunner.hostOf(login: "henrique@100.104.128.114") == "100.104.128.114")
+    }
+
     @Test func noSSHLoginSaysWhatToDo() async {
         let r = PairingRunner(cli: { _ in CliRaw(stdout: Self.forbidden, stderr: Data(), timedOut: false) },
                               ssh: { _ in ShellResult(status: 0, stdout: "", stderr: "") })
