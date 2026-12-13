@@ -113,6 +113,43 @@ import OrcaLink
         #expect(unix.hasSuffix(#" orca pair revoke 'it'\''s'"#))
     }
 
+    @Test func remoteCommandTriesTheAppBundleBeforeUsrLocalBin() {
+        let cmd = PairingRunner.remoteCommand(["pair", "--json"], windows: false)
+        let order = PairingRunner.remoteCandidates.map { cmd.range(of: $0)?.lowerBound }
+        #expect(order.allSatisfy { $0 != nil }, "every candidate is in the command")
+        #expect(order.compactMap { $0 } == order.compactMap { $0 }.sorted(), "tried in the listed order")
+        #expect(PairingRunner.remoteCandidates.firstIndex(of: "/Applications/Orca.app/Contents/Resources/bin/orca")!
+                < PairingRunner.remoteCandidates.firstIndex(of: "/usr/local/bin/orca")!)
+        #expect(PairingRunner.remoteCandidates.last == "/usr/local/bin/orca")
+    }
+
+    /// A candidate that is executable but cannot run (the Mac's root-only /usr/local/bin/orca symlink) is skipped.
+    @Test func remoteCommandSkipsACandidateThatCannotRun() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pairing-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func script(_ name: String, _ body: String) throws -> String {
+            let p = dir.appendingPathComponent(name).path
+            try ("#!/bin/sh\n" + body).write(toFile: p, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: p)
+            return p
+        }
+        let broken = try script("broken", "echo 'Unable to determine Orca.app path from symlink' >&2; exit 1\n")
+        let good = try script("good", "[ \"$1\" = --version ] && exit 0; echo \"ran $*\"\n")
+        let missing = dir.appendingPathComponent("missing").path
+        func run(_ cands: [String]) -> ShellResult {
+            Shell.run("/bin/sh", ["-c", PairingRunner.remoteCommand(["pair", "--json"], windows: false, candidates: cands)], timeout: 10)
+        }
+        let ok = run([missing, broken, good])
+        #expect(ok.status == 0 && ok.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "ran pair --json")
+        let none = run([missing, broken])
+        #expect(none.status == 127 && none.stdout.isEmpty)
+        #expect(none.stderr.contains("cannot run: Unable to determine Orca.app path from symlink"), "\(none.stderr)")
+        #expect(PairingRunner.noLinkReason(stdout: none.stdout, stderr: none.stderr, status: none.status).contains("Unable to determine"))
+        #expect(PairingRunner.noLinkReason(stdout: "", stderr: "", status: 1) == "no output (exit status 1)")
+        #expect(PairingRunner.noLinkReason(stdout: "", stderr: "bad orca://pair?code=secret", status: 1) == "bad orca://pair…")
+    }
+
     @Test func targetsFromTheEnvironmentList() {
         let j = JSON.parse(Data(#"{"environments":[{"id":"e1","name":"CachyOS","runtimeId":"r1","preferredEndpointId":"p","endpoints":[{"id":"p","endpoint":"ws://100.1.2.3:6768"}]},{"id":"local","name":"local"}]}"#.utf8))!
         let t = LinkTarget.targets(j)

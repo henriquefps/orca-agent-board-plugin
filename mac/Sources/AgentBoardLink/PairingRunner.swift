@@ -89,8 +89,7 @@ public struct PairingRunner: Sendable {
         let windows = detect.stdout.contains("Windows_NT")
         let r = await ssh(Self.sshOptions + [login, Self.remoteCommand(["pair", "--address", address, "--json"], windows: windows)])
         guard let link = Self.extractLink(Data(r.stdout.utf8)) else {
-            let why = Self.errorOf(Data(r.stdout.utf8)) ?? r.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw Failure.noLink("orca pair on \(login) printed no access link: \(Self.scrub(why))")
+            throw Failure.noLink("orca pair on \(login) printed no access link: \(Self.noLinkReason(stdout: r.stdout, stderr: r.stderr, status: r.status))")
         }
         return link
     }
@@ -118,12 +117,24 @@ public struct PairingRunner: Sendable {
 
     static let sshOptions = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new"]
 
+    /// The places Orca's CLI can be on a Linux or macOS server, in the order tried: Orca's own Linux shim, then the
+    /// app bundle (system, then per user), then `/usr/local/bin/orca` last (on a Mac it can be a symlink this user
+    /// cannot follow, whose script then fails with "Unable to determine Orca.app path").
+    public static let remoteCandidates = [
+        "$HOME/.config/orca/linux-orca-cli-shim/orca",
+        "/Applications/Orca.app/Contents/Resources/bin/orca",
+        "$HOME/Applications/Orca.app/Contents/Resources/bin/orca",
+        "/usr/local/bin/orca",
+    ]
+
     /// The command an SSH login shell runs. Windows (cmd): `orca` from the PATH (Orca's installer puts orca.cmd
-    /// there). Elsewhere never a bare `orca` (on Linux it can be the GNOME screen reader): Orca's own CLI shim, or
-    /// the CLI inside an Orca install.
-    public static func remoteCommand(_ args: [String], windows: Bool) -> String {
+    /// there). Elsewhere never a bare `orca` (on Linux it can be the GNOME screen reader): the first candidate that
+    /// is executable and answers `--version` runs the command; one that cannot run is skipped, and when none can,
+    /// stderr says why (the last candidate's error).
+    public static func remoteCommand(_ args: [String], windows: Bool, candidates: [String] = remoteCandidates) -> String {
         if windows { return (["orca"] + args).joined(separator: " ") }
-        let script = #"for c in "$HOME/.config/orca/linux-orca-cli-shim/orca" /usr/local/bin/orca /Applications/Orca.app/Contents/Resources/bin/orca "$HOME/Applications/Orca.app/Contents/Resources/bin/orca"; do [ -x "$c" ] && exec "$c" "$@"; done; echo "Orca CLI not found on this server" >&2; exit 127"#
+        let list = candidates.map { "\"\($0)\"" }.joined(separator: " ")
+        let script = #"err="Orca CLI not found on this server"; for c in "# + list + #"; do [ -x "$c" ] || continue; if why=$("$c" --version 2>&1 >/dev/null); then exec "$c" "$@"; fi; err="$c cannot run: ${why:-no output}"; done; echo "$err" >&2; exit 127"#
         return (["sh", "-c", script, "orca"] + args).map(shellQuote).joined(separator: " ")
     }
 
@@ -144,6 +155,17 @@ public struct PairingRunner: Sendable {
         if let d = v as? [String: Any] { for k in d.keys.sorted() { if let f = firstLink(d[k]!) { return f } } }
         if let a = v as? [Any] { for x in a { if let f = firstLink(x) { return f } } }
         return nil
+    }
+
+    /// Why a remote `orca pair` gave no link, never empty: Orca's error, else its stderr, else its output, else the
+    /// exit status. Scrubbed of links and tokens.
+    static func noLinkReason(stdout: String, stderr: String, status: Int32) -> String {
+        if let e = errorOf(Data(stdout.utf8)) { return scrub(e) }
+        for t in [stderr, stdout] {
+            let line = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !line.isEmpty { return scrub(line) }
+        }
+        return "no output (exit status \(status))"
     }
 
     /// `{ok:false, error:{code, message}}` → the message.
