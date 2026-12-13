@@ -1,0 +1,162 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import AgentBoard.Native
+
+// The board for the current view: banners, the count row, the pinned Bots group, then the cards, workspaces, groups
+// or Runs the engine sends, updated in place. ↑/↓ (j/k) move the selection, Enter opens, ←/→ close or open a group,
+// R marks a card's workspace read, Esc clears the selection.
+QQC2.ScrollView {
+    id: view
+    readonly property var b: Board.board
+    signal editProfiles()
+    signal focusSearch()
+    QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
+    contentWidth: availableWidth
+    focus: true
+    clip: true
+
+    function move(delta) {
+        const stops = b.stops || []
+        if (stops.length === 0) return
+        const i = stops.indexOf(Ui.selected)
+        const next = i < 0 ? (delta > 0 ? 0 : stops.length - 1) : Math.max(0, Math.min(stops.length - 1, i + delta))
+        Ui.select(stops[next])
+    }
+    function ensureVisible(it) {
+        const flick = view.contentItem
+        const p = it.mapToItem(content, 0, 0)
+        const top = p.y - Theme.s(8), bottom = p.y + it.height + Theme.s(8)
+        if (top < flick.contentY) flick.contentY = Math.max(0, top)
+        else if (bottom > flick.contentY + flick.height) flick.contentY = Math.min(content.height - flick.height, bottom - flick.height)
+    }
+    Connections { target: Ui; function onScrollTo(it) { view.ensureVisible(it) } }
+
+    Keys.onPressed: (e) => {
+        const sel = Ui.selected
+        const it = Ui.registry[sel]
+        if (e.key === Qt.Key_Down || (e.key === Qt.Key_J && e.modifiers === Qt.NoModifier)) { move(1); e.accepted = true }
+        else if (e.key === Qt.Key_Up || (e.key === Qt.Key_K && e.modifiers === Qt.NoModifier)) {
+            if (sel === "" || (b.stops || []).indexOf(sel) === 0) { Ui.selected = ""; view.focusSearch() } else move(-1)
+            e.accepted = true
+        }
+        else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && it) { it.activate(); e.accepted = true }
+        else if ((e.key === Qt.Key_Left || e.key === Qt.Key_Right) && sel.startsWith("group:")) {
+            Board.send("board.setGroup", {key: sel.substring(6), open: e.key === Qt.Key_Right}); e.accepted = true
+        }
+        else if (e.key === Qt.Key_R && e.modifiers === Qt.NoModifier && it && it.item && it.item.canMarkRead) {
+            Board.send("agent.markRead", {workspaceId: it.item.workspaceId}); e.accepted = true
+        }
+        else if (e.key === Qt.Key_F2 && it && it.item && it.item.rename && it.item.rename.available) { Ui.renaming = it.item.id; e.accepted = true }
+        else if (e.key === Qt.Key_Escape && sel !== "") { Ui.selected = ""; e.accepted = true }
+    }
+
+    ColumnLayout {
+        id: content
+        width: view.availableWidth
+        spacing: Theme.s(10)
+
+        Item { implicitHeight: Theme.s(4) }
+
+        Text {
+            visible: Board.reconnecting
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.s(20)
+            text: S.t("Reconnecting to the engine…")
+            font.family: Theme.family; font.pixelSize: Theme.fs(12); color: Theme.mutedForeground
+        }
+        Repeater {
+            model: view.b.notices || []
+            delegate: Banner { required property string modelData; Layout.fillWidth: true; Layout.leftMargin: Theme.s(16); Layout.rightMargin: Theme.s(16); text: modelData; tone: Theme.waiting }
+        }
+        Banner {
+            visible: (view.b.errors || []).length > 0
+            Layout.fillWidth: true; Layout.leftMargin: Theme.s(16); Layout.rightMargin: Theme.s(16)
+            text: (view.b.errors || []).join("\n"); tone: Theme.failed
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.s(20); Layout.rightMargin: Theme.s(20)
+            spacing: Theme.s(8)
+            Text {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.ceil(implicitWidth) + 1
+                    Layout.preferredWidth: Math.ceil(implicitWidth) + 1
+                text: view.b.count || ""
+                elide: Text.ElideRight
+                font.family: Theme.family; font.pixelSize: Theme.fs(12); color: Theme.mutedForeground
+            }
+            QuietButton {
+                visible: !!view.b.collapseAll
+                icon: view.b.collapseAll && view.b.collapseAll.allCollapsed ? "caret-down" : "caret-right"
+                text: view.b.collapseAll ? view.b.collapseAll.label : ""
+                onClicked: Board.send("board.toggleAll")
+            }
+            Item { Layout.fillWidth: true }
+            QuietButton {
+                text: view.b.updated || ""
+                underlineOnHover: true
+                tip: S.t("Refresh now (Ctrl+R)")
+                onClicked: Board.send("board.refresh")
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Theme.s(16); Layout.rightMargin: Theme.s(16)
+            spacing: Theme.s(10)
+            Repeater {
+                model: Board.pinned
+                delegate: GroupSection { Layout.fillWidth: true; item: model.item; kids: model.kids }
+            }
+            Repeater {
+                model: Board.items
+                delegate: Loader {
+                    id: row
+                    property var m: model
+                    Layout.fillWidth: true
+                    sourceComponent: m.kind === "card" ? cardC : m.kind === "workspace" ? wsC : m.kind === "group" ? groupC : runC
+                    Component { id: cardC; Card { item: row.m.item; profileKey: row.m.item.profileKey || "" } }
+                    Component { id: wsC; WorkspaceBlock { item: row.m.item; cards: row.m.cards } }
+                    Component { id: groupC; GroupSection { item: row.m.item; kids: row.m.kids } }
+                    Component { id: runC; RunSection { item: row.m.item; tasks: row.m.tasks } }
+                }
+            }
+            QuietButton {
+                visible: !!view.b.showOlder
+                Layout.leftMargin: Theme.s(6)
+                icon: view.b.showOlder && view.b.showOlder.on ? "caret-down" : "caret-right"
+                text: view.b.showOlder ? view.b.showOlder.text : ""
+                onClicked: Board.send("runs.showOlder", {on: !view.b.showOlder.on})
+            }
+            ColumnLayout {
+                visible: !!view.b.empty
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.s(30)
+                spacing: Theme.s(12)
+                Text {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: view.b.empty ? view.b.empty.text : ""
+                    font.family: Theme.family; font.pixelSize: Theme.fs(13); color: Theme.mutedForeground
+                }
+                QQC2.Button {
+                    visible: view.b.empty && view.b.empty.kind === "profile"
+                    Layout.alignment: Qt.AlignHCenter
+                    text: S.t("Edit profiles…")
+                    onClicked: Ui.editProfiles()
+                }
+            }
+        }
+        Item { implicitHeight: Theme.s(24) }
+    }
+
+    QQC2.BusyIndicator {
+        parent: view
+        anchors.centerIn: parent
+        running: !view.b.loaded
+        visible: running
+    }
+}

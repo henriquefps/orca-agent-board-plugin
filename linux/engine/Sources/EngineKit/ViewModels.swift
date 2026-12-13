@@ -136,9 +136,13 @@ public struct CardVM: Encodable {
     var time: String?
     var message: String?
     var projectLine: String?
+    /// The bot's picture before `projectLine` when the card's workspace is a bot's.
+    var avatar: AvatarVM?
     var host: String?
     var prs: [PrVM]
     var showStatus: Bool
+    /// The chat waits on a prompt (a question or a permission): offer "Answer in Orca", which opens it.
+    var answerInOrca: Bool
     var tail: String?
     var children: ChildrenVM?
     var parent: ParentVM?
@@ -149,6 +153,8 @@ public struct CardVM: Encodable {
     var canMarkRead: Bool
     var path: String?
     var sessionRef: String?
+    /// The member key for "Profiles ›" (`profiles.toggleMember`).
+    var profileKey: String
 }
 
 public struct WorkspaceVM: Encodable {
@@ -238,7 +244,11 @@ public struct RunVM: Encodable {
     var open: Bool
     var time: String
     var counts: [CountVM]
+    /// "2 to review": finished tasks whose pull request waits for the person (absent when none).
+    var review: String?
     var coordinator: CardVM?
+    /// "5 tasks", above the task cards (absent when the Run has none).
+    var tasksLabel: String?
     var tasks: [RunTaskVM]
     var more: MoreVM?
     var empty: String?
@@ -346,12 +356,13 @@ public enum ViewModels {
         return CardVM(
             id: a.id, workspaceId: w.id, title: m.title, status: m.status.rawValue, emphasis: cardEmphasis(f, a, w).rawValue,
             statusLabel: m.statusLabel, strong: m.strong, homeChat: m.homeChat, forked: m.forked, time: m.time, message: m.message,
-            projectLine: m.projectLine, host: m.showHost ? w.host : nil, prs: m.showPrs ? w.prs.map { pr($0, i.prs) } : [],
-            showStatus: m.showStatus, tail: m.tail,
+            projectLine: m.projectLine, avatar: m.projectLine != nil && w.isBot ? avatar(w, i) : nil,
+            host: m.showHost ? w.host : nil, prs: m.showPrs ? w.prs.map { pr($0, i.prs) } : [],
+            showStatus: m.showStatus, answerInOrca: replyAffordance(a, w) == .answerInOrca, tail: m.tail,
             children: m.children.map { ChildrenVM(count: $0.count, working: $0.working, waiting: $0.waiting, failed: $0.failed, unread: $0.unread) },
             parent: parent, fork: m.fork.map { forkLineText($0, now: i.now) }, stale: stale(w), agentKind: a.kind.rawValue,
             rename: RenameVM(available: ren == .available, help: renameHelp(ren)), canMarkRead: canMarkRead(a, w),
-            path: canCopyPath(w) ? w.path : nil, sessionRef: orcaSessionRef(a))
+            path: canCopyPath(w) ? w.path : nil, sessionRef: orcaSessionRef(a), profileKey: profileMemberKey(w))
     }
 
     static func workspace(_ n: TreeNode, showProject: Bool, _ i: BoardInputs, _ f: Family) -> WorkspaceVM {
@@ -424,7 +435,9 @@ public enum ViewModels {
             key: g.key, title: g.run.run.objective.isEmpty ? g.run.run.id : g.run.run.objective, runId: g.run.run.id, hosts: g.hosts,
             open: open, time: ago(g.lastAt, now: i.now),
             counts: g.counts.shown.map { CountVM(status: $0.status.rawValue, count: $0.count, label: runCountLabel($0.status, $0.count)) },
+            review: g.counts.review > 0 ? L("%d to review", g.counts.review) : nil,
             coordinator: open ? g.coordinator.map { card($0.agent, $0.ws, grouped: false, i, f) } : nil,
+            tasksLabel: g.items.isEmpty ? nil : L(g.items.count == 1 ? "%d task" : "%d tasks", g.items.count),
             tasks: open ? shown.shown.map { runTask($0, i) } : [],
             more: open && shown.hidden > 0 ? MoreVM(text: expanded ? L("Show less") : L("Show %d more", shown.hidden), expanded: expanded) : nil,
             empty: open && g.items.isEmpty && g.coordinator == nil ? L("No tasks yet.") : nil)

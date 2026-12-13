@@ -6,6 +6,7 @@
   "items" : [
     {
       "agentKind" : "chat",
+      "answerInOrca" : true,
       "canMarkRead" : false,
       "emphasis" : "waiting",
       "forked" : false,
@@ -15,6 +16,7 @@
       "kind" : "card",
       "message" : "Which key store should the new keys go to: the shared vault or the per-service one?",
       "path" : "/home/dev/code/payments-api",
+      "profileKey" : "github.com/acme/payments-api",
       "projectLine" : "Payments API / key-rotation",
       "prs" : [
 
@@ -35,6 +37,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "children" : {
         "count" : 2,
@@ -51,6 +54,7 @@
       "kind" : "card",
       "message" : "I split the checkout into three steps and the payment step is in progress on the build server.",
       "path" : "/home/dev/code/web-shop",
+      "profileKey" : "github.com/acme/web-shop",
       "projectLine" : "Storefront / main",
       "prs" : [
         {
@@ -77,6 +81,11 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
+      "avatar" : {
+        "kind" : "image",
+        "path" : "/cache/agent-board/avatars/b7b61abafb275ceb.png"
+      },
       "canMarkRead" : false,
       "children" : {
         "count" : 1,
@@ -93,6 +102,7 @@
       "kind" : "card",
       "message" : "Reading the changelog entries since Monday; six of eleven done.",
       "path" : "/home/dev/.orca/bots/researcher",
+      "profileKey" : "bot:Researcher",
       "projectLine" : "Bots / Researcher",
       "prs" : [
 
@@ -113,6 +123,12 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : true,
+      "avatar" : {
+        "color" : 0,
+        "kind" : "initial",
+        "text" : "R"
+      },
       "canMarkRead" : false,
       "emphasis" : "waiting",
       "forked" : false,
@@ -122,6 +138,7 @@
       "kind" : "card",
       "message" : "The draft is ready. Should the breaking change to the export format go first or last?",
       "path" : "/srv/.orca/bots/release-watcher",
+      "profileKey" : "bot:Release Watcher",
       "projectLine" : "Bots / Release Watcher",
       "prs" : [
 
@@ -142,6 +159,11 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
+      "avatar" : {
+        "kind" : "image",
+        "path" : "/cache/agent-board/avatars/b7b61abafb275ceb.png"
+      },
       "canMarkRead" : true,
       "emphasis" : "unread",
       "forked" : false,
@@ -151,6 +173,7 @@
       "kind" : "card",
       "message" : "The middle plan wins on egress; the cheapest one has no backups below the paid tier.",
       "path" : "/home/dev/.orca/bots/researcher",
+      "profileKey" : "bot:Researcher",
       "projectLine" : "Bots / Researcher",
       "prs" : [
 
@@ -171,6 +194,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -180,6 +204,7 @@
       "kind" : "card",
       "message" : "Brand and price filters are in, with tests; PR #61 is open for your review.",
       "path" : "/home/dev/wt/search-filters",
+      "profileKey" : "github.com/acme/web-shop",
       "projectLine" : "Storefront / search-filters",
       "prs" : [
         {
@@ -206,6 +231,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -224,6 +250,7 @@
         "label" : "Bots/Researcher"
       },
       "path" : "/home/dev/wt/price-check",
+      "profileKey" : "github.com/acme/web-shop",
       "projectLine" : "Storefront / price-check",
       "prs" : [
 
@@ -244,6 +271,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "failed",
       "forked" : false,
@@ -253,6 +281,7 @@
       "kind" : "card",
       "message" : "The retry helper still times out on the slow runner; I stopped after three attempts.",
       "path" : "/srv/work/flaky",
+      "profileKey" : "github.com/acme/payments-api",
       "projectLine" : "Payments API / flaky-tests",
       "prs" : [
         {
@@ -279,6 +308,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "fork" : "forked from Checkout redesign · 4m",
@@ -289,6 +319,7 @@
       "kind" : "card",
       "message" : "Same checkout plan with half the words on each step; the copy is in the PR description.",
       "path" : "/home/dev/wt/search-filters",
+      "profileKey" : "github.com/acme/web-shop",
       "projectLine" : "Storefront / search-filters",
       "prs" : [
         {
@@ -315,6 +346,11 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
+      "avatar" : {
+        "kind" : "image",
+        "path" : "/cache/agent-board/avatars/b7b61abafb275ceb.png"
+      },
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -324,6 +360,7 @@
       "kind" : "card",
       "message" : "Nothing new today; I will look again tomorrow morning.",
       "path" : "/home/dev/.orca/bots/researcher",
+      "profileKey" : "bot:Researcher",
       "projectLine" : "Bots / Researcher",
       "prs" : [
 
@@ -344,6 +381,11 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
+      "avatar" : {
+        "kind" : "image",
+        "path" : "/cache/agent-board/avatars/b7b61abafb275ceb.png"
+      },
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -353,6 +395,7 @@
       "kind" : "card",
       "message" : "Nothing new today; I will look again tomorrow morning.",
       "path" : "/home/dev/.orca/bots/researcher",
+      "profileKey" : "bot:Researcher",
       "projectLine" : "Bots / Researcher",
       "prs" : [
 
@@ -373,6 +416,11 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
+      "avatar" : {
+        "kind" : "image",
+        "path" : "/cache/agent-board/avatars/b7b61abafb275ceb.png"
+      },
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -382,6 +430,7 @@
       "kind" : "card",
       "message" : "Nothing new today; I will look again tomorrow morning.",
       "path" : "/home/dev/.orca/bots/researcher",
+      "profileKey" : "bot:Researcher",
       "projectLine" : "Bots / Researcher",
       "prs" : [
 
@@ -402,6 +451,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -411,6 +461,7 @@
       "kind" : "card",
       "message" : "Finished the change; the tests pass and the branch is ready for your review.",
       "path" : "/home/dev/code/web-shop",
+      "profileKey" : "github.com/acme/web-shop",
       "projectLine" : "Storefront / main",
       "prs" : [
         {
@@ -437,6 +488,11 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
+      "avatar" : {
+        "kind" : "image",
+        "path" : "/cache/agent-board/avatars/b7b61abafb275ceb.png"
+      },
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -446,6 +502,7 @@
       "kind" : "card",
       "message" : "Nothing new today; I will look again tomorrow morning.",
       "path" : "/home/dev/.orca/bots/researcher",
+      "profileKey" : "bot:Researcher",
       "projectLine" : "Bots / Researcher",
       "prs" : [
 
@@ -466,6 +523,12 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
+      "avatar" : {
+        "color" : 0,
+        "kind" : "initial",
+        "text" : "R"
+      },
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -475,6 +538,7 @@
       "kind" : "card",
       "message" : "Nothing new today; I will look again tomorrow morning.",
       "path" : "/srv/.orca/bots/release-watcher",
+      "profileKey" : "bot:Release Watcher",
       "projectLine" : "Bots / Release Watcher",
       "prs" : [
 
@@ -495,6 +559,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -504,6 +569,7 @@
       "kind" : "card",
       "message" : "Retries now back off exponentially; merged after review.",
       "path" : "/srv/work/webhook-retries",
+      "profileKey" : "github.com/acme/payments-api",
       "projectLine" : "Payments API / webhook-retries",
       "prs" : [
         {
@@ -530,6 +596,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -539,6 +606,7 @@
       "kind" : "card",
       "message" : "The banner ships behind the promo flag; both PRs are merged.",
       "path" : "/home/dev/wt/promo-banner",
+      "profileKey" : "github.com/acme/web-shop",
       "projectLine" : "Storefront / promo-banner",
       "prs" : [
         {
@@ -572,6 +640,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -581,6 +650,7 @@
       "kind" : "card",
       "message" : "Coupon codes validate on the server; the PR is merged.",
       "path" : "/srv/work/coupon-codes",
+      "profileKey" : "github.com/acme/web-shop",
       "projectLine" : "Storefront / coupon-codes",
       "prs" : [
         {
@@ -607,6 +677,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -616,6 +687,7 @@
       "kind" : "card",
       "message" : "Finished the change; the tests pass and the branch is ready for your review.",
       "path" : "/home/dev/wt/refunds",
+      "profileKey" : "github.com/acme/payments-api",
       "projectLine" : "Payments API / refund-flow",
       "prs" : [
         {
@@ -642,6 +714,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -651,6 +724,7 @@
       "kind" : "card",
       "message" : "Finished the change; the tests pass and the branch is ready for your review.",
       "path" : "/home/dev/wt/old-search",
+      "profileKey" : "github.com/acme/web-shop",
       "projectLine" : "Storefront / search-rewrite",
       "prs" : [
         {
@@ -677,6 +751,7 @@
     },
     {
       "agentKind" : "chat",
+      "answerInOrca" : false,
       "canMarkRead" : false,
       "emphasis" : "done",
       "forked" : false,
@@ -686,6 +761,7 @@
       "kind" : "card",
       "message" : "Finished the change; the tests pass and the branch is ready for your review.",
       "path" : "/home/dev/code/legacy-importer",
+      "profileKey" : "github.com/acme/legacy-importer",
       "projectLine" : "Legacy importer / main",
       "prs" : [
 

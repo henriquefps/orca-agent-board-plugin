@@ -1,0 +1,12 @@
+[Global]
+IconName=dev.hfps.agent-board
+Name=Agent Board
+Comment=Agent Board
+DesktopEntry=dev.hfps.agent-board
+
+[Event/needsYou]
+Name=An agent needs you
+Name[pt_BR]=Um agente precisa de você
+Comment=An Orca agent started waiting for you
+Comment[pt_BR]=Um agente do Orca começou a esperar por você
+Action=Popup

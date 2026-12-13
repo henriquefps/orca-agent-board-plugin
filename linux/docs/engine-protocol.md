@@ -13,6 +13,7 @@
 ```sh
 agent-board-engine                          # the protocol on stdio
 agent-board-engine --once [--view projects]  # one board snapshot from the real machines, printed as one `state` line, then exit
+agent-board-engine --demo                   # the protocol on stdio with invented data (screenshots, checks)
 agent-board-engine --version
 ```
 
@@ -23,10 +24,13 @@ Environment:
 | `XDG_CONFIG_HOME` | settings at `$XDG_CONFIG_HOME/agent-board/settings.json` (default `~/.config`) |
 | `XDG_CACHE_HOME` | bot pictures at `$XDG_CACHE_HOME/agent-board/avatars/` (default `~/.cache`) |
 | `XDG_STATE_HOME` | the log (default `~/.local/state`) |
-| `AGENT_BOARD_STRINGS` | folder holding `en.lproj/` and `pt-BR.lproj/` (`Localizable.strings`); otherwise `<prefix>/share/agent-board/strings` next to the executable, then the repo's `mac/resources` |
+| `AGENT_BOARD_STRINGS` | folder holding `en.lproj/` and `pt-BR.lproj/` (`Localizable.strings`); otherwise `<prefix>/share/agent-board/strings` (the engine in `<prefix>/bin` or `<prefix>/libexec/agent-board`), then the repo's `mac/resources` |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | pt-BR text when the first one set starts with `pt`; English otherwise |
 | `DBUS_SESSION_BUS_ADDRESS` | Secret Service (OrcaLink credentials); without a session bus every machine is read through the Orca CLI |
+| `AGENT_BOARD_DEMO=1` | the same as `--demo` |
 | `AGENT_BOARD_NO_LINK=1` | checks only: no OrcaLink, every machine through the Orca CLI (see "Parity" in `docs/linux.md`) |
+
+`--demo` serves Core's demo board (the Mac app's `AGENTBOARD_DEMO` data: two machines, three projects, bots, a fork, children, pull requests, Runs). Nothing is read from Orca; opening, renaming and marking read answer as if they worked (a rename shows on the card) and change nothing; pairing answers `unavailable`. Its settings live in a temporary file, never in `settings.json`.
 
 `--once` reads every machine, waits up to 10 s (`--wait <s>`) for the paired links to connect, reads again with `gh`'s pull request states, prints the full `state` for the view (`--view`, else Settings' default view) and a summary on stderr: counts, needs you, each machine's health and path, the size.
 
@@ -133,9 +137,11 @@ Every item has a `kind`.
   "time": "5m",
   "message": "Which payment provider should I keep?",
   "projectLine": "web-shop / checkout",
+  "avatar": {"kind":"initial","text":"R","color":3},
   "host": "Mac Mini",
   "prs": [{"number":42,"url":"https://github.com/acme/web/pull/42","state":"open","ci":"passing","review":"none"}],
   "showStatus": true,
+  "answerInOrca": true,
   "tail": "claude · 2 subagents",
   "children": {"count":2,"working":1,"waiting":0,"failed":0,"unread":0},
   "parent": {"before":"child of ","label":"web-shop/main","after":" · Checkout redesign"},
@@ -144,7 +150,8 @@ Every item has a `kind`.
   "rename": {"available":true,"help":"Rename chat"},
   "canMarkRead": false,
   "path": "/Users/me/src/web",
-  "sessionRef": "orca_session_id:5b1c…"
+  "sessionRef": "orca_session_id:5b1c…",
+  "profileKey": "github.com/acme/web"
 }
 ```
 
@@ -152,6 +159,9 @@ Every item has a `kind`.
 - `strong`: draw the title in the strong weight.
 - Optional parts are left out when hidden (Settings › Card elements) or absent: `time`, `message`, `projectLine` (List only), `host` (List only), `tail`, `children`, `parent`, `fork`, `stale`, `path`, `sessionRef`. `prs` is an empty list when there are none or Pull requests is hidden.
 - `showStatus`: draw `statusLabel`.
+- `answerInOrca`: the chat waits on a prompt (a question or a permission): offer "Answer in Orca", which opens it (`agent.open`).
+- `avatar`: the bot's picture before `projectLine`, when the card's workspace is a bot's (List only).
+- `profileKey`: the member key of the card's workspace for "Profiles ›" (`profiles.toggleMember`).
 - `prs[].state`: `open`, `draft`, `merged`, `closed`, or `unknown` (not read from GitHub yet, or `gh` is missing or signed out: the engine logs why once); `ci`: `passing`, `failing`, `pending`, `none`; `review`: `approved`, `changesRequested`, `reviewRequired`, `none`.
 - `stale`: the tooltip when the card is its machine's last seen data ("Winboat offline since 14:32, last seen data"); draw it dimmed.
 - `rename.available` false: show Rename… disabled with `rename.help` as the reason. `available` is only true for chats on a machine connected over OrcaLink that lets paired devices rename.
@@ -243,12 +253,15 @@ Every item has a `kind`.
   "open": true,
   "time": "4m",
   "counts": [{"status":"working","count":1,"label":"1 running"}],
+  "review": "1 to review",
   "coordinator": Card,
+  "tasksLabel": "5 tasks",
   "tasks": [RunTask…]
 }
 ```
 
 - `title` is the objective (the Run id when it has none). A header click sends `board.setGroup` with `key`.
+- `review`: finished tasks whose pull request waits for the person (absent when none). `tasksLabel`: the label above the task cards (absent with no task).
 - `coordinator`: the coordinator's chat card, when it is on the board and passes the pills and search.
 - `more` ("Show 4 more" / "Show less", absent when every task shows) sends `runs.toggleTasks` with `key`. `empty`: "No tasks yet.".
 - `counts` labels the waiting count "2 waiting (gate, question or a prompt)": in Runs only a worker's own prompt is "needs you".

@@ -15,6 +15,7 @@
     {
       "coordinator" : {
         "agentKind" : "chat",
+        "answerInOrca" : false,
         "canMarkRead" : false,
         "children" : {
           "count" : 2,
@@ -31,6 +32,7 @@
         "kind" : "card",
         "message" : "I split the checkout into three steps and the payment step is in progress on the build server.",
         "path" : "/home/dev/code/web-shop",
+        "profileKey" : "github.com/acme/web-shop",
         "projectLine" : "Storefront / main",
         "prs" : [
           {
@@ -84,6 +86,7 @@
       "key" : "run:Local|run_d1a2b3c4d5e6",
       "kind" : "run",
       "open" : true,
+      "review" : "1 to review",
       "runId" : "run_d1a2b3c4d5e6",
       "tasks" : [
         {
@@ -234,6 +237,7 @@
           "workspaceId" : "Local|repo-shop::/home/dev/wt/promo-banner"
         }
       ],
+      "tasksLabel" : "5 tasks",
       "time" : "10m",
       "title" : "Spring release: checkout in three steps, search filters and the flaky payment tests"
     },
@@ -321,6 +325,7 @@
           "workspaceId" : "Build server|repo-b-pay::/srv/work/webhook-retries"
         }
       ],
+      "tasksLabel" : "3 tasks",
       "time" : "1h",
       "title" : "Payments API: webhook retries with backoff, and retiring the v1 payload"
     }

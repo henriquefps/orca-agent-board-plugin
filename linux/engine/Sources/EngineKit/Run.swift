@@ -12,10 +12,13 @@ public enum EngineMain {
         StringsFile.install(StringsFile.table(language: StringsFile.language(), directory: StringsFile.directory()))
         var opts = Engine.Options()
         opts.paths = paths
+        let env = ProcessInfo.processInfo.environment
+        opts.demo = args.contains("--demo") || env["AGENT_BOARD_DEMO"] == "1"
         // `AGENT_BOARD_NO_LINK=1` (checks only): every machine through the CLI.
-        opts.links = ProcessInfo.processInfo.environment["AGENT_BOARD_NO_LINK"] == "1" ? nil : LinkManager()
+        opts.links = env["AGENT_BOARD_NO_LINK"] == "1" || opts.demo ? nil : LinkManager()
         let writer = LineWriter()
-        let storage = FilePrefsStorage(path: paths.settingsFile)
+        // The demo keeps its settings in a file of its own, so it never changes the real ones.
+        let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile)
         if args.contains("--once") {
             // Only the final snapshot goes to stdout.
             opts.poll = false

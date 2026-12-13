@@ -31,6 +31,9 @@ public final class Engine {
         public var pullRequests = true
         /// Read Orca on `start` (false: tests drive `refresh` themselves).
         public var poll = true
+        /// Invented data (Core's demo board) instead of Orca: for screenshots and checks. Nothing is read, opened,
+        /// renamed or paired for real.
+        public var demo = false
         public init() {}
     }
 
@@ -60,6 +63,7 @@ public final class Engine {
     private var lastSections: [String: Data] = [:]
     private var seq = 0
     private let reveal = RevealClient()
+    var demoTitles: [String: String] = [:]
 
     public init(storage: PrefsStorage, send: @escaping (String) -> Void, options: Options = Options()) {
         self.opts = options
@@ -67,6 +71,7 @@ public final class Engine {
         self.send = send
         self.avatars = AvatarCache(dir: options.paths.avatarDir)
         prefs = BoardPrefs.load(storage)
+        if options.demo { prefs.profiles = demoProfiles() }
         inputs.prefs = prefs
         inputs.view = prefs.defaultView
         inputs.now = Self.clock
@@ -144,7 +149,7 @@ public final class Engine {
     public func emit(full: Bool = false) -> String? {
         emitPending = false
         inputs.prefs = prefs
-        inputs.links = opts.links?.all ?? []
+        inputs.links = opts.demo ? Demo.links : (opts.links?.all ?? [])
         inputs.cliResolved = OrcaCLI.resolve(override: prefs.cliPath)
         let enc = Wire.encoder
         func data<T: Encodable>(_ v: T) -> Data { (try? enc.encode(v)) ?? Data() }
@@ -237,6 +242,7 @@ public final class Engine {
     }
 
     private func read(only: Set<String>?) async {
+        if opts.demo { apply(Demo.snapshot(now: Self.clock, titles: demoTitles)); return }
         let t0 = Date()
         readState.began(only: only, loaded: inputs.loaded, at: t0)
         guard let run = cli() else {
@@ -274,6 +280,7 @@ public final class Engine {
     /// `gh` for the PRs that are due (at most once a minute each; merged and closed ones once). Without `gh`, or
     /// signed out, PRs show as `unknown`.
     func refreshPullRequests() async {
+        if opts.demo { inputs.prs = demoPrStatuses(); changed(); return }
         if prBusy { return }
         prBusy = true
         defer { prBusy = false }
@@ -311,6 +318,10 @@ public final class Engine {
         if runsBusy { return }
         runsBusy = true
         defer { runsBusy = false }
+        if opts.demo {
+            inputs.runs = mergeRuns(demoRuns(now: Self.clock)); inputs.runsAt = Self.clock; inputs.runsLoaded = true
+            changed(); return
+        }
         guard let cli = cli() else { inputs.runsLoaded = true; changed(); return }
         for _ in 0..<150 where !inputs.loaded { try? await Task.sleep(nanoseconds: 200_000_000) }
         let run = opts.cli ?? runsRunner ?? CliRunner(command: cli.commandPath, limit: 3)
@@ -337,6 +348,10 @@ public final class Engine {
     /// Opens the agent (or the workspace's newest agent) in this computer's Orca window.
     public func open(_ a: BoardAgent?, in w: BoardWorkspace, remember: String? = nil) async -> OpenResult {
         updatePrefs { $0.rememberOpen(openRecentKey(agent: a, workspace: w, remember: remember)) }
+        if opts.demo {
+            let r = OpenResult(opened: true, toast: BoardToast(L("Opened in Orca: %@", "\(w.repo)/\(w.name)"), .success), lastReveal: "demo", activate: false)
+            say(r.toast); return r
+        }
         guard let o = opener() else {
             let r = OpenResult(opened: false, toast: BoardToast(L("Orca CLI not found"), .danger), lastReveal: nil, activate: false)
             say(r.toast); return r
@@ -350,7 +365,7 @@ public final class Engine {
     public func rename(agentId: String, title: String) async throws -> Bool {
         guard let (a, w) = findAgent(id: agentId, in: inputs.snapshot) else { throw IntentError.notFound("No agent with this id on the board.") }
         let current = inputs.pendingTitles[a.id]?.title ?? a.title
-        switch ViewModels.renameAvailability(a, w, opts.links?.all ?? []) {
+        switch ViewModels.renameAvailability(a, w, opts.demo ? Demo.links : (opts.links?.all ?? [])) {
         case .available: break
         case let other: throw IntentError("unavailable", renameHelp(other))
         }
@@ -359,6 +374,10 @@ public final class Engine {
         case .refused(let t): say(t); throw IntentError("bad_request", t.text)
         case .unchanged: return false
         case .send(let r, let pending): req = r; inputs.pendingTitles[a.id] = pending; changed()
+        }
+        if opts.demo {
+            demoTitles[a.id] = req.optimisticTitle; inputs.pendingTitles[a.id] = nil
+            await refresh(only: [w.host]); return true
         }
         guard let links = opts.links else { throw IntentError("unavailable", RenameFailure.notConnected.text) }
         do {
@@ -382,6 +401,7 @@ public final class Engine {
 
     public func markRead(workspaceId: String) async throws {
         guard let w = inputs.snapshot.workspaces.first(where: { $0.id == workspaceId }) else { throw IntentError.notFound("No workspace with this id on the board.") }
+        if opts.demo { say(L("Marked %@ read", "\(w.repo)/\(w.name)"), .success); return }
         guard let sel = w.selector, let run = cli() else { throw IntentError("unavailable", L("Orca CLI not found")) }
         let r = await run.run(["worktree", "set", "--environment", w.env, "--worktree", sel, "--read"])
         if let e = r.error { say(L("Could not mark %@ read: %@", "\(w.repo)/\(w.name)", e), .danger); throw IntentError("failed", e) }
@@ -416,6 +436,7 @@ public final class Engine {
     }
 
     func pairingRunner() throws -> PairingRunner {
+        if opts.demo { throw IntentError("unavailable", "Demo data: nothing to pair.") }
         guard let cmd = OrcaCLI.resolve(override: prefs.cliPath) else { throw IntentError("unavailable", L("Orca CLI not found")) }
         return PairingRunner(cli: CliRunner(command: cmd, limit: 2))
     }

@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Name=Agent Board
+GenericName=Agent board for Orca
+GenericName[pt_BR]=Quadro de agentes do Orca
+Comment=Every Orca agent on every machine, at a glance
+Comment[pt_BR]=Todos os agentes do Orca em todas as máquinas, de relance
+Exec=agent-board
+Icon=dev.hfps.agent-board
+Categories=Development;Utility;Qt;KDE;
+Keywords=orca;agents;board;switcher;
+StartupNotify=true
+Actions=switcher;settings;
+
+[Desktop Action switcher]
+Name=Quick switcher
+Name[pt_BR]=Seletor rápido
+Exec=agent-board --switcher
+
+[Desktop Action settings]
+Name=Settings
+Name[pt_BR]=Ajustes
+Exec=agent-board --settings
