@@ -2,18 +2,29 @@ import Foundation
 
 /// Finding and running the Orca CLI (`orca … --json`). It works from outside Orca.
 public enum OrcaCLI {
+#if os(Linux)
+    /// Orca's AppImage writes this shim when it registers its CLI; it execs the CLI inside the running AppImage's mount.
+    /// Never a bare `orca` from the PATH: on Linux that can be the screen reader.
+    public static var defaultPath: String { "\(configDir)/orca/linux-orca-cli-shim/orca" }
+    static var installPaths: [String] { [defaultPath, "/usr/local/bin/orca"] }
+    /// Electron's userData: `$XDG_CONFIG_HOME/orca` (`~/.config/orca`), where `orca-runtime.json` lives.
+    public static var userDataDir: String { "\(configDir)/orca" }
+    static var configDir: String {
+        let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"] ?? ""
+        return xdg.hasPrefix("/") ? xdg : "\(NSHomeDirectory())/.config"
+    }
+#else
     public static let defaultPath = "/Applications/Orca.app/Contents/Resources/bin/orca"
+    static var installPaths: [String] { [defaultPath, "\(NSHomeDirectory())/Applications/Orca.app/Contents/Resources/bin/orca"] }
+    public static var userDataDir: String { "\(NSHomeDirectory())/Library/Application Support/orca" }
+#endif
 
     /// The override when it is an executable file, else the usual install places.
     public static func resolve(override: String = "") -> String? {
         let fm = FileManager.default
-        let home = NSHomeDirectory()
-        let candidates = [override.trimmingCharacters(in: .whitespaces), defaultPath,
-                          "\(home)/Applications/Orca.app/Contents/Resources/bin/orca"].filter { !$0.isEmpty }
+        let candidates = ([override.trimmingCharacters(in: .whitespaces)] + installPaths).filter { !$0.isEmpty }
         return candidates.first { fm.isExecutableFile(atPath: $0) }
     }
-
-    public static var userDataDir: String { "\(NSHomeDirectory())/Library/Application Support/orca" }
 }
 
 public enum CliAnswer: Sendable {

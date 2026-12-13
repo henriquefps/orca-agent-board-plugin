@@ -1,5 +1,9 @@
 import AgentBoardCore
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 
 /// Field-by-field comparison of two board snapshots (the CLI path's and OrcaLink's), with redacted examples:

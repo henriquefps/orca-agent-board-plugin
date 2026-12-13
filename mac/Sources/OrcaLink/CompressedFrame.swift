@@ -1,4 +1,8 @@
+#if canImport(Compression)
 import Compression
+#else
+import CZlib
+#endif
 import Foundation
 
 /// A frame the host gzipped before sealing it as binary (client capability `transport.compressed-frames.v1`):
@@ -66,17 +70,44 @@ enum Gzip {
         if expectedLength == 0 { return [] }
         // One byte of room past the claim, so a member that inflates larger is caught rather than cut.
         var out = [UInt8](repeating: 0, count: expectedLength + 1)
-        let n = body.withUnsafeBufferPointer { src in
-            out.withUnsafeMutableBufferPointer { dst in
-                compression_decode_buffer(dst.baseAddress!, dst.count, src.baseAddress!, src.count, nil, COMPRESSION_ZLIB)
-            }
-        }
+        let n = rawInflate(body, into: &out)
         guard n == expectedLength else { throw F.corrupt("inflated to \(n) bytes, expected \(expectedLength)") }
         out.removeLast()
         guard CRC32.checksum(out) == crc else { throw F.corrupt("CRC mismatch") }
         return out
     }
 }
+
+#if canImport(Compression)
+/// Raw DEFLATE into `out`; the number of bytes written.
+private func rawInflate(_ body: [UInt8], into out: inout [UInt8]) -> Int {
+    body.withUnsafeBufferPointer { src in
+        out.withUnsafeMutableBufferPointer { dst in
+            compression_decode_buffer(dst.baseAddress!, dst.count, src.baseAddress!, src.count, nil, COMPRESSION_ZLIB)
+        }
+    }
+}
+#else
+/// Raw DEFLATE into `out` with zlib (window bits -15: no zlib or gzip wrapper); the number of bytes written, or -1.
+private func rawInflate(_ body: [UInt8], into out: inout [UInt8]) -> Int {
+    var input = body
+    var stream = z_stream()
+    guard inflateInit2_(&stream, -15, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { return -1 }
+    defer { inflateEnd(&stream) }
+    let outCount = out.count
+    return input.withUnsafeMutableBufferPointer { src in
+        out.withUnsafeMutableBufferPointer { dst in
+            stream.next_in = src.baseAddress
+            stream.avail_in = uInt(src.count)
+            stream.next_out = dst.baseAddress
+            stream.avail_out = uInt(outCount)
+            let rc = inflate(&stream, Z_FINISH)
+            guard rc == Z_STREAM_END || rc == Z_BUF_ERROR || rc == Z_OK else { return -1 }
+            return outCount - Int(stream.avail_out)
+        }
+    }
+}
+#endif
 
 enum CRC32 {
     private static let table: [UInt32] = (0..<256).map { n -> UInt32 in

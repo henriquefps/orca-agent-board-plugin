@@ -14,6 +14,8 @@ public struct LinkJSON: @unchecked Sendable, CustomStringConvertible {
     public var optString: String? { let s = string; return s.isEmpty ? nil : s }
     public var int: Int64 { JSONText.int(raw).map(Int64.init) ?? Int64((raw as? NSNumber)?.doubleValue ?? 0) }
     public var isTrue: Bool { JSONText.isTrue(raw) }
+    /// A JSON boolean, or nil for anything else (numbers included).
+    public var optBool: Bool? { (raw as? NSNumber).flatMap { JSONText.isBoolean($0) ? $0.boolValue : nil } }
     public var description: String { raw.map { JSONText.encode($0) } ?? "null" }
 }
 
@@ -57,7 +59,7 @@ enum RPCFrame {
             return .envelope(RPCEnvelope(id: id, ok: true, result: LinkJSON(o["result"]), streaming: JSONText.isTrue(o["streaming"]),
                                          error: nil, runtimeId: runtimeId))
         }
-        guard let ok = o["ok"] as? NSNumber, CFGetTypeID(ok) == CFBooleanGetTypeID(), !ok.boolValue,
+        guard let ok = o["ok"] as? NSNumber, JSONText.isBoolean(ok), !ok.boolValue,
               let e = o["error"] as? [String: Any], let code = e["code"] as? String else { return .invalid("bad envelope") }
         let err = RPCError(code: code, message: (e["message"] as? String) ?? code, data: LinkJSON(e["data"]))
         return .envelope(RPCEnvelope(id: id, ok: false, result: LinkJSON(nil), streaming: false, error: err, runtimeId: runtimeId))

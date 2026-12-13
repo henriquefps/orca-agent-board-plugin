@@ -36,6 +36,27 @@ enum Commands {
         Out.line("  suggestions  \(r.status.supports(HostCapability.promptSuggestions) ? "advertised" : "not advertised")")
     }
 
+    /// Pairs this machine (`local`) or a paired environment (id or name from `orca environment list`) under the board's
+    /// account, through `PairingRunner`: the local CLI, `--environment`, then SSH. The link stays in memory.
+    static func boardPair(_ o: Options) async throws {
+        let which = try o.arg(0, "<local|environment>")
+        guard let path = OrcaCLI.resolve() else { throw ProbeError.failed("Orca CLI not found") }
+        let cli = CliRunner(command: path)
+        let envs = await cli.run(["environment", "list"])
+        let targets = LinkTarget.targets(envs.json ?? .null)
+        guard let t = targets.first(where: { $0.key == which || $0.environment.name == which }) else {
+            throw ProbeError.usage("no host \"\(which)\"; known: \(targets.map { $0.environment.name ?? $0.key })")
+        }
+        let t0 = Date()
+        let (r, route) = try await PairingRunner(cli: cli).pair(t, sshLogin: o.flag("ssh"), store: store)
+        Out.secrets.append(r.credential.deviceToken)
+        Out.line("paired \(t.host.label) as \(t.account) in \(Int(Date().timeIntervalSince(t0) * 1000)) ms via \(route)")
+        Out.line("  endpoint     \(r.credential.endpoint)")
+        Out.line("  runtime      \(r.status.runtimeId ?? "-")")
+        Out.line("  device id    \(r.credential.pairedDeviceId ?? "-")")
+        Out.line("  token        \(r.exchanged ? "exchanged (link retired)" : "the link's own")")
+    }
+
     static func extractLink(_ s: String) -> String? {
         if let obj = try? JSONSerialization.jsonObject(with: Data(s.utf8)) { return firstLink(obj) }
         return nil
@@ -203,7 +224,7 @@ enum Commands {
         for path in [["working"], ["batch", "working"], ["snapshot", "working"], ["page", "working"]] {
             var j = f
             for k in path { j = j[k] }
-            if let b = j.raw as? NSNumber, CFGetTypeID(b) == CFBooleanGetTypeID() { return b.boolValue }
+            if let b = j.optBool { return b }
         }
         return nil
     }

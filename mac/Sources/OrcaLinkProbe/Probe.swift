@@ -9,6 +9,8 @@ struct Probe {
     agentboard-link: probe Orca's pairing protocol natively (OrcaLink)
 
       pair [<code>|-] --name <host>     pair from an `orca pair` access link (stdin when <code> is - or absent)
+      board-pair <local|environment> [--ssh <login>]
+                                        pair a board host the way the app does (PairingRunner, account board:<key>)
       hosts                             list paired hosts in the Keychain (no secrets)
       forget <host>                     delete a host's Keychain item (revoke it on the host with `orca pair revoke`)
       status <host>                     connect, show handshake, cipher and capabilities
@@ -22,7 +24,7 @@ struct Probe {
                                         any stream, as frame types and field names only
       raw <host> <method> [--params J]  one request's raw result (local use: includes chat text)
 
-    Credentials live in the Keychain (service dev.hfps.agent-board.link). Set ORCALINK_DEBUG=1 for frame stats.
+    Credentials live in the Keychain (service dev.hfps.agent-board.link; on Linux the Secret Service). Set ORCALINK_DEBUG=1 for frame stats.
     """
 
     static func main() async {
@@ -36,6 +38,7 @@ struct Probe {
         do {
             switch cmd {
             case "pair": try await Commands.pair(opts)
+            case "board-pair": try await Commands.boardPair(opts)
             case "hosts": try Commands.hosts()
             case "forget": try Commands.forget(opts)
             case "status": try await Commands.status(opts)

@@ -1,8 +1,11 @@
 import Foundation
+#if canImport(Security)
 import Security
+#endif
 
 /// What this client needs to reach one paired host. The device token is a secret with full workspace access
-/// on that host: it lives only in the macOS Keychain and in memory, never in files, logs or defaults.
+/// on that host: it lives only in the macOS Keychain (the Secret Service on Linux, `CredentialStore+SecretService.swift`)
+/// and in memory, never in files, logs or defaults.
 public struct HostCredential: Codable, Sendable, Equatable, CustomStringConvertible {
     /// The name this client gave the host (`pair --name`), also the Keychain account.
     public var name: String
@@ -33,6 +36,7 @@ public struct HostCredential: Codable, Sendable, Equatable, CustomStringConverti
     }
 }
 
+#if canImport(Security)
 public enum CredentialStoreError: Error, CustomStringConvertible {
     case keychain(OSStatus, String)
     case notFound(String)
@@ -115,3 +119,4 @@ public struct CredentialStore: Sendable {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw CredentialStoreError.keychain(status, "delete") }
     }
 }
+#endif

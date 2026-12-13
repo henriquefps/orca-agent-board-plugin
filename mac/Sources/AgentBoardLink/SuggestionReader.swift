@@ -47,7 +47,7 @@ public struct SuggestionFrame: Equatable, Sendable {
         for path in [["working"], ["batch", "working"], ["snapshot", "working"], ["page", "working"]] {
             var j = f
             for k in path { j = j[k] }
-            if let b = j.raw as? NSNumber, CFGetTypeID(b) == CFBooleanGetTypeID() { return b.boolValue }
+            if let b = j.optBool { return b }
         }
         return nil
     }
