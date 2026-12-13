@@ -27,8 +27,16 @@ notarize() {  # $1: file to submit; fails unless Apple accepts it, and prints Ap
   local out id
   out="$(xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait 2>&1)" || true
   echo "$out"
-  grep -q "status: Accepted" <<<"$out" && return 0
   id="$(sed -n 's/^ *id: \([0-9a-f-]*\).*/\1/p' <<<"$out" | head -n1)"
+  # A dropped connection while waiting (e.g. HTTPClientError.connectTimeout) leaves the submission running at
+  # Apple: wait for that same submission again rather than failing.
+  for _ in 1 2 3 4 5 6; do
+    grep -q -E "status: (Accepted|Invalid|Rejected)" <<<"$out" || [[ -z "$id" ]] && break
+    sleep 10
+    out="$(xcrun notarytool wait "$id" --keychain-profile "$PROFILE" 2>&1)" || true
+    echo "$out"
+  done
+  grep -q "status: Accepted" <<<"$out" && return 0
   [[ -n "$id" ]] && xcrun notarytool log "$id" --keychain-profile "$PROFILE" >&2 || true
   echo "error: notarization of $1 was not accepted" >&2
   exit 1
