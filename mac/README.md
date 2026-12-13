@@ -47,8 +47,14 @@ The screenshots follow your GitHub theme (light or dark). They use the invented 
 
 ## Install
 
-There is no download yet: build the app from this repository. It needs macOS 14 or newer, Swift 6 (Xcode or its
-command line tools) and the Orca desktop app on this Mac.
+It needs macOS 14 or newer and the Orca desktop app on this Mac.
+
+**Download.** Get `Agent-Board-<version>-mac.dmg` from the newest Agent Board release (tag `agent-board-v…`) on the
+[Releases page](https://github.com/henriquefps/orca-agent-board-plugin/releases), open it and drag **Agent Board** to
+**Applications**. It is signed with a Developer ID and notarized by Apple, so it opens without a warning. The
+`.sha256` file next to it has its checksum (`shasum -a 256 -c Agent-Board-<version>-mac.dmg.sha256`).
+
+**Build from source.** It needs Swift 6 (Xcode or its command line tools).
 
 ```sh
 git clone https://github.com/henriquefps/orca-agent-board-plugin
@@ -68,7 +74,8 @@ open "build/Agent Board.app"      # or copy it to /Applications first
    paired machine for access to its pairing.
 3. **Ad-hoc**, with the same warning.
 
-No hardened runtime and no notarization: this is a local build.
+A local build has no hardened runtime and is not notarized; `--release` adds the hardened runtime and a secure
+timestamp and needs a Developer ID ([Releasing](#releasing)).
 
 **Moving from an older build.** Pairings saved by a build without a Team ID stay pinned to that build. The first
 team-signed build asks once per paired machine ("Agent Board wants to access key Agent Board link: board:…"): type
@@ -680,7 +687,26 @@ scripts/build-app.sh --debug     # debug build; --out <dir> picks the folder
 ```
 
 The app is signed with a Developer ID Application identity when there is one, else "Agent Board Local Signing"
-(`scripts/make-signing-identity.sh`), else ad-hoc, with a warning for the last two (see [Install](#install)). Notarization is done separately, in a Terminal with the keychain unlocked.
+(`scripts/make-signing-identity.sh`), else ad-hoc, with a warning for the last two (see [Install](#install)).
+
+### Releasing
+
+The release is one GitHub release of this repository, tagged `agent-board-v<version>` (the `v0.1.x` tags are the
+Orca plugin's), with the Mac DMG and the Linux packages. The Mac part runs in your own Terminal on the Mac that has the
+Developer ID, with the login keychain unlocked:
+
+```sh
+# once: store the notarization credentials in the keychain (asks for an app-specific password from account.apple.com)
+xcrun notarytool store-credentials agent-board-notary --apple-id <apple id> --team-id Q38GR3BZZ2
+
+cd mac
+scripts/release.sh               # -> dist/Agent-Board-<version>-mac.dmg and .sha256
+```
+
+`release.sh` builds with `build-app.sh --release` (hardened runtime, no entitlements: the app needs none), notarizes
+and staples the app, packs it with an `/Applications` link into a DMG, signs, notarizes and staples the DMG, and checks
+both with `spctl` and `stapler validate`. It stops with the command above when the `agent-board-notary` profile is
+missing. The version is `VERSION` in `scripts/build-app.sh`.
 
 Environment switches, for screenshots and checks:
 
@@ -729,7 +755,8 @@ mac/
   Tests/                    AgentBoardCoreTests, AgentBoardLinkTests (state machine, fallback, recorded
                             snapshot equivalence), OrcaLinkTests, AgentBoardAppTests
   resources/                Inter, the app icon sources, en and pt-BR strings
-  scripts/build-app.sh      assembles and signs "Agent Board.app"
+  scripts/build-app.sh      assembles and signs "Agent Board.app" (--release: hardened runtime, for release.sh)
+  scripts/release.sh        the notarized DMG for a GitHub release (Releasing)
   scripts/make-signing-identity.sh  creates the local signing identity (fallback without a Developer ID), once
   scripts/gen-strings.py    generates the strings files; fails on a missing translation
   scripts/make-icns.mjs     renders resources/AppIcon.icns from resources/icon.svg

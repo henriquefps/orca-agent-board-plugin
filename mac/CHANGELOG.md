@@ -2,6 +2,12 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.11.0
+
+- **A notarized download.** Agent Board is now on GitHub's Releases page as a signed and notarized DMG, built with
+  `scripts/release.sh` (hardened runtime, Developer ID, notarization ticket stapled to the app and the DMG). The
+  same release carries the Linux app. Nothing new on screen.
+
 ## 0.10.6
 
 - **Internal: shared reply and close-merged logic.** The reply fields and what a send does next (Sent / Queued, the
