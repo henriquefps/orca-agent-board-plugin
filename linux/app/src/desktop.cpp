@@ -182,6 +182,13 @@ void Desktop::bindPortalShortcut()
 {
     qDBusRegisterMetaType<PortalShortcut>();
     qDBusRegisterMetaType<QList<PortalShortcut>>();
+    // Outside a sandbox the portal knows the app only once it is registered (before any other portal call).
+    if (!sandboxed()) {
+        QDBusMessage reg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                          QStringLiteral("org.freedesktop.host.portal.Registry"), QStringLiteral("Register"));
+        reg.setArguments({QStringLiteral("dev.hfps.agent-board"), QVariantMap()});
+        QDBusConnection::sessionBus().call(reg);
+    }
     static const QString iface = QStringLiteral("org.freedesktop.portal.GlobalShortcuts");
     const QVariantMap session{{QStringLiteral("session_handle_token"), QStringLiteral("agentboard")}};
     PortalRequest::call(this, iface, QStringLiteral("CreateSession"), {session}, [this](uint code, const QVariantMap &r) {
