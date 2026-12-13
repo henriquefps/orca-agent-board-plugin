@@ -79,7 +79,7 @@ public struct PairingOffer: Sendable, Equatable, CustomStringConvertible {
     }
 
     static func fromJSON(_ o: [String: Any]) throws -> PairingOffer {
-        let v = (o["v"] as? NSNumber).flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : $0.intValue }
+        let v = (o["v"] as? NSNumber).flatMap { JSONText.isBoolean($0) ? nil : $0.intValue }
         guard v == version else { throw PairingCodeError.unsupportedVersion(v) }
         func str(_ k: String, max: Int, required: Bool = true) throws -> String? {
             guard let raw = o[k], !(raw is NSNull) else {

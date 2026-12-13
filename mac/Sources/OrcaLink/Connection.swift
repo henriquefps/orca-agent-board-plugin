@@ -1,5 +1,4 @@
 import Foundation
-import Network
 
 public enum OrcaLinkError: Error, CustomStringConvertible {
     case invalidEndpoint(String)
@@ -49,6 +48,29 @@ public final class LinkSubscription: @unchecked Sendable {
     public func cancel() { onCancel() }
 }
 
+/// What a WebSocket transport reports to `OrcaLinkConnection`, on the connection's queue and in order.
+enum SocketEvent {
+    case open
+    case text(String)
+    case binary([UInt8])
+    /// The host closed the socket: its close code, or nil when the stream ended without a close frame.
+    case closed(code: Int?)
+    case failed(String)
+    case pong
+}
+
+/// The WebSocket under a connection: Network.framework on Apple platforms (`Transport+Network.swift`), SwiftNIO on
+/// Linux (`Transport+NIO.swift`). Every method is called on the connection's queue, and events come back on it.
+/// After `cancel()` no more events are delivered.
+protocol SocketTransport: AnyObject {
+    func start(url: URL, maxMessageSize: Int, queue: DispatchQueue, onEvent: @escaping (SocketEvent) -> Void)
+    func send(text: String)
+    func ping()
+    /// Sends a close frame, best effort; `cancel()` follows.
+    func close(code: Int)
+    func cancel()
+}
+
 /// One authenticated E2EE WebSocket to a paired Orca host. Requests and subscriptions share the socket; replies
 /// are matched by request id. Everything runs on one serial queue; the public API is async and thread-safe.
 public final class OrcaLinkConnection: @unchecked Sendable {
@@ -78,7 +100,7 @@ public final class OrcaLinkConnection: @unchecked Sendable {
     private let options: Options
     private let session: E2EEv2ClientSession
     private let declareCapabilities: Bool
-    private var nw: NWConnection?
+    private var transport: SocketTransport?
     private var state: State = .connecting
     private let router = RPCRouter()
     private var connectContinuation: CheckedContinuation<Void, Error>?
@@ -124,18 +146,12 @@ public final class OrcaLinkConnection: @unchecked Sendable {
         guard let url = URL(string: credential.endpoint), let scheme = url.scheme?.lowercased(), scheme == "ws" || scheme == "wss" else {
             throw OrcaLinkError.invalidEndpoint(credential.endpoint)
         }
-        let ws = NWProtocolWebSocket.Options()
-        ws.autoReplyPing = true
-        ws.maximumMessageSize = 8 * 1024 * 1024 + 64
-        let params: NWParameters = scheme == "wss" ? .tls : .tcp
-        params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
-        let conn = NWConnection(to: .url(url), using: params)
+        let socket = PlatformTransport()
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             queue.async {
                 self.connectContinuation = cont
-                self.nw = conn
-                conn.stateUpdateHandler = { [weak self] st in self?.onState(st) }
-                conn.start(queue: self.queue)
+                self.transport = socket
+                socket.start(url: url, maxMessageSize: 8 * 1024 * 1024 + 64, queue: self.queue) { [weak self] ev in self?.onEvent(ev) }
                 self.queue.asyncAfter(deadline: .now() + self.options.connectTimeout) { [weak self] in
                     guard let self, self.state != .ready, self.state != .closed else { return }
                     self.fail(OrcaLinkError.timedOut(self.stageName))
@@ -156,60 +172,26 @@ public final class OrcaLinkConnection: @unchecked Sendable {
 
     // MARK: Socket events (on queue)
 
-    private func onState(_ st: NWConnection.State) {
-        switch st {
-        case .ready:
+    private func onEvent(_ ev: SocketEvent) {
+        switch ev {
+        case .open:
             guard state == .connecting else { return }
             state = .awaitingReady
             send(text: session.helloText())
-            receiveNext()
-        case .waiting(let err):
-            fail(OrcaLinkError.unreachable(err.debugDescription))
-        case .failed(let err):
-            fail(OrcaLinkError.unreachable(err.debugDescription))
-        case .cancelled:
-            fail(OrcaLinkError.closedByHost(code: nil, stage: stageName))
-        default:
-            break
-        }
-    }
-
-    private func receiveNext() {
-        nw?.receiveMessage { [weak self] data, context, isComplete, error in
-            guard let self else { return }
-            if let error {
-                self.fail(OrcaLinkError.unreachable(error.debugDescription))
-                return
-            }
-            let md = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
-            let bytes = data ?? Data()
-            self.lastHeard = Date()
-            switch md?.opcode {
-            case .text?:
-                self.statsValue.framesIn += 1; self.statsValue.bytesIn += bytes.count
-                self.onText(String(decoding: bytes, as: UTF8.self))
-            case .binary?:
-                self.statsValue.framesIn += 1; self.statsValue.bytesIn += bytes.count
-                self.onBinary([UInt8](bytes))
-            case .close?:
-                self.fail(OrcaLinkError.closedByHost(code: md.map { Self.closeCode($0.closeCode) } ?? nil, stage: self.stageName))
-                return
-            default:
-                if data == nil, isComplete, md == nil {
-                    self.fail(OrcaLinkError.closedByHost(code: nil, stage: self.stageName))
-                    return
-                }
-            }
-            if self.state != .closed { self.receiveNext() }
-        }
-    }
-
-    static func closeCode(_ c: NWProtocolWebSocket.CloseCode) -> Int {
-        switch c {
-        case .protocolCode(let p): return Int(p.rawValue)
-        case .applicationCode(let v): return Int(v)
-        case .privateCode(let v): return Int(v)
-        @unknown default: return -1
+        case .text(let text):
+            lastHeard = Date()
+            statsValue.framesIn += 1; statsValue.bytesIn += text.utf8.count
+            onText(text)
+        case .binary(let bytes):
+            lastHeard = Date()
+            statsValue.framesIn += 1; statsValue.bytesIn += bytes.count
+            onBinary(bytes)
+        case .closed(let code):
+            fail(OrcaLinkError.closedByHost(code: code, stage: stageName))
+        case .failed(let why):
+            fail(OrcaLinkError.unreachable(why))
+        case .pong:
+            lastHeard = Date()
         }
     }
 
@@ -262,12 +244,8 @@ public final class OrcaLinkConnection: @unchecked Sendable {
     }
 
     private func send(text: String) {
-        let md = NWProtocolWebSocket.Metadata(opcode: .text)
-        let ctx = NWConnection.ContentContext(identifier: "text", metadata: [md])
         statsValue.framesOut += 1
-        nw?.send(content: Data(text.utf8), contentContext: ctx, isComplete: true, completion: .contentProcessed { [weak self] err in
-            if let err { self?.fail(OrcaLinkError.unreachable(err.debugDescription)) }
-        })
+        transport?.send(text: text)
     }
 
     private func startPings() {
@@ -281,10 +259,7 @@ public final class OrcaLinkConnection: @unchecked Sendable {
                 self.fail(OrcaLinkError.timedOut("keepalive (no pong or frame for \(Int(interval * 2.5)) s)"))
                 return
             }
-            let md = NWProtocolWebSocket.Metadata(opcode: .ping)
-            md.setPongHandler(self.queue) { [weak self] err in if err == nil { self?.lastHeard = Date() } }
-            let ctx = NWConnection.ContentContext(identifier: "ping", metadata: [md])
-            self.nw?.send(content: Data(), contentContext: ctx, isComplete: true, completion: .idempotent)
+            self.transport?.ping()
         }
         t.resume()
         pingTimer = t
@@ -296,8 +271,7 @@ public final class OrcaLinkConnection: @unchecked Sendable {
         state = .closed
         closeError = error
         pingTimer?.cancel(); pingTimer = nil
-        nw?.stateUpdateHandler = nil
-        nw?.cancel()
+        transport?.cancel()
         if let c = connectContinuation { connectContinuation = nil; c.resume(throwing: error) }
         router.failAll(RPCError.closed(String(describing: error)))
         if wasReady { onClose?(error) }
@@ -309,10 +283,7 @@ public final class OrcaLinkConnection: @unchecked Sendable {
     public func close() {
         queue.async {
             guard self.state != .closed else { return }
-            let md = NWProtocolWebSocket.Metadata(opcode: .close)
-            md.closeCode = .protocolCode(.normalClosure)
-            let ctx = NWConnection.ContentContext(identifier: "close", metadata: [md])
-            self.nw?.send(content: nil, contentContext: ctx, isComplete: true, completion: .idempotent)
+            self.transport?.close(code: 1000)
             self.fail(OrcaLinkError.closedByHost(code: 1000, stage: "close (by client)"))
         }
     }

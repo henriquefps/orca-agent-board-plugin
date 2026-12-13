@@ -307,13 +307,23 @@ enum JSONText {
 
     /// An integer that is not a JSON boolean.
     static func int(_ v: Any?) -> Int? {
-        guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        guard let n = v as? NSNumber, !isBoolean(n) else { return nil }
         let d = n.doubleValue
         return d == d.rounded() ? Int(d) : nil
     }
 
     static func isTrue(_ v: Any?) -> Bool {
-        guard let n = v as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return false }
+        guard let n = v as? NSNumber, isBoolean(n) else { return false }
         return n.boolValue
+    }
+
+    /// A JSON `true`/`false`, not the numbers 1 and 0. Foundation on Linux has no CFGetTypeID; there booleans are the
+    /// private `__NSCFBoolean` class.
+    static func isBoolean(_ n: NSNumber) -> Bool {
+        #if canImport(Darwin)
+        return CFGetTypeID(n) == CFBooleanGetTypeID()
+        #else
+        return String(describing: type(of: n)).contains("Boolean")
+        #endif
     }
 }

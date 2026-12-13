@@ -43,10 +43,11 @@ The board's rules live in Swift and are shared by both apps.
 
   | | Apple | Linux |
   |---|---|---|
-  | Network | Network.framework | POSIX sockets or SwiftNIO |
+  | Network | Network.framework | SwiftNIO |
   | Crypto | CryptoKit | swift-crypto |
   | Secrets | Keychain | Secret Service |
   | Compression | Compression | zlib |
+  | libsodium | swift-sodium's xcframework | the system libsodium |
 
 **`mac/` (Mac app)**
 - SwiftUI and AppKit, on top of the shared targets.
@@ -93,4 +94,16 @@ The toolchain is per user, with no sudo.
   ```
 
   Repeat after installing another toolchain version.
-- **Build and test:** `cd mac && swift build --target AgentBoardCore && swift test`. On Linux `Package.swift` declares only `AgentBoardCore` and `AgentBoardCoreTests`; the Apple-only targets (AgentBoard, OrcaLink, AgentBoardLink, OrcaLinkProbe and their tests, plus the swift-sodium dependency) are inside `#if os(macOS)`.
+- **System libraries:** `libsodium`, `libsecret` and `zlib` (Arch packages of the same names; Debian/Ubuntu `libsodium-dev`, `libsecret-1-dev`, `zlib1g-dev`), found with pkg-config.
+- **Build and test:** `cd mac && swift build -j 8 && swift test -j 8`. On Linux `Package.swift` builds `AgentBoardCore`, `OrcaLink`, `AgentBoardLink`, the `agentboard-link` probe and their tests; the app (`AgentBoard`, `AgentBoardAppTests`) is inside `#if os(macOS)`. Counts on 2026-12-13: Core 244, OrcaLink 37, AgentBoardLink 60.
+- **Secret Service tests** need the session bus. Over SSH: `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus swift test`.
+
+## OrcaLink on Linux
+
+Details in `mac/docs/orcalink.md` ("Linux"). In short:
+
+- **Transport:** SwiftNIO's WebSocket client behind OrcaLink's `SocketTransport`. Foundation's `URLSessionWebSocketTask` reported Orca's close code 4001 as 1003 and failed pings, so it was not used.
+- **libsodium:** the system library through a `systemLibrary` target (`CSodium`); swift-crypto replaces CryptoKit and zlib replaces Compression.
+- **Secret Service:** pairings live in whatever serves `org.freedesktop.secrets` (gnome-keyring or KWallet; gnome-keyring on `cachyos-fps`). Items: schema and `service` attribute `dev.hfps.agent-board.link`, `account` = `board:local` or `board:<environment id>`, label `Agent Board link: <account>`. No session bus means a clear error, never a file.
+- **Orca paths:** the CLI is `~/.config/orca/linux-orca-cli-shim/orca` (then `/usr/local/bin/orca`), the runtime metadata `~/.config/orca/orca-runtime.json` (`$XDG_CONFIG_HOME` respected), resolved at run time by `OrcaCLI`.
+- **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`) and `board:025c285d-a9a2-4115-9af2-c62498f82212` (the Mac Mini, `ws://100.117.70.116:6768`). Orca lists both devices as `Runtime <date>`; the name cannot be set from the client.

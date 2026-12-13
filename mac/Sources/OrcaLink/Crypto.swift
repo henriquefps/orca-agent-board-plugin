@@ -1,8 +1,13 @@
+#if canImport(CryptoKit)
 import Clibsodium
 import CryptoKit
+#else
+import CSodium // the system libsodium
+import Crypto
+#endif
 import Foundation
 
-/// The primitives Orca's paired E2EE uses. CryptoKit covers X25519 keys, SHA-256, HKDF and AES-256-GCM;
+/// The primitives Orca's paired E2EE uses. CryptoKit (swift-crypto on Linux, the same API) covers X25519 keys, SHA-256, HKDF and AES-256-GCM;
 /// NaCl's `box.before` (X25519 + HSalsa20) and XSalsa20-Poly1305 `secretbox` come from libsodium, which
 /// is byte-compatible with the tweetnacl the hosts use.
 enum E2EECrypto {

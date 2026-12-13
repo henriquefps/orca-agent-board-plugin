@@ -21,8 +21,12 @@ protocol, and every optional part of the protocol is gated on a capability the h
 | `Sources/OrcaLink/E2EE.swift` | E2EE v2: hello, ready validation, transcript, key schedule, frame codec, auth |
 | `Sources/OrcaLink/CompressedFrame.swift` | Gzip-compressed frames (`transport.compressed-frames.v1`) |
 | `Sources/OrcaLink/RPC.swift` | Envelope parsing, request serialization, the id router for replies and streams |
-| `Sources/OrcaLink/Connection.swift` | `OrcaLinkConnection` (Network.framework WebSocket), staged replies |
+| `Sources/OrcaLink/Connection.swift` | `OrcaLinkConnection` over a `SocketTransport`, staged replies |
+| `Sources/OrcaLink/Transport+Network.swift` | The macOS transport: Network.framework WebSocket |
+| `Sources/OrcaLink/Transport+NIO.swift` | The Linux transport: SwiftNIO WebSocket ([Linux](#linux)) |
 | `Sources/OrcaLink/Credentials.swift` | `HostCredential`, `CredentialStore` (Keychain) |
+| `Sources/OrcaLink/CredentialStore+SecretService.swift` | `CredentialStore` on Linux (Secret Service) |
+| `Sources/CSodium`, `Sources/CZlib`, `Sources/CLibSecret` | Linux only: the system libsodium, zlib and libsecret through pkg-config |
 | `Sources/OrcaLink/Pairing.swift` | Pairing flow and stored-host connect |
 | `Sources/OrcaLink/Capabilities.swift` | Capability names, client capability list, typed read helpers |
 | `Sources/OrcaLink/WorkspaceAddress.swift` | Port of the CLI's `address`/`parent` annotation of `worktree ps` rows |
@@ -498,3 +502,72 @@ get chat push only.
 
 Recorded frames for the tests: `Tests/AgentBoardLinkTests/Fixtures/client-events.jsonl` (256 frames from the three
 hosts during these checks, types and field names as received, values redacted).
+
+## Linux
+
+OrcaLink, AgentBoardLink and `agentboard-link` build and pass their tests on Linux (CachyOS, Swift 6.4.3; build steps
+in `docs/linux.md`). The protocol code is shared; four platform pieces differ, each behind `#if canImport(...)`, so the
+macOS build is unchanged.
+
+| | macOS | Linux |
+| --- | --- | --- |
+| WebSocket | Network.framework (`Transport+Network.swift`) | SwiftNIO 2.99 `NIOWebSocket` client (`Transport+NIO.swift`) |
+| X25519, SHA-256, HKDF, AES-GCM | CryptoKit | swift-crypto 4.5 (`import Crypto`, the same API) |
+| `box.beforenm`, `secretbox` | swift-sodium's `Clibsodium` xcframework | the system libsodium (`Sources/CSodium`, pkg-config `libsodium`) |
+| Gzip frames | Compression | zlib raw inflate (`Sources/CZlib`) |
+| Credentials | Keychain | Secret Service over D-Bus (libsecret, `Sources/CLibSecret`) |
+| Randomness | `SecRandomCopyBytes` | `SystemRandomNumberGenerator` (`getrandom`) |
+
+All three dependencies (swift-sodium, swift-crypto, swift-nio) are declared on both platforms so `Package.resolved`
+is the same everywhere; each platform builds only what it uses (SwiftPM warns on Linux that swift-sodium is unused).
+
+### Transport: SwiftNIO
+
+`OrcaLinkConnection` talks to a small `SocketTransport` protocol (start, send text, ping, close, cancel; events open,
+text, binary, closed with code, failed, pong, delivered on the connection's queue). Foundation's
+`URLSessionWebSocketTask` on Linux (libcurl) was tried first against this machine's Orca and dropped: it reported a
+host close with code 4001 as 1003, and `sendPing` failed. OrcaLink needs the exact close code (4001 drives the
+AES-GCM fallback), binary frames and a working ping. The NIO client reads the close code from the close frame, answers
+pings, sends masked pings for the 20 s keepalive, reassembles fragmented messages and caps them at 8 MiB. It dials
+`ws://` only, which is what Orca hosts serve (E2EE protects the frames); a `wss://` endpoint fails with a clear error.
+
+### Credentials: Secret Service
+
+- One item per host in the default collection of whatever owns `org.freedesktop.secrets` on the session bus:
+  gnome-keyring or KWallet (on `cachyos-fps` it is gnome-keyring). The code only speaks the Secret Service API.
+- Item: schema `dev.hfps.agent-board.link`, attributes `service = dev.hfps.agent-board.link` and `account = <name>`
+  (the board uses `board:local` and `board:<environment id>`), label `Agent Board link: <name>`, secret = the same
+  JSON as the Keychain item. Find them with `secret-tool search --all service dev.hfps.agent-board.link` (it prints
+  the secret too); remove one with `secret-tool clear service dev.hfps.agent-board.link account <name>`, or
+  `agentboard-link forget <name>`.
+- `SecretService` is called directly (`secret_service_get_sync`), never libsecret's password API, so its file backend
+  is never used. With no session bus the store fails with "the Secret Service is not reachable", naming the fix: run
+  in the desktop session, or over SSH set `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus`.
+- The credential tests use a throwaway `service` value per run and delete their items.
+- `KeychainRepin` does nothing on Linux (`teamId` is always nil).
+
+### Orca's paths on Linux
+
+Orca runs from its AppImage, mounted at a new `/tmp/.mount_orca-*` on every launch, so nothing points into it:
+
+- **CLI:** `$XDG_CONFIG_HOME/orca/linux-orca-cli-shim/orca` (default `~/.config/orca/...`), a script Orca writes when it
+  registers its CLI; it execs the CLI inside the running AppImage and refuses when that mount is gone. Then
+  `/usr/local/bin/orca`. Never a bare `orca` from the PATH (it can be the screen reader). `OrcaCLI.resolve()`; the
+  SSH pairing command already tried the same paths.
+- **Runtime metadata:** `$XDG_CONFIG_HOME/orca/orca-runtime.json` (`OrcaCLI.userDataDir`, Electron's userData), with
+  the unix socket and token as on the Mac. `~/.cache/orca/appimage/` holds the extracted AppImage and the background
+  node runtimes, not the CLI.
+
+### What the Linux build measured (2026-12-13)
+
+- `swift test` on CachyOS: OrcaLink 37, AgentBoardLink 60, AgentBoardCore 244, all passing (the Secret Service tests
+  against gnome-keyring).
+- `agentboard-link board-pair` (`PairingRunner`, as the app pairs): this machine through the local CLI (397 ms,
+  `board:local`, `ws://127.0.0.1:6768`) and the Mac Mini over SSH (868 ms, `board:<its environment id>`,
+  `ws://100.117.70.116:6768`), both with the ticket exchange. Orca names every paired runtime device
+  `Runtime <date>` and takes no name from the client, so the hosts list them as "Runtime 13/12/2026" (here) and
+  "Runtime 12/13/2026" (Mac Mini).
+- `status`: 18–37 ms, AES-256-GCM on both. A bogus hello came back closed with 4001 through the NIO transport, and a
+  ping got its pong.
+- `parity board:local board:<Mac Mini>`: 101 workspaces, 85 agents, no differences; CLI 1013 ms, OrcaLink 124 ms. The
+  Mac Mini's `worktree.ps` came gzip-compressed (518 KB over 3 compressed frames, zlib).

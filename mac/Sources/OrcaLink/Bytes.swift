@@ -47,8 +47,13 @@ enum Bytes {
 
     static func randomBytes(_ n: Int) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: n)
+        #if canImport(Security)
         let status = SecRandomCopyBytes(kSecRandomDefault, n, &out)
         precondition(status == errSecSuccess, "SecRandomCopyBytes failed")
+        #else
+        var rng = SystemRandomNumberGenerator() // getrandom(2)
+        for i in out.indices { out[i] = rng.next() }
+        #endif
         return out
     }
 }
