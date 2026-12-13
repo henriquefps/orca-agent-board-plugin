@@ -2,6 +2,12 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.10.5
+
+- **Internal: a shared core for the Linux app.** The board's rules moved out of the Mac app into `AgentBoardCore`
+  (the read cycle and poll cadence, opening an agent and its toast, the settings model, pills, empty states, the
+  tray count, notifications, the switcher's actions, rename, the card's contents), with tests. No visible change.
+
 ## 0.10.4
 
 - **Opening a chat selects its tab.** Clicking a chat's card (or picking it in the quick switcher, a Runs item, or

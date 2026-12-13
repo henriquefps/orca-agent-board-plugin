@@ -31,7 +31,9 @@ protocol, and every optional part of the protocol is gated on a capability the h
 | `Sources/OrcaLink/Capabilities.swift` | Capability names, client capability list, typed read helpers |
 | `Sources/OrcaLink/WorkspaceAddress.swift` | Port of the CLI's `address`/`parent` annotation of `worktree ps` rows |
 | `Sources/OrcaLinkProbe/` | `agentboard-link`, the probe CLI (parity, floating, stream and raw commands) |
-| `Sources/AgentBoardLink/Policy.swift` | Phase 2. Pure rules: backoff, the per-host connection state machine, source selection, the debounce window. Phase 4: `PollPolicy` |
+| `Sources/AgentBoardLink/Policy.swift` | Phase 2. Pure rules: backoff, the per-host connection state machine, source selection |
+| `Sources/AgentBoardCore/Cadence.swift` | The debounce window, `PollPolicy` and the refresh queue (shared with the Linux app) |
+| `Sources/AgentBoardCore/ReadCycle.swift` | The board's read cycle (`BoardRead.fetch`): the host list, each host over OrcaLink or the CLI, the floating workspace; `BoardLinkReads`, which `BoardLinkAdapter` implements over `LinkReading` |
 | `Sources/AgentBoardLink/HostLink.swift` | Phase 2. One long-lived connection per host (actor): dial, reconnect, `subscribeStatus`, reads; `SessionList`. Phase 4: `runtime.clientEvents.subscribe`, `ClientEvent` |
 | `Sources/AgentBoardLink/LinkManager.swift` | Phase 2. One `HostLink` per machine in `orca environment list`; pair and unpair; `LinkReading` for the board |
 | `Sources/AgentBoardLink/LinkRead.swift` | Phase 2. `worktree.ps` + `repo.list` annotated like the CLI, floating chats via `agent.show`, `LinkTarget` |
@@ -257,7 +259,7 @@ Desktops already talk to hosts on other releases, and OrcaLink follows the same 
 | `suggestion` (own throwaway Sonnet chat) | turn 3: 1.09 s after the turn ended | turn 3: 1.40 s after the turn ended | not tested |
 
 The parity check (`agentboard-link parity local cachy winboat`) builds the board's `BoardSnapshot` from the
-CLI (`repo list` + `worktree ps` per environment, as `BoardStore.read` does) and from OrcaLink at the same
+CLI (`repo list` + `worktree ps` per environment, as `BoardRead.fetch` does) and from OrcaLink at the same
 moment, then compares 32 fields: workspace env, selector, environment id, project, repo, name, branch, path,
 kanban, unread, pinned, main, PR links, parent, parent-missing, bot, work bot, `lastAt`, agent count, and per
 agent kind, agent, state, outcome, interrupted, title, prompt, last message, subagents, `updatedAt`, unread,
