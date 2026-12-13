@@ -12,8 +12,13 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusInterface>
+#include <QDBusMetaType>
 #include <QDBusReply>
+#include <QFileInfo>
+#include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -26,29 +31,102 @@
 #include <QTemporaryFile>
 #include <QUrl>
 
+// One shortcut for the GlobalShortcuts portal: `(sa{sv})`.
+struct PortalShortcut {
+    QString id;
+    QVariantMap options;
+};
+Q_DECLARE_METATYPE(PortalShortcut)
+QDBusArgument &operator<<(QDBusArgument &a, const PortalShortcut &s)
+{
+    a.beginStructure();
+    a << s.id << s.options;
+    a.endStructure();
+    return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, PortalShortcut &s)
+{
+    a.beginStructure();
+    a >> s.id >> s.options;
+    a.endStructure();
+    return a;
+}
+
+static bool sandboxed()
+{
+    return QFileInfo::exists(QStringLiteral("/.flatpak-info"));
+}
+
+// One portal request: `Response(u, a{sv})` on its request object runs `done` once.
+class PortalRequest : public QObject
+{
+    Q_OBJECT
+public:
+    using Done = std::function<void(uint, const QVariantMap &)>;
+    // Calls `method` with a fresh handle_token in its last (options) argument.
+    static void call(QObject *ctx, const QString &interface, const QString &method, QVariantList args, Done done)
+    {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        const QString token = QStringLiteral("agentboard%1").arg(QRandomGenerator::global()->generate());
+        QString sender = bus.baseService().mid(1);
+        sender.replace(QLatin1Char('.'), QLatin1Char('_'));
+        const QString path = QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, token);
+        QVariantMap opts = args.takeLast().toMap();
+        opts.insert(QStringLiteral("handle_token"), token);
+        args << opts;
+        auto *r = new PortalRequest(ctx);
+        r->m_done = std::move(done);
+        bus.connect(QStringLiteral("org.freedesktop.portal.Desktop"), path, QStringLiteral("org.freedesktop.portal.Request"),
+                    QStringLiteral("Response"), r, SLOT(response(uint, QVariantMap)));
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"),
+                                                        QStringLiteral("/org/freedesktop/portal/desktop"), interface, method);
+        m.setArguments(args);
+        bus.callWithCallback(m, nullptr, nullptr);
+    }
+
+private Q_SLOTS:
+    void response(uint code, const QVariantMap &results)
+    {
+        if (m_done)
+            m_done(code, results);
+        deleteLater();
+    }
+
+private:
+    using QObject::QObject;
+    Done m_done;
+};
+
 Desktop::Desktop(Bridge *bridge, Strings *strings, QObject *parent)
     : QObject(parent)
     , m_bridge(bridge)
     , m_s(strings)
 {
-    // The global shortcut. KGlobalAccel lists it under the app (System Settings › Shortcuts › Agent Board), where
-    // the person can change it.
+    // The global shortcut. On Plasma, KGlobalAccel lists it under the app (System Settings › Shortcuts › Agent Board),
+    // where the person can change it. Other desktops get it from the GlobalShortcuts portal when they have one.
     m_switcher = new QAction(m_s->t(QStringLiteral("Quick switcher")), this);
     m_switcher->setObjectName(QStringLiteral("quick-switcher"));
     m_switcher->setProperty("componentDisplayName", QStringLiteral("Agent Board"));
-    const QKeySequence def = defaultSwitcherKeys();
-    KGlobalAccel::self()->setDefaultShortcut(m_switcher, {def});
-    KGlobalAccel::self()->setShortcut(m_switcher, {def}, KGlobalAccel::Autoloading);
     connect(m_switcher, &QAction::triggered, this, [this] {
         if (m_switcherOn)
             Q_EMIT switcherRequested(QString());
     });
-    connect(KGlobalAccel::self(), &KGlobalAccel::globalShortcutChanged, this, [this](QAction *a, const QKeySequence &) {
-        if (a == m_switcher) {
-            m_switcherMenu->setText(m_s->t(QStringLiteral("Quick switcher")) + QLatin1Char('\t') + switcherShortcut());
-            Q_EMIT switcherShortcutChanged();
-        }
-    });
+    const QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
+    m_kglobalaccel = qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("KDE"), Qt::CaseInsensitive)
+        || (bus && bus->isServiceRegistered(QStringLiteral("org.kde.kglobalaccel")));
+    if (m_kglobalaccel) {
+        const QKeySequence def = defaultSwitcherKeys();
+        KGlobalAccel::self()->setDefaultShortcut(m_switcher, {def});
+        KGlobalAccel::self()->setShortcut(m_switcher, {def}, KGlobalAccel::Autoloading);
+        connect(KGlobalAccel::self(), &KGlobalAccel::globalShortcutChanged, this, [this](QAction *a, const QKeySequence &) {
+            if (a == m_switcher) {
+                m_switcherMenu->setText(m_s->t(QStringLiteral("Quick switcher")) + QLatin1Char('\t') + switcherShortcut());
+                Q_EMIT switcherShortcutChanged();
+            }
+        });
+    } else {
+        bindPortalShortcut();
+    }
 
     // The tray item: the needs-you count; a left click opens the switcher on the first agent that needs you.
     m_tray = new KStatusNotifierItem(QStringLiteral("agent-board"), this);
@@ -95,6 +173,93 @@ Desktop::Desktop(Bridge *bridge, Strings *strings, QObject *parent)
         connect(open, &KNotificationAction::activated, this, [this, key] { Q_EMIT switcherRequested(key); });
         note->sendEvent();
     });
+
+    ensureAutostart();
+}
+
+// The GlobalShortcuts portal: a session with the switcher's shortcut; the desktop asks the person for the keys.
+void Desktop::bindPortalShortcut()
+{
+    qDBusRegisterMetaType<PortalShortcut>();
+    qDBusRegisterMetaType<QList<PortalShortcut>>();
+    static const QString iface = QStringLiteral("org.freedesktop.portal.GlobalShortcuts");
+    const QVariantMap session{{QStringLiteral("session_handle_token"), QStringLiteral("agentboard")}};
+    PortalRequest::call(this, iface, QStringLiteral("CreateSession"), {session}, [this](uint code, const QVariantMap &r) {
+        if (code != 0)
+            return;
+        m_portalSession = r.value(QStringLiteral("session_handle")).toString();
+        QDBusConnection::sessionBus().connect(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"), iface,
+                                              QStringLiteral("Activated"), this, SLOT(portalActivated(QDBusObjectPath, QString, qulonglong, QVariantMap)));
+        const QList<PortalShortcut> shortcuts{{m_switcher->objectName(),
+                                               {{QStringLiteral("description"), m_s->t(QStringLiteral("Quick switcher"))},
+                                                {QStringLiteral("preferred_trigger"), QStringLiteral("LOGO+space")}}}};
+        const QVariantList args{QVariant::fromValue(QDBusObjectPath(m_portalSession)), QVariant::fromValue(shortcuts), QString(), QVariantMap()};
+        PortalRequest::call(this, iface, QStringLiteral("BindShortcuts"), args, [this](uint code, const QVariantMap &r) {
+            if (code != 0)
+                return;
+            const auto bound = qdbus_cast<QList<PortalShortcut>>(r.value(QStringLiteral("shortcuts")));
+            for (const PortalShortcut &s : bound)
+                if (s.id == m_switcher->objectName())
+                    m_portalKeys = s.options.value(QStringLiteral("trigger_description")).toString();
+            m_switcherMenu->setText(m_s->t(QStringLiteral("Quick switcher")) + QLatin1Char('\t') + switcherShortcut());
+            Q_EMIT switcherShortcutChanged();
+        });
+    });
+}
+
+void Desktop::portalActivated(const QDBusObjectPath &session, const QString &id, qulonglong, const QVariantMap &)
+{
+    if (session.path() == m_portalSession && id == m_switcher->objectName())
+        m_switcher->trigger();
+}
+
+// Autostart for the Flatpak (the Background portal writes the entry) and the AppImage (an entry that runs $APPIMAGE),
+// set up once, on the first start. install.sh and the system package set up their own. An entry that is already
+// there (another install's) stays; one the person removed stays removed.
+void Desktop::ensureAutostart()
+{
+    const QString appimage = qEnvironmentVariable("APPIMAGE");
+    if (appimage.isEmpty() && !sandboxed())
+        return;
+    QSettings st; // ~/.config/agent-board/agent-board.conf (the Flatpak's own config folder in the sandbox)
+    const QString key = QStringLiteral("autostartSet");
+    if (sandboxed()) {
+        if (st.value(key).toBool())
+            return;
+        st.setValue(key, true);
+        const QString host = qEnvironmentVariable("HOST_XDG_CONFIG_HOME", QDir::homePath() + QStringLiteral("/.config"));
+        if (QProcess::execute(QStringLiteral("flatpak-spawn"), {QStringLiteral("--host"), QStringLiteral("test"), QStringLiteral("-e"),
+                                                                host + QStringLiteral("/autostart/dev.hfps.agent-board.desktop")}) == 0)
+            return;
+        const QVariantMap opts{{QStringLiteral("reason"), m_s->t(QStringLiteral("Agent Board"))},
+                               {QStringLiteral("autostart"), true},
+                               {QStringLiteral("commandline"), QStringList{QStringLiteral("agent-board"), QStringLiteral("--hidden")}}};
+        PortalRequest::call(this, QStringLiteral("org.freedesktop.portal.Background"), QStringLiteral("RequestBackground"), {QString(), opts}, nullptr);
+        return;
+    }
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/autostart");
+    QFile f(dir + QStringLiteral("/dev.hfps.agent-board.desktop"));
+    const QString exec = QStringLiteral("Exec=\"%1\" --hidden").arg(appimage);
+    QString text;
+    if (f.exists()) {
+        // Ours from an earlier start: follow the AppImage when it moved or a new version replaced it.
+        if (!f.open(QIODevice::ReadOnly))
+            return;
+        text = QString::fromUtf8(f.readAll());
+        f.close();
+        if (!text.contains(QLatin1String("X-AgentBoard-AppImage=true")) || text.contains(exec + QLatin1Char('\n')))
+            return;
+        text.replace(QRegularExpression(QStringLiteral("^Exec=.*$"), QRegularExpression::MultilineOption), exec);
+    } else {
+        if (st.value(key).toBool())
+            return;
+        text = QStringLiteral("[Desktop Entry]\nType=Application\nName=Agent Board\n") + exec
+            + QStringLiteral("\nIcon=dev.hfps.agent-board\nX-KDE-autostart-phase=2\nX-AgentBoard-AppImage=true\n");
+    }
+    st.setValue(key, true);
+    QDir().mkpath(dir);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(text.toUtf8());
 }
 
 QKeySequence Desktop::defaultSwitcherKeys()
@@ -112,6 +277,8 @@ QKeySequence Desktop::defaultSwitcherKeys()
 
 QString Desktop::switcherShortcut() const
 {
+    if (!m_kglobalaccel)
+        return m_portalKeys.isEmpty() ? m_s->t(QStringLiteral("none")) : m_portalKeys;
     const QList<QKeySequence> keys = KGlobalAccel::self()->shortcut(m_switcher);
     return keys.isEmpty() ? m_s->t(QStringLiteral("none")) : keys.first().toString(QKeySequence::NativeText);
 }
@@ -123,6 +290,8 @@ void Desktop::applySwitcherEnabled()
     if (on == m_switcherOn)
         return;
     m_switcherOn = on;
+    if (!m_kglobalaccel)
+        return; // the portal's shortcut stays bound; it does nothing while off
     QSettings st; // ~/.config/agent-board/agent-board.conf
     if (!on) {
         const QList<QKeySequence> keys = KGlobalAccel::self()->shortcut(m_switcher);
@@ -211,6 +380,10 @@ void Desktop::openUrl(const QString &url)
 
 void Desktop::openShortcutSettings()
 {
+    if (sandboxed()) {
+        QProcess::startDetached(QStringLiteral("flatpak-spawn"), {QStringLiteral("--host"), QStringLiteral("systemsettings"), QStringLiteral("kcm_keys")});
+        return;
+    }
     if (!QProcess::startDetached(QStringLiteral("systemsettings"), {QStringLiteral("kcm_keys")}))
         QProcess::startDetached(QStringLiteral("kcmshell6"), {QStringLiteral("kcm_keys")});
 }
@@ -255,3 +428,5 @@ void Desktop::quit()
 {
     QApplication::quit();
 }
+
+#include "desktop.moc"

@@ -43,7 +43,7 @@ The engine exits when stdin closes or on the `quit` intent.
 The first line, before anything else.
 
 ```json
-{"type":"hello","protocol":1,"engine":"0.1.0","locale":"pt-BR","settingsPath":"/home/me/.config/agent-board/settings.json","logPath":"/home/me/.local/state/agent-board/engine.log","avatarDir":"/home/me/.cache/agent-board/avatars"}
+{"type":"hello","protocol":1,"engine":"0.11.0","locale":"pt-BR","settingsPath":"/home/me/.config/agent-board/settings.json","logPath":"/home/me/.local/state/agent-board/engine.log","avatarDir":"/home/me/.cache/agent-board/avatars"}
 ```
 
 ### `state`
@@ -562,7 +562,7 @@ The other sections are small: `profiles` 6.5 KB (the candidates checklist), `set
 ## Example session
 
 ```
-→ {"type":"hello","protocol":1,"engine":"0.1.0",…}
+→ {"type":"hello","protocol":1,"engine":"0.11.0",…}
 → {"type":"state","full":true,"seq":1,…}
 ← {"id":"1","type":"board.setView","view":"projects"}
 → {"type":"state","full":false,"seq":2,"header":{…},"board":{…}}

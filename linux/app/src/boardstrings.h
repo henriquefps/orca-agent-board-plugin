@@ -16,6 +16,8 @@ public:
 
     /// `AGENT_BOARD_STRINGS`, else `<prefix>/share/agent-board/strings`, else the source tree's `mac/resources`.
     static QString directory();
+    /// The folder of the running binary, through symlinks (an AppImage's AppRun starts it through one).
+    static QString binDir();
     static QString languageFromEnvironment();
     void load(const QString &dir, const QString &language);
     static QHash<QString, QString> parse(const QString &text);

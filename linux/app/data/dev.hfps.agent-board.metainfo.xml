@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.hfps.agent-board</id>
+  <name>Agent Board</name>
+  <summary>Every Orca agent on every machine, at a glance</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="dev.hfps"><name>Henrique Silva</name></developer>
+  <description>
+    <p>A board of every agent in Orca, on this computer and on paired machines, with a tray item that counts the
+    agents waiting for you, a global quick switcher, notifications, replies from the cards and closing merged
+    worktrees.</p>
+  </description>
+  <launchable type="desktop-id">dev.hfps.agent-board.desktop</launchable>
+  <url type="homepage">https://github.com/henriquefps/orca-agent-board-plugin</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.11.0" date="2026-12-13"/>
+  </releases>
+</component>

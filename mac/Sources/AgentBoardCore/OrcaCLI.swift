@@ -9,10 +9,7 @@ public enum OrcaCLI {
     static var installPaths: [String] { [defaultPath, "/usr/local/bin/orca"] }
     /// Electron's userData: `$XDG_CONFIG_HOME/orca` (`~/.config/orca`), where `orca-runtime.json` lives.
     public static var userDataDir: String { "\(configDir)/orca" }
-    static var configDir: String {
-        let xdg = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"] ?? ""
-        return xdg.hasPrefix("/") ? xdg : "\(NSHomeDirectory())/.config"
-    }
+    static var configDir: String { HostSpawn.configDir }
 #else
     public static let defaultPath = "/Applications/Orca.app/Contents/Resources/bin/orca"
     static var installPaths: [String] { [defaultPath, "\(NSHomeDirectory())/Applications/Orca.app/Contents/Resources/bin/orca"] }
@@ -21,9 +18,12 @@ public enum OrcaCLI {
 
     /// The override when it is an executable file, else the usual install places.
     public static func resolve(override: String = "") -> String? {
-        let fm = FileManager.default
         let candidates = ([override.trimmingCharacters(in: .whitespaces)] + installPaths).filter { !$0.isEmpty }
-        return candidates.first { fm.isExecutableFile(atPath: $0) }
+#if os(Linux)
+        return candidates.first { HostSpawn.isExecutable($0) }
+#else
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+#endif
     }
 }
 
@@ -76,6 +76,9 @@ public final class CliRunner: @unchecked Sendable {
 
     static func executeRaw(_ command: String, _ args: [String], timeout: TimeInterval) -> CliRaw {
         let p = Process()
+#if os(Linux)
+        let (command, args) = HostSpawn.command(command, args)
+#endif
         p.executableURL = URL(fileURLWithPath: command)
         p.arguments = args
         var env = ProcessInfo.processInfo.environment
@@ -161,10 +164,17 @@ public enum FloatingStore {
 
     /// Session ids, or nil when it cannot run (no sqlite3, no store, a changed schema): the feature stays quiet.
     public static func read(dbPath: String = "\(OrcaCLI.userDataDir)/agent-session-domain.db") -> [String]? {
-        guard FileManager.default.fileExists(atPath: dbPath), FileManager.default.isExecutableFile(atPath: "/usr/bin/sqlite3") else { return nil }
+        let sqlite = "/usr/bin/sqlite3", args = ["-json", "file:\(dbPath)?mode=ro", query]
+#if os(Linux)
+        guard FileManager.default.fileExists(atPath: dbPath), HostSpawn.isExecutable(sqlite) else { return nil }
+        let (exe, argv) = HostSpawn.command(sqlite, args)
+#else
+        guard FileManager.default.fileExists(atPath: dbPath), FileManager.default.isExecutableFile(atPath: sqlite) else { return nil }
+        let (exe, argv) = (sqlite, args)
+#endif
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-        p.arguments = ["-json", "file:\(dbPath)?mode=ro", query]
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = argv
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice

@@ -5,13 +5,27 @@ needs-you count, a global quick switcher and notifications, with the Mac board's
 from the cards, Close merged worktrees, profiles, rename. The user guide, the build and the design notes are in
 [`docs/linux.md`](../docs/linux.md).
 
+## Install
+
+From the GitHub release (`agent-board-v0.11.0`), on any distro:
+
+```sh
+flatpak install --user Agent-Board-0.11.0-x86_64.flatpak && flatpak run dev.hfps.agent-board   # Flatpak
+chmod +x Agent-Board-0.11.0-x86_64.AppImage && ./Agent-Board-0.11.0-x86_64.AppImage             # AppImage
+makepkg -si                                                  # Arch: in a folder with the release's PKGBUILD
+```
+
+Details, autostart and other desktops than Plasma: [`docs/linux.md`](../docs/linux.md), "Install".
+
+## Build from source
+
 | Folder | What |
 |---|---|
 | `engine/` | `agent-board-engine`: the whole board without a window, in Swift on the shared targets; JSON lines over stdio ([`docs/engine-protocol.md`](docs/engine-protocol.md)) |
 | `app/` | `agent-board`: C++, Qt 6, QML and Kirigami. `src/` holds the bridge (keyed models updated in place, intents, the engine process with restart) and the Plasma side (tray, global shortcut, notifications); `qml/` the board, the switcher and Settings |
 | `app/tests/` | `tst_bridge` (C++) and `tst_qml` (QML against the engine's golden view models) |
 | `install.sh` | builds both and installs them for this user under `~/.local`, with autostart |
-| `packaging/PKGBUILD` | a system-wide package for later |
+| `packaging/` | the release: `release.sh` (Flatpak, AppImage, source tarball, PKGBUILD, checksums into `dist/`), `smoke-test.sh` (both packages on Ubuntu and Fedora in Docker), `flatpak/`, `appimage/`, `PKGBUILD` |
 
 ```sh
 linux/install.sh                      # install or update for this user
@@ -28,3 +42,13 @@ cd build && ctest
 ```
 
 `qml/Phosphor.js` is generated from the Mac app's icon list: `python3 linux/app/tools/gen-phosphor.py`.
+
+## Releasing
+
+```sh
+linux/packaging/release.sh            # builds the tag agent-board-v<version> into linux/dist/ (Docker, Flatpak, per user)
+linux/packaging/smoke-test.sh         # Ubuntu 24.04 and Fedora 43 containers
+gh release upload agent-board-v<version> linux/dist/*
+```
+
+The steps and what each build uses: [`docs/linux.md`](../docs/linux.md), "Releasing".

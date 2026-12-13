@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAction>
+#include <QDBusObjectPath>
 #include <QKeySequence>
 #include <QObject>
 #include <QPointer>
@@ -12,7 +13,8 @@ class KStatusNotifierItem;
 class QMenu;
 
 // The Plasma side of the board: the tray item (KStatusNotifierItem), the global quick switcher shortcut
-// (KGlobalAccel), needs-you notifications (KNotification), the clipboard, and raising Orca's window.
+// (KGlobalAccel on Plasma, the XDG GlobalShortcuts portal elsewhere), needs-you notifications (KNotification), the
+// clipboard, raising Orca's window, and autostart for the Flatpak and the AppImage.
 class Desktop : public QObject
 {
     Q_OBJECT
@@ -41,12 +43,17 @@ Q_SIGNALS:
     void settingsRequested();
     void switcherShortcutChanged();
 
+private Q_SLOTS:
+    void portalActivated(const QDBusObjectPath &session, const QString &id, qulonglong timestamp, const QVariantMap &options);
+
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
     void updateTray();
     void applySwitcherEnabled();
+    void bindPortalShortcut();
+    void ensureAutostart();
     QIcon trayIcon(int count) const;
 
     Bridge *m_bridge;
@@ -58,4 +65,8 @@ private:
     QAction *m_switcher;
     int m_count = -1;
     bool m_switcherOn = true;
+    /// KGlobalAccel holds the switcher's keys (Plasma); elsewhere the XDG GlobalShortcuts portal, when there is one.
+    bool m_kglobalaccel = true;
+    QString m_portalSession;
+    QString m_portalKeys;
 };

@@ -20,12 +20,18 @@ QString Strings::languageFromEnvironment()
     return QStringLiteral("en");
 }
 
+QString Strings::binDir()
+{
+    const QString real = QFileInfo(QStringLiteral("/proc/self/exe")).canonicalPath();
+    return real.isEmpty() ? QCoreApplication::applicationDirPath() : real;
+}
+
 QString Strings::directory()
 {
     const QString env = qEnvironmentVariable("AGENT_BOARD_STRINGS");
     if (!env.isEmpty())
         return env;
-    const QString app = QCoreApplication::applicationDirPath();
+    const QString app = binDir();
     const QString installed = QDir::cleanPath(app + QStringLiteral("/../share/agent-board/strings"));
     if (QFileInfo::exists(installed))
         return installed;
