@@ -12,6 +12,7 @@ TestCase {
 
     Component { id: cardC; Card { width: 440; item: ({}) } }
     Component { id: iconC; PIcon {} }
+    Component { id: replyC; ReplyBox { width: 400 } }
     Component { id: listC; Repeater { model: Board.items; delegate: Card { width: 440 } } }
 
     function test_textNeverUnder12() {
@@ -51,6 +52,22 @@ TestCase {
         const card = createTemporaryObject(cardC, tc, {item: item})
         const plain = createTemporaryObject(cardC, tc, {item: first})
         verify(card.implicitHeight > plain.implicitHeight + 40, "the reply field adds its height")
+    }
+
+    // The field's keys: Tab takes the ghost suggestion, Enter sends (after the typed text), Esc cancels.
+    function test_replyFieldKeys() {
+        const box = createTemporaryObject(replyC, tc, {agentId: "a1",
+            draft: {text: "", rev: 0, editable: true, canSend: false, ghost: "Use Stripe", send: "Send", hint: "", placeholder: ""}})
+        const area = findChild(box, "replyArea")
+        verify(area)
+        area.forceActiveFocus()
+        keyClick(Qt.Key_Tab)
+        verify(Board.lastSent().indexOf('"type":"reply.acceptGhost"') >= 0, Board.lastSent())
+        keyClick(Qt.Key_X)
+        keyClick(Qt.Key_Return)
+        verify(Board.lastSent().indexOf('"type":"reply.send"') >= 0, Board.lastSent())
+        keyClick(Qt.Key_Escape)
+        verify(Board.lastSent().indexOf('"type":"reply.cancel"') >= 0, Board.lastSent())
     }
 
     function test_repeaterOverTheModel() {

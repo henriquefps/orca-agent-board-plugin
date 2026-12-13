@@ -49,6 +49,9 @@ public:
     /// Sends an intent; returns its id (the `reply` carries it).
     Q_INVOKABLE QString send(const QString &type, const QVariantMap &params = {});
 
+    /// The last line written (tests).
+    Q_INVOKABLE QString lastSent() const { return sent.isEmpty() ? QString() : QString::fromUtf8(sent.last()); }
+
     /// One intent as the line the engine reads.
     static QByteArray encodeIntent(const QString &id, const QString &type, const QVariantMap &params);
 

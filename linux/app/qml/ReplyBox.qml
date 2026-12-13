@@ -99,6 +99,7 @@ ColumnLayout {
             QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
             TextEdit {
                 id: area
+                objectName: "replyArea"
                 readonly property bool isReplyField: true
                 readonly property real lineHeight: Math.ceil(font.pixelSize * 1.35)
                 width: scroll.availableWidth
