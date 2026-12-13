@@ -64,10 +64,7 @@ final class SwitcherController: ObservableObject {
         switcherEntries(store.snapshot, store.fam, host: prefs.host, floating: prefs.floatingChats, query: query, recent: prefs.recentOpened)
     }
 
-    var current: SwitcherEntry? {
-        let list = entries
-        return list.first { $0.id == selected } ?? list.first
-    }
+    var current: SwitcherEntry? { switcherCurrent(entries, selected: selected) }
 
     func toggle() { isVisible ? close() : show() }
 
@@ -150,10 +147,7 @@ final class SwitcherController: ObservableObject {
     }
 
     func move(_ delta: Int) {
-        let list = entries
-        guard !list.isEmpty else { return }
-        let i = list.firstIndex { $0.id == current?.id } ?? 0
-        selected = list[min(list.count - 1, max(0, i + delta))].id
+        if let id = switcherMove(entries, selected: selected, by: delta) { selected = id }
     }
 
     func openCurrent(front: Bool, entry: SwitcherEntry? = nil) {
@@ -173,11 +167,14 @@ final class SwitcherController: ObservableObject {
     /// its reply field. Nothing is sent from here.
     func replyCurrent() {
         guard let e = current else { return }
-        guard let a = e.agent else { message = (L("Projects and workspaces have no chat to reply to."), true); return }
-        guard canReply(a) else { message = (L("Only chats take a reply; this is a terminal agent."), true); return }
-        let stop = NavStop.card(agent: a.id, ws: e.ws.id)
-        if !store.stops.contains(stop) && store.searching { store.search = "" }
-        guard store.stops.contains(stop) else { message = (L("The board's filters or profile hide this chat: turn them off or pick All to reply from its card."), true); return }
+        let plan = switcherReplyPlan(e, searching: store.searching) { [store] cleared in
+            if cleared { store.search = "" }
+            return store.stops
+        }
+        guard case .reply(let stop, _) = plan, let a = e.agent else {
+            if case .message(let m, _) = plan { message = (m, true) }
+            return
+        }
         close()
         WindowHub.shared.show()
         store.selection = stop
@@ -189,12 +186,13 @@ final class SwitcherController: ObservableObject {
 
     func copyCurrent() {
         guard let e = current else { return }
-        guard let a = e.agent else { message = (L("Projects and workspaces have no Orca session id."), true); return }
-        guard let ref = orcaSessionRef(a) else { message = (NO_ORCA_SESSION, true); return }
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(ref, forType: .string)
-        message = (L("Copied %@", ref), false)
+        let c = switcherCopy(e)
+        if let ref = c.copy {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(ref, forType: .string)
+        }
+        message = (c.message, c.danger)
     }
 }
 
@@ -210,7 +208,7 @@ struct SwitcherView: View {
 
     var body: some View {
         let list = ctl.entries
-        let current = list.first { $0.id == ctl.selected } ?? list.first
+        let current = switcherCurrent(list, selected: ctl.selected)
         VStack(spacing: 0) {
             HStack(spacing: 12 * z) {
                 PhosphorIcon.magnifyingGlass.image(20).foregroundStyle(Theme.mutedForeground)
@@ -223,7 +221,7 @@ struct SwitcherView: View {
             Hairline()
             if list.isEmpty {
                 VStack(spacing: 6 * z) {
-                    Text(!store.loaded ? L("loading…") : ctl.query.isEmpty ? L("Nothing to show yet.") : L("Nothing matches “%@”.", ctl.query))
+                    Text(switcherEmptyText(loaded: store.loaded, query: ctl.query))
                         .font(Theme.Fonts.body).foregroundStyle(Theme.mutedForeground)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

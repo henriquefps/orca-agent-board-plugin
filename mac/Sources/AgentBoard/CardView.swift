@@ -18,14 +18,15 @@ struct AgentCard: View {
     @State private var hover = false
 
     private var w: BoardWorkspace { var x = ws; x.agents = allAgents; return x }
-    private func shows(_ e: CardElement) -> Bool { !prefs.hidden.contains(e) }
     private static let indent: CGFloat = 30
 
     var body: some View {
-        let snap = store.snapshot, f = store.fam, w = self.w
-        let st = cardStatus(agent, w)
-        let title = store.cardTitle(agent) ?? agent.prompt ?? L("(untitled)")
-        let strong = st.status == .waiting || st.status == .unread || st.status == .failed
+        let w = self.w
+        // What the card shows (Core's `cardModel`); here only how it looks.
+        let m = cardModel(agent, w, store.snapshot, store.fam, hidden: prefs.hidden, grouped: context == .grouped,
+                          title: store.cardTitle(agent), now: store.now)
+        let st = (status: m.status, label: m.statusLabel)
+        let strong = m.strong
         let stop = NavStop.card(agent: agent.id, ws: ws.id)
         let selected = store.selection == stop
 
@@ -33,11 +34,11 @@ struct AgentCard: View {
             HStack(alignment: .top, spacing: 10 * z) {
                 StatusIcon(status: st.status)
                 HStack(alignment: .top, spacing: 6 * z) {
-                    if agent.home && ws.isBot {
+                    if m.homeChat {
                         PhosphorIcon.house.image(14).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z)
                             .help(L("Home Chat")).accessibilityLabel(L("Home Chat"))
                     }
-                    if agent.forkedFrom != nil {
+                    if m.forked {
                         PhosphorIcon.gitFork.image(14).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z)
                             .help(L("Forked chat")).accessibilityLabel(L("Forked chat"))
                     }
@@ -50,21 +51,21 @@ struct AgentCard: View {
                             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous).strokeBorder(Theme.primary.opacity(0.6), lineWidth: 1))
                             .help(L("Enter saves, Esc cancels"))
                     } else {
-                        Text(title).font(strong || st.status == .working ? Theme.Fonts.cardTitle : Theme.Fonts.cardTitleCalm)
+                        Text(m.title).font(strong || st.status == .working ? Theme.Fonts.cardTitle : Theme.Fonts.cardTitleCalm)
                             .foregroundStyle(st.status == .done ? Theme.mutedForeground : Theme.foreground)
                             .lineLimit(2).multilineTextAlignment(.leading)
                             .opacity(store.pendingTitles[agent.id] != nil ? 0.7 : 1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if shows(.time) { Text(ago(agent.updatedAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z) }
+                if let time = m.time { Text(time).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z) }
                 CardMenu(agent: agent, ws: w).frame(height: 20 * z)
             }
-            if shows(.reply), let m = message {
-                Text(m).font(Theme.Fonts.reply).foregroundStyle(Theme.mutedForeground).lineSpacing(3 * z)
+            if let msg = m.message {
+                Text(msg).font(Theme.Fonts.reply).foregroundStyle(Theme.mutedForeground).lineSpacing(3 * z)
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Self.indent * z)
             }
-            meta(st: st, snap: snap, f: f, w: w).padding(.leading, Self.indent * z)
+            meta(m, w: w).padding(.leading, Self.indent * z)
             if let s = store.suggestion(for: agent), showsSuggestionLine(agent, w, suggestion: s, replyOpen: store.replies[agent.id] != nil) {
                 SuggestionLine(text: s.text) {
                     store.selection = stop
@@ -91,47 +92,34 @@ struct AgentCard: View {
         .id(stop.id)
     }
 
-    private var message: String? { agent.last ?? agent.prompt }
-
     /// Two lines at most: where it is (project / workspace and host), then how it is (state, agent, children).
     /// The parent line only in the flat list, and only if its switch is on.
-    @ViewBuilder private func meta(st: (status: CardStatus, label: String), snap: BoardSnapshot, f: Family, w: BoardWorkspace) -> some View {
-        let sum = childSummary(f, w)
-        let showChildren = shows(.children) && isLatest(agent, w) && sum.count > 0
-        let tail: [String] = [
-            shows(.agent) ? (agent.agent ?? L("agent")) : nil,
-            shows(.subagents) && agent.subagents > 0 ? L(agent.subagents > 1 ? "%d subagents" : "%d subagent", agent.subagents) : nil,
-            shows(.terminal) && agent.kind == .terminal ? L("terminal") : nil,
-        ].compactMap { $0 }
-        let showProject = shows(.project) && context == .list
-        let parent = (shows(.parent) && context == .list) ? parentRef(snap, f, w) : nil
-        let fork = shows(.fork) ? forkRef(f, agent, w) : nil
-        let showHost = shows(.host) && context == .list
-        let showPrs = shows(.pr) && context == .list && !w.prs.isEmpty
-        let whereRow = showProject || showHost || showPrs
+    @ViewBuilder private func meta(_ m: CardModel, w: BoardWorkspace) -> some View {
+        let parent = m.parent, fork = m.fork
+        let whereRow = m.whereRow
         let mark = store.replyMark(agent.id)
         let action = store.replies[agent.id] == nil && mark == nil ? replyAffordance(agent, w) : .none
         let quiet = action == .reply || action == .answerInOrca
-        let stateRow = shows(.status) || showChildren || !tail.isEmpty || mark != nil || quiet
+        let stateRow = m.showStatus || m.children != nil || m.tail != nil || mark != nil || quiet
         if whereRow || stateRow || parent != nil || fork != nil {
             VStack(alignment: .leading, spacing: 4 * z) {
                 if whereRow {
                     HStack(spacing: 8 * z) {
-                        if showProject {
+                        if let line = m.projectLine {
                             if w.isBot { BotAvatarView(avatar: w.avatar, name: w.bot ?? w.name, size: 16) }
-                            Text(w.floating ? L("Floating workspace") : "\(snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo) / \(w.name)")
+                            Text(line)
                                 .font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground)
                                 .lineLimit(1).truncationMode(.middle).layoutPriority(0)
                         }
-                        if showHost { HostBadge(host: w.host, stale: ws.staleSince != nil).layoutPriority(1) }
-                        if showPrs { PrBadges(prs: w.prs).layoutPriority(1) }
+                        if m.showHost { HostBadge(host: w.host, stale: ws.staleSince != nil).layoutPriority(1) }
+                        if m.showPrs { PrBadges(prs: w.prs).layoutPriority(1) }
                     }
                 }
                 if stateRow {
                     FlowRow(spacing: 10 * z) {
-                        if shows(.status) { StateLabel(status: st.status, text: st.label) }
-                        if !tail.isEmpty { Text(tail.joined(separator: " · ")).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground) }
-                        if showChildren { ChildrenSummary(sum: sum) }
+                        if m.showStatus { StateLabel(status: m.status, text: m.statusLabel) }
+                        if let tail = m.tail { Text(tail).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground) }
+                        if let sum = m.children { ChildrenSummary(sum: sum) }
                         if let mark { ReplyMarkLabel(mark: mark) }
                         if action == .reply {
                             ReplyAction(icon: .arrowBendUpLeft, title: L("Reply"), help: L("Reply to this chat (Space)")) { store.openReply(agent) }
@@ -255,15 +243,6 @@ struct CardActions: View {
             Divider()
             ProfilesSubmenu(key: profileMemberKey(ws))
         }
-    }
-}
-
-/// Why Rename… is off, or what it does.
-func renameHelp(_ r: RenameAvailability) -> String {
-    switch r {
-    case .available, .notAChat: return L("Rename chat")
-    case .needsPairing: return L("Renaming needs this machine paired over OrcaLink (Settings › Connection)")
-    case .unsupported: return L("This machine's Orca does not let paired devices rename chats")
     }
 }
 

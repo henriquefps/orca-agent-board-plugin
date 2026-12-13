@@ -716,12 +716,16 @@ results) go to `~/Library/Logs/Agent Board/agent-board.log`: host names, states 
 mac/
   Package.swift
   Sources/AgentBoardCore/   Model, Sources (CLI -> board), OrcaCLI, Reveal, Switcher, PullRequests,
-                            CloseMerged, HostHealth, Runs, RunsReader, DemoData: no UI, all tested
+                            CloseMerged, HostHealth, Runs, RunsReader, DemoData, and the board's state shared with
+                            the Linux app: ReadCycle and Cadence (reads, poll, refresh queue), Opening (open an
+                            agent, toasts), BoardPrefs (settings model), BoardText (pills, empty states, tray,
+                            notifications, switcher), BoardState, CardModel: Foundation only, no UI, all tested
   Sources/AgentBoardLink/   the connection layer: one OrcaLink per machine, reconnect and backoff, reads shaped
                             like the CLI's, per-host fallback rules, pairing, the parity comparison
   Sources/OrcaLink/         native client of Orca's pairing protocol (docs/orcalink.md)
   Sources/OrcaLinkProbe/    agentboard-link, a probe CLI for OrcaLink
-  Sources/AgentBoard/       SwiftUI app: BoardStore, cards, views, Settings, window and menu bar item
+  Sources/AgentBoard/       SwiftUI app: BoardStore (an ObservableObject over Core's state and functions), cards,
+                            views, Settings, window and menu bar item
   Tests/                    AgentBoardCoreTests, AgentBoardLinkTests (state machine, fallback, recorded
                             snapshot equivalence), OrcaLinkTests, AgentBoardAppTests
   resources/                Inter, the app icon sources, en and pt-BR strings

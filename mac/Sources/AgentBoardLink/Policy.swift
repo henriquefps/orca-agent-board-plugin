@@ -1,8 +1,8 @@
 import Foundation
 
 // The connection layer's rules, pure and clock-free so they can be tested: the per-host connection state
-// machine with exponential backoff, which path (OrcaLink or the CLI) reads a host, and the debounce window that
-// turns a burst of status events into one refetch.
+// machine with exponential backoff and which path (OrcaLink or the CLI) reads a host. The poll cadence and the
+// debounce window live in AgentBoardCore (`Cadence.swift`).
 
 // MARK: Backoff
 
@@ -175,88 +175,3 @@ public func linkDownForHealth(_ source: ReadSource) -> Bool {
     }
 }
 
-// MARK: Polling
-
-/// The fixed poll (0.9.1, no setting): a host whose OrcaLink pushes changes is read on each push and by a safety
-/// poll every 60 s; every other host (the CLI fallback, or a link without push) every 15 s.
-public enum PollPolicy {
-    public static let tickSeconds = 15
-    public static let safetySeconds = 60
-
-    /// What one tick reads, `sinceFull` seconds after the last full read: nil means every host; otherwise only
-    /// these hosts (empty: nothing).
-    public static func due(hosts: [String], pushed: Set<String>, sinceFull: Double) -> Set<String>? {
-        // Half a second of slack, so a 60 s safety poll does not slip to the next tick.
-        if sinceFull >= Double(safetySeconds) - 0.5 || pushed.isEmpty { return nil }
-        return Set(hosts.filter { !pushed.contains($0) })
-    }
-}
-
-// MARK: Debounce
-
-/// Collects keys (hosts) that changed and says when to act: `quietMs` after the last change, but never later
-/// than `maxWaitMs` after the first, so a host that streams events constantly still refreshes.
-public struct DebounceWindow: Equatable, Sendable {
-    public var quietMs: Int64
-    public var maxWaitMs: Int64
-    public private(set) var pending: Set<String> = []
-    public private(set) var firstAt: Int64?
-    public private(set) var lastAt: Int64?
-
-    public init(quietMs: Int64 = 400, maxWaitMs: Int64 = 1_500) { self.quietMs = quietMs; self.maxWaitMs = maxWaitMs }
-
-    public mutating func add(_ key: String, at now: Int64) {
-        pending.insert(key)
-        if firstAt == nil { firstAt = now }
-        lastAt = now
-    }
-
-    /// When the pending keys are due, or nil when nothing is pending.
-    public var dueAt: Int64? {
-        guard let f = firstAt, let l = lastAt else { return nil }
-        return min(l + quietMs, f + maxWaitMs)
-    }
-
-    /// The pending keys if they are due at `now` (and clears them), else nil.
-    public mutating func take(at now: Int64) -> Set<String>? {
-        guard let due = dueAt, now >= due else { return nil }
-        let out = pending
-        pending = []; firstAt = nil; lastAt = nil
-        return out
-    }
-}
-
-/// Drives a `DebounceWindow` with real time: `signal(key)` from any thread; `fire` runs on the main actor with the
-/// keys that changed.
-public final class Debouncer: @unchecked Sendable {
-    private let lock = NSLock()
-    private var window: DebounceWindow
-    private var timer: Task<Void, Never>?
-    private let fire: @Sendable (Set<String>) async -> Void
-
-    public init(quietMs: Int64 = 400, maxWaitMs: Int64 = 1_500, fire: @escaping @Sendable (Set<String>) async -> Void) {
-        window = DebounceWindow(quietMs: quietMs, maxWaitMs: maxWaitMs)
-        self.fire = fire
-    }
-
-    static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
-
-    public func signal(_ key: String) {
-        lock.lock()
-        window.add(key, at: Self.nowMs())
-        let due = window.dueAt ?? Self.nowMs()
-        timer?.cancel()
-        timer = Task { [weak self] in
-            let wait = max(0, due - Self.nowMs())
-            try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
-            if Task.isCancelled { return }
-            await self?.flush()
-        }
-        lock.unlock()
-    }
-
-    private func flush() async {
-        let keys = lock.withLock { window.take(at: Self.nowMs() + 1) }
-        if let keys, !keys.isEmpty { await fire(keys) }
-    }
-}

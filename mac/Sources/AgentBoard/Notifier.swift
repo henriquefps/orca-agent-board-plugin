@@ -9,7 +9,7 @@ import AgentBoardCore
 final class NeedsYouNotifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NeedsYouNotifier()
     private var bag = Set<AnyCancellable>()
-    private var known: Set<String>?
+    private var watch = NeedsYouWatch()
     /// Only inside the app bundle: `UNUserNotificationCenter` needs one (not `swift run`).
     private var center: UNUserNotificationCenter? { Bundle.main.bundleIdentifier == nil ? nil : .current() }
 
@@ -29,27 +29,15 @@ final class NeedsYouNotifier: NSObject, UNUserNotificationCenterDelegate {
     private func update(_ snap: BoardSnapshot) {
         let store = BoardStore.shared
         guard store.loaded, !BoardStore.demo else { return }
-        let keys = needsYouKeys(snap, store.fam)
-        let fresh = newlyNeedingYou(before: known, now: keys)
-        known = Set(keys)
-        guard Prefs.shared.notifyNeedsYou, !fresh.isEmpty, let c = center else { return }
+        let fresh = watch.update(snap, store.fam)
+        guard Prefs.shared.notifyNeedsYou, let note = needsYouNote(fresh, snap), let c = center else { return }
         let content = UNMutableNotificationContent()
-        if fresh.count == 1, let (a, w) = agent(fresh[0], snap) {
-            let project = w.floating ? L("Floating workspace") : snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo
-            content.title = a.title ?? a.prompt ?? L("(untitled)")
-            content.subtitle = (w.floating ? project : "\(project) / \(w.name)") + " · \(w.host)"
-            content.body = cardStatus(a, w).label
-        } else {
-            content.title = L(fresh.count == 1 ? "%d needs you" : "%d need you", fresh.count)
-        }
-        content.userInfo = ["switcherKey": fresh[0]]
+        content.title = note.title
+        if let s = note.subtitle { content.subtitle = s }
+        if let b = note.body { content.body = b }
+        content.userInfo = ["switcherKey": note.key]
         content.sound = .default
-        c.add(UNNotificationRequest(identifier: fresh[0], content: content, trigger: nil))
-    }
-
-    private func agent(_ key: String, _ snap: BoardSnapshot) -> (BoardAgent, BoardWorkspace)? {
-        for w in snap.workspaces { for a in w.agents where recentKey(agent: a.id) == key { return (a, w) } }
-        return nil
+        c.add(UNNotificationRequest(identifier: note.key, content: content, trigger: nil))
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {

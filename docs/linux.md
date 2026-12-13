@@ -33,9 +33,18 @@ A native Agent Board for KDE Plasma on Wayland, first on CachyOS. It has the sam
 The board's rules live in Swift and are shared by both apps.
 
 **`AgentBoardCore`**
-- Contents: the snapshot, the filters, profiles, grouping, parsing Orca's replies, and the open/reveal requests.
+- Contents: the snapshot, the filters, profiles, grouping, parsing Orca's replies, and the open/reveal requests; the board's state and its transitions: the read cycle, the poll cadence and refresh queue, opening an agent and its toast, the settings model, the pills, empty states, tray count and notification text, the switcher's ranking and actions, rename, the card's contents.
 - Dependencies: Foundation only. Mac or Linux specifics sit behind `#if os(...)`.
 - Build: compiles and tests on macOS and Linux.
+- Platform protocols, which each app implements:
+
+  | Protocol | What it does | Mac |
+  |---|---|---|
+  | `OrcaOpening` | `terminal.reveal`, `session.tabs.activate`, `worktree activate` | runtime socket, OrcaLink, the CLI (`MacOpener`) |
+  | `BoardLinkReads` | the read cycle's view of the OrcaLink connections | `BoardLinkAdapter` over `LinkManager` |
+  | `PrefsStorage` | where settings live (`BoardPrefs` holds keys, defaults, codecs) | UserDefaults; on Linux a JSON file under `$XDG_CONFIG_HOME` |
+  | `Localization.lookup` | translates every user-facing string Core builds | the bundle's `Localizable.strings` (the default) |
+  | `RuntimeTransport` | one request over Orca's runtime socket | `UnixSocketTransport` |
 
 **`OrcaLink` and `AgentBoardLink`**
 - Contents: the OrcaLink connection.

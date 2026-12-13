@@ -60,3 +60,66 @@ public func renameAvailability(_ a: BoardAgent, _ w: BoardWorkspace, linked: Boo
     if !linked { return .needsPairing }
     return capable ? .available : .unsupported
 }
+
+/// Why Rename… is off, or what it does (the card menu's help).
+public func renameHelp(_ r: RenameAvailability) -> String {
+    switch r {
+    case .available, .notAChat: return L("Rename chat")
+    case .needsPairing: return L("Renaming needs this machine paired over OrcaLink (Settings › Connection)")
+    case .unsupported: return L("This machine's Orca does not let paired devices rename chats")
+    }
+}
+
+/// The title being edited on a card (Rename…).
+public struct RenameDraft: Equatable, Sendable {
+    public var agentId: String
+    public var text: String
+    public init(agentId: String, text: String) { self.agentId = agentId; self.text = text }
+}
+
+/// A new title shown on the card until the board's read has it (or 10 s pass).
+public struct PendingTitle: Equatable, Sendable {
+    public var title: String
+    public var until: Int64
+    public init(title: String, until: Int64) { self.title = title; self.until = until }
+}
+
+/// How long a saved title shows before the board's read must have it.
+public let PENDING_TITLE_MS: Int64 = 10_000
+
+/// Enter in the title field: what happens.
+public enum RenameCommit: Equatable, Sendable {
+    /// An empty title changes nothing (Orca has no way back to its automatic name); the toast says so.
+    case refused(BoardToast)
+    /// The same title, or no session id: nothing to send.
+    case unchanged
+    /// Send the request; the card shows `pending` at once.
+    case send(RenameRequest, pending: PendingTitle)
+}
+
+public func commitRename(_ d: RenameDraft, sessionId: String?, current: String?, now: Int64) -> RenameCommit {
+    if normalizedChatName(d.text).isEmpty { return .refused(BoardToast(L("A chat name can't be empty"), .warning)) }
+    guard let req = renameRequest(sessionId: sessionId, title: d.text, current: current) else { return .unchanged }
+    return .send(req, pending: PendingTitle(title: req.optimisticTitle, until: now + PENDING_TITLE_MS))
+}
+
+/// The saved titles still waiting: not expired, and the board's read still shows another title for the agent.
+public func livePendingTitles(_ pending: [String: PendingTitle], _ workspaces: [BoardWorkspace], now: Int64) -> [String: PendingTitle] {
+    pending.filter { id, p in
+        p.until > now && workspaces.contains { $0.agents.contains { $0.id == id && $0.title != p.title } }
+    }
+}
+
+/// Why a rename failed, as the toast says it.
+public enum RenameFailure: Equatable, Sendable {
+    case notConnected
+    case notApplied
+    case other(String)
+    public var text: String {
+        switch self {
+        case .notConnected: return L("Could not rename the chat: its machine is not connected over OrcaLink.")
+        case .notApplied: return L("Orca did not apply the new name. Try again.")
+        case .other(let why): return L("Could not rename the chat: %@", why)
+        }
+    }
+}

@@ -37,7 +37,7 @@ extension BoardStore {
         let targets = hosts.filter { linkHosts.contains($0.label) }
         let withFloating = floating && linkHosts.contains(LOCAL_HOST)
         async let cliSide: [String: CliHostData] = withTaskGroup(of: (String, CliHostData).self) { g in
-            for h in targets { g.addTask { (h.label, await cliRead(run, h, cached: nil, freshRepos: true).data) } }
+            for h in targets { g.addTask { (h.label, await BoardRead.cliRead(run, h, cached: nil, freshRepos: true).data) } }
             var out: [String: CliHostData] = [:]
             for await (k, d) in g { out[k] = d }
             return out
@@ -55,7 +55,7 @@ extension BoardStore {
             for await (k, d) in g { out[k] = d }
             return out
         }
-        async let cliFloat: BoardWorkspace? = withFloating ? cliFloating(run) : nil
+        async let cliFloat: BoardWorkspace? = withFloating ? BoardRead.cliFloating(run) : nil
         async let linkFloat: (ok: Bool, ws: BoardWorkspace?) = withFloating ? links.floating() : (false, nil)
         let (c, l, cf, lf) = await (cliSide, linkSide, cliFloat, linkFloat)
         func board(_ side: [String: CliHostData]) -> [CliHostData] {

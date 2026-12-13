@@ -106,19 +106,6 @@ final class ConnectionsModel: ObservableObject {
 // MARK: State text
 
 extension LinkStatus {
-    var stateText: String {
-        switch phase {
-        case .unpaired: return L("CLI only: not paired")
-        case .stopped: return L("CLI only")
-        case .connecting(let a): return a > 1 ? L("Paired · reconnecting · CLI meanwhile") : L("Paired · connecting…")
-        case .connected:
-            if unsupported { return L("Paired · this host lacks a read the board needs · CLI") }
-            return push ? L("Paired · connected · live updates") : L("Paired · connected · polling")
-        case .waiting(_, let ms, let why): return L("Paired · reconnecting in %@ (%@) · CLI meanwhile", ageText(Int64(ms)), why)
-        case .refused(let why, _): return L("Paired · refused (%@) · CLI meanwhile. Pair again.", why)
-        }
-    }
-
     var icon: PhosphorIcon {
         switch phase {
         case .connected: return unsupported ? .linkBreak : .plugsConnected

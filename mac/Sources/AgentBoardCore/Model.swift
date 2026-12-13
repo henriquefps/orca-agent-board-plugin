@@ -347,7 +347,7 @@ public func visibleWorkspaces(_ snap: BoardSnapshot, _ f: Family, _ query: Board
     return out
 }
 
-public struct FilterCounts: Equatable, Sendable { public var needsMe = 0, running = 0, unread = 0 }
+public struct FilterCounts: Equatable, Sendable { public var needsMe = 0, running = 0, unread = 0; public init() {} }
 
 public func filterCounts(_ snap: BoardSnapshot, _ f: Family, _ query: BoardQuery) -> FilterCounts {
     var c = FilterCounts()

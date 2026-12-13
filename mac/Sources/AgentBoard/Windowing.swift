@@ -145,9 +145,8 @@ final class StatusItemController: NSObject {
         guard let b = item.button else { return }
         b.image = PhosphorIcon.kanban.nsImage(18)
         b.imagePosition = count > 0 ? .imageLeading : .imageOnly
-        b.title = count > 0 ? " \(count)" : ""
-        let note = staleCountNote(store.snapshot).map { "\n" + $0 } ?? ""
-        b.toolTip = (count > 0 ? "Agent Board: " + L(count == 1 ? "%d needs you" : "%d need you", count) : "Agent Board") + note
+        b.title = trayTitle(count)
+        b.toolTip = trayTooltip(count, staleNote: staleCountNote(store.snapshot))
     }
 
     @objc private func clicked(_ sender: NSStatusBarButton) {
@@ -161,7 +160,7 @@ final class StatusItemController: NSObject {
 
     private func showMenu() {
         let m = NSMenu()
-        let head = NSMenuItem(title: count > 0 ? L(count == 1 ? "%d needs you" : "%d need you", count) : L("Nothing needs you"), action: nil, keyEquivalent: "")
+        let head = NSMenuItem(title: trayMenuHeader(count), action: nil, keyEquivalent: "")
         head.isEnabled = false
         m.addItem(head)
         m.addItem(.separator())

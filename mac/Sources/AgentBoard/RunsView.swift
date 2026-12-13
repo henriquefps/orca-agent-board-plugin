@@ -115,11 +115,6 @@ struct RunSection: View {
     }
 }
 
-/// "2 Runs · 8 tasks", with singulars.
-func runsCountText(_ runs: Int, _ tasks: Int) -> String {
-    L(runs == 1 ? "%d Run" : "%d Runs", runs) + " · " + L(tasks == 1 ? "%d task" : "%d tasks", tasks)
-}
-
 /// "2 [icon]" in a Run header: tasks in one state. Waiting (a gate, a question or a prompt) has an hourglass, not the
 /// needs-you hand: only a worker's own prompt is "needs you".
 struct RunCountPair: View {
