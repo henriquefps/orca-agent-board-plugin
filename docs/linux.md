@@ -128,7 +128,7 @@ Details in `mac/docs/orcalink.md` ("Linux"). In short:
 - **libsodium:** the system library through a `systemLibrary` target (`CSodium`); swift-crypto replaces CryptoKit and zlib replaces Compression.
 - **Secret Service:** pairings live in whatever serves `org.freedesktop.secrets` (gnome-keyring or KWallet; gnome-keyring on `cachyos-fps`). Items: schema and `service` attribute `dev.hfps.agent-board.link`, `account` = `board:local` or `board:<environment id>`, label `Agent Board link: <account>`. No session bus means a clear error, never a file.
 - **Orca paths:** the CLI is `~/.config/orca/linux-orca-cli-shim/orca` (then `/usr/local/bin/orca`), the runtime metadata `~/.config/orca/orca-runtime.json` (`$XDG_CONFIG_HOME` respected), resolved at run time by `OrcaCLI`.
-- **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`), `board:025c285d-a9a2-4115-9af2-c62498f82212` (the Mac Mini, `ws://100.117.70.116:6768`) and `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` (Winboat, `ws://100.104.128.114:6768`, see "Machines on `cachyos-fps`"). Orca lists the devices as `Runtime <date>`; the name cannot be set from the client.
+- **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`), `board:025c285d-a9a2-4115-9af2-c62498f82212` (the Mac Mini, `ws://100.117.70.116:6768`) `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` (Winboat, `ws://100.104.128.114:6768`) and `board:efcffb6e-527d-49b4-b8c1-56d6be127523` (the MacBook Air), see "Machines on `cachyos-fps`". Orca lists the devices as `Runtime <date>`; the name cannot be set from the client.
 
 ## The engine
 
@@ -162,9 +162,10 @@ The Linux board shows the same machines as the Mac board, each from the other si
 | Local (the Mac Mini) | Mac Mini | `board:025c285d-a9a2-4115-9af2-c62498f82212` |
 | CachyOS | Local | `board:local` |
 | Winboat | Winboat | `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` |
+| (not paired on the Mac board) | MacBook Air | `board:efcffb6e-527d-49b4-b8c1-56d6be127523` |
 
 - **Winboat** was not in this machine's `orca environment list`. The engine's `machines.add` added it on 2026-12-13: `orca pair --address 100.104.128.114` over SSH as `henrique@100.104.128.114` (this machine's `~/.ssh/id_ed25519.pub` is in Winboat's `C:\ProgramData\ssh\administrators_authorized_keys`), `orca environment add --name Winboat`, then the OrcaLink pairing (device `410964e1`).
-- **MacBook Air** (`henriquesilvatw@100.120.133.17`): not paired yet; it went offline on Tailscale before the pairing ran. When it is up: `machines.add` with name `MacBook Air` and that login.
+- **MacBook Air** was added the same way on 2026-12-13: `machines.add` with name `MacBook Air` and login `henriquesilvatw@100.120.133.17` (environment `efcffb6e-527d-49b4-b8c1-56d6be127523`, OrcaLink account `board:efcffb6e-527d-49b4-b8c1-56d6be127523`, device `637c4356`). Its `/usr/local/bin/orca` is a root-only symlink this login cannot follow; pairing over SSH tries the app bundle first and skips a CLI that does not answer `--version` (`PairingRunner.remoteCandidates`).
 - **`Mac` (`ws://127.0.0.1:42559`)** is not a machine. It is an orcad runtime (headless Orca 0.1.0) that this machine's Orca deployed over SSH to the Mac Mini for SSH workspaces (`orcadDeployment`, SSH target `Mac` = `henriquefps@100.117.70.116`), listening on the Mac Mini's `127.0.0.1:6768` and reached through an SSH tunnel on local port 42559. Its runtime (`95c79e12…`) is separate from the Mac Mini's Orca app (`d2e58fbe…`) and holds two idle workspaces (`tortola-ventures`, `writting-assistant`) with no agents. Core leaves environments with `orcadDeployment` out of the board (`isOrcadDeployment`); the engine lists them under `machines.hidden`. The environment itself is untouched.
 
 ### Parity with the Mac board
