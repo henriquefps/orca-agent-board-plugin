@@ -2,19 +2,27 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import AgentBoard.Native
 
-// A card's actions, one menu for the ⋯ button and the right-click: Rename…, copy the Orca session id, mark the
-// workspace read, copy its path, Profiles ▸.
+// A card's actions, one menu for the ⋯ button and the right-click: Reply…, Rename…, copy the Orca session id, mark
+// the workspace read, copy its path, Profiles ▸.
 QQC2.Menu {
     id: m
     property var card: ({})
     property string profileKey
     readonly property bool isChat: card.agentKind === "chat"
+    signal reply()
     QQC2.MenuItem {
         text: S.t("Open in Orca")
         icon.name: "go-jump"
         onTriggered: Ui.openAgent(m.card.workspaceId, m.card.id)
     }
     QQC2.MenuSeparator {}
+    QQC2.MenuItem {
+        visible: !!m.card.canReply
+        height: visible ? implicitHeight : 0
+        text: S.t("Reply…") + "\tSpace"
+        icon.name: "mail-reply-sender"
+        onTriggered: m.reply()
+    }
     QQC2.MenuItem {
         visible: m.isChat
         height: visible ? implicitHeight : 0

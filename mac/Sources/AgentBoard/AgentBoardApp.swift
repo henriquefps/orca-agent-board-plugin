@@ -86,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     // AGENTBOARD_REPLY_PREFILL=1: as a click on the card's suggestion line (the field takes it, selected).
                     if env["AGENTBOARD_REPLY_PREFILL"] == "1" { store.openReply(a, prefill: store.suggestion(for: a)); return }
                     store.openReply(a)
-                    store.replies[a.id]?.text = env["AGENTBOARD_REPLY_TEXT"] ?? ""
+                    store.setReplyText(a.id, env["AGENTBOARD_REPLY_TEXT"] ?? "")
                     if env["AGENTBOARD_REPLY_SEND"] == "1" { Task { await store.sendReply(a, in: w) } }
                 }
             }

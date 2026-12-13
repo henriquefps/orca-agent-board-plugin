@@ -2,6 +2,13 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.10.6
+
+- **Internal: shared reply and close-merged logic.** The reply fields and what a send does next (Sent / Queued, the
+  follow with `orca agent wait`), the suggested-reply streams, and the "Close merged worktrees" check and run moved
+  into the shared targets (`ReplyController`, `SuggestionFeed`, `CloseMergedController`), with tests, so the Linux app
+  has them too. No visible change.
+
 ## 0.10.5
 
 - **Internal: a shared core for the Linux app.** The board's rules moved out of the Mac app into `AgentBoardCore`

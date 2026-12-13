@@ -17,6 +17,7 @@
         "agentKind" : "chat",
         "answerInOrca" : false,
         "canMarkRead" : false,
+        "canReply" : true,
         "children" : {
           "count" : 2,
           "failed" : 0,
@@ -47,6 +48,7 @@
           "available" : true,
           "help" : "Rename chat"
         },
+        "replyButton" : false,
         "sessionRef" : "orca_session_id:c-main-new",
         "showStatus" : true,
         "status" : "done",
@@ -332,6 +334,9 @@
   ],
   "loaded" : true,
   "notices" : [
+
+  ],
+  "orphans" : [
 
   ],
   "pills" : {

@@ -6,7 +6,8 @@ import AgentBoard.Native
 
 // The quick switcher: a small window centred on the active screen (a layer-shell surface on Plasma Wayland, as
 // KRunner is) that finds and jumps: agents, projects, workspaces and the Recent list. Enter opens; Ctrl+Enter also
-// brings Orca to the front; Ctrl+C copies the Orca session id; Esc (or clicking elsewhere) closes.
+// brings Orca to the front; Ctrl+R replies from the board (the chat's card, its reply field open); Ctrl+C copies the
+// Orca session id; Esc (or clicking elsewhere) closes.
 Window {
     id: sw
     width: 640
@@ -33,6 +34,8 @@ Window {
     property bool shownOnce: false
 
     property bool chooseWhenListed: false
+    /// Ctrl+R took the chat to the board: select this card there.
+    signal replied(string stop)
     /// Opens on the row `key`; `choose`: then opens it, as Enter does.
     function openOn(key, choose) {
         selectKey = key
@@ -92,6 +95,16 @@ Window {
                 danger = true
                 message = ok ? S.t("Orca could not open this agent.") : (err.message || S.t("Orca could not open this agent."))
             }
+        })
+    }
+    /// Ctrl+R: the board shows the chat's card with its reply field open (with the suggestion, like the card's line).
+    function replyCurrent() {
+        const e = entries[current]
+        if (!e || busy) return
+        Ui.request("switcher.reply", {key: e.key}, (ok, r, err) => {
+            if (!ok || r.message) { danger = true; message = ok ? r.message : (err.message || ""); return }
+            hideNow()
+            sw.replied(r.stop)
         })
     }
     function copyCurrent() {
@@ -160,6 +173,7 @@ Window {
                         else if (e.key === Qt.Key_PageUp) { sw.move(-7); e.accepted = true }
                         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { sw.choose(!!ctrl); e.accepted = true }
                         else if (ctrl && e.key === Qt.Key_C && field.selectedText.length === 0) { sw.copyCurrent(); e.accepted = true }
+                        else if (ctrl && e.key === Qt.Key_R) { sw.replyCurrent(); e.accepted = true }
                     }
                 }
                 HostBadge {
@@ -237,6 +251,14 @@ Window {
                                         font.weight: row.modelData.strong ? Font.DemiBold : Font.Medium
                                         color: row.agent && row.modelData.status === "done" ? Theme.mutedForeground : Theme.foreground
                                     }
+                                    Text {
+                                        visible: !!row.modelData.suggestion
+                                        Layout.fillWidth: true
+                                        text: "↳ " + (row.modelData.suggestion || "").replace(/\n/g, " ")
+                                        elide: Text.ElideRight
+                                        font.family: Theme.family; font.pixelSize: Theme.fs(13); font.italic: true
+                                        color: Theme.mutedForeground
+                                    }
                                     RowLayout {
                                         Layout.fillWidth: true
                                         spacing: Theme.s(8)
@@ -292,8 +314,8 @@ Window {
                     Layout.fillWidth: true
                     implicitHeight: Theme.s(20)
                     readonly property var all: [["↑↓", S.t("move")], ["Enter", S.t("open")], ["Ctrl+Enter", S.t("open and show Orca")],
-                                                ["Ctrl+C", S.t("copy id")], ["Esc", S.t("close")]]
-                    readonly property var sets: [all, [all[0], all[1], all[3], all[4]], [all[0], all[1], all[4]], [all[1], all[4]]]
+                                                ["Ctrl+R", S.t("reply")], ["Ctrl+C", S.t("copy id")], ["Esc", S.t("close")]]
+                    readonly property var sets: [all, [all[0], all[1], all[3], all[4], all[5]], [all[0], all[1], all[3], all[5]], [all[1], all[5]]]
                     readonly property int fit: {
                         if (measure.count < sets.length || width <= 0) return 0
                         for (let i = 0; i < sets.length; i++) if (measure.itemAt(i) && measure.itemAt(i).implicitWidth <= width) return i

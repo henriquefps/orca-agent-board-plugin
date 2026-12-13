@@ -3,8 +3,9 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import AgentBoard.Native
 
-// One agent: status icon, title, time and ⋯; its last message; where it is (project / workspace, machine, PRs); how
-// it is (state, agent, children, Answer in Orca); its parent and fork lines. A click opens it on its chat tab.
+// One agent: status icon, title, time and ⋯; its last message; Orca's suggested reply; where it is (project /
+// workspace, machine, PRs); how it is (state, agent, children, Sent/Queued, Reply or Answer in Orca); its parent and fork
+// lines; the reply field when open. A click opens it on its chat tab.
 Rectangle {
     id: card
     required property var item
@@ -15,6 +16,7 @@ Rectangle {
     readonly property bool stale: !!item.stale
     readonly property int indent: Theme.s(30)
     function activate() { Ui.selected = stop; Ui.openAgent(item.workspaceId, item.id) }
+    function reply(prefill) { Ui.selected = stop; Board.send("reply.open", {agentId: item.id, prefill: !!prefill}) }
 
     Component.onCompleted: Ui.register(stop, card)
     Component.onDestruction: Ui.unregister(stop, card)
@@ -41,6 +43,13 @@ Rectangle {
         QQC2.ToolTip.visible: containsMouse && card.stale
         QQC2.ToolTip.text: card.item.stale || ""
         QQC2.ToolTip.delay: 800
+    }
+    // Clicks on the reply field's empty parts never open the agent (it sits under the field, over the card's area).
+    MouseArea {
+        visible: !!card.item.draft
+        x: replyLoader.x + col.x; y: replyLoader.y + col.y
+        width: replyLoader.width; height: replyLoader.height
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
     }
 
     ColumnLayout {
@@ -136,6 +145,38 @@ Rectangle {
             color: Theme.mutedForeground
         }
 
+        // Orca's suggested reply: a click opens the reply field with it, selected so typing replaces it.
+        Item {
+            id: suggestionRow
+            visible: !!card.item.suggestion
+            Layout.fillWidth: true
+            Layout.leftMargin: card.indent
+            implicitHeight: suggestionLine.implicitHeight
+          Row {
+            id: suggestionLine
+            width: parent.width
+            spacing: Theme.s(6)
+            Text { id: arrow; text: "↳"; font.family: Theme.family; font.pixelSize: Theme.fs(13); color: suggestionText.color }
+            Text {
+                id: suggestionText
+                width: suggestionRow.width - arrow.width - Theme.s(6)
+                text: (card.item.suggestion || "").replace(/\n/g, " ")
+                elide: Text.ElideRight
+                font.family: Theme.family; font.pixelSize: Theme.fs(13); font.italic: true
+                color: suggestionArea.containsMouse ? Theme.foreground : Theme.mutedForeground
+            }
+          }
+            Accessible.name: S.t("Suggested reply: %@", [card.item.suggestion || ""])
+            Tip {
+                id: suggestionArea
+                anchors.fill: parent
+                text: S.t("Orca's suggested reply: %@. Click to reply with it; you can edit it before sending.", [card.item.suggestion || ""])
+                acceptedButtons: Qt.LeftButton
+                cursorShape: Qt.PointingHandCursor
+                onClicked: card.reply(true)
+            }
+        }
+
         // Where: project / workspace (List only), the machine, the pull requests.
         RowLayout {
             visible: !!card.item.projectLine || !!card.item.host || (card.item.prs || []).length > 0
@@ -158,10 +199,10 @@ Rectangle {
             Item { Layout.fillWidth: true }
         }
 
-        // How: the state, the agent, its children, Answer in Orca.
+        // How: the state, the agent, its children, Sent/Queued, Reply or Answer in Orca.
         Flow {
             readonly property var kids: card.item.children
-            visible: !!card.item.showStatus || !!card.item.tail || !!kids || !!card.item.answerInOrca
+            visible: !!card.item.showStatus || !!card.item.tail || !!kids || !!card.item.answerInOrca || !!card.item.replyButton || !!card.item.mark
             Layout.fillWidth: true
             Layout.leftMargin: card.indent
             spacing: Theme.s(10)
@@ -201,6 +242,55 @@ Rectangle {
                         font.family: Theme.family; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
                         color: Theme.tint(modelData[0])
                     }
+                }
+            }
+            // "Sent 14:32" / "Queued 14:32" after a reply.
+            Item {
+                id: markItem
+                visible: !!card.item.mark
+                readonly property var m: card.item.mark || ({})
+                implicitWidth: markRow.implicitWidth; implicitHeight: markRow.implicitHeight
+                Row {
+                    id: markRow
+                    spacing: Theme.s(4)
+                    PIcon { name: markItem.m.queued ? "clock" : "check"; size: 14; color: markText.color; anchors.verticalCenter: parent.verticalCenter }
+                    Text {
+                        id: markText
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: markItem.m.text || ""
+                        font.family: Theme.family; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
+                        color: markItem.m.queued ? Theme.mutedForeground : Theme.passing
+                    }
+                }
+                Tip { anchors.fill: parent; text: markItem.m.tooltip || "" }
+            }
+            // A finished, unread chat: a quiet Reply.
+            Rectangle {
+                visible: !!card.item.replyButton
+                radius: 5
+                color: replyTip.containsMouse ? Theme.muted : "transparent"
+                border.color: Theme.input
+                border.width: 1
+                implicitWidth: replyRow.implicitWidth + Theme.s(12)
+                implicitHeight: replyRow.implicitHeight + Theme.s(2)
+                Row {
+                    id: replyRow
+                    anchors.centerIn: parent
+                    spacing: Theme.s(4)
+                    PIcon { name: "arrow-bend-up-left"; size: 12; color: Theme.foreground; anchors.verticalCenter: parent.verticalCenter }
+                    Text {
+                        text: S.t("Reply")
+                        font.family: Theme.family; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
+                        color: Theme.foreground
+                    }
+                }
+                Tip {
+                    id: replyTip
+                    anchors.fill: parent
+                    text: S.t("Reply to this chat (Space)")
+                    acceptedButtons: Qt.LeftButton
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: card.reply(false)
                 }
             }
             // The chat waits on a prompt: answer it in Orca.
@@ -264,7 +354,16 @@ Rectangle {
                 font.family: Theme.family; font.pixelSize: Theme.fs(12); color: Theme.mutedForeground
             }
         }
+        Loader {
+            id: replyLoader
+            active: !!card.item.draft
+            visible: active
+            Layout.fillWidth: true
+            Layout.leftMargin: card.indent
+            Layout.topMargin: Theme.s(4)
+            sourceComponent: ReplyBox { agentId: card.item.id || ""; draft: card.item.draft || ({}) }
+        }
     }
 
-    CardMenu { id: menu; card: card.item; profileKey: card.profileKey }
+    CardMenu { id: menu; card: card.item; profileKey: card.profileKey; onReply: card.reply(false) }
 }

@@ -30,7 +30,7 @@ Environment:
 | `AGENT_BOARD_DEMO=1` | the same as `--demo` |
 | `AGENT_BOARD_NO_LINK=1` | checks only: no OrcaLink, every machine through the Orca CLI (see "Parity" in `docs/linux.md`) |
 
-`--demo` serves Core's demo board (the Mac app's `AGENTBOARD_DEMO` data: two machines, three projects, bots, a fork, children, pull requests, Runs). Nothing is read from Orca; opening, renaming and marking read answer as if they worked (a rename shows on the card) and change nothing; pairing answers `unavailable`. Its settings live in a temporary file, never in `settings.json`.
+`--demo` serves Core's demo board (the Mac app's `AGENTBOARD_DEMO` data: two machines, three projects, bots, a fork, children, pull requests, Runs). Nothing is read from Orca; opening, renaming, marking read, replying and closing worktrees answer as if they worked (a rename shows on the card, a closed worktree leaves the board, suggested replies are invented) and change nothing; pairing answers `unavailable`. Its settings live in a temporary file, never in `settings.json`.
 
 `--once` reads every machine, waits up to 10 s (`--wait <s>`) for the paired links to connect, reads again with `gh`'s pull request states, prints the full `state` for the view (`--view`, else Settings' default view) and a summary on stderr: counts, needs you, each machine's health and path, the size.
 
@@ -51,7 +51,7 @@ The first line, before anything else.
 The board as render-ready view models, in sections. The first `state` after `hello` has `"full": true` and every section. After that the engine sends a `state` whenever something changes, with only the sections that changed (`"full": false`); the interface replaces each section it receives as a whole and keeps the others. A clock tick every 20 s refreshes the relative times ("2m"), so a quiet board still sends `board` and `machines` then.
 
 ```json
-{"type":"state","full":true,"seq":1,"header":{…},"board":{…},"machines":{…},"profiles":{…},"settings":{…},"tray":{…}}
+{"type":"state","full":true,"seq":1,"header":{…},"board":{…},"machines":{…},"profiles":{…},"settings":{…},"tray":{…},"close":{…}}
 ```
 
 `seq` grows by one with every `state`.
@@ -89,7 +89,9 @@ What the board area draws for the current view.
   "recentPeriods": [1,3,7,14,30],
   "collapseAll": {"keys":["github.com/acme/web", "orca:bots", "bot:Local|Researcher"], "allCollapsed": false, "label":"Collapse all"},
   "items": [Item…],
-  "stops": ["group:github.com/acme/web", "card:Local|wt1|sess-1", …]
+  "stops": ["group:github.com/acme/web", "card:Local|wt1|sess-1", …],
+  "closeMerged": {"count":3,"text":"Close 3 merged","tooltip":"Close the worktrees whose pull requests are all merged and that have no uncommitted changes"},
+  "orphans": [{"id":"Local|wt1|sess-9","title":"Fix the checkout flow","text":"Use Stripe","error":null}]
 }
 ```
 
@@ -99,6 +101,8 @@ What the board area draws for the current view.
 - `empty`: `{"kind":"plain"|"profile", "text":"Nothing matches these filters."}`, absent when something shows. `profile` means the active profile shows nothing: offer "Edit profiles…".
 - `pinned`: the Bots group pinned on top (Settings › Show Bots on top), a `group` item; absent otherwise.
 - `stops`: the keyboard selection's stops top to bottom, as drawn (`group:<key>` for a header, `card:<agent id>` for a card). ↑/↓ move along it; ←/→ on a group send `board.setGroup`; Enter on a card sends `agent.open`, on a group toggles it.
+- `closeMerged` (not in Runs): the "Close 3 merged" button, absent when no worktree can be closed. It sends `close.open`.
+- `orphans`: reply fields with text whose chat left the board (it closed, or its machine went away). Show each as a banner with the text, Copy text and Discard (`reply.cancel` with its `id`).
 - `showOlder` (Runs only): `{"text":"Show 3 older Runs","on":false}` or `{"text":"Hide older Runs","on":true}`; absent when no Run is older; it sends `runs.showOlder`.
 
 **Pill**
@@ -142,6 +146,11 @@ Every item has a `kind`.
   "prs": [{"number":42,"url":"https://github.com/acme/web/pull/42","state":"open","ci":"passing","review":"none"}],
   "showStatus": true,
   "answerInOrca": true,
+  "canReply": true,
+  "replyButton": false,
+  "suggestion": "Keep Stripe",
+  "mark": {"text":"Sent 14:32","queued":false,"tooltip":"The chat took the reply."},
+  "draft": {"text":"","rev":0,"editable":true,"sending":false,"canSend":false,"ghost":"Keep Stripe","send":"Send","hint":"⇥ accept · ↩ send · esc cancel","placeholder":"Reply to this chat…","focus":3,"selectAll":false},
   "tail": "claude · 2 subagents",
   "children": {"count":2,"working":1,"waiting":0,"failed":0,"unread":0},
   "parent": {"before":"child of ","label":"web-shop/main","after":" · Checkout redesign"},
@@ -159,7 +168,18 @@ Every item has a `kind`.
 - `strong`: draw the title in the strong weight.
 - Optional parts are left out when hidden (Settings › Card elements) or absent: `time`, `message`, `projectLine` (List only), `host` (List only), `tail`, `children`, `parent`, `fork`, `stale`, `path`, `sessionRef`. `prs` is an empty list when there are none or Pull requests is hidden.
 - `showStatus`: draw `statusLabel`.
-- `answerInOrca`: the chat waits on a prompt (a question or a permission): offer "Answer in Orca", which opens it (`agent.open`).
+- `answerInOrca`: the chat waits on a prompt (a question or a permission): offer "Answer in Orca", which opens it (`agent.open`). False while the card's reply field is open or its mark shows.
+- `canReply`: a chat with an Orca session id: offer "Reply…" in the menu and Space (`reply.open`). Terminal agents take no reply.
+- `replyButton`: the quiet "Reply" button in the state row (a finished, unread chat), when no field is open and no mark shows.
+- `suggestion`: Orca's suggested reply, drawn as the quiet "↳" line under the message; a click sends `reply.open` with `prefill: true`. Absent while the reply field is open, for chats blocked on a prompt or working, and for stale cards.
+- `mark`: "Sent 14:32" (a short while) or "Queued 14:32" (while the message waits) after a reply.
+- `draft`: the open reply field.
+  - `text` is the engine's copy of the text. The interface keeps its own copy while the person types (sending `reply.setText`) and takes `text` only when `rev` changes (the engine replaced it: a prefill, Tab, the text back after a refusal) or when the field first shows.
+  - `editable` false while sending or after a lost answer (Send becomes Retry, `send`); `canSend`: Send is possible now.
+  - `ghost`: the suggestion as ghost text in the empty field; Tab sends `reply.acceptGhost`.
+  - `queueNote`: the chat waits on a prompt, so the message will queue. `outdated`: the text is an untouched suggestion the chat moved past (it can't be sent). `error`: the last failure, under the field.
+  - `hint`, `placeholder`, `send` (Send / Sending… / Retry): the words to show.
+  - `focus` changes when the field must take the keyboard focus; `selectAll`: select the text then (a prefill, so typing replaces it).
 - `avatar`: the bot's picture before `projectLine`, when the card's workspace is a bot's (List only).
 - `profileKey`: the member key of the card's workspace for "Profiles ›" (`profiles.toggleMember`).
 - `prs[].state`: `open`, `draft`, `merged`, `closed`, or `unknown` (not read from GitHub yet, or `gh` is missing or signed out: the engine logs why once); `ci`: `passing`, `failing`, `pending`, `none`; `review`: `approved`, `changesRequested`, `reviewRequired`, `none`.
@@ -186,12 +206,14 @@ Every item has a `kind`.
   "foreignParent": "child of shop/main",
   "tooltip": "Open workspace in Orca",
   "canMarkRead": false,
+  "canClose": false,
   "path": "/home/me/src/web",
   "profileKey": "github.com/acme/web",
   "cards": [Card…]
 }
 ```
 
+- `canClose`: every linked pull request is merged and nothing is uncommitted: offer "Close worktree…" in the header's menu (`close.open` with its `id`).
 - `icon`: `branch`, `main` (a house) or `bot` (a folder). `kanban` is shown as a tag when present. `empty`: "no open agent" when there are no cards. A click sends `agent.open` with only `workspaceId`.
 - `profileKey`: the member key for the "Profiles ›" context menu (`profiles.toggleMember`).
 
@@ -300,7 +322,8 @@ Every machine the board reads, its health, and its OrcaLink pairing.
       "defaultLogin": null
     }
   ],
-  "hidden": [{"name":"Mac","reason":"Orca's SSH-managed runtime on another machine, not a machine of its own"}]
+  "hidden": [{"name":"Mac","reason":"Orca's SSH-managed runtime on another machine, not a machine of its own"}],
+  "suggestions": "Suggested replies come from: Local, Mac Mini. Not from: Winboat (not on OrcaLink, or its Orca doesn't offer them)."
 }
 ```
 
@@ -309,6 +332,7 @@ Every machine the board reads, its health, and its OrcaLink pairing.
 - `link` is absent for a machine OrcaLink does not know yet. `link.phase`: `unpaired`, `connecting`, `connected`, `waiting`, `refused`, `stopped`. `paired` decides between Pair and Unpair. `busy` while a pairing runs. `note`: `{"text":…, "tone":"success"|"warning"|"danger"|"info"}` after Pair/Unpair. `canRename`: the machine lets paired devices rename chats.
 - `login` is the SSH login saved for a paired server, `defaultLogin` the one used when it is empty (both absent for this computer).
 - `hidden`: saved Orca environments the board leaves out, with why (see "Machines" below).
+- `suggestions`: which machines give suggested replies now (Settings › Connection).
 
 #### `profiles`
 
@@ -330,7 +354,7 @@ Every machine the board reads, its health, and its OrcaLink pairing.
   "values": {
     "defaultView":"list","floatingChats":true,"appearance":"system","cliPath":"","bringOrcaToFront":true,
     "showBotsBoard":false,"switcherEnabled":true,"notifyNeedsYou":false,"zoom":100,"minWidth":380,"maxWidth":520,
-    "hidden":["agent"]
+    "hidden":["agent"],"recentDays":3
   },
   "cliResolved": "/home/me/.config/orca/linux-orca-cli-shim/orca",
   "zoomSteps": [80,90,100,110,125,150,175],
@@ -341,6 +365,8 @@ Every machine the board reads, its health, and its OrcaLink pairing.
 }
 ```
 
+`recentDays` is Recent's period (Settings › Board › Recent period); setting it does not turn Recent on.
+
 `elements` lists every card element with its label and whether it shows; the panel sends `settings.set` with key `hidden`.
 
 #### `tray`
@@ -350,6 +376,29 @@ Every machine the board reads, its health, and its OrcaLink pairing.
 ```
 
 A left click on the tray item opens the switcher on `first` (`switcher.query` with `""`, then select `first.key`), or the board when there is no `first`.
+
+#### `close`
+
+The "Close merged worktrees" dialog. Always present in a full `state`; `{"open":false}` when it is closed.
+
+```json
+{
+  "open": true,
+  "single": false,
+  "title": "Close merged worktrees",
+  "intro": "Every linked pull request is merged and there are no uncommitted changes. …",
+  "readyLabel": "Ready to close · 2",
+  "blockedLabel": "Can't verify · 1",
+  "ready": [{"id":"Local|…","title":"web-shop / promo-banner","host":"Local","prs":"#47 #48","eligible":true,"current":false}],
+  "blocked": [{"id":"Winboat|…","title":"web-shop / coupon-codes","host":"Winboat","prs":"#51","eligible":false,"blocker":"can't check a Windows host (Winboat)","current":false}],
+  "running": false,
+  "finished": false
+}
+```
+
+- Open the dialog when `open` turns true, with every `ready` row checked; `blocked` rows are unchecked and disabled, with `blocker` as the reason. Close it when `open` turns false.
+- Confirm sends `close.confirm` with the checked ids in the order shown; Cancel and Done send `close.dismiss`. While `running` it can't be dismissed.
+- During the run: `progress` ("Closing promo-banner (1 of 2)…"), each row's `current`, then its `outcome` (`closed`, `skipped`, `failed`) with `outcomeText`. At the end `finished` and `summary` ("2 worktrees closed · 1 skipped"), and a `toast`.
 
 ### `reply`
 
@@ -367,7 +416,7 @@ Error codes:
 | `bad_request` | the line is not JSON, or a parameter is missing or has the wrong type |
 | `unknown_intent` | the engine does not know this `type` |
 | `not_found` | the agent, workspace, group, profile or machine is not on the board |
-| `unavailable` | the action is not possible now (Rename on a machine read through the CLI, no Orca CLI) |
+| `unavailable` | the action is not possible now (Rename on a machine read through the CLI, no Orca CLI, `close.confirm` with no dialog open) |
 | `busy` | the same machine is already pairing |
 | `failed` | it ran and failed; `message` says why (already scrubbed of tokens and links) |
 
@@ -403,7 +452,7 @@ Clicking the notification opens the switcher on `key`.
 |---|---|---|
 | `board.setView` | `view`: `list` `projects` `tree` `runs` | switches the view (Runs starts reading Runs) |
 | `board.togglePill` | `key` | toggles a pill |
-| `board.setRecentDays` | `days`: 1, 3, 7, 14 or 30 | sets Recent's period and turns it on |
+| `board.setRecentDays` | `days`: 1, 3, 7, 14 or 30 | sets Recent's period and turns it on (the pill's right-click menu) |
 | `board.search` | `text` | the search text |
 | `board.setHost` | `host` (`""` = all) | the machines chip's pick |
 | `board.setGroup` | `key`, `open` | opens or closes a group (project, Bots, bot, Run) |
@@ -422,12 +471,33 @@ Clicking the notification opens the switcher on `key`.
 | `agent.rename` | `agentId`, `title` | renames a chat over its machine's OrcaLink; the card shows the new title at once. `{"sent":true}`, or `{"sent":false}` for no change. An empty title is refused with a `toast`. |
 | `agent.markRead` | `workspaceId` | marks the workspace read |
 
+### Replies
+
+| Intent | Parameters | Result |
+|---|---|---|
+| `reply.open` | `agentId`, optional `prefill` | opens the card's reply field (or focuses the open one, keeping its text). `prefill: true` (the "↳" line): an empty field takes the chat's current suggestion, selected. `{"opened":bool}`; false for a terminal agent. |
+| `reply.setText` | `agentId`, `text` | what the person typed (ignored while the field is read-only) |
+| `reply.acceptGhost` | `agentId` | Tab: the empty field takes the ghost suggestion. `{"accepted":bool}` |
+| `reply.cancel` | `agentId` | Esc, Cancel or Discard: closes the field and drops its text, not while a send runs. `{"cancelled":bool}` |
+| `reply.send` | `agentId` | sends the field's text with `orca agent send` (never `--now`; `--environment` for a paired machine). `{"sent":true,"queued":bool}`; `{"sent":false}` when there was nothing to send; `failed` with the reason otherwise (the text stays in the field with the error). The engine then follows the send with `orca agent wait` ("Queued" → "Sent", or the text back in the field when the chat refused it). |
+
+Nothing is ever sent without `reply.send`.
+
+### Close merged worktrees
+
+| Intent | Parameters | Result |
+|---|---|---|
+| `close.open` | optional `workspaceId` | checks the candidates for uncommitted changes again, then opens the `close` dialog with every worktree, or only that one ("Close worktree…"). `{"opened":bool}`; false with a `toast` when there is nothing to close. |
+| `close.confirm` | `ids` | removes those of the dialog's ready rows (any other id is ignored), one at a time with `orca worktree rm --force`, after reading Orca and checking for uncommitted changes again; a row that changed is skipped. Replies when the run ends: `{"closed","skipped","failed"}` counts. |
+| `close.dismiss` | | closes the dialog (not while a run goes on) |
+
 ### Switcher
 
 | Intent | Parameters | Result |
 |---|---|---|
 | `switcher.query` | `text` | `{"entries":[Entry…],"empty":"Nothing matches “x”."}` |
 | `switcher.choose` | `key`, optional `bringToFront` | opens it, like `agent.open`; remembered in Recent |
+| `switcher.reply` | `key` | Ctrl+R: opens the chat's reply field on its card (with the suggestion when the card shows one), clearing the board's search when it hides the card. `{"stop":"card:<agent id>"}`: show the board and select that stop; or `{"message":"…"}` to show in the switcher (a project, a terminal agent, or a chat the filters hide). |
 
 **Entry**
 
@@ -435,7 +505,7 @@ Clicking the notification opens the switcher on `key`.
 {"key":"agent:…","kind":"agent","title":"Fix the checkout flow","detail":"web-shop / checkout","host":"Mac Mini","time":"5m","status":"waiting","strong":true,"section":"needsYou","sectionLabel":"Needs you","agentId":"…","workspaceId":"…","sessionRef":"orca_session_id:…"}
 ```
 
-`kind`: `agent`, `project` (`time` is "project"), `workspace` (`time` is "workspace"). With an empty query the list is in sections (`needsYou`, `recent`, `rest`, labelled "Needs you", "Recent", "Agents"); draw a section label where `section` changes, only when there is a `recent` section. With a query `section` is `rest` and the order is the rank.
+`suggestion`: the chat's current suggested reply, drawn under the title. `kind`: `agent`, `project` (`time` is "project"), `workspace` (`time` is "workspace"). With an empty query the list is in sections (`needsYou`, `recent`, `rest`, labelled "Needs you", "Recent", "Agents"); draw a section label where `section` changes, only when there is a `recent` section. With a query `section` is `rest` and the order is the rank.
 
 ### Profiles
 
@@ -449,7 +519,7 @@ Clicking the notification opens the switcher on `key`.
 
 | Intent | Parameters | Effect |
 |---|---|---|
-| `settings.set` | `key`, `value` | one of the `settings.values` keys; `hidden` takes a list of element ids, `zoom` is snapped to a step |
+| `settings.set` | `key`, `value` | one of the `settings.values` keys; `hidden` takes a list of element ids, `zoom` is snapped to a step, `recentDays` only sets the period |
 | `settings.zoom` | `action`: `in` `out` `actual` | Ctrl+= / Ctrl+- / Ctrl+0 |
 
 ### Machines

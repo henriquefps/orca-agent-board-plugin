@@ -132,13 +132,12 @@ Kirigami.ApplicationWindow {
                 }
                 FormCard.FormDelegateSeparator {}
                 FormCard.FormComboBoxDelegate {
-                    readonly property var recent: ((Board.board.pills || {}).scope || []).find(p => p.key === "recent") || ({})
                     text: S.t("Recent period")
-                    description: S.t("How far back the Recent filter looks: it hides workspaces whose last activity is older. Workspaces that need you or run always show. Picking a period here turns Recent on; right-click the pill to change it there too.")
+                    description: S.t("How far back the Recent filter looks: it hides workspaces whose last activity is older. Workspaces that need you or run always show. The Recent pill on the board turns the filter on; right-click it to change the period there too.")
                     model: (Board.board.recentPeriods || []).map(d => ({id: d, title: d === 1 ? S.t("1 day") : S.t("%d days", [d])}))
                     textRole: "title"; valueRole: "id"
-                    currentIndex: model.findIndex(x => (x.id + "d") === recent.text || S.t("%dd", [x.id]) === recent.text)
-                    onActivated: Board.send("board.setRecentDays", {days: currentValue})
+                    currentIndex: model.findIndex(x => x.id === settings.v.recentDays)
+                    onActivated: settings.set("recentDays", currentValue)
                 }
                 FormCard.FormDelegateSeparator {}
                 FormCard.FormSwitchDelegate {
@@ -405,6 +404,17 @@ Kirigami.ApplicationWindow {
                 FormCard.FormTextDelegate {
                     text: Board.machines.linked || ""
                     description: S.t("A paired machine streams its changes (chats, terminal agents, workspaces) to the board over Orca's pairing protocol, end-to-end encrypted. The others are read with the Orca CLI. If a connection drops, the board reads that machine through the CLI until it is back.")
+                }
+            }
+            // Which machines give suggested replies (always on; they need OrcaLink and a host that offers them).
+            FormCard.FormCard {
+                FormCard.AbstractFormDelegate {
+                    background: null
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.largeSpacing
+                        PIcon { name: "plugs-connected"; size: 14; Layout.alignment: Qt.AlignTop }
+                        QQC2.Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Board.machines.suggestions || ""; opacity: 0.8 }
+                    }
                 }
             }
             FormCard.FormHeader { title: S.t("Machines") }

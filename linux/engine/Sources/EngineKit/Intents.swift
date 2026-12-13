@@ -148,6 +148,26 @@ extension Engine {
             e.updatePrefs { $0.zoom(a) }
             return ["zoom": .int(Int64(e.prefs.zoom))]
         },
+        "reply.open": { e, m in
+            let (a, _) = try e.chat(m)
+            let prefill = (m["prefill"]?.bool ?? false) ? e.suggestion(for: a) : nil
+            let ok = e.reply.open(a, prefill: prefill, current: e.suggestion(for: a))
+            if ok { e.syncSuggestions() }
+            return ["opened": .bool(ok)]
+        },
+        "reply.setText": { e, m in e.reply.setText(try str(m, "agentId"), try str(m, "text")); return [:] },
+        "reply.acceptGhost": { e, m in
+            let id = try str(m, "agentId")
+            let a = findAgent(id: id, in: e.inputs.snapshot)?.0
+            return ["accepted": .bool(a.map { e.reply.acceptGhost(id, current: e.suggestion(for: $0)) } ?? false)]
+        },
+        "reply.cancel": { e, m in
+            let ok = e.reply.cancel(try str(m, "agentId"))
+            if ok { e.syncSuggestions() }
+            return ["cancelled": .bool(ok)]
+        },
+        "switcher.reply": { e, m in try e.switcherReply(key: try str(m, "key")) },
+        "close.dismiss": { e, _ in e.close.dismiss(); return [:] },
         "machines.list": { e, _ in
             e.inputs.links = e.opts.links?.all ?? []
             let data = (try? Wire.encoder.encode(ViewModels.machines(e.inputs))) ?? Data()
@@ -187,6 +207,34 @@ extension Engine {
             return ["sent": .bool(sent)]
         },
         "agent.markRead": { e, m in try await e.markRead(workspaceId: try str(m, "workspaceId")); return [:] },
+        "reply.send": { e, m in
+            let (a, w) = try e.chat(m)
+            switch await e.reply.send(a, in: w) {
+            case nil: return ["sent": .bool(false)]
+            case .accepted(_, let queued)?: return ["sent": .bool(true), "queued": .bool(queued)]
+            case .failed(let why)?: throw IntentError("failed", why)
+            case .lost(let why, _)?: throw IntentError("failed", why)
+            }
+        },
+        "close.open": { e, m in
+            let only = m["workspaceId"]?.string
+            if let only, !e.inputs.snapshot.workspaces.contains(where: { $0.id == only }) { throw IntentError.notFound("No workspace with this id on the board.") }
+            return ["opened": .bool(await e.close.open(only: only))]
+        },
+        "close.confirm": { e, m in
+            guard let ids = m["ids"]?.strings, !ids.isEmpty else { throw IntentError.bad("ids must be a non-empty list of workspace ids.") }
+            guard let sheet = e.close.sheet, !e.close.running else { throw IntentError("unavailable", "No confirmation is open.") }
+            // Only rows the confirmation offered as eligible.
+            let offered = Set(sheet.rows.filter(\.eligible).map(\.id))
+            let go = sheet.rows.map(\.id).filter { offered.contains($0) && ids.contains($0) }
+            guard !go.isEmpty else { throw IntentError.bad("None of these ids is ready to close.") }
+            await e.close.confirm(go)
+            var closed = 0, skipped = 0, failed = 0
+            for o in (e.close.run?.outcomes ?? [:]).values {
+                switch o { case .closed: closed += 1; case .skipped: skipped += 1; case .failed: failed += 1 }
+            }
+            return ["closed": .int(Int64(closed)), "skipped": .int(Int64(skipped)), "failed": .int(Int64(failed))]
+        },
         "machines.pair": { e, m in try await e.pair(key: try str(m, "key")) },
         "machines.unpair": { e, m in try await e.unpair(key: try str(m, "key")) },
         "machines.add": { e, m in
@@ -211,6 +259,9 @@ extension Engine {
         case "cliPath":
             guard let x = v.string else { throw IntentError.bad("cliPath takes a string.") }
             updatePrefs { $0.cliPath = x.trimmingCharacters(in: .whitespaces) }
+        case "recentDays":
+            guard let x = v.int, RECENT_PERIODS.contains(x) else { throw IntentError.bad("recentDays must be one of \(RECENT_PERIODS).") }
+            updatePrefs { $0.filters.recentDays = x }
         case "floatingChats": let x = try b(); updatePrefs { $0.floatingChats = x }
         case "bringOrcaToFront": let x = try b(); updatePrefs { $0.bringOrcaToFront = x }
         case "showBotsBoard": let x = try b(); updatePrefs { $0.showBotsBoard = x }
@@ -227,6 +278,51 @@ extension Engine {
             guard set.count == Set(ids).count else { throw IntentError.bad("Unknown card element.") }
             updatePrefs { $0.hidden = set }
         default: throw IntentError.bad("Unknown setting \(key).")
+        }
+    }
+}
+
+
+extension Engine {
+    /// The chat an intent names (`agentId`).
+    func chat(_ m: WireValue) throws -> (BoardAgent, BoardWorkspace) {
+        let id = try Self.str(m, "agentId")
+        guard let hit = findAgent(id: id, in: inputs.snapshot) else { throw IntentError.notFound("No agent with this id on the board.") }
+        return hit
+    }
+
+    /// The board's keyboard stops, with the search as it is or cleared.
+    func boardStopsNow(searchCleared: Bool) -> [NavStop] {
+        var i = inputs
+        if searchCleared { i.search = "" }
+        let f = i.family
+        if i.view == .runs {
+            let runs = ViewModels.runsContentNow(i, f)
+            return runStops(runs.groups, closed: prefs.closedGroups, expanded: i.expandedRuns, searching: i.searching)
+        }
+        let content = boardContent(i.snapshot, f, i.query, pinBots: prefs.showBotsBoard)
+        return boardStops(content, view: i.view, f: f, closed: prefs.closedGroups, expandedBots: prefs.expandedBots, searching: i.searching)
+    }
+
+    /// The switcher's reply key (Ctrl+R): the chat's reply field on its card, with its suggestion when the card shows
+    /// one. `{"stop"}` for the card to select, or `{"message"}` when it can't (a project, a terminal, hidden by filters).
+    func switcherReply(key: String) throws -> [String: WireValue] {
+        let entries = switcherEntries(inputs.snapshot, inputs.family, host: prefs.host, floating: prefs.floatingChats, query: "", recent: prefs.recentOpened)
+        if !key.hasPrefix("agent:") { return ["message": .string(L("Projects and workspaces have no chat to reply to."))] }
+        guard let e = entries.first(where: { $0.id == key }) else { throw IntentError.notFound("Nothing with this key on the board.") }
+        let plan = switcherReplyPlan(e, searching: inputs.searching) { [unowned self] cleared in self.boardStopsNow(searchCleared: cleared) }
+        switch plan {
+        case .message(let text, let clear):
+            if clear { inputs.search = ""; changed() }
+            return ["message": .string(text)]
+        case .reply(let stop, let clear):
+            if clear { inputs.search = "" }
+            guard let a = e.agent else { return [:] }
+            let s = suggestion(for: a)
+            reply.open(a, prefill: showsSuggestionLine(a, e.ws, suggestion: s, replyOpen: false) ? s : nil, current: s)
+            syncSuggestions()
+            changed()
+            return ["stop": .string(stop.id)]
         }
     }
 }

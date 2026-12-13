@@ -54,6 +54,7 @@ Item {
                     QQC2.MenuItem { text: S.t("Settings…") + "\tCtrl+Shift+,"; icon.name: "configure"; onTriggered: header.openSettings("") }
                     QQC2.MenuSeparator {}
                     QQC2.MenuItem { text: S.t("Refresh") + "\tCtrl+R"; icon.name: "view-refresh"; onTriggered: Board.send("board.refresh") }
+                    QQC2.MenuItem { text: S.t("Close Merged Worktrees…"); icon.name: "edit-clear-history"; enabled: !!Board.board.closeMerged; onTriggered: Board.send("close.open") }
                     QQC2.MenuItem { text: S.t("Zoom In") + "\tCtrl+="; icon.name: "zoom-in"; onTriggered: Board.send("settings.zoom", {action: "in"}) }
                     QQC2.MenuItem { text: S.t("Zoom Out") + "\tCtrl+−"; icon.name: "zoom-out"; onTriggered: Board.send("settings.zoom", {action: "out"}) }
                     QQC2.MenuItem { text: S.t("Actual Size") + "\tCtrl+0"; icon.name: "zoom-original"; onTriggered: Board.send("settings.zoom", {action: "actual"}) }

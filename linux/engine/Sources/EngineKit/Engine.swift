@@ -29,6 +29,8 @@ public final class Engine {
         public var links: LinkManager?
         /// Pull request status through `gh`.
         public var pullRequests = true
+        /// The reply send route (tests); nil uses the Orca CLI (demo data fakes it).
+        public var replySender: ReplySending?
         /// Read Orca on `start` (false: tests drive `refresh` themselves).
         public var poll = true
         /// Invented data (Core's demo board) instead of Orca: for screenshots and checks. Nothing is read, opened,
@@ -64,6 +66,31 @@ public final class Engine {
     private var seq = 0
     private let reveal = RevealClient()
     var demoTitles: [String: String] = [:]
+    var demoRemoved: Set<String> = []
+    private var readStartedAt: Int64 = 0
+    private var replyRunner: CliRunner?
+
+    /// The reply fields and what a send does next (Core's `ReplyController`).
+    public private(set) lazy var reply = ReplyController(
+        sender: { [unowned self] in self.replySender() }, refresh: { [weak self] in await self?.refresh() },
+        onChange: { [weak self] in self?.changed() })
+    /// Orca's suggested replies over OrcaLink (none without links; demo data has a fixed book).
+    private lazy var feed: SuggestionFeed? = {
+        guard let links = opts.links, !opts.demo else { return nil }
+        let f = SuggestionFeed(links: links) { log($0) }
+        f.onChange = { [weak self] in
+            guard let self else { return }
+            self.changed()
+            self.reply.suggestionsChanged(self.inputs.snapshot) { self.suggestion(for: $0) }
+        }
+        return f
+    }()
+    /// "Close merged worktrees" (Core's `CloseMergedController`).
+    public private(set) lazy var close = CloseMergedController(
+        demo: opts.demo, snapshot: { [unowned self] in self.inputs.snapshot }, status: { [unowned self] in self.inputs.prs.status($0) },
+        refresh: { [weak self] in await self?.refresh() },
+        remove: { [weak self] w in await self?.removeWorktree(w) ?? .failed(L("Orca CLI not found")) },
+        say: { [weak self] t in self?.say(t) }, onChange: { [weak self] in self?.changed() })
 
     public init(storage: PrefsStorage, send: @escaping (String) -> Void, options: Options = Options()) {
         self.opts = options
@@ -123,12 +150,14 @@ public final class Engine {
     public func stop() {
         for t in tasks { t.cancel() }
         tasks = []
+        feed?.stop()
         opts.links?.stopAll()
     }
 
     private func tick() {
         inputs.now = Self.clock
         if !inputs.pendingTitles.isEmpty { inputs.pendingTitles = livePendingTitles(inputs.pendingTitles, inputs.snapshot.workspaces, now: inputs.now) }
+        syncSuggestions()
         changed()
     }
 
@@ -151,12 +180,22 @@ public final class Engine {
         inputs.prefs = prefs
         inputs.links = opts.demo ? Demo.links : (opts.links?.all ?? [])
         inputs.cliResolved = OrcaCLI.resolve(override: prefs.cliPath)
+        inputs.replies = reply.drafts
+        inputs.replyMarks = reply.marks
+        inputs.replyFocus = reply.focus
+        inputs.replyRevs = reply.textRevs
+        inputs.orphans = reply.orphans(inputs.snapshot, loaded: inputs.loaded)
+        inputs.suggestions = opts.demo ? demoSuggestions(now: 0) : (feed?.book ?? SuggestionBook())
+        inputs.closeDirty = close.dirty
+        inputs.closeSheet = close.sheet
+        inputs.closeRun = close.run
         let enc = Wire.encoder
         func data<T: Encodable>(_ v: T) -> Data { (try? enc.encode(v)) ?? Data() }
         let header = ViewModels.header(inputs), board = ViewModels.board(inputs), machines = ViewModels.machines(inputs)
         let profiles = ViewModels.profiles(inputs), settings = ViewModels.settings(inputs), tray = ViewModels.tray(inputs)
+        let close = ViewModels.close(inputs)
         let now: [String: Data] = ["header": data(header), "board": data(board), "machines": data(machines),
-                                   "profiles": data(profiles), "settings": data(settings), "tray": data(tray)]
+                                   "profiles": data(profiles), "settings": data(settings), "tray": data(tray), "close": data(close)]
         let changedKeys = Set(now.keys.filter { full || lastSections[$0] != now[$0] })
         if changedKeys.isEmpty { return nil }
         lastSections = now
@@ -165,7 +204,8 @@ public final class Engine {
             full: full, seq: seq,
             header: changedKeys.contains("header") ? header : nil, board: changedKeys.contains("board") ? board : nil,
             machines: changedKeys.contains("machines") ? machines : nil, profiles: changedKeys.contains("profiles") ? profiles : nil,
-            settings: changedKeys.contains("settings") ? settings : nil, tray: changedKeys.contains("tray") ? tray : nil)
+            settings: changedKeys.contains("settings") ? settings : nil, tray: changedKeys.contains("tray") ? tray : nil,
+            close: changedKeys.contains("close") ? close : nil)
         let line = Wire.line(msg)
         send(line)
         return line
@@ -181,7 +221,7 @@ public final class Engine {
     func updatePrefs(_ change: (inout BoardPrefs) -> Void) {
         let old = prefs
         change(&prefs)
-        if prefs != old { prefs.save(changedFrom: old, to: storage); changed() }
+        if prefs != old { prefs.save(changedFrom: old, to: storage); changed(); syncSuggestions() }
     }
 
     // MARK: Reading Orca
@@ -242,8 +282,13 @@ public final class Engine {
     }
 
     private func read(only: Set<String>?) async {
-        if opts.demo { apply(Demo.snapshot(now: Self.clock, titles: demoTitles)); return }
+        if opts.demo {
+            var s = Demo.snapshot(now: Self.clock, titles: demoTitles)
+            s.workspaces.removeAll { demoRemoved.contains($0.id) }
+            apply(s); return
+        }
         let t0 = Date()
+        readStartedAt = Int64(t0.timeIntervalSince1970 * 1000)
         readState.began(only: only, loaded: inputs.loaded, at: t0)
         guard let run = cli() else {
             var s = BoardSnapshot(); s.notices = [NOTICE_NO_CLI]
@@ -273,6 +318,8 @@ public final class Engine {
             if let b = n.body { m["body"] = .string(b) }
             send(Wire.line(m))
         }
+        feed?.dropWorking(s.workspaces, readStartedAt: readStartedAt)
+        syncSuggestions()
         changed()
         if opts.pullRequests { Task { await refreshPullRequests() } }
     }
@@ -280,7 +327,7 @@ public final class Engine {
     /// `gh` for the PRs that are due (at most once a minute each; merged and closed ones once). Without `gh`, or
     /// signed out, PRs show as `unknown`.
     func refreshPullRequests() async {
-        if opts.demo { inputs.prs = demoPrStatuses(); changed(); return }
+        if opts.demo { inputs.prs = demoPrStatuses(); await close.refreshDirty(); changed(); return }
         if prBusy { return }
         prBusy = true
         defer { prBusy = false }
@@ -296,7 +343,12 @@ public final class Engine {
         }
         guard let gh else { return }
         let due = inputs.prs.due(prRefs(inputs.snapshot.workspaces), now: Self.clock)
-        if due.isEmpty { return }
+        if !due.isEmpty { await fetchPullRequests(due, gh) }
+        // The close candidates' uncommitted check (at most once a minute each).
+        await close.refreshDirty()
+    }
+
+    private func fetchPullRequests(_ due: [(owner: String, name: String, numbers: [Int])], _ gh: GitHubClient) async {
         let answers: [(String, String, [Int], [Int: PrStatus]?)] = await withTaskGroup(of: (String, String, [Int], [Int: PrStatus]?).self) { group in
             var out: [(String, String, [Int], [Int: PrStatus]?)] = []
             var started = 0
@@ -335,6 +387,45 @@ public final class Engine {
         inputs.runsAt = Self.clock
         inputs.runsLoaded = true
         changed()
+    }
+
+    // MARK: Replies and suggestions
+
+    func replySender() -> ReplySending? {
+        if let s = opts.replySender { return s }
+        if opts.demo { return DemoReplySender() }
+        guard let cmd = OrcaCLI.resolve(override: prefs.cliPath) else { return nil }
+        if let r = replyRunner, r.commandPath == cmd { return CliReplySender(runner: r) }
+        let r = CliRunner(command: cmd, limit: 4)
+        replyRunner = r
+        return CliReplySender(runner: r)
+    }
+
+    /// The chat's current suggestion.
+    func suggestion(for a: BoardAgent) -> PromptSuggestion? {
+        opts.demo ? demoSuggestions(now: 0).suggestion(a.orcaSessionId) : feed?.suggestion(for: a)
+    }
+
+    /// The chat streams follow the board's own chats (the host picker and the filters, not the search), as on the Mac.
+    func syncSuggestions() {
+        guard let feed else { return }
+        let q = prefs.query(view: inputs.view == .runs ? .list : inputs.view, search: "", now: inputs.now)
+        feed.sync(visibleWorkspaces(inputs.snapshot, inputs.family, q), pinned: reply.pinned, now: inputs.now)
+    }
+
+    // MARK: Closing merged worktrees
+
+    /// One confirmed, rechecked worktree: `orca worktree rm --force` on its host (demo data hides it).
+    func removeWorktree(_ w: BoardWorkspace) async -> CloseOutcome {
+        if opts.demo {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            demoRemoved.insert(w.id)
+            return .closed
+        }
+        guard let args = removeArgs(w), let run = cli() else { return .failed(L("Orca CLI not found")) }
+        let r = await run.run(args, timeout: 180)
+        log("close worktree \(w.host)/\(w.name): \(r.error ?? "closed")")
+        return r.error.map { .failed($0) } ?? .closed
     }
 
     // MARK: Opening, renaming

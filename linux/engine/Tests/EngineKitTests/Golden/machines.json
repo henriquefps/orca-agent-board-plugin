@@ -46,5 +46,6 @@
       "via" : "cli"
     }
   ],
-  "linked" : "1 of 2 machines on OrcaLink"
+  "linked" : "1 of 2 machines on OrcaLink",
+  "suggestions" : "No machine gives suggested replies now: they need a machine on OrcaLink that offers them (Local, Build server)."
 }

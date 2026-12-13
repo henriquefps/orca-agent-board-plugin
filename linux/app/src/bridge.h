@@ -19,6 +19,7 @@ class Bridge : public QObject
     Q_PROPERTY(QVariantMap profiles READ profiles NOTIFY profilesChanged)
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap tray READ tray NOTIFY trayChanged)
+    Q_PROPERTY(QVariantMap close READ close NOTIFY closeChanged)
     Q_PROPERTY(KeyedListModel *items READ items CONSTANT)
     Q_PROPERTY(KeyedListModel *pinned READ pinned CONSTANT)
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
@@ -37,6 +38,7 @@ public:
     QVariantMap profiles() const { return m_profiles; }
     QVariantMap settings() const { return m_settings; }
     QVariantMap tray() const { return m_tray; }
+    QVariantMap close() const { return m_close; }
     QVariantMap hello() const { return m_hello; }
     KeyedListModel *items() const { return m_items; }
     KeyedListModel *pinned() const { return m_pinned; }
@@ -46,6 +48,9 @@ public:
 
     /// Sends an intent; returns its id (the `reply` carries it).
     Q_INVOKABLE QString send(const QString &type, const QVariantMap &params = {});
+
+    /// The last line written (tests).
+    Q_INVOKABLE QString lastSent() const { return sent.isEmpty() ? QString() : QString::fromUtf8(sent.last()); }
 
     /// One intent as the line the engine reads.
     static QByteArray encodeIntent(const QString &id, const QString &type, const QVariantMap &params);
@@ -63,6 +68,7 @@ Q_SIGNALS:
     void profilesChanged();
     void settingsChanged();
     void trayChanged();
+    void closeChanged();
     void connectedChanged();
     void replied(const QString &id, bool ok, const QVariantMap &result, const QVariantMap &error);
     void toast(const QString &text, const QString &tone, int seconds);
@@ -73,7 +79,7 @@ private:
     void setConnected(bool c, bool reconnecting);
 
     EngineProcess *m_engine = nullptr;
-    QVariantMap m_header, m_board, m_machines, m_profiles, m_settings, m_tray, m_hello;
+    QVariantMap m_header, m_board, m_machines, m_profiles, m_settings, m_tray, m_close, m_hello;
     KeyedListModel *m_items;
     KeyedListModel *m_pinned;
     bool m_connected = false;

@@ -110,6 +110,8 @@ void Bridge::applyState(const QJsonObject &s)
         Q_EMIT settingsChanged();
     if (section("tray", m_tray))
         Q_EMIT trayChanged();
+    if (section("close", m_close))
+        Q_EMIT closeChanged();
     if (!m_hasState) {
         m_hasState = true;
         Q_EMIT connectedChanged();

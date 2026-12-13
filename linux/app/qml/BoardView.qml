@@ -4,8 +4,9 @@ import QtQuick.Layouts
 import AgentBoard.Native
 
 // The board for the current view: banners, the count row, the pinned Bots group, then the cards, workspaces, groups
-// or Runs the engine sends, updated in place. ↑/↓ (j/k) move the selection, Enter opens, ←/→ close or open a group,
-// R marks a card's workspace read, Esc clears the selection.
+// or Runs the engine sends, updated in place. ↑/↓ (j/k) move the selection, Enter opens, Space replies to a chat, ←/→
+// close or open a group, R marks a card's workspace read, F2 renames, Esc clears the selection. While a reply field has
+// the keyboard every key goes to it.
 QQC2.ScrollView {
     id: view
     readonly property var b: Board.board
@@ -33,6 +34,8 @@ QQC2.ScrollView {
     Connections { target: Ui; function onScrollTo(it) { view.ensureVisible(it) } }
 
     Keys.onPressed: (e) => {
+        const f = view.Window.activeFocusItem
+        if (f && f.isReplyField) return
         const sel = Ui.selected
         const it = Ui.registry[sel]
         if (e.key === Qt.Key_Down || (e.key === Qt.Key_J && e.modifiers === Qt.NoModifier)) { move(1); e.accepted = true }
@@ -46,6 +49,9 @@ QQC2.ScrollView {
         }
         else if (e.key === Qt.Key_R && e.modifiers === Qt.NoModifier && it && it.item && it.item.canMarkRead) {
             Board.send("agent.markRead", {workspaceId: it.item.workspaceId}); e.accepted = true
+        }
+        else if (e.key === Qt.Key_Space && e.modifiers === Qt.NoModifier && it && it.item && it.item.canReply) {
+            Board.send("reply.open", {agentId: it.item.id}); e.accepted = true
         }
         else if (e.key === Qt.Key_F2 && it && it.item && it.item.rename && it.item.rename.available) { Ui.renaming = it.item.id; e.accepted = true }
         else if (e.key === Qt.Key_Escape && sel !== "") { Ui.selected = ""; e.accepted = true }
@@ -74,6 +80,58 @@ QQC2.ScrollView {
             Layout.fillWidth: true; Layout.leftMargin: Theme.s(16); Layout.rightMargin: Theme.s(16)
             text: (view.b.errors || []).join("\n"); tone: Theme.failed
         }
+        // Replies whose chat left the board before they were sent: their text stays until copied or discarded.
+        Repeater {
+            model: view.b.orphans || []
+            delegate: Rectangle {
+                id: orphan
+                required property var modelData
+                Layout.fillWidth: true; Layout.leftMargin: Theme.s(16); Layout.rightMargin: Theme.s(16)
+                implicitHeight: orphanCol.implicitHeight + Theme.s(20)
+                radius: Theme.radiusControl
+                color: Theme.card
+                border.color: Theme.border
+                ColumnLayout {
+                    id: orphanCol
+                    x: Theme.s(14); y: Theme.s(10)
+                    width: parent.width - Theme.s(28)
+                    spacing: Theme.s(8)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.s(6)
+                        PIcon { name: "warning-circle"; size: 14; color: Theme.waiting; Layout.alignment: Qt.AlignTop; Layout.topMargin: Theme.s(1) }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.s(4)
+                            Text {
+                                Layout.fillWidth: true; wrapMode: Text.Wrap
+                                text: S.t("“%@” is no longer on the board and your reply did not reach it:", [orphan.modelData.title])
+                                font.family: Theme.family; font.pixelSize: Theme.fs(12); color: Theme.waiting
+                            }
+                            Text {
+                                visible: !!orphan.modelData.error
+                                Layout.fillWidth: true; wrapMode: Text.Wrap
+                                text: orphan.modelData.error || ""
+                                font.family: Theme.family; font.pixelSize: Theme.fs(12); color: Theme.mutedForeground
+                            }
+                        }
+                    }
+                    TextEdit {
+                        Layout.fillWidth: true
+                        readOnly: true; selectByMouse: true; wrapMode: Text.Wrap
+                        text: orphan.modelData.text
+                        font.family: Theme.family; font.pixelSize: Theme.fs(13); color: Theme.foreground
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.s(12)
+                        Item { Layout.fillWidth: true }
+                        QuietButton { text: S.t("Discard"); onClicked: Board.send("reply.cancel", {agentId: orphan.modelData.id}) }
+                        QuietButton { text: S.t("Copy text"); onClicked: Ui.copy(orphan.modelData.text, S.t("the reply")) }
+                    }
+                }
+            }
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -94,6 +152,13 @@ QQC2.ScrollView {
                 onClicked: Board.send("board.toggleAll")
             }
             Item { Layout.fillWidth: true }
+            QuietButton {
+                visible: !!view.b.closeMerged
+                icon: "broom"; iconSize: 14
+                text: view.b.closeMerged ? view.b.closeMerged.text : ""
+                tip: view.b.closeMerged ? view.b.closeMerged.tooltip : ""
+                onClicked: Board.send("close.open")
+            }
             QuietButton {
                 text: view.b.updated || ""
                 underlineOnHover: true

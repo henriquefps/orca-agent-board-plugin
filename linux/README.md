@@ -1,7 +1,8 @@
 # Agent Board for Linux
 
 The Agent Board as a native KDE Plasma app (Wayland first, on CachyOS): the board window, a tray item with the
-needs-you count, a global quick switcher and notifications. The user guide, the build and the design notes are in
+needs-you count, a global quick switcher and notifications, with the Mac board's features: replies and suggested replies
+from the cards, Close merged worktrees, profiles, rename. The user guide, the build and the design notes are in
 [`docs/linux.md`](../docs/linux.md).
 
 | Folder | What |
