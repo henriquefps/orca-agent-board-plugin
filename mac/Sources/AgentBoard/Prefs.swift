@@ -1,97 +1,89 @@
 import SwiftUI
 import AgentBoardCore
 
-/// Settings and remembered UI state, in UserDefaults.
+/// Settings and remembered UI state: the shared model (`BoardPrefs`, keys and codecs in AgentBoardCore) kept in
+/// UserDefaults, plus the settings only the Mac has (always on top, AeroSpace, the Carbon switcher shortcut).
 @MainActor
 final class Prefs: ObservableObject {
     static let shared = Prefs()
     /// Demo mode keeps its own settings, so screenshots start from the defaults and never touch the real ones.
-    private static let store = BoardStore.demo ? UserDefaults(suiteName: "dev.hfps.agent-board.demo")! : UserDefaults.standard
-    private let d = Prefs.store
+    private static let defaults = BoardStore.demo ? UserDefaults(suiteName: "dev.hfps.agent-board.demo")! : UserDefaults.standard
+    private let store: PrefsStorage
 
-    @Published var defaultView: ViewName { didSet { d.set(defaultView.rawValue, forKey: "defaultView") } }
-    @Published var floatingChats: Bool { didSet { d.set(floatingChats, forKey: "floatingChats") } }
-    @Published var minWidth: Double { didSet { d.set(minWidth, forKey: "minWidth"); if maxWidth < minWidth { maxWidth = minWidth } } }
-    @Published var maxWidth: Double { didSet { d.set(maxWidth, forKey: "maxWidth"); if minWidth > maxWidth { minWidth = maxWidth } } }
-    @Published var alwaysOnTop: Bool { didSet { d.set(alwaysOnTop, forKey: "alwaysOnTop") } }
-    @Published var aeroWidth: Bool { didSet { d.set(aeroWidth, forKey: "aeroWidth") } }
-    @Published var aeroPath: String { didSet { d.set(aeroPath, forKey: "aeroPath") } }
-    @Published var appearance: AppearanceChoice { didSet { d.set(appearance.rawValue, forKey: "appearance") } }
-    @Published var cliPath: String { didSet { d.set(cliPath, forKey: "cliPath") } }
-    @Published var bringOrcaToFront: Bool { didSet { d.set(bringOrcaToFront, forKey: "bringOrcaToFront") } }
-    /// Pins the Bots group on top of every view (and takes it out of the regular content). Off by default.
-    @Published var showBotsBoard: Bool { didSet { d.set(showBotsBoard, forKey: "showBotsBoard") } }
-    /// The global quick switcher shortcut: on by default, ⌥Space by default.
-    @Published var switcherEnabled: Bool { didSet { d.set(switcherEnabled, forKey: "switcherEnabled") } }
-    @Published var switcherShortcut: KeyShortcut { didSet { if let e = try? JSONEncoder().encode(switcherShortcut) { d.set(e, forKey: "switcherShortcut") } } }
+    @Published var model: BoardPrefs { didSet { model.save(changedFrom: oldValue, to: store) } }
 
-    /// The SSH login (`user@host`) used to pair each paired server, by its environment id: servers only run pairing
-    /// commands from a shell on the server.
-    @Published var pairLogins: [String: String] { didSet { d.set(pairLogins, forKey: "pairLogins") } }
+    var defaultView: ViewName { get { model.defaultView } set { model.defaultView = newValue } }
+    var floatingChats: Bool { get { model.floatingChats } set { model.floatingChats = newValue } }
+    var minWidth: Double { get { model.minWidth } set { model.minWidth = newValue } }
+    var maxWidth: Double { get { model.maxWidth } set { model.maxWidth = newValue } }
+    var appearance: AppearanceChoice { get { model.appearance } set { model.appearance = newValue } }
+    var cliPath: String { get { model.cliPath } set { model.cliPath = newValue } }
+    var bringOrcaToFront: Bool { get { model.bringOrcaToFront } set { model.bringOrcaToFront = newValue } }
+    var showBotsBoard: Bool { get { model.showBotsBoard } set { model.showBotsBoard = newValue } }
+    var switcherEnabled: Bool { get { model.switcherEnabled } set { model.switcherEnabled = newValue } }
+    var pairLogins: [String: String] { get { model.pairLogins } set { model.pairLogins = newValue } }
+    var host: String { get { model.host } set { model.host = newValue } }
+    var filters: Filters { get { model.filters } set { model.filters = newValue } }
+    var hidden: HiddenElements { get { model.hidden } set { model.hidden = newValue } }
+    var closedGroups: Set<String> { get { model.closedGroups } set { model.closedGroups = newValue } }
+    var elementsOpen: Bool { get { model.elementsOpen } set { model.elementsOpen = newValue } }
+    var zoom: Int { get { model.zoom } set { model.zoom = newValue } }
+    var notifyNeedsYou: Bool { get { model.notifyNeedsYou } set { model.notifyNeedsYou = newValue } }
+    var recentOpened: [String] { get { model.recentOpened } set { model.recentOpened = newValue } }
+    var expandedBots: Set<String> { get { model.expandedBots } set { model.expandedBots = newValue } }
+    var profiles: [BoardProfile] { get { model.profiles } set { model.profiles = newValue } }
+    var activeProfile: String { get { model.activeProfile } set { model.activeProfile = newValue } }
 
-    // Remembered board state.
-    @Published var host: String { didSet { d.set(host, forKey: "host") } }
-    @Published var filters: Filters { didSet { if let e = try? JSONEncoder().encode(filters) { d.set(e, forKey: "filters") } } }
-    @Published var hidden: HiddenElements { didSet { d.set(hidden.map(\.rawValue).sorted(), forKey: "hiddenElements") } }
-    @Published var closedGroups: Set<String> { didSet { d.set(closedGroups.sorted(), forKey: "closedGroups") } }
-    @Published var elementsOpen: Bool { didSet { d.set(elementsOpen, forKey: "elementsOpen") } }
-    /// The board window's and the quick switcher's zoom, in percent (one of `Zoom.steps`).
-    @Published var zoom: Int { didSet { d.set(zoom, forKey: "zoom") } }
     var zoomScale: CGFloat { CGFloat(Zoom.scale(zoom)) }
-    func zoom(_ a: Zoom.Action) { zoom = Zoom.apply(a, to: zoom) }
-    /// A macOS notification when an agent starts needing you. Off by default.
-    @Published var notifyNeedsYou: Bool { didSet { d.set(notifyNeedsYou, forKey: "notifyNeedsYou") } }
-    /// What was last opened from the switcher or the board (`SwitcherEntry.id` keys), newest first, at most 20.
-    @Published var recentOpened: [String] { didSet { d.set(recentOpened, forKey: "recentOpened") } }
-    func rememberOpen(_ key: String) { let n = rememberOpened(recentOpened, key); if n != recentOpened { recentOpened = n } }
-    /// Bot blocks showing all their chats, by `botKey` (host and bot name).
-    @Published var expandedBots: Set<String> { didSet { d.set(expandedBots.sorted(), forKey: "expandedBots") } }
-    /// Profiles (0.10.2), in their order, and the active one's id ("" is All).
-    @Published var profiles: [BoardProfile] {
-        didSet {
-            if let e = try? JSONEncoder().encode(profiles) { d.set(e, forKey: "profiles") }
-            if !activeProfile.isEmpty && !profiles.contains(where: { $0.id == activeProfile }) { activeProfile = "" }
-        }
-    }
-    @Published var activeProfile: String { didSet { d.set(activeProfile, forKey: "activeProfile") } }
-    /// The active profile's members, or nil for All.
-    var profileScope: Set<String>? { AgentBoardCore.profileScope(profiles, active: activeProfile) }
-    var activeProfileName: String? { profiles.first { $0.id == activeProfile }?.name }
+    func zoom(_ a: Zoom.Action) { model.zoom(a) }
+    func rememberOpen(_ key: String) { model.rememberOpen(key) }
+    var profileScope: Set<String>? { model.profileScope }
+    var activeProfileName: String? { model.activeProfileName }
 
-    static let widthRange: ClosedRange<Double> = 300...1400
+    // Mac only.
+    @Published var alwaysOnTop: Bool { didSet { store.set("alwaysOnTop", .bool(alwaysOnTop)) } }
+    @Published var aeroWidth: Bool { didSet { store.set("aeroWidth", .bool(aeroWidth)) } }
+    @Published var aeroPath: String { didSet { store.set("aeroPath", .string(aeroPath)) } }
+    /// The global quick switcher shortcut, ⌥Space by default (Carbon key codes).
+    @Published var switcherShortcut: KeyShortcut {
+        didSet { if let e = try? JSONEncoder().encode(switcherShortcut) { store.set("switcherShortcut", .data(e)) } }
+    }
+
+    static let widthRange = BoardPrefs.widthRange
 
     init() {
-        let d = Prefs.store
-        defaultView = ViewName(rawValue: d.string(forKey: "defaultView") ?? "") ?? .list
-        // 0.9.1 dropped the refresh interval and the suggested-replies switch (fixed poll, suggestions always on).
-        for gone in ["refreshSeconds", "suggestedReplies"] { d.removeObject(forKey: gone) }
-        floatingChats = d.object(forKey: "floatingChats") as? Bool ?? true
-        let lo = d.object(forKey: "minWidth") as? Double ?? 380
-        let hi = d.object(forKey: "maxWidth") as? Double ?? 520
-        minWidth = min(lo, hi); maxWidth = max(lo, hi)
-        alwaysOnTop = d.bool(forKey: "alwaysOnTop")
-        aeroWidth = d.object(forKey: "aeroWidth") as? Bool ?? true
-        aeroPath = d.string(forKey: "aeroPath") ?? ""
-        appearance = AppearanceChoice(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
-        cliPath = d.string(forKey: "cliPath") ?? ""
-        bringOrcaToFront = d.object(forKey: "bringOrcaToFront") as? Bool ?? true
-        showBotsBoard = d.bool(forKey: "showBotsBoard")
-        switcherEnabled = d.object(forKey: "switcherEnabled") as? Bool ?? true
-        switcherShortcut = (d.data(forKey: "switcherShortcut").flatMap { try? JSONDecoder().decode(KeyShortcut.self, from: $0) }) ?? .defaultSwitcher
-        pairLogins = d.dictionary(forKey: "pairLogins") as? [String: String] ?? [:]
-        host = d.string(forKey: "host") ?? ""
-        filters = (d.data(forKey: "filters").flatMap { try? JSONDecoder().decode(Filters.self, from: $0) }) ?? Filters()
-        hidden = Set((d.stringArray(forKey: "hiddenElements") ?? []).compactMap(CardElement.init(rawValue:)))
-        closedGroups = Set(d.stringArray(forKey: "closedGroups") ?? [])
-        elementsOpen = d.bool(forKey: "elementsOpen")
-        expandedBots = Set(d.stringArray(forKey: "expandedBots") ?? [])
-        notifyNeedsYou = d.bool(forKey: "notifyNeedsYou")
-        recentOpened = d.stringArray(forKey: "recentOpened") ?? []
-        zoom = Zoom.clamp(d.object(forKey: "zoom") as? Int ?? Zoom.actualSize)
-        // Before 0.10.2 there were no profiles: the board is "All". Demo mode starts with the demo profiles.
-        let ps = BoardStore.demo && d.data(forKey: "profiles") == nil ? demoProfiles() : decodeProfiles(d.data(forKey: "profiles"))
-        let active = d.string(forKey: "activeProfile") ?? ""
-        profiles = ps
-        activeProfile = ps.contains { $0.id == active } ? active : ""
+        let s = UserDefaultsPrefs(Prefs.defaults)
+        store = s
+        // Demo mode starts with the demo profiles.
+        model = BoardPrefs.load(s, demoProfiles: BoardStore.demo ? demoProfiles() : nil)
+        alwaysOnTop = s.bool("alwaysOnTop") ?? false
+        aeroWidth = s.bool("aeroWidth") ?? true
+        aeroPath = s.string("aeroPath") ?? ""
+        switcherShortcut = (s.data("switcherShortcut").flatMap { try? JSONDecoder().decode(KeyShortcut.self, from: $0) }) ?? .defaultSwitcher
+    }
+}
+
+/// `PrefsStorage` in UserDefaults.
+final class UserDefaultsPrefs: PrefsStorage {
+    private let d: UserDefaults
+    init(_ d: UserDefaults) { self.d = d }
+    func bool(_ key: String) -> Bool? { d.object(forKey: key) as? Bool }
+    func int(_ key: String) -> Int? { d.object(forKey: key) as? Int }
+    func double(_ key: String) -> Double? { d.object(forKey: key) as? Double }
+    func string(_ key: String) -> String? { d.string(forKey: key) }
+    func strings(_ key: String) -> [String]? { d.stringArray(forKey: key) }
+    func map(_ key: String) -> [String: String]? { d.dictionary(forKey: key) as? [String: String] }
+    func data(_ key: String) -> Data? { d.data(forKey: key) }
+    func set(_ key: String, _ value: PrefValue?) {
+        switch value {
+        case nil: d.removeObject(forKey: key)
+        case .bool(let v): d.set(v, forKey: key)
+        case .int(let v): d.set(v, forKey: key)
+        case .double(let v): d.set(v, forKey: key)
+        case .string(let v): d.set(v, forKey: key)
+        case .strings(let v): d.set(v, forKey: key)
+        case .map(let v): d.set(v, forKey: key)
+        case .data(let v): d.set(v, forKey: key)
+        }
     }
 }

@@ -237,7 +237,7 @@ enum HotKeyWiring {
     static func start() {
         GlobalHotKey.shared.action = { SwitcherController.shared.toggle() }
         let p = Prefs.shared
-        p.$switcherEnabled.combineLatest(p.$switcherShortcut).receive(on: RunLoop.main)
+        p.$model.map(\.switcherEnabled).removeDuplicates().combineLatest(p.$switcherShortcut).receive(on: RunLoop.main)
             .sink { on, k in GlobalHotKey.shared.update(enabled: on, shortcut: k) }.store(in: &bag)
     }
     static func apply() { GlobalHotKey.shared.update(enabled: Prefs.shared.switcherEnabled, shortcut: Prefs.shared.switcherShortcut) }

@@ -22,15 +22,6 @@ enum SuggestionRecorder {
     }
 }
 
-final class ReadCache: @unchecked Sendable {
-    var repos: [String: (at: Date, repos: [RepoRow])] = [:]
-    var floating: (at: Date, ws: BoardWorkspace?)?
-    /// `orca environment list`, reused for up to 60 s while OrcaLink serves the reads.
-    var envs: (at: Date, json: JSON, error: String?)?
-    /// Each host's last answer (good or failed), reused by refreshes that read only some hosts.
-    var lastData: [String: CliHostData] = [:]
-}
-
 struct CloseSheetRequest: Identifiable {
     let id = UUID()
     var rows: [CloseRow]
@@ -54,14 +45,9 @@ struct ClosingRun: Equatable {
 
 struct ReplyFocus: Equatable { var id: String; var token: Int; var selectAll = false }
 
-/// The title being edited on a card (Rename…).
-struct RenameDraft: Equatable { var agentId: String; var text: String }
-
-/// A new title shown on the card until the board's read has it (or 10 s pass).
-struct PendingTitle: Equatable { var title: String; var until: Int64 }
-
+/// A toast on screen (its text and tone are Core's `BoardToast`).
 struct Toast: Equatable, Identifiable { let id = UUID(); var text: String; var tone: Tone
-    enum Tone { case info, success, warning, danger } }
+    typealias Tone = ToastTone }
 
 @MainActor
 final class BoardStore: ObservableObject {
@@ -134,14 +120,11 @@ final class BoardStore: ObservableObject {
     let links = LinkManager()
     private var linkObserver: UUID?
     private var debouncer: Debouncer?
-    /// Refreshes asked for while one ran: everything, or only these hosts.
-    private var pendingFull = false
-    private var pendingOnly: Set<String> = []
+    /// One refresh at a time; the ones asked for meanwhile run right after.
+    private var refreshQueue = RefreshQueue()
     var parityRunning = false
-    /// Each host's health and last good answer (memory only).
-    private var tracker = HealthTracker()
-    private var staleCache = StaleCache()
-    private var lastHosts: [CliHost] = []
+    /// Each host's health and last good answer, the hosts known so far, when the last full read began (memory only).
+    private var readState = BoardReadState()
     private var pollTask: Task<Void, Never>?
     private var clock: Timer?
     private let reveal = RevealClient()
@@ -183,7 +166,7 @@ final class BoardStore: ObservableObject {
     /// `AGENTBOARD_DEMO_HEALTH=online|offline|degraded` (demo data only): three hosts; `offline` takes Build server
     /// away for a few minutes, `degraded` makes Home server slow.
     static let demoHealth = ProcessInfo.processInfo.environment["AGENTBOARD_DEMO_HEALTH"]
-    var query: BoardQuery { BoardQuery(view: view, host: prefs.host, q: search, filters: prefs.filters, now: now, profile: prefs.profileScope) }
+    var query: BoardQuery { prefs.model.query(view: view, search: search, now: now) }
 
     /// `AGENTBOARD_PARITY=1`: each cycle also builds the CLI snapshot of the hosts OrcaLink read and logs any field
     /// difference, redacted (`~/Library/Logs/Agent Board/parity.log`). A debug switch, off in normal use.
@@ -214,14 +197,12 @@ final class BoardStore: ObservableObject {
     }
 
     private var onlyDigest: String?
-    /// When the last read of every host began.
-    private var lastFullRead = Date.distantPast
 
     /// One poll tick (`PollPolicy`): hosts whose OrcaLink pushes changes only every 60 s (a safety net), the others
     /// every 15 s.
     private func pollTick() async {
         let pushed = Set(links.all.filter { $0.source == .link && $0.push }.map(\.label))
-        switch PollPolicy.due(hosts: snapshot.hosts, pushed: pushed, sinceFull: Date().timeIntervalSince(lastFullRead)) {
+        switch readState.pollDue(hosts: snapshot.hosts, pushed: pushed, now: Date()) {
         case nil: await refresh()
         case let only? where !only.isEmpty: await refresh(only: only)
         default: break
@@ -308,22 +289,16 @@ final class BoardStore: ObservableObject {
     /// Reads Orca: every host, or with `only` just those hosts (a pushed change), keeping the others' last answer.
     /// A refresh asked for while one runs is queued and runs right after.
     func refresh(only: Set<String>? = nil) async {
-        if refreshing {
-            if let only { pendingOnly.formUnion(only) } else { pendingFull = true }
-            return
-        }
+        guard refreshQueue.begin(only: only) else { return }
         refreshing = true
         let started = Date()
         await read(only: only)
         refreshing = false
         logPushLatency(only ?? Set(snapshot.hosts), readStarted: started)
-        if pendingFull {
-            pendingFull = false; pendingOnly = []
-            await refresh()
-        } else if !pendingOnly.isEmpty {
-            let next = pendingOnly
-            pendingOnly = []
-            await refresh(only: next)
+        switch refreshQueue.end() {
+        case .all: await refresh()
+        case .only(let next): await refresh(only: next)
+        case .none: break
         }
     }
 
@@ -338,7 +313,7 @@ final class BoardStore: ObservableObject {
 
     private func read(only: Set<String>?) async {
         let t0 = Date()
-        if only == nil || !loaded { lastFullRead = t0 }
+        readState.began(only: only, loaded: loaded, at: t0)
         let startedMs = Int64(t0.timeIntervalSince1970 * 1000)
         if Self.demo {
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -356,10 +331,9 @@ final class BoardStore: ObservableObject {
         }
         let run = CliRunner(command: cmd)
         runner = run
-        let fr = await Self.fetch(run, floating: prefs.floatingChats, cache: cache, fallback: lastHosts,
+        let fr = await Self.fetch(run, floating: prefs.floatingChats, cache: cache, fallback: readState.lastHosts,
                                   offline: loaded ? Self.fakeOffline : [], links: links, only: loaded ? only : nil)
-        if !fr.hosts.isEmpty { lastHosts = fr.hosts }
-        var snap = buildSnapshot(fr, now: Int64(Date().timeIntervalSince1970 * 1000))
+        var snap = readState.snapshot(fr, now: Int64(Date().timeIntervalSince1970 * 1000))
         if let only = Self.only {
             snap.workspaces.removeAll { !$0.name.contains(only) && !$0.path.contains(only) }
             // Checks on throwaway worktrees: when what they show changes, for measuring how fast changes land.
@@ -380,11 +354,7 @@ final class BoardStore: ObservableObject {
         snapshot = s
         fam = family(s.workspaces)
         now = Int64(Date().timeIntervalSince1970 * 1000)
-        if !pendingTitles.isEmpty {
-            pendingTitles = pendingTitles.filter { id, p in
-                p.until > now && fam.byId.values.contains { $0.agents.contains { $0.id == id && $0.title != p.title } }
-            }
-        }
+        if !pendingTitles.isEmpty { pendingTitles = livePendingTitles(pendingTitles, Array(fam.byId.values), now: now) }
         loaded = true
         if !prefs.host.isEmpty && !s.hosts.isEmpty && !s.hosts.contains(prefs.host) { prefs.host = "" }
         if !Self.demo, suggestions.dropWorking(s.workspaces, readStartedAt: readStartedAt) { suggestionsChanged() }
@@ -523,41 +493,20 @@ final class BoardStore: ObservableObject {
         await refresh()
     }
 
-    /// What one poll learned: each host's answer, its fetch record, and the floating workspace.
-    struct HostRead {
-        var hosts: [CliHost] = []
-        var data: [CliHostData] = []
-        var fetches: [HostFetch] = []
-        var endpoints: [String: String] = [:]
-        var extra: BoardWorkspace?
-        var envError: String?
-        /// Hosts OrcaLink read this time.
-        var linkHosts: [String] = []
-    }
-
-    /// Records the fetches, swaps in the last good answer of each failed host (stale), and builds the snapshot.
-    private func buildSnapshot(_ fr: HostRead, now: Int64) -> BoardSnapshot {
-        for f in fr.fetches { tracker.record(f, endpoint: fr.endpoints[f.host]) }
-        let merged = mergeStale(fr.data, tracker: tracker, cache: &staleCache, now: now)
-        var snap = snapshotFromCli(merged, extra: fr.extra.map { [$0] } ?? [])
-        // The strip says which host is away; the banner would only repeat it.
-        snap.errors = []
-        snap.health = tracker.ordered(snap.hosts)
-        if let e = fr.envError, fr.hosts.count == 1 { snap.notices.append(L("Could not list paired servers: %@", e)) }
-        return snap
-    }
+    /// What one poll learned (Core's `HostRead`).
+    typealias HostRead = AgentBoardCore.HostRead
 
     /// The demo's three hosts with a scripted outage or slow host, through the same tracker and stale merge.
     private func demoHealthSnapshot(now: Int64) -> BoardSnapshot {
         let scenario = Self.demoHealth ?? "online"
         let fresh = demoHostData(now: now, third: true)
         let away = scenario == "offline" ? "Build server" : nil
-        if tracker.hosts.isEmpty {
+        if readState.tracker.hosts.isEmpty {
             // Before the outage: every host answered 6 minutes ago, so the cache holds their data.
             let then = now - 6 * 60_000
-            for d in fresh { tracker.record(HostFetch(host: d.host.label, at: then, durationMs: 350)) }
-            _ = mergeStale(fresh, tracker: tracker, cache: &staleCache, now: then)
-            if let away { tracker.record(HostFetch(host: away, at: now - 4 * 60_000, durationMs: 30_000, error: "connect ECONNREFUSED")) }
+            for d in fresh { readState.tracker.record(HostFetch(host: d.host.label, at: then, durationMs: 350)) }
+            _ = mergeStale(fresh, tracker: readState.tracker, cache: &readState.staleCache, now: then)
+            if let away { readState.tracker.record(HostFetch(host: away, at: now - 4 * 60_000, durationMs: 30_000, error: "connect ECONNREFUSED")) }
         }
         var data = fresh
         var fetches: [HostFetch] = []
@@ -573,116 +522,16 @@ final class BoardStore: ObservableObject {
         }
         let fr = HostRead(hosts: data.map(\.host), data: data, fetches: fetches,
                           endpoints: ["Build server": "WebSocket", "Home server": "WebSocket", LOCAL_HOST: L("this Mac")])
-        var s = buildSnapshot(fr, now: now)
+        var s = readState.snapshot(fr, now: now)
         s.at = now
         return s
     }
 
-    /// One host through the CLI: `repo list` (cached 60 s) and `worktree ps`, as before 0.8.0.
-    nonisolated static func cliRead(_ run: CliRunner, _ h: CliHost, cached: (at: Date, repos: [RepoRow])?, freshRepos: Bool = false)
-        async -> (data: CliHostData, fresh: [RepoRow]?, partial: String?) {
-        var repos = cached?.repos ?? []
-        var fresh: [RepoRow]?
-        var partial: String?
-        if !freshRepos, let c = cached, Date().timeIntervalSince(c.at) < 60 {} else {
-            let r = await run.run(["repo", "list", "--environment", h.env])
-            if let j = r.json { repos = reposFromCli(host: h.label, j); fresh = repos } else { partial = r.error ?? "repo list: no answer" }
-        }
-        let ps = await run.run(["worktree", "ps", "--limit", "10000", "--environment", h.env])
-        let data = ps.json != nil ? CliHostData(host: h, ps: ps.json, repos: repos) : CliHostData(host: h, repos: repos, error: ps.error ?? "no answer")
-        return (data, fresh, partial)
-    }
-
-    /// The floating workspace through the CLI: chat ids from Orca's session store, then `orca agent show` each.
-    nonisolated static func cliFloating(_ run: CliRunner) async -> BoardWorkspace? {
-        guard let ids = await Task.detached(operation: { FloatingStore.read() }).value, !ids.isEmpty else { return nil }
-        var shows: [JSON] = []
-        for id in ids { if let j = await run.run(["agent", "show", id], timeout: 10).json { shows.append(j) } }
-        return floatingWorkspace(shows)
-    }
-
+    /// One read cycle (`BoardRead.fetch`) with this Mac's connection layer.
     nonisolated static func fetch(_ run: CliRunner, floating: Bool, cache: ReadCache, fallback: [CliHost], offline: Set<String>,
                                   links: LinkReading? = nil, only: Set<String>? = nil) async -> HostRead {
-        // The host list. While OrcaLink serves reads it is reused for up to 60 s, so a pushed change never waits
-        // for a CLI process; without OrcaLink it is read every cycle, as before.
-        let linkUp = links?.anyConnected ?? false
-        let envJSON: JSON, envError: String?
-        if let c = cache.envs, only != nil || linkUp, Date().timeIntervalSince(c.at) < 60 {
-            envJSON = c.json; envError = c.error
-        } else {
-            let envs = await run.run(["environment", "list"])
-            envJSON = envs.json ?? .null; envError = envs.error
-            cache.envs = (Date(), envJSON, envError)
-            // A failed list would drop the paired servers' links: keep them until the list answers again.
-            if envs.error == nil { links?.sync(LinkTarget.targets(envJSON)) }
-        }
-        var hosts = hostsFromEnvironments(envJSON)
-        // The list itself failed: keep asking the hosts known so far, so none of them vanishes.
-        if envError != nil, hosts.count == 1, fallback.count > 1 { hosts = fallback }
-        var endpoints: [String: String] = [LOCAL_HOST: L("this Mac")]
-        for e in envJSON["environments"].array { if let n = endpointNameOf(environment: e) { endpoints[e["name"].string] = n } }
-        let cached = cache.repos
-        let last = cache.lastData
-        typealias Row = (Int, CliHostData, [RepoRow]?, HostFetch?)
-        let results: [(CliHostData, [RepoRow]?, HostFetch?)] = await withTaskGroup(of: Row.self) { group in
-            for (i, h) in hosts.enumerated() {
-                group.addTask {
-                    // Not asked this time: the last answer stands (and the health strip keeps its record).
-                    if let only, !only.contains(h.label), let prev = last[h.label] { return (i, prev, nil, nil) }
-                    let t0 = Date()
-                    func ms() -> Int { Int(Date().timeIntervalSince(t0) * 1000) }
-                    func stamp() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
-                    if offline.contains(h.label) {
-                        let why = "connect ECONNREFUSED (simulated by AGENTBOARD_FAKE_OFFLINE)"
-                        return (i, CliHostData(host: h, repos: cached[h.env]?.repos ?? [], error: why), nil,
-                                HostFetch(host: h.label, at: stamp(), durationMs: 0, error: why))
-                    }
-                    var linkDown = false
-                    var linkReason: String?
-                    if let links {
-                        let r = await links.read(label: h.label)
-                        if var d = r.data {
-                            d.host = h
-                            return (i, d, d.repos, HostFetch(host: h.label, at: stamp(), durationMs: ms(), via: .link))
-                        }
-                        linkDown = linkDownForHealth(r.source)
-                        linkReason = r.error ?? links.downReason(label: h.label)
-                    }
-                    let c = await cliRead(run, h, cached: cached[h.env])
-                    let fetch = HostFetch(host: h.label, at: stamp(), durationMs: ms(), error: c.data.error,
-                                          partialError: c.data.error == nil ? c.partial : nil, via: .cli, linkDown: linkDown, linkReason: linkReason)
-                    return (i, c.data, c.fresh, fetch)
-                }
-            }
-            var out: [Row] = []
-            for await r in group { out.append(r) }
-            return out.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2, $0.3) }
-        }
-        for (d, fresh, fetch) in results {
-            if fetch != nil, let fresh { cache.repos[d.host.env] = (Date(), fresh) }
-            cache.lastData[d.host.label] = d
-        }
-
-        var extra: BoardWorkspace?
-        if floating {
-            if let only, !only.contains(LOCAL_HOST) {
-                extra = cache.floating?.ws
-            } else {
-                let viaLink: (ok: Bool, ws: BoardWorkspace?) = await links?.floating() ?? (false, nil)
-                if viaLink.ok {
-                    extra = viaLink.ws
-                    cache.floating = (Date(), extra)
-                } else if let c = cache.floating, Date().timeIntervalSince(c.at) < 20 {
-                    extra = c.ws
-                } else {
-                    extra = await cliFloating(run)
-                    cache.floating = (Date(), extra)
-                }
-            }
-        }
-        let linkHosts = results.compactMap { $0.2?.via == .link ? $0.2?.host : nil }
-        return HostRead(hosts: hosts, data: results.map(\.0), fetches: results.compactMap(\.2), endpoints: endpoints, extra: extra,
-                        envError: envError, linkHosts: linkHosts)
+        await BoardRead.fetch(run, floating: floating, cache: cache, fallback: fallback, offline: offline,
+                              links: links.map(BoardLinkAdapter.init), only: only, localName: L("this Mac"))
     }
 
     // MARK: Orchestration Runs
@@ -713,20 +562,14 @@ final class BoardStore: ObservableObject {
         for _ in 0..<150 where !loaded { try? await Task.sleep(for: .milliseconds(200)) }
         if runsRunner == nil { runsRunner = CliRunner(command: cmd, limit: 3) }
         guard let run = runsRunner else { return }
-        var hosts = lastHosts.isEmpty ? [CliHost(env: "local", label: LOCAL_HOST)] : lastHosts
-        if let h = Self.onlyRunsHost { hosts = hosts.filter { $0.label == h || $0.env == h } }
         // A host the health strip has as offline is not asked (it would only time out): its last Runs stay.
-        let away = Set(hosts.map(\.label).filter { tracker.health($0).state == .offline })
+        let hosts = readState.runsHosts(only: Self.onlyRunsHost)
         let days: Int? = showOlderRuns ? nil : runsQuery.days
         let t0 = Date()
-        let fresh = await RunsReader.read(run, hosts: hosts.filter { !away.contains($0.label) }, now: now, days: days, cache: runsCache)
-        var data: [RunsHostData] = []
-        for h in hosts {
-            if let d = fresh.first(where: { $0.host.label == h.label }), d.error == nil { runsLastGood[h.label] = d; data.append(d) }
-            else if let old = runsLastGood[h.label] { data.append(old) }
-        }
-        runs = mergeRuns(data)
-        runsErrors = fresh.compactMap { d in d.error.map { "\(d.host.label): \($0)" } }
+        let fresh = await RunsReader.read(run, hosts: hosts.ask, now: now, days: days, cache: runsCache)
+        let merged = mergeRunsAnswers(hosts: hosts.all, fresh: fresh, lastGood: &runsLastGood)
+        runs = mergeRuns(merged.data)
+        runsErrors = merged.errors
         runsAt = Int64(Date().timeIntervalSince1970 * 1000)
         runsLoaded = true
         NSLog("agent-board: runs read in %d ms (%d Runs)", Int(Date().timeIntervalSince(t0) * 1000), runs.count)
@@ -749,100 +592,19 @@ final class BoardStore: ObservableObject {
 
     // MARK: Opening an agent in this Mac's Orca window
 
-    /// Opens the agent (or the workspace's newest agent) in this Mac's Orca window. `bringToFront` overrides the
-    /// setting (the switcher's ⌘Enter). Returns whether Orca opened it; the toast says what happened either way.
-    /// The switcher's Recent list remembers `remember` (by default the agent, or the workspace without one).
+    /// Opens the agent (or the workspace's newest agent) in this Mac's Orca window (`openAgent`). `bringToFront`
+    /// overrides the setting (the switcher's ⌘Enter). Returns whether Orca opened it; the toast says what happened
+    /// either way. The switcher's Recent list remembers `remember` (by default the agent, or the workspace without one).
     @discardableResult
     func open(_ a: BoardAgent?, in w: BoardWorkspace, bringToFront: Bool? = nil, remember: String? = nil) async -> Bool {
         let front = bringToFront ?? prefs.bringOrcaToFront
-        prefs.rememberOpen(remember ?? a.map { recentKey(agent: $0.id) } ?? recentKey(workspace: w.id))
+        prefs.rememberOpen(openRecentKey(agent: a, workspace: w, remember: remember))
         if Self.demo { say(L("Demo data: nothing to open in Orca"), .info); return false }
-        if let req = chatTabRequest(workspace: w, agent: a) { return await openChat(req, in: w, front: front) }
-        if let target = revealTarget(workspace: w, agent: a) {
-            let out = await reveal.reveal(target)
-            lastReveal = out.summary
-            if out.ok {
-                say(L("Opened in Orca: %@", w.floating ? L("floating workspace") : "\(w.repo)/\(w.name)"), .success)
-                if front { Self.activateOrca() }
-                return true
-            }
-            if w.env == "local", w.selector != nil, await activateLocal(w, front: front) { return true }
-            say(L("Could not open %@ agent in this window: %@", w.host, out.summary), .danger)
-            return false
-        }
-        if w.env == "local", w.selector != nil, await activateLocal(w, front: front) { return true }
-        // No agent to reveal (a paired server's workspace, or `worktree activate` failed): switch to the workspace.
-        if let target = workspaceFocusTarget(w) {
-            let out = await reveal.reveal(target)
-            lastReveal = out.summary
-            if out.ok {
-                say(L("Opened in Orca: %@", "\(w.repo)/\(w.name)"), .success)
-                if front { Self.activateOrca() }
-                return true
-            }
-        }
-        say(L("Orca could not open this workspace."), .warning)
-        return false
-    }
-
-    /// A chat: selects its tab (`session.tabs.activate`) and switches this Mac's window to its workspace. A paired
-    /// server's chat is selected first (this Mac's window keeps that selection until it shows the workspace, so there is
-    /// no flash of another tab); this Mac's own chat after the switch (its window only follows while on the workspace).
-    /// The toast says "Opened" only when the tab was selected.
-    private func openChat(_ req: ChatTabRequest, in w: BoardWorkspace, front: Bool) async -> Bool {
-        var tab: TabSelectOutcome?
-        if req.selectsBeforeSwitch { tab = await selectTab(req, in: w) }
-        var shown = false
-        var switchReply = "no workspace target"
-        if let target = workspaceFocusTarget(w) {
-            let out = await reveal.reveal(target)
-            shown = out.ok; switchReply = out.summary
-        }
-        if !shown, w.env == "local", let sel = w.selector, let run = runner,
-           await run.run(["worktree", "activate", "--environment", w.env, "--worktree", sel]).error == nil {
-            shown = true; switchReply = "worktree activate"
-        }
-        if !req.selectsBeforeSwitch, shown { tab = await selectTab(req, in: w) }
-        lastReveal = [tab?.summary, switchReply].compactMap { $0 }.joined(separator: "; ")
-        let name = "\(w.repo)/\(w.name)"
-        switch (shown, tab?.ok == true) {
-        case (true, true):
-            say(L("Opened in Orca: %@", name), .success)
-        case (true, false):
-            say(L("Showed %@; Orca could not select the chat tab", name), .warning)
-        case (false, true):
-            say(L("Selected the chat tab, but Orca could not show %@ in this window", name), .warning)
-        case (false, false):
-            say(L("Could not open %@ agent in this window: %@", w.host, switchReply), .danger)
-            return false
-        }
-        if front { Self.activateOrca() }
-        return shown && tab?.ok == true
-    }
-
-    /// This Mac's chats through its runtime socket; a paired server's over its OrcaLink.
-    private func selectTab(_ req: ChatTabRequest, in w: BoardWorkspace) async -> TabSelectOutcome {
-        if w.env == "local" { return await reveal.selectTab(req) }
-        do {
-            _ = try await links.call(label: w.host, ChatTabRequest.method, params: req.params)
-            return .selected
-        } catch LinkManager.RenameError.notConnected {
-            return .failed(code: "not_connected", message: "\(w.host) is not connected over OrcaLink")
-        } catch {
-            return .failed(code: "error", message: HostLink.short(error))
-        }
-    }
-
-    private func activateLocal(_ w: BoardWorkspace, front: Bool) async -> Bool {
-        guard let sel = w.selector, let run = runner else { return false }
-        let r = await run.run(["worktree", "activate", "--environment", w.env, "--worktree", sel])
-        if r.error == nil {
-            lastReveal = "worktree activate"
-            say(L("Opened in Orca: %@", "\(w.repo)/\(w.name)"), .success)
-            if front { Self.activateOrca() }
-            return true
-        }
-        return false
+        let r = await openAgent(a, in: w, via: MacOpener(client: reveal, links: links, runner: runner))
+        if let reply = r.lastReveal { lastReveal = reply }
+        say(r.toast)
+        if r.activate && front { Self.activateOrca() }
+        return r.opened
     }
 
     static func activateOrca() {
@@ -851,10 +613,7 @@ final class BoardStore: ObservableObject {
         NSWorkspace.shared.openApplication(at: url, configuration: cfg)
     }
 
-    func agent(orcaSession id: String) -> (BoardAgent, BoardWorkspace)? {
-        for w in snapshot.workspaces { for a in w.agents where orcaSessionRef(a) == id || a.orcaSessionId == id { return (a, w) } }
-        return nil
-    }
+    func agent(orcaSession id: String) -> (BoardAgent, BoardWorkspace)? { findAgent(orcaSession: id, in: snapshot) }
 
     // MARK: Keyboard navigation
 
@@ -874,10 +633,7 @@ final class BoardStore: ObservableObject {
     }
 
     /// The selected card's agent and workspace (with all its agents), when the selection is a card still on the board.
-    var selectedCard: (BoardAgent, BoardWorkspace)? {
-        guard case .card(let aid, let wid) = selection, let w = fam.byId[wid], let a = w.agents.first(where: { $0.id == aid }) else { return nil }
-        return (a, w)
-    }
+    var selectedCard: (BoardAgent, BoardWorkspace)? { AgentBoardCore.selectedCard(selection, fam) }
 
     /// Enter: opens the selected card, or toggles the selected group.
     func activateSelection() {
@@ -895,8 +651,7 @@ final class BoardStore: ObservableObject {
     /// selects the header.
     @discardableResult
     func collapseOrExpand(open: Bool) -> Bool {
-        guard let sel = selection, let key = groupOf(sel, in: stops) else { return false }
-        if !sel.isGroup && open { return false }
+        guard let key = AgentBoardCore.collapseOrExpand(selection, stops: stops, open: open) else { return false }
         setGroup(key, open: open)
         selection = .group(key)
         return true
@@ -904,7 +659,7 @@ final class BoardStore: ObservableObject {
 
     func setGroup(_ key: String, open: Bool) {
         withAnimation(.easeInOut(duration: 0.2)) {
-            if open { prefs.closedGroups.remove(key) } else { prefs.closedGroups.insert(key) }
+            prefs.model.setGroup(key, open: open)
         }
     }
 
@@ -954,13 +709,7 @@ final class BoardStore: ObservableObject {
 
     /// Reply fields with text whose chat is no longer on the board (it closed, or its host went away): the banner
     /// above the cards keeps their text until the person copies or discards it.
-    var orphanReplies: [(id: String, title: String, text: String, error: String?)] {
-        guard loaded, !replies.isEmpty else { return [] }
-        let ids = Set(snapshot.workspaces.flatMap { $0.agents.map(\.id) })
-        return replies.filter { !ids.contains($0.key) && !$0.value.sending && replyText($0.value.text) != nil }
-            .map { (id: $0.key, title: replyTitles[$0.key] ?? L("(untitled)"), text: $0.value.text, error: $0.value.error) }
-            .sorted { $0.id < $1.id }
-    }
+    var orphanReplies: [OrphanReply] { AgentBoardCore.orphanReplies(replies, titles: replyTitles, snapshot, loaded: loaded) }
 
     /// Sends the field's text, only from an explicit Send (button or Enter). On success the field closes and the
     /// card shows "Sent" or "Queued"; on failure the text stays with the error.
@@ -1074,7 +823,7 @@ final class BoardStore: ObservableObject {
             return
         }
         // The board's own chats: the host picker and the filters, not the search text.
-        let q = BoardQuery(view: view == .runs ? .list : view, host: prefs.host, q: "", filters: prefs.filters, now: now, profile: prefs.profileScope)
+        let q = prefs.model.query(view: view == .runs ? .list : view, search: "", now: now)
         let visible = visibleWorkspaces(snapshot, fam, q)
         let capable = Set(links.all.filter(\.suggestionsReady).map(\.label))
         let targets = suggestionTargets(visible, capable: capable, pinned: Set(replies.keys), now: now)
@@ -1176,10 +925,13 @@ final class BoardStore: ObservableObject {
     func commitRename() {
         guard let d = renaming else { return }
         renaming = nil
-        guard let (a, w) = agentById(d.agentId) else { return }
-        if normalizedChatName(d.text).isEmpty { say(L("A chat name can't be empty"), .warning); return }
-        guard let req = renameRequest(sessionId: a.orcaSessionId, title: d.text, current: cardTitle(a)) else { return }
-        pendingTitles[a.id] = PendingTitle(title: req.optimisticTitle, until: now + 10_000)
+        guard let (a, w) = findAgent(id: d.agentId, in: snapshot) else { return }
+        let req: RenameRequest
+        switch AgentBoardCore.commitRename(d, sessionId: a.orcaSessionId, current: cardTitle(a), now: now) {
+        case .refused(let t): say(t); return
+        case .unchanged: return
+        case .send(let r, let pending): req = r; pendingTitles[a.id] = pending
+        }
         if Self.demo {
             demoTitles[a.id] = req.optimisticTitle
             Task { await refresh() }
@@ -1191,31 +943,55 @@ final class BoardStore: ObservableObject {
                 await refresh(only: [w.host])
             } catch {
                 pendingTitles[a.id] = nil
-                say(renameErrorText(error), .danger)
+                say(Self.renameFailure(error).text, .danger)
             }
         }
     }
 
-    private func agentById(_ id: String) -> (BoardAgent, BoardWorkspace)? {
-        for w in snapshot.workspaces { if let a = w.agents.first(where: { $0.id == id }) { return (a, w) } }
-        return nil
-    }
-
-    private func renameErrorText(_ e: Error) -> String {
+    private static func renameFailure(_ e: Error) -> RenameFailure {
         switch e {
-        case LinkManager.RenameError.notConnected: return L("Could not rename the chat: its machine is not connected over OrcaLink.")
-        case LinkManager.RenameError.notApplied: return L("Orca did not apply the new name. Try again.")
-        default: return L("Could not rename the chat: %@", HostLink.short(e))
+        case LinkManager.RenameError.notConnected: return .notConnected
+        case LinkManager.RenameError.notApplied: return .notApplied
+        default: return .other(HostLink.short(e))
         }
     }
+
+    func say(_ t: BoardToast) { say(t.text, t.tone) }
 
     func say(_ text: String, _ tone: Toast.Tone = .info) {
         let t = Toast(text: text, tone: tone)
         withAnimation(.easeOut(duration: 0.15)) { toast = t }
         toastTask?.cancel()
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(tone == .danger ? 6 : 3))
+            try? await Task.sleep(for: .seconds(toastSeconds(tone)))
             if !Task.isCancelled { withAnimation { if self?.toast?.id == t.id { self?.toast = nil } } }
         }
+    }
+}
+
+/// The calls `openAgent` makes, on this Mac: `terminal.reveal` and this Mac's chat tabs over the runtime socket, a
+/// paired server's chat tab over its OrcaLink, `worktree activate` through the CLI of the last read.
+struct MacOpener: OrcaOpening {
+    let client: RevealClient
+    let links: LinkManager
+    let runner: CliRunner?
+
+    func reveal(_ target: RevealTarget) async -> RevealOutcome { await client.reveal(target) }
+
+    func selectTab(_ req: ChatTabRequest, in w: BoardWorkspace) async -> TabSelectOutcome {
+        if w.env == "local" { return await client.selectTab(req) }
+        do {
+            _ = try await links.call(label: w.host, ChatTabRequest.method, params: req.params)
+            return .selected
+        } catch LinkManager.RenameError.notConnected {
+            return .failed(code: "not_connected", message: "\(w.host) is not connected over OrcaLink")
+        } catch {
+            return .failed(code: "error", message: HostLink.short(error))
+        }
+    }
+
+    func activateWorktree(env: String, selector: String) async -> Bool {
+        guard let run = runner else { return false }
+        return await run.run(["worktree", "activate", "--environment", env, "--worktree", selector]).error == nil
     }
 }
