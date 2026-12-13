@@ -15,6 +15,9 @@ public enum Shell {
     public static func run(_ executable: String, _ args: [String], stdin: String? = nil, timeout: TimeInterval = 20,
                            environment: [String: String]? = nil) -> ShellResult {
         let p = Process()
+#if os(Linux)
+        let (executable, args) = HostSpawn.command(executable, args)
+#endif
         p.executableURL = URL(fileURLWithPath: executable)
         p.arguments = args
         var env = environment ?? ProcessInfo.processInfo.environment
@@ -48,6 +51,10 @@ public enum Shell {
 
     /// The first executable among `candidates`.
     public static func find(_ candidates: [String]) -> String? {
+#if os(Linux)
+        candidates.first { HostSpawn.isExecutable($0) }
+#else
         candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+#endif
     }
 }

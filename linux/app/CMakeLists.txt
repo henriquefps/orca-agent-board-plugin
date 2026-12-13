@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(agent-board VERSION 0.1.0 LANGUAGES CXX)
+project(agent-board VERSION 0.11.0 LANGUAGES CXX)
 
 # The Agent Board for Plasma: Qt 6, QML and Kirigami on top of agent-board-engine (../engine).
 set(CMAKE_CXX_STANDARD 20)
@@ -54,6 +54,7 @@ qt_add_resources(agent-board icons
 install(TARGETS agent-board DESTINATION ${KDE_INSTALL_BINDIR})
 install(FILES data/dev.hfps.agent-board.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 install(FILES data/agent-board.notifyrc DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR})
+install(FILES data/dev.hfps.agent-board.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
 install(FILES ../../mac/resources/icon.svg DESTINATION ${KDE_INSTALL_FULL_ICONDIR}/hicolor/scalable/apps RENAME dev.hfps.agent-board.svg)
 install(FILES ../../mac/resources/Fonts/Inter-Regular.ttf ../../mac/resources/Fonts/Inter-Medium.ttf
               ../../mac/resources/Fonts/Inter-SemiBold.ttf ../../mac/resources/Fonts/Inter-OFL-LICENSE.txt

@@ -1,0 +1,41 @@
+# The Agent Board as a Flatpak. linux/packaging/release.sh builds it: it puts the source tarball
+# (agent-board-src.tar.gz) and the engine it built from that tarball (agent-board-engine, Swift with a static
+# runtime) next to a copy of this file, then runs flatpak-builder on the copy.
+id: dev.hfps.agent-board
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: agent-board
+finish-args:
+  - --share=network                       # OrcaLink to every machine
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.Flatpak   # flatpak-spawn --host: the Orca CLI, ssh, gh, git, sqlite3
+  - --talk-name=org.freedesktop.secrets   # OrcaLink pairings in the Secret Service
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.kde.kglobalaccel      # the quick switcher's global shortcut on Plasma
+  - --talk-name=org.kde.KWin              # bring Orca's window to the front
+  - --filesystem=xdg-config/orca:ro       # Orca's runtime metadata, its socket and its CLI shim
+modules:
+  - name: layer-shell-qt                  # the quick switcher's overlay window
+    buildsystem: cmake-ninja
+    config-opts: [-DCMAKE_BUILD_TYPE=Release, -DBUILD_TESTING=OFF]
+    cleanup: [/include, /lib/cmake, /lib/pkgconfig]
+    sources:
+      - type: archive
+        url: https://download.kde.org/stable/plasma/6.8.4/layer-shell-qt-6.8.4.tar.xz
+        sha256: 56a82dfa65ac139561bc27c68768746ba4ad521eb85112b3c41308bf301c9130
+  - name: agent-board
+    buildsystem: cmake-ninja
+    subdir: linux/app
+    config-opts: [-DCMAKE_BUILD_TYPE=Release, -DBUILD_TESTING=OFF]
+    post-install:
+      - install -Dm755 agent-board-engine /app/libexec/agent-board/agent-board-engine
+    sources:
+      - type: archive
+        path: agent-board-src.tar.gz
+      - type: file
+        path: agent-board-engine
+        dest: linux/app

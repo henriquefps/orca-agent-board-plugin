@@ -2,6 +2,56 @@
 
 A native Agent Board for KDE Plasma on Wayland, first on CachyOS. It has the same board as the Mac app, built on Linux conventions. Mac-only features are not part of it.
 
+## Install
+
+Every release is on GitHub (`agent-board-v<version>`, now **0.11.0**), with the Mac DMG next to the Linux files. Pick one:
+
+| File | For |
+|---|---|
+| `Agent-Board-0.11.0-x86_64.flatpak` | any distro with Flatpak (Fedora, Ubuntu, Arch, openSUSE…) |
+| `Agent-Board-0.11.0-x86_64.AppImage` | any distro with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, and later) |
+| `PKGBUILD` and `agent-board-0.11.0.tar.gz` | Arch and its derivatives, built on the machine |
+| `SHA256SUMS` | the checksums: `sha256sum -c SHA256SUMS --ignore-missing` |
+
+All three need Orca on the computer (its CLI and runtime) and, for pull request states, `gh` signed in.
+
+**Flatpak:**
+
+```sh
+flatpak install --user Agent-Board-0.11.0-x86_64.flatpak     # also installs KDE's runtime 6.11 from Flathub
+flatpak run dev.hfps.agent-board
+```
+
+- It appears in the menu as Agent Board. The first start asks the desktop (the Background portal) to start it at login in the tray; System Settings › Autostart lists it. When another install already starts Agent Board at login, that entry stays.
+- The sandbox runs the host's tools (the Orca CLI, `ssh`, `gh`, `git`, `sqlite3`) with `flatpak-spawn --host`, so they are the ones on the computer, with its SSH keys and `gh` login.
+- Permissions: the network (OrcaLink), `flatpak-spawn --host`, the Secret Service (the pairings), the tray, KDE's global shortcuts, KWin (bringing Orca to the front), and Orca's folder `~/.config/orca` read-only (its runtime metadata, socket and CLI). Notifications go through the portal.
+- Its settings live in `~/.var/app/dev.hfps.agent-board/` (config, state, cache), apart from a source install's. The pairings are in the Secret Service, so every install shares them.
+- Update: install the new bundle the same way. Uninstall: `flatpak uninstall --user dev.hfps.agent-board` (add `--delete-data` for the settings), and remove Agent Board in System Settings › Autostart.
+
+**AppImage:**
+
+```sh
+chmod +x Agent-Board-0.11.0-x86_64.AppImage
+./Agent-Board-0.11.0-x86_64.AppImage
+```
+
+- Qt 6, KDE Frameworks 6, the QML modules and the engine are inside. It runs from any folder; `~/Applications` is a good one.
+- The first start adds `~/.config/autostart/dev.hfps.agent-board.desktop`, which starts this AppImage (`$APPIMAGE`) in the tray at login. After a move or a newer AppImage, the next start points the entry at the new path. An entry from another install stays as it is; one you removed stays removed.
+- Settings, log and cache are where a source install keeps them (see "Where things live").
+- No menu entry of its own: AppImageLauncher or Gear Lever add one.
+
+**Arch, CachyOS, Manjaro (PKGBUILD):**
+
+```sh
+mkdir agent-board && cd agent-board        # with the release's PKGBUILD in it
+makepkg -si
+```
+
+- It downloads the source tarball from the release, checks it, and builds the engine and the app (installed under `/usr`). `swift` must be on the PATH (see "Building on Linux"); the package does not depend on it.
+- Autostart: add Agent Board in System Settings › Autostart (`agent-board --hidden` starts it in the tray).
+
+**Other desktops than Plasma:** the board, notifications and replies work everywhere. The tray item needs a StatusNotifierItem host (GNOME: the AppIndicator extension). The quick switcher's global shortcut uses KDE's KGlobalAccel on Plasma and the XDG GlobalShortcuts portal elsewhere, when the desktop offers it (the desktop then asks for the keys); without either, open the switcher from the tray menu or with `agent-board --switcher`.
+
 ## Scope
 
 **Same as the Mac app:**
@@ -93,6 +143,7 @@ The board's rules live in Swift and are shared by both apps.
    - notifications;
    - packaging for CachyOS.
 6. **The last parity gaps:** replies and suggested replies from the board, Close merged worktrees, and the Recent period picker as on the Mac. The reply and close-merged flows moved into the shared targets.
+7. **Packages for any distro (0.11.0):** the Flatpak and the AppImage, the PKGBUILD from a release tarball, and `linux/packaging/release.sh`.
 
 ## Building on Linux
 
@@ -128,7 +179,8 @@ Details in `mac/docs/orcalink.md` ("Linux"). In short:
 - **libsodium:** the system library through a `systemLibrary` target (`CSodium`); swift-crypto replaces CryptoKit and zlib replaces Compression.
 - **Secret Service:** pairings live in whatever serves `org.freedesktop.secrets` (gnome-keyring or KWallet; gnome-keyring on `cachyos-fps`). Items: schema and `service` attribute `dev.hfps.agent-board.link`, `account` = `board:local` or `board:<environment id>`, label `Agent Board link: <account>`. No session bus means a clear error, never a file.
 - **Orca paths:** the CLI is `~/.config/orca/linux-orca-cli-shim/orca` (then `/usr/local/bin/orca`), the runtime metadata `~/.config/orca/orca-runtime.json` (`$XDG_CONFIG_HOME` respected), resolved at run time by `OrcaCLI`.
-- **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`), `board:025c285d-a9a2-4115-9af2-c62498f82212` (the Mac Mini, `ws://100.117.70.116:6768`) `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` (Winboat, `ws://100.104.128.114:6768`) and `board:efcffb6e-527d-49b4-b8c1-56d6be127523` (the MacBook Air), see "Machines on `cachyos-fps`". Orca lists the devices as `Runtime <date>`; the name cannot be set from the client.
+- **Inside a Flatpak** (`/.flatpak-info`), `HostSpawn` (`AgentBoardCore`, Linux only) runs every child process on the host with `flatpak-spawn --host`: the Orca CLI, `ssh`, `gh`, `/bin/sh` for the uncommitted check, `sqlite3`. It also checks the host for the CLI and `gh`, and reads Orca's folder from the host's config folder (`$HOST_XDG_CONFIG_HOME`, else `~/.config`), not the sandbox's.
+- **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`), `board:025c285d-a9a2-4115-9af2-c62498f82212` (the Mac Mini, over Tailscale), `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` (Winboat, over Tailscale) and `board:efcffb6e-527d-49b4-b8c1-56d6be127523` (the MacBook Air), see "Machines on `cachyos-fps`". Orca lists the devices as `Runtime <date>`; the name cannot be set from the client.
 
 ## The engine
 
@@ -164,9 +216,9 @@ The Linux board shows the same machines as the Mac board, each from the other si
 | Winboat | Winboat | `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` |
 | (not paired on the Mac board) | MacBook Air | `board:efcffb6e-527d-49b4-b8c1-56d6be127523` |
 
-- **Winboat** was not in this machine's `orca environment list`. The engine's `machines.add` added it on 2026-12-13: `orca pair --address 100.104.128.114` over SSH as `henrique@100.104.128.114` (this machine's `~/.ssh/id_ed25519.pub` is in Winboat's `C:\ProgramData\ssh\administrators_authorized_keys`), `orca environment add --name Winboat`, then the OrcaLink pairing (device `410964e1`).
-- **MacBook Air** was added the same way on 2026-12-13: `machines.add` with name `MacBook Air` and login `henriquesilvatw@100.120.133.17` (environment `efcffb6e-527d-49b4-b8c1-56d6be127523`, OrcaLink account `board:efcffb6e-527d-49b4-b8c1-56d6be127523`, device `637c4356`). Its `/usr/local/bin/orca` is a root-only symlink this login cannot follow; pairing over SSH tries the app bundle first and skips a CLI that does not answer `--version` (`PairingRunner.remoteCandidates`).
-- **`Mac` (`ws://127.0.0.1:42559`)** is not a machine. It is an orcad runtime (headless Orca 0.1.0) that this machine's Orca deployed over SSH to the Mac Mini for SSH workspaces (`orcadDeployment`, SSH target `Mac` = `henriquefps@100.117.70.116`), listening on the Mac Mini's `127.0.0.1:6768` and reached through an SSH tunnel on local port 42559. Its runtime (`95c79e12…`) is separate from the Mac Mini's Orca app (`d2e58fbe…`) and holds two idle workspaces (`tortola-ventures`, `writting-assistant`) with no agents. Core leaves environments with `orcadDeployment` out of the board (`isOrcadDeployment`); the engine lists them under `machines.hidden`. The environment itself is untouched.
+- **Winboat** was not in this machine's `orca environment list`. The engine's `machines.add` added it on 2026-12-13: `orca pair --address <its Tailscale address>` over SSH as `<user>@<its Tailscale address>` (this machine's `~/.ssh/id_ed25519.pub` is in Winboat's `C:\ProgramData\ssh\administrators_authorized_keys`), `orca environment add --name Winboat`, then the OrcaLink pairing (device `410964e1`).
+- **MacBook Air** was added the same way on 2026-12-13: `machines.add` with name `MacBook Air` and an SSH login to its Tailscale address (environment `efcffb6e-527d-49b4-b8c1-56d6be127523`, OrcaLink account `board:efcffb6e-527d-49b4-b8c1-56d6be127523`, device `637c4356`). Its `/usr/local/bin/orca` is a root-only symlink this login cannot follow; pairing over SSH tries the app bundle first and skips a CLI that does not answer `--version` (`PairingRunner.remoteCandidates`).
+- **`Mac` (`ws://127.0.0.1:42559`)** is not a machine. It is an orcad runtime (headless Orca 0.1.0) that this machine's Orca deployed over SSH to the Mac Mini for SSH workspaces (`orcadDeployment`, SSH target `Mac`, the Mac Mini over Tailscale), listening on the Mac Mini's `127.0.0.1:6768` and reached through an SSH tunnel on local port 42559. Its runtime (`95c79e12…`) is separate from the Mac Mini's Orca app (`d2e58fbe…`) and holds two idle workspaces (`tortola-ventures`, `writting-assistant`) with no agents. Core leaves environments with `orcadDeployment` out of the board (`isOrcadDeployment`); the engine lists them under `machines.hidden`. The environment itself is untouched.
 
 ### Parity with the Mac board
 
@@ -185,7 +237,7 @@ Checked on 2026-12-13 by running `--once` twice with the same Core rules: once n
 
 Demo data (`agent-board --demo`), on Plasma 6 (Wayland).
 
-### Install and update
+### Build from source
 
 ```sh
 linux/install.sh
@@ -205,7 +257,27 @@ linux/install.sh
 
 - **Update:** run it again. It rebuilds, reinstalls and restarts a running board.
 - **Needs:** `swift` (swiftly), `cmake` and ECM in `~/.local`, and the system packages above (see "Building on Linux").
-- **System-wide:** `linux/packaging/PKGBUILD` builds a package that installs under `/usr` (`cd linux/packaging && makepkg -si`; `swift` must be on the PATH). It is documented here and not installed.
+
+### Releasing
+
+For the maintainer. One tag, `agent-board-v<version>`, carries the Mac DMG and the Linux files.
+
+1. **Version**, the same as the Mac app: `project(agent-board VERSION …)` in `linux/app/CMakeLists.txt`, `ENGINE_VERSION` in `linux/engine/Sources/EngineKit/Engine.swift`, `pkgver` in `linux/packaging/PKGBUILD`, and a `<release>` in `linux/app/data/dev.hfps.agent-board.metainfo.xml`.
+2. **Tag** the commit `agent-board-v<version>` and push the tag.
+3. **Build:** `linux/packaging/release.sh` (or `release.sh <ref>`; with no argument it builds the tag of the version in CMakeLists, or HEAD when that tag does not exist). Per user, no sudo; it needs git, Docker, Flatpak with the Flathub remote, and curl. Everything is built from the source tarball of that ref, and lands in `linux/dist/` (git-ignored):
+   - `agent-board-<version>.tar.gz`: `git archive` of the ref;
+   - the engine: `swift build -c release --static-swift-stdlib` in the `swift:6.4.3-noble` image (`linux/packaging/build-engine.sh`), with libsodium linked statically, so it needs only glibc 2.38+, libsecret, GLib and zlib;
+   - `Agent-Board-<version>-x86_64.flatpak`: `linux/packaging/flatpak/dev.hfps.agent-board.yml` on KDE's runtime 6.11, with layer-shell-qt and the app built from the tarball and that engine added; `flatpak-builder`, or `org.flatpak.Builder` from Flathub (installed per user when missing);
+   - `Agent-Board-<version>-x86_64.AppImage`: the app built on Ubuntu 24.04 with Qt 6 and KF6 from KDE neon (`linux/packaging/appimage/Dockerfile`), packed with linuxdeploy and its Qt plugin (`build-appimage.sh`);
+   - `PKGBUILD` with the tarball's checksum, and `SHA256SUMS`.
+
+   Downloads and build state go to `~/.cache/agent-board-release`. `UBUNTU_MIRROR=http://<mirror>/ubuntu` picks a closer Ubuntu mirror for the container builds; `JOBS` sets the parallel jobs and the containers' CPUs (default 6).
+4. **Check** on other distros: `linux/packaging/smoke-test.sh` runs both packages in Ubuntu 24.04 and Fedora 43 containers (libraries resolved, the engine's `hello`, the app starting its engine offscreen).
+5. **Publish:** attach the files to the GitHub release of the tag, with the Mac DMG and its checksum:
+
+   ```sh
+   gh release upload agent-board-v<version> linux/dist/*
+   ```
 
 ### Using it
 
@@ -272,7 +344,11 @@ The options also work while a board runs: they go to it.
 | Engine log | `~/.local/state/agent-board/engine.log` (rotated at 2 MB); the app logs to the journal / stderr |
 | Bot pictures | `~/.cache/agent-board/avatars/` |
 
+The Flatpak keeps its own copies under `~/.var/app/dev.hfps.agent-board/` (`config/agent-board`, `.local/state/agent-board`, `cache/agent-board`).
+
 ### Uninstall
+
+The Flatpak and the AppImage: see "Install". A source install:
 
 ```sh
 pkill -x agent-board

@@ -55,7 +55,7 @@ static QString enginePath()
     const QString env = qEnvironmentVariable("AGENT_BOARD_ENGINE");
     if (!env.isEmpty())
         return env;
-    const QString installed = QDir::cleanPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../libexec/agent-board/agent-board-engine"));
+    const QString installed = QDir::cleanPath(Strings::binDir() + QStringLiteral("/../libexec/agent-board/agent-board-engine"));
     if (QFileInfo::exists(installed))
         return installed;
 #ifdef AGENT_BOARD_SOURCE_DIR
@@ -71,7 +71,7 @@ static QString enginePath()
 // Inter (the Mac app's bundled files): `<prefix>/share/agent-board/fonts`, else the source tree.
 static void loadFonts()
 {
-    QStringList dirs{QDir::cleanPath(QCoreApplication::applicationDirPath() + QStringLiteral("/../share/agent-board/fonts"))};
+    QStringList dirs{QDir::cleanPath(Strings::binDir() + QStringLiteral("/../share/agent-board/fonts"))};
 #ifdef AGENT_BOARD_SOURCE_DIR
     dirs << QStringLiteral(AGENT_BOARD_SOURCE_DIR "/../../mac/resources/Fonts");
 #endif

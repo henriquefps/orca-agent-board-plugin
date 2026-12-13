@@ -1,34 +1,35 @@
-# Agent Board for Plasma: a system-wide package for CachyOS / Arch (documented in docs/linux.md, not installed by
-# linux/install.sh, which installs per user under ~/.local).
+# Agent Board for Arch (and CachyOS, Manjaro, EndeavourOS): a system-wide package built from the release's source
+# tarball. linux/packaging/release.sh attaches it to the GitHub release with the tarball's checksum filled in.
 #
-# Build from a checkout:   cd linux/packaging && makepkg -si
-# The Swift toolchain is not an Arch package: makepkg needs `swift` on the PATH (swiftly, see docs/linux.md). The engine
-# links the Swift runtime statically, so the package does not depend on it.
+#   makepkg -si      (in a folder with this PKGBUILD)
+#
+# The Swift toolchain is not an Arch package: makepkg needs `swift` on the PATH (swiftly, see docs/linux.md). The
+# engine links the Swift runtime statically, so the package does not depend on it.
 pkgname=agent-board
-pkgver=0.1.0
+pkgver=0.11.0
 pkgrel=1
 pkgdesc="Every Orca agent on every machine, at a glance: a Plasma app with a tray item and a quick switcher"
 arch=(x86_64)
 url="https://github.com/henriquefps/orca-agent-board-plugin"
-license=(custom)
+license=(MIT)
 depends=(qt6-base qt6-declarative qt6-svg kirigami kirigami-addons qqc2-desktop-style kstatusnotifieritem kglobalaccel
          knotifications kdbusaddons layer-shell-qt libsodium libsecret zlib)
 makedepends=(cmake extra-cmake-modules ninja)
-source=()
-
-_root() { cd "$startdir/../.." && pwd; }
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/agent-board-v$pkgver/agent-board-$pkgver.tar.gz")
+sha256sums=('SKIP')
 
 build() {
-    local root; root=$(_root)
-    (cd "$root/linux/engine" && swift build -c release --static-swift-stdlib -j "$(nproc)" --scratch-path "$srcdir/engine-build")
-    cmake -S "$root/linux/app" -B "$srcdir/app-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+    cd "$pkgname-$pkgver"
+    (cd linux/engine && swift build -c release --static-swift-stdlib -j "$(nproc)" --scratch-path "$srcdir/engine-build")
+    cmake -S linux/app -B "$srcdir/app-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
           -DBUILD_TESTING=OFF
     cmake --build "$srcdir/app-build"
 }
 
 package() {
-    local root; root=$(_root)
+    cd "$pkgname-$pkgver"
     DESTDIR="$pkgdir" cmake --install "$srcdir/app-build"
     install -Dm755 "$srcdir/engine-build/release/agent-board-engine" "$pkgdir/usr/libexec/agent-board/agent-board-engine"
-    install -Dm644 "$root/mac/resources/Fonts/Inter-OFL-LICENSE.txt" "$pkgdir/usr/share/licenses/$pkgname/Inter-OFL-LICENSE.txt"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 mac/resources/Fonts/Inter-OFL-LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/Inter-OFL-LICENSE.txt"
 }
