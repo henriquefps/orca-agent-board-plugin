@@ -18,7 +18,6 @@ root=$(cd "$here/../.." && pwd)
 version=$(sed -n 's/^project(agent-board VERSION \([0-9.]*\).*/\1/p' "$root/linux/app/CMakeLists.txt")
 tag="agent-board-v$version"
 ref=${1:-$(git -C "$root" rev-parse -q --verify "refs/tags/$tag" >/dev/null && echo "$tag" || echo HEAD)}
-swift_image=swift:6.4.3-noble
 jobs=${JOBS:-6}
 limits="--cpus=$jobs --memory=8g"
 dist="$root/linux/dist"
@@ -34,10 +33,11 @@ echo "==> source tarball"
 git -C "$root" archive --prefix="agent-board-$version/" -o "$dist/$src" "$ref"
 cp "$dist/$src" "$work/agent-board-src.tar.gz"
 
-echo "==> engine ($swift_image, static Swift runtime and libsodium)"
-docker run --rm $limits -e JOBS="$jobs" -e UBUNTU_MIRROR="${UBUNTU_MIRROR:-}" -e OWNER="$(id -u):$(id -g)" \
+echo "==> engine (Swift 6.4.3 on Ubuntu 24.04, static Swift runtime and libsodium)"
+docker build -q --build-arg UBUNTU_MIRROR="${UBUNTU_MIRROR:-}" -t agent-board-engine-build -f "$here/engine.Dockerfile" "$here" >/dev/null
+docker run --rm $limits -e JOBS="$jobs" -e OWNER="$(id -u):$(id -g)" \
     -v "$work:/in:ro" -v "$work/out:/out" -v "$cache/swiftpm:/root/.cache/org.swift.swiftpm" \
-    -v "$here/build-engine.sh:/build-engine.sh:ro" "$swift_image" sh /build-engine.sh
+    -v "$here/build-engine.sh:/build-engine.sh:ro" agent-board-engine-build sh /build-engine.sh
 
 echo "==> Flatpak"
 if command -v flatpak-builder >/dev/null; then

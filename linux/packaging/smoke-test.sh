@@ -13,19 +13,21 @@ dist="$here/../dist"
 version=$(sed -n 's/^project(agent-board VERSION \([0-9.]*\).*/\1/p' "$here/../app/CMakeLists.txt")
 [ $# -gt 0 ] || set -- ubuntu:24.04 fedora:43
 
-inner='
-set -eu
-# What a desktop has and an AppImage expects from the system (graphics, fonts, D-Bus, X11/Wayland client libraries).
+# A desktop's libraries (graphics, fonts, D-Bus, X11/Wayland clients) and Flatpak: a cached image per distro.
+deps='
 if command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
-    [ -n "${UBUNTU_MIRROR:-}" ] && sed -i -E "s#http://(archive|security).ubuntu.com/ubuntu#$UBUNTU_MIRROR#" /etc/apt/sources.list.d/ubuntu.sources
+    [ -n "$UBUNTU_MIRROR" ] && sed -i -E "s#http://(archive|security).ubuntu.com/ubuntu#$UBUNTU_MIRROR#" /etc/apt/sources.list.d/ubuntu.sources
     apt-get update -qq && apt-get install -y -qq --no-install-recommends flatpak dbus libgl1 libegl1 libfontconfig1 \
         libfreetype6 libx11-6 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-cursor0 \
-        libwayland-egl1 libxcb-cursor0 ca-certificates file >/dev/null
+        libwayland-egl1 libxcb-cursor0 ca-certificates file >/dev/null && rm -rf /var/lib/apt/lists/*
 else
     dnf install -y -q flatpak dbus-daemon mesa-libGL mesa-libEGL fontconfig freetype libX11 libX11-xcb libxkbcommon \
-        libxkbcommon-x11 libwayland-client libwayland-cursor libwayland-egl xcb-util-cursor file findutils >/dev/null
-fi
+        libxkbcommon-x11 libwayland-client libwayland-cursor libwayland-egl xcb-util-cursor file findutils >/dev/null && dnf clean all
+fi'
+
+inner='
+set -eu
 . /etc/os-release; echo "== $PRETTY_NAME"
 
 echo "-- AppImage"
@@ -46,7 +48,13 @@ flatpak uninstall --user -y --noninteractive dev.hfps.agent-board >/dev/null
 echo "ok"
 '
 
+ctx=$(mktemp -d)
+trap 'rm -rf "$ctx"' EXIT
+printf '%s\n' "$deps" > "$ctx/deps.sh"
 for image in "$@"; do
-    docker run --rm --privileged --cpus=4 --memory=4g -e V="$version" -e UBUNTU_MIRROR="${UBUNTU_MIRROR:-}" -v "$(cd "$dist" && pwd):/dist:ro" \
-        -v agent-board-flatpak:/root/.local/share/flatpak "$image" sh -c "$inner"
+    tag="agent-board-smoke:$(echo "$image" | tr ':/' '--')"
+    printf 'FROM %s\nARG UBUNTU_MIRROR=\nCOPY deps.sh /deps.sh\nRUN sh -e /deps.sh\n' "$image" > "$ctx/Dockerfile"
+    docker build -q --build-arg UBUNTU_MIRROR="${UBUNTU_MIRROR:-}" -t "$tag" "$ctx" >/dev/null
+    docker run --rm --privileged --cpus=4 --memory=4g -e V="$version" -v "$(cd "$dist" && pwd):/dist:ro" \
+        -v agent-board-flatpak:/root/.local/share/flatpak "$tag" sh -c "$inner"
 done
