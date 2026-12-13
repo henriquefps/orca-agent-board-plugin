@@ -6,22 +6,29 @@ import PackageDescription
 // `OrcaLink` is a native client of Orca's pairing protocol (E2EE WebSocket); `agentboard-link` is its probe CLI
 // (see docs/orcalink.md). `AgentBoardLink` is the board's connection layer on top of it: one long-lived OrcaLink per
 // paired host, reads shaped like the CLI's, and the per-host fallback rules. It uses libsodium (swift-sodium's `Clibsodium`) for the NaCl primitives CryptoKit lacks.
-let package = Package(
-    name: "AgentBoard",
-    defaultLocalization: "en",
-    platforms: [.macOS(.v14)],
-    products: [
+// Linux builds only the shared core (docs/linux.md); the Apple-only targets stay macOS-only.
+var products: [Product] = [.library(name: "AgentBoardCore", targets: ["AgentBoardCore"])]
+var dependencies: [Package.Dependency] = []
+var targets: [Target] = [
+        .target(name: "AgentBoardCore", swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(
+            name: "AgentBoardCoreTests",
+            dependencies: ["AgentBoardCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+]
+
+#if os(macOS)
+products += [
         .executable(name: "AgentBoard", targets: ["AgentBoard"]),
-        .library(name: "AgentBoardCore", targets: ["AgentBoardCore"]),
         .library(name: "OrcaLink", targets: ["OrcaLink"]),
         .library(name: "AgentBoardLink", targets: ["AgentBoardLink"]),
         .executable(name: "agentboard-link", targets: ["agentboard-link"]),
-    ],
-    dependencies: [
+]
+dependencies += [
         .package(url: "https://github.com/jedisct1/swift-sodium.git", exact: "0.9.1"),
-    ],
-    targets: [
-        .target(name: "AgentBoardCore", swiftSettings: [.swiftLanguageMode(.v5)]),
+]
+targets += [
         .executableTarget(
             name: "AgentBoard",
             dependencies: ["AgentBoardCore", "AgentBoardLink"],
@@ -49,11 +56,6 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
-            name: "AgentBoardCoreTests",
-            dependencies: ["AgentBoardCore"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
-        .testTarget(
             name: "AgentBoardLinkTests",
             dependencies: ["AgentBoardLink", "AgentBoardCore", "OrcaLink"],
             resources: [.copy("Fixtures")],
@@ -64,5 +66,14 @@ let package = Package(
             dependencies: ["AgentBoard", "AgentBoardCore", "AgentBoardLink"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-    ]
+]
+#endif
+
+let package = Package(
+    name: "AgentBoard",
+    defaultLocalization: "en",
+    platforms: [.macOS(.v14)],
+    products: products,
+    dependencies: dependencies,
+    targets: targets
 )
