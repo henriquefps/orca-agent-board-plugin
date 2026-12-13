@@ -39,8 +39,9 @@ EOF
 
 # The QML the app imports, plus org.kde.desktop: the Controls style main() picks, which no QML file imports.
 export QML_SOURCES_PATHS="/src/linux/app/qml:$(qmake6 -query QT_INSTALL_QML)/org/kde/desktop"
-export EXTRA_PLATFORM_PLUGINS="libqwayland.so"
-[ -e "$qt/platforms/libqwayland-egl.so" ] && EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so"
+# Wayland and X11 come with the Qt plugin; offscreen too, for headless runs and the smoke test.
+export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqoffscreen.so"
+[ -e "$qt/platforms/libqwayland-egl.so" ] && EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so;libqoffscreen.so"
 export EXTRA_QT_MODULES="waylandclient;svg"
 export LDAI_OUTPUT="/out/Agent-Board-$VERSION-x86_64.AppImage"
 export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"

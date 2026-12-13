@@ -20,10 +20,10 @@ if command -v apt-get >/dev/null; then
     [ -n "$UBUNTU_MIRROR" ] && sed -i -E "s#http://(archive|security).ubuntu.com/ubuntu#$UBUNTU_MIRROR#" /etc/apt/sources.list.d/ubuntu.sources
     apt-get update -qq && apt-get install -y -qq --no-install-recommends flatpak dbus libgl1 libegl1 libfontconfig1 \
         libfreetype6 libx11-6 libx11-xcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libwayland-cursor0 \
-        libwayland-egl1 libxcb-cursor0 ca-certificates file >/dev/null && rm -rf /var/lib/apt/lists/*
+        libwayland-egl1 libxcb-cursor0 libopengl0 libharfbuzz0b libsm6 libice6 ca-certificates file >/dev/null && rm -rf /var/lib/apt/lists/*
 else
     dnf install -y -q flatpak dbus-daemon mesa-libGL mesa-libEGL fontconfig freetype libX11 libX11-xcb libxkbcommon \
-        libxkbcommon-x11 libwayland-client libwayland-cursor libwayland-egl xcb-util-cursor file findutils >/dev/null && dnf clean all
+        libxkbcommon-x11 libwayland-client libwayland-cursor libwayland-egl xcb-util-cursor libglvnd-opengl harfbuzz libSM libICE file findutils >/dev/null && dnf clean all
 fi'
 
 inner='
