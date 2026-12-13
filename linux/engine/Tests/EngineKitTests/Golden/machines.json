@@ -1,0 +1,50 @@
+{
+  "hidden" : [
+    {
+      "name" : "Mac",
+      "reason" : "Orca's SSH-managed runtime on another machine, not a machine of its own"
+    }
+  ],
+  "hosts" : [
+    {
+      "display" : "Local (this computer)",
+      "isLocal" : true,
+      "key" : "local",
+      "label" : "Local",
+      "line" : "Local · OrcaLink",
+      "link" : {
+        "busy" : false,
+        "canRename" : true,
+        "paired" : true,
+        "phase" : "connected",
+        "stateText" : "Paired · connected · live updates"
+      },
+      "picked" : false,
+      "state" : "online",
+      "statusText" : "",
+      "tooltip" : "Local: online\nLast successful fetch: 12:00\nvia OrcaLink\nLast fetch took 0s",
+      "via" : "link"
+    },
+    {
+      "defaultLogin" : "dev@build.local",
+      "display" : "Build server",
+      "isLocal" : false,
+      "key" : "env-1",
+      "label" : "Build server",
+      "line" : "Build server · slow · 9s · CLI",
+      "link" : {
+        "busy" : false,
+        "canRename" : false,
+        "paired" : false,
+        "phase" : "unpaired",
+        "stateText" : "CLI only: not paired"
+      },
+      "picked" : false,
+      "state" : "degraded",
+      "statusText" : "slow · 9s",
+      "tooltip" : "Build server: degraded\nLast successful fetch: 12:00\nvia CLI\nLast fetch took 9s",
+      "via" : "cli"
+    }
+  ],
+  "linked" : "1 of 2 machines on OrcaLink"
+}

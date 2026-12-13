@@ -40,7 +40,7 @@ The board's rules live in Swift and are shared by both apps.
 
   | Protocol | What it does | Mac |
   |---|---|---|
-  | `OrcaOpening` | `terminal.reveal`, `session.tabs.activate`, `worktree activate` | runtime socket, OrcaLink, the CLI (`MacOpener`) |
+  | `OrcaOpening` | `terminal.reveal`, `session.tabs.activate`, `worktree activate` | runtime socket, OrcaLink, the CLI (`BoardOpener` in `AgentBoardLink`, used by both apps) |
   | `BoardLinkReads` | the read cycle's view of the OrcaLink connections | `BoardLinkAdapter` over `LinkManager` |
   | `PrefsStorage` | where settings live (`BoardPrefs` holds keys, defaults, codecs) | UserDefaults; on Linux a JSON file under `$XDG_CONFIG_HOME` |
   | `Localization.lookup` | translates every user-facing string Core builds | the bundle's `Localizable.strings` (the default) |
@@ -62,7 +62,7 @@ The board's rules live in Swift and are shared by both apps.
 - SwiftUI and AppKit, on top of the shared targets.
 
 **`linux/` (Linux app)**
-- `agent-board-engine`: a Swift process built from the shared targets. It reads Orca, keeps the board state, and speaks JSON lines over stdio.
+- `agent-board-engine` (`linux/engine/`): a Swift process built from the shared targets. It reads Orca, keeps the board state, and speaks JSON lines over stdio (`linux/docs/engine-protocol.md`).
 - The interface: Qt 6, QML and Kirigami. It starts the engine and draws what the engine sends.
 
 **Feature parity:**
@@ -104,7 +104,8 @@ The toolchain is per user, with no sudo.
 
   Repeat after installing another toolchain version.
 - **System libraries:** `libsodium`, `libsecret` and `zlib` (Arch packages of the same names; Debian/Ubuntu `libsodium-dev`, `libsecret-1-dev`, `zlib1g-dev`), found with pkg-config.
-- **Build and test:** `cd mac && swift build -j 8 && swift test -j 8`. On Linux `Package.swift` builds `AgentBoardCore`, `OrcaLink`, `AgentBoardLink`, the `agentboard-link` probe and their tests; the app (`AgentBoard`, `AgentBoardAppTests`) is inside `#if os(macOS)`. Counts on 2026-12-13: Core 244, OrcaLink 37, AgentBoardLink 60.
+- **Build and test:** `cd mac && swift build -j 8 && swift test -j 8`. On Linux `Package.swift` builds `AgentBoardCore`, `OrcaLink`, `AgentBoardLink`, the `agentboard-link` probe and their tests; the app (`AgentBoard`, `AgentBoardAppTests`) is inside `#if os(macOS)`. Counts on 2026-12-13: Core 288, OrcaLink 37, AgentBoardLink 61.
+- **The engine:** `cd linux/engine && swift build -j 8 && swift test -j 8` (22 tests on 2026-12-13). It depends on `../../mac` as a path package and has its own `Package.resolved` with the same pins; building it leaves `mac/Package.resolved` alone. `UPDATE_GOLDEN=1 swift test` rewrites the golden view models in `Tests/EngineKitTests/Golden/`.
 - **Secret Service tests** need the session bus. Over SSH: `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus swift test`.
 
 ## OrcaLink on Linux
@@ -115,4 +116,46 @@ Details in `mac/docs/orcalink.md` ("Linux"). In short:
 - **libsodium:** the system library through a `systemLibrary` target (`CSodium`); swift-crypto replaces CryptoKit and zlib replaces Compression.
 - **Secret Service:** pairings live in whatever serves `org.freedesktop.secrets` (gnome-keyring or KWallet; gnome-keyring on `cachyos-fps`). Items: schema and `service` attribute `dev.hfps.agent-board.link`, `account` = `board:local` or `board:<environment id>`, label `Agent Board link: <account>`. No session bus means a clear error, never a file.
 - **Orca paths:** the CLI is `~/.config/orca/linux-orca-cli-shim/orca` (then `/usr/local/bin/orca`), the runtime metadata `~/.config/orca/orca-runtime.json` (`$XDG_CONFIG_HOME` respected), resolved at run time by `OrcaCLI`.
-- **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`) and `board:025c285d-a9a2-4115-9af2-c62498f82212` (the Mac Mini, `ws://100.117.70.116:6768`). Orca lists both devices as `Runtime <date>`; the name cannot be set from the client.
+- **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`), `board:025c285d-a9a2-4115-9af2-c62498f82212` (the Mac Mini, `ws://100.117.70.116:6768`) and `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` (Winboat, `ws://100.104.128.114:6768`, see "Machines on `cachyos-fps`"). Orca lists the devices as `Runtime <date>`; the name cannot be set from the client.
+
+## The engine
+
+`agent-board-engine` is the whole Linux board without a window. `linux/docs/engine-protocol.md` is its contract with the interface.
+
+- **Layout:** `linux/engine/Sources/EngineKit` (testable) and `Sources/agent-board-engine` (the executable).
+  - `Engine`: the Mac app's `BoardStore` loop with Core's rules: the read cycle (`BoardRead.fetch`), the poll cadence, the OrcaLink debouncer, the Runs read, pull requests through `gh`, opening, rename, mark read, needs-you notifications, pairing.
+  - `ViewModels`: the render-ready sections (`header`, `board`, `machines`, `profiles`, `settings`, `tray`, switcher results), pure.
+  - `Intents`: the interface's intents and their structured replies.
+  - `Platform`: XDG paths, the settings file, the log, the strings, the bot picture cache.
+- **Platform protocols on Linux:**
+
+  | Protocol | Linux |
+  |---|---|
+  | `PrefsStorage` | `FilePrefsStorage`: `$XDG_CONFIG_HOME/agent-board/settings.json` (default `~/.config`), plain JSON, written atomically (temporary file renamed over it), mode 0600. Settings only. |
+  | `BoardLinkReads` | `BoardLinkAdapter` over `LinkManager`; credentials in Secret Service. |
+  | `OrcaOpening` | `BoardOpener`: this machine's runtime socket (`~/.config/orca/orca-runtime.json`), OrcaLink for a paired server's chat tab, `worktree activate` through the Orca CLI, all resolved at run time by `OrcaCLI`. |
+  | `Localization.lookup` | the Mac app's `Localizable.strings` (`mac/resources`, or `$AGENT_BOARD_STRINGS`, or `<prefix>/share/agent-board/strings`): English, pt-BR when `LC_ALL`/`LC_MESSAGES`/`LANG` starts with `pt`. `mac/scripts/gen-strings.py` also checks the engine's strings. |
+  | `RuntimeTransport` | `UnixSocketTransport` (the same code builds on Linux). |
+
+- **Bot pictures:** `bots.avatar.read` PNGs in `$XDG_CACHE_HOME/agent-board/avatars/<hash of host|bot|version>.png`, sent as paths.
+- **Logs:** stderr and `$XDG_STATE_HOME/agent-board/engine.log` (rotated at 2 MB). Never tokens, access links or pairing codes.
+- **Smoke check:** `agent-board-engine --once [--view projects]` prints one full `state` line from the real machines and a summary on stderr.
+
+### Machines on `cachyos-fps`
+
+The Linux board shows the same machines as the Mac board, each from the other side:
+
+| Mac board (on the Mac Mini) | Linux board (on `cachyos-fps`) | OrcaLink account here |
+|---|---|---|
+| Local (the Mac Mini) | Mac Mini | `board:025c285d-a9a2-4115-9af2-c62498f82212` |
+| CachyOS | Local | `board:local` |
+| Winboat | Winboat | `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` |
+
+- **Winboat** was not in this machine's `orca environment list`. The engine's `machines.add` added it on 2026-12-13: `orca pair --address 100.104.128.114` over SSH as `henrique@100.104.128.114` (this machine's `~/.ssh/id_ed25519.pub` is in Winboat's `C:\ProgramData\ssh\administrators_authorized_keys`), `orca environment add --name Winboat`, then the OrcaLink pairing (device `410964e1`).
+- **MacBook Air** (`henriquesilvatw@100.120.133.17`): not paired yet; it went offline on Tailscale before the pairing ran. When it is up: `machines.add` with name `MacBook Air` and that login.
+- **`Mac` (`ws://127.0.0.1:42559`)** is not a machine. It is an orcad runtime (headless Orca 0.1.0) that this machine's Orca deployed over SSH to the Mac Mini for SSH workspaces (`orcadDeployment`, SSH target `Mac` = `henriquefps@100.117.70.116`), listening on the Mac Mini's `127.0.0.1:6768` and reached through an SSH tunnel on local port 42559. Its runtime (`95c79e12…`) is separate from the Mac Mini's Orca app (`d2e58fbe…`) and holds two idle workspaces (`tortola-ventures`, `writting-assistant`) with no agents. Core leaves environments with `orcadDeployment` out of the board (`isOrcadDeployment`); the engine lists them under `machines.hidden`. The environment itself is untouched.
+
+### Parity with the Mac board
+
+Checked on 2026-12-13 by running `--once` twice with the same Core rules: once normally (OrcaLink to the three machines), once with `AGENT_BOARD_NO_LINK=1` and Settings' CLI path set to a wrapper that runs the Mac Mini's own Orca CLI over SSH, which reads what the Mac board reads (the Mac Mini as Local, CachyOS, Winboat). Both gave 127 workspaces, 108 agents, needs you 0, running 1, unread 13, the same pill counts, and the same cards with the same status on every machine (floating workspace off in both, since it is per computer).
+

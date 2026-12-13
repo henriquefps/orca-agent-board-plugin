@@ -1,0 +1,109 @@
+{
+  "appearances" : [
+    {
+      "id" : "system",
+      "title" : "System"
+    },
+    {
+      "id" : "light",
+      "title" : "Light"
+    },
+    {
+      "id" : "dark",
+      "title" : "Dark"
+    }
+  ],
+  "cliResolved" : "/usr/local/bin/orca",
+  "elements" : [
+    {
+      "id" : "project",
+      "label" : "Project / workspace",
+      "shown" : true
+    },
+    {
+      "id" : "host",
+      "label" : "Machine",
+      "shown" : true
+    },
+    {
+      "id" : "parent",
+      "label" : "Parent",
+      "shown" : true
+    },
+    {
+      "id" : "reply",
+      "label" : "Last reply",
+      "shown" : true
+    },
+    {
+      "id" : "status",
+      "label" : "Status label",
+      "shown" : true
+    },
+    {
+      "id" : "children",
+      "label" : "Children summary",
+      "shown" : true
+    },
+    {
+      "id" : "agent",
+      "label" : "Agent kind",
+      "shown" : true
+    },
+    {
+      "id" : "time",
+      "label" : "Time",
+      "shown" : true
+    },
+    {
+      "id" : "subagents",
+      "label" : "Subagents",
+      "shown" : true
+    },
+    {
+      "id" : "terminal",
+      "label" : "Terminal tag",
+      "shown" : true
+    },
+    {
+      "id" : "pr",
+      "label" : "Pull requests",
+      "shown" : true
+    },
+    {
+      "id" : "fork",
+      "label" : "Fork source",
+      "shown" : true
+    }
+  ],
+  "elementsTooltip" : "Card elements",
+  "values" : {
+    "appearance" : "system",
+    "bringOrcaToFront" : true,
+    "cliPath" : "",
+    "defaultView" : "list",
+    "floatingChats" : true,
+    "hidden" : [
+
+    ],
+    "maxWidth" : 520,
+    "minWidth" : 380,
+    "notifyNeedsYou" : false,
+    "showBotsBoard" : false,
+    "switcherEnabled" : true,
+    "zoom" : 100
+  },
+  "widthRange" : [
+    300,
+    1400
+  ],
+  "zoomSteps" : [
+    80,
+    90,
+    100,
+    110,
+    125,
+    150,
+    175
+  ]
+}

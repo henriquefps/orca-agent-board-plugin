@@ -1,0 +1,34 @@
+{
+  "machines" : {
+    "picked" : false,
+    "text" : "2",
+    "tone" : "warning",
+    "tooltip" : "Local: online\nLast successful fetch: 12:00\nvia OrcaLink\nLast fetch took 0s\n\nBuild server: degraded\nLast successful fetch: 12:00\nvia CLI\nLast fetch took 9s"
+  },
+  "profile" : {
+    "id" : "",
+    "title" : "All"
+  },
+  "search" : "",
+  "searchPlaceholder" : "Search agents, projects or messages",
+  "view" : "projects",
+  "views" : [
+    {
+      "id" : "list",
+      "title" : "List"
+    },
+    {
+      "id" : "projects",
+      "title" : "Projects"
+    },
+    {
+      "id" : "tree",
+      "title" : "Tree"
+    },
+    {
+      "id" : "runs",
+      "title" : "Runs"
+    }
+  ],
+  "zoom" : 100
+}

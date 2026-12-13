@@ -1,0 +1,69 @@
+{
+  "active" : "",
+  "activeName" : "All",
+  "candidates" : [
+    {
+      "key" : "github.com/acme/legacy-importer",
+      "kind" : "project",
+      "name" : "Legacy importer",
+      "seen" : true
+    },
+    {
+      "key" : "Local:/home/dev/notes",
+      "kind" : "project",
+      "name" : "notes",
+      "seen" : true
+    },
+    {
+      "key" : "github.com/acme/payments-api",
+      "kind" : "project",
+      "name" : "Payments API",
+      "seen" : true
+    },
+    {
+      "key" : "github.com/acme/web-shop",
+      "kind" : "project",
+      "name" : "Storefront",
+      "seen" : true
+    },
+    {
+      "key" : "bot:Release Watcher",
+      "kind" : "bot",
+      "name" : "Release Watcher",
+      "seen" : true
+    },
+    {
+      "key" : "bot:Researcher",
+      "kind" : "bot",
+      "name" : "Researcher",
+      "seen" : true
+    }
+  ],
+  "list" : [
+    {
+      "id" : "demo-personal",
+      "members" : [
+        "Local:/home/dev/notes",
+        "bot:Researcher"
+      ],
+      "name" : "Personal"
+    },
+    {
+      "id" : "demo-client",
+      "members" : [
+        "github.com/acme/web-shop",
+        "github.com/acme/payments-api",
+        "bot:Release Watcher"
+      ],
+      "name" : "Client work"
+    },
+    {
+      "id" : "demo-side",
+      "members" : [
+        "github.com/acme/web-shop",
+        "github.com/acme/legacy-importer"
+      ],
+      "name" : "Side business"
+    }
+  ]
+}

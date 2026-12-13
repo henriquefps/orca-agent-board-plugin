@@ -17,6 +17,12 @@ import Testing
         #expect(hosts == [CliHost(env: "local", label: "Local"), CliHost(env: "CachyOS", label: "CachyOS", id: "1")])
     }
 
+    @Test func orcadSshDeploymentsAreLeftOut() {
+        let list = json(#"{"environments":[{"id":"1","name":"Mac","connectionDependency":"ssh-tunnel","orcadDeployment":{"localPort":42559,"remotePort":6768}},{"id":"2","name":"Mac Mini"}]}"#)
+        #expect(hostsFromEnvironments(list).map(\.label) == ["Local", "Mac Mini"])
+        #expect(hiddenEnvironments(list) == ["Mac"])
+    }
+
     @Test func agentKindAndFieldsFromWorktreePs() {
         let chatA = agentFromCli(wsId: "H|w", json(chat("s1", state: "working", title: "T", updated: 5)))
         #expect(chatA.kind == .chat && chatA.state == .working && chatA.orcaSessionId == "s1" && chatA.updatedAt == 5)

@@ -1,0 +1,68 @@
+{
+  "entries" : [
+    {
+      "agentId" : "Local|repo-shop::/home/dev/code/web-shop|c-main-new",
+      "detail" : "Storefront / main",
+      "host" : "Local",
+      "key" : "agent:Local|repo-shop::/home/dev/code/web-shop|c-main-new",
+      "kind" : "agent",
+      "section" : "rest",
+      "sectionLabel" : "Agents",
+      "sessionRef" : "orca_session_id:c-main-new",
+      "status" : "waiting",
+      "strong" : true,
+      "time" : "4m",
+      "title" : "Checkout redesign",
+      "workspaceId" : "Local|repo-shop::/home/dev/code/web-shop"
+    },
+    {
+      "agentId" : "Local|repo-shop::/home/dev/wt/price-check|c-price",
+      "detail" : "Storefront / price-check",
+      "host" : "Local",
+      "key" : "agent:Local|repo-shop::/home/dev/wt/price-check|c-price",
+      "kind" : "agent",
+      "section" : "rest",
+      "sectionLabel" : "Agents",
+      "sessionRef" : "orca_session_id:c-price",
+      "status" : "done",
+      "strong" : false,
+      "time" : "50m",
+      "title" : "Price check for the promo",
+      "workspaceId" : "Local|repo-shop::/home/dev/wt/price-check"
+    },
+    {
+      "agentId" : "Local|repo-shop::/home/dev/wt/search-filters|c-checkout-copy",
+      "detail" : "Storefront / search-filters",
+      "host" : "Local",
+      "key" : "agent:Local|repo-shop::/home/dev/wt/search-filters|c-checkout-copy",
+      "kind" : "agent",
+      "section" : "rest",
+      "sectionLabel" : "Agents",
+      "sessionRef" : "orca_session_id:c-checkout-copy",
+      "status" : "done",
+      "strong" : false,
+      "time" : "1h",
+      "title" : "Checkout copy, shorter variant",
+      "workspaceId" : "Local|repo-shop::/home/dev/wt/search-filters"
+    },
+    {
+      "agentId" : "Local|folder:bot-researcher|b-res-limits",
+      "avatar" : {
+        "kind" : "image",
+        "path" : "/cache/agent-board/avatars/b7b61abafb275ceb.png"
+      },
+      "detail" : "Bots / Researcher",
+      "host" : "Local",
+      "key" : "agent:Local|folder:bot-researcher|b-res-limits",
+      "kind" : "agent",
+      "section" : "rest",
+      "sectionLabel" : "Agents",
+      "sessionRef" : "orca_session_id:b-res-limits",
+      "status" : "done",
+      "strong" : false,
+      "time" : "2h",
+      "title" : "Check the API rate limits",
+      "workspaceId" : "Local|folder:bot-researcher"
+    }
+  ]
+}

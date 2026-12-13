@@ -21,11 +21,23 @@ public struct CliHost: Equatable, Sendable {
 /// This computer plus every paired Orca server.
 public func hostsFromEnvironments(_ envList: JSON) -> [CliHost] {
     var hosts = [CliHost(env: "local", label: LOCAL_HOST)]
-    for e in envList["environments"].array {
+    for e in envList["environments"].array where !isOrcadDeployment(e) {
         let name = e["name"].string
         if !name.isEmpty && name != "local" { hosts.append(CliHost(env: name, label: name, id: e["id"].optString, sshHost: sshHostOf(environment: e))) }
     }
     return hosts
+}
+
+/// An environment Orca made for SSH workspaces: a headless runtime (orcad) it deployed over SSH to another machine and
+/// reaches through a tunnel (`orcadDeployment`, `connectionDependency: "ssh-tunnel"`). It is not a machine of its own
+/// (that machine's Orca, if paired, is listed separately), so the board leaves it out.
+public func isOrcadDeployment(_ e: JSON) -> Bool {
+    !e["orcadDeployment"].isNull || e["connectionDependency"].string == "ssh-tunnel"
+}
+
+/// The saved environments the board leaves out, by name.
+public func hiddenEnvironments(_ envList: JSON) -> [String] {
+    envList["environments"].array.filter(isOrcadDeployment).map { $0["name"].string }.filter { !$0.isEmpty }
 }
 
 public func reposFromCli(host: String, _ repoList: JSON) -> [RepoRow] {

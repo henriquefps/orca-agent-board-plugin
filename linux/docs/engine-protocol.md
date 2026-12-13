@@ -1,0 +1,491 @@
+# agent-board-engine protocol
+
+`agent-board-engine` runs the whole Agent Board on Linux: it reads this machine's Orca and every paired machine, keeps the board's state and computes everything the board shows with the shared Swift targets (`AgentBoardCore`, `AgentBoardLink`). The Qt/QML interface starts it, draws what it sends and sends back what the person does. The interface holds no board rules: no filtering, grouping, counting, ranking or wording of board text.
+
+- **Transport:** the engine's stdin and stdout, one JSON object per line (UTF-8, `\n`-terminated, no pretty printing).
+- **Direction:** the engine sends *messages* (`hello`, `state`, `reply`, `toast`, `notify`). The interface sends *intents*.
+- **Logs:** stderr and `$XDG_STATE_HOME/agent-board/engine.log` (default `~/.local/state/agent-board/engine.log`). Never part of the protocol. Tokens, access links and pairing codes are never logged.
+- **Protocol version:** `1`. Every change that breaks an existing field bumps it. New fields and new intents do not; the interface ignores fields it does not know.
+- **Missing fields:** a field with no value is left out of the line. Read a missing field as null (or an empty list).
+
+## Starting
+
+```sh
+agent-board-engine                          # the protocol on stdio
+agent-board-engine --once [--view projects]  # one board snapshot from the real machines, printed as one `state` line, then exit
+agent-board-engine --version
+```
+
+Environment:
+
+| Variable | Effect |
+|---|---|
+| `XDG_CONFIG_HOME` | settings at `$XDG_CONFIG_HOME/agent-board/settings.json` (default `~/.config`) |
+| `XDG_CACHE_HOME` | bot pictures at `$XDG_CACHE_HOME/agent-board/avatars/` (default `~/.cache`) |
+| `XDG_STATE_HOME` | the log (default `~/.local/state`) |
+| `AGENT_BOARD_STRINGS` | folder holding `en.lproj/` and `pt-BR.lproj/` (`Localizable.strings`); otherwise `<prefix>/share/agent-board/strings` next to the executable, then the repo's `mac/resources` |
+| `LC_ALL`, `LC_MESSAGES`, `LANG` | pt-BR text when the first one set starts with `pt`; English otherwise |
+| `DBUS_SESSION_BUS_ADDRESS` | Secret Service (OrcaLink credentials); without a session bus every machine is read through the Orca CLI |
+| `AGENT_BOARD_NO_LINK=1` | checks only: no OrcaLink, every machine through the Orca CLI (see "Parity" in `docs/linux.md`) |
+
+`--once` reads every machine, waits up to 10 s (`--wait <s>`) for the paired links to connect, reads again with `gh`'s pull request states, prints the full `state` for the view (`--view`, else Settings' default view) and a summary on stderr: counts, needs you, each machine's health and path, the size.
+
+The engine exits when stdin closes or on the `quit` intent.
+
+## Messages (engine → interface)
+
+### `hello`
+
+The first line, before anything else.
+
+```json
+{"type":"hello","protocol":1,"engine":"0.1.0","locale":"pt-BR","settingsPath":"/home/me/.config/agent-board/settings.json","logPath":"/home/me/.local/state/agent-board/engine.log","avatarDir":"/home/me/.cache/agent-board/avatars"}
+```
+
+### `state`
+
+The board as render-ready view models, in sections. The first `state` after `hello` has `"full": true` and every section. After that the engine sends a `state` whenever something changes, with only the sections that changed (`"full": false`); the interface replaces each section it receives as a whole and keeps the others. A clock tick every 20 s refreshes the relative times ("2m"), so a quiet board still sends `board` and `machines` then.
+
+```json
+{"type":"state","full":true,"seq":1,"header":{…},"board":{…},"machines":{…},"profiles":{…},"settings":{…},"tray":{…}}
+```
+
+`seq` grows by one with every `state`.
+
+#### `header`
+
+```json
+{
+  "views": [{"id":"list","title":"List"},{"id":"projects","title":"Projects"},{"id":"tree","title":"Tree"},{"id":"runs","title":"Runs"}],
+  "view": "projects",
+  "profile": {"id":"", "title":"All"},
+  "machines": {"text":"3", "tone":"ok", "picked":false, "tooltip":"Local: online\n…"},
+  "searchPlaceholder": "Search agents, projects or messages",
+  "search": "",
+  "zoom": 100
+}
+```
+
+- `machines` is the machines chip: `text` is `3` (all online), `2/3` (one offline) or the picked machine's name; `tone` is `ok` (green), `warning` (amber), `error` (red) or `unknown` (grey).
+
+#### `board`
+
+What the board area draws for the current view.
+
+```json
+{
+  "view": "projects",
+  "loaded": true,
+  "refreshing": false,
+  "updated": "updated 1m",
+  "count": "41 agents · 23 workspaces",
+  "notices": [],
+  "errors": [],
+  "pills": {"status":[Pill…], "scope":[Pill…]},
+  "recentPeriods": [1,3,7,14,30],
+  "collapseAll": {"keys":["github.com/acme/web", "orca:bots", "bot:Local|Researcher"], "allCollapsed": false, "label":"Collapse all"},
+  "items": [Item…],
+  "stops": ["group:github.com/acme/web", "card:Local|wt1|sess-1", …]
+}
+```
+
+- `notices` (amber banners) and `errors` (red banners): text to show above the cards as is.
+- `staleNote`: "Not counted: Winboat is offline and its agents are stale." when a machine's cards are its last seen data; also the Needs you pill's `detail`.
+- `collapseAll`: only in Projects and Runs (absent elsewhere). The button sends `board.toggleAll`.
+- `empty`: `{"kind":"plain"|"profile", "text":"Nothing matches these filters."}`, absent when something shows. `profile` means the active profile shows nothing: offer "Edit profiles…".
+- `pinned`: the Bots group pinned on top (Settings › Show Bots on top), a `group` item; absent otherwise.
+- `stops`: the keyboard selection's stops top to bottom, as drawn (`group:<key>` for a header, `card:<agent id>` for a card). ↑/↓ move along it; ←/→ on a group send `board.setGroup`; Enter on a card sends `agent.open`, on a group toggles it.
+- `showOlder` (Runs only): `{"text":"Show 3 older Runs","on":false}` or `{"text":"Hide older Runs","on":true}`; absent when no Run is older; it sends `runs.showOlder`.
+
+**Pill**
+
+```json
+{"key":"needsMe","label":"Needs you","count":3,"on":false,"slashed":false}
+```
+
+`key` is one of `needsMe`, `running`, `unread`, `review` (Runs), `main`, `recent`, `hideChildren` (List), `hideIdle`. The interface picks the icon and colour from `key`. `recent` shows `text` ("7d"); its right-click menu lists `recentPeriods` and sends `board.setRecentDays`. `slashed`: draw the icon struck through.
+
+**Items.** `items` is a list whose shape follows the view:
+
+| View | `items` holds |
+|---|---|
+| List | `card` items, newest first |
+| Tree | `workspace` items (depth-first, `depth` indents) |
+| Projects | `group` items |
+| Runs | `run` items |
+
+Every item has a `kind`.
+
+**`card`** (one agent)
+
+```json
+{
+  "kind": "card",
+  "id": "Mac Mini|8f3e…::/Users/me/src/web|5b1c…",
+  "workspaceId": "Mac Mini|8f3e…::/Users/me/src/web",
+  "title": "Fix the checkout flow",
+  "status": "waiting",
+  "emphasis": "waiting",
+  "statusLabel": "needs you",
+  "strong": true,
+  "homeChat": false,
+  "forked": false,
+  "time": "5m",
+  "message": "Which payment provider should I keep?",
+  "projectLine": "web-shop / checkout",
+  "host": "Mac Mini",
+  "prs": [{"number":42,"url":"https://github.com/acme/web/pull/42","state":"open","ci":"passing","review":"none"}],
+  "showStatus": true,
+  "tail": "claude · 2 subagents",
+  "children": {"count":2,"working":1,"waiting":0,"failed":0,"unread":0},
+  "parent": {"before":"child of ","label":"web-shop/main","after":" · Checkout redesign"},
+  "fork": "forked from Checkout redesign · 2h",
+  "agentKind": "chat",
+  "rename": {"available":true,"help":"Rename chat"},
+  "canMarkRead": false,
+  "path": "/Users/me/src/web",
+  "sessionRef": "orca_session_id:5b1c…"
+}
+```
+
+- `status` sets the icon and colour: `waiting`, `failed`, `working`, `unread`, `done`. `emphasis` is the card's highlight (the same, or `waiting` when a child needs the person).
+- `strong`: draw the title in the strong weight.
+- Optional parts are left out when hidden (Settings › Card elements) or absent: `time`, `message`, `projectLine` (List only), `host` (List only), `tail`, `children`, `parent`, `fork`, `stale`, `path`, `sessionRef`. `prs` is an empty list when there are none or Pull requests is hidden.
+- `showStatus`: draw `statusLabel`.
+- `prs[].state`: `open`, `draft`, `merged`, `closed`, or `unknown` (not read from GitHub yet, or `gh` is missing or signed out: the engine logs why once); `ci`: `passing`, `failing`, `pending`, `none`; `review`: `approved`, `changesRequested`, `reviewRequired`, `none`.
+- `stale`: the tooltip when the card is its machine's last seen data ("Winboat offline since 14:32, last seen data"); draw it dimmed.
+- `rename.available` false: show Rename… disabled with `rename.help` as the reason. `available` is only true for chats on a machine connected over OrcaLink that lets paired devices rename.
+- `canMarkRead`: offer "Mark workspace as read" (`agent.markRead`).
+- `path` (absent for the floating workspace): "Copy workspace path". `sessionRef` (absent when none): "Copy Orca session id".
+- `parent.avatar`: an `Avatar` when the parent is a bot's home.
+
+**`workspace`** (Tree and Projects)
+
+```json
+{
+  "kind": "workspace",
+  "id": "Local|…",
+  "name": "web-shop / checkout",
+  "icon": "branch",
+  "unread": false,
+  "host": "Local",
+  "prs": [],
+  "pinned": false,
+  "time": "2h",
+  "depth": 1,
+  "foreignParent": "child of shop/main",
+  "tooltip": "Open workspace in Orca",
+  "canMarkRead": false,
+  "path": "/home/me/src/web",
+  "profileKey": "github.com/acme/web",
+  "cards": [Card…]
+}
+```
+
+- `icon`: `branch`, `main` (a house) or `bot` (a folder). `kanban` is shown as a tag when present. `empty`: "no open agent" when there are no cards. A click sends `agent.open` with only `workspaceId`.
+- `profileKey`: the member key for the "Profiles ›" context menu (`profiles.toggleMember`).
+
+**`group`** (a Projects group, and the Bots group)
+
+```json
+{
+  "kind": "group",
+  "key": "github.com/acme/web",
+  "name": "web-shop",
+  "hosts": ["Local","Mac Mini"],
+  "open": true,
+  "isBots": false,
+  "counts": [{"status":"working","count":2,"label":"2 running"},{"status":"waiting","count":1,"label":"1 needs you"}],
+  "meta": "3 ws · 2h",
+  "children": [Workspace… | Bot…]
+}
+```
+
+`children` holds `workspace` items, or `bot` items when `isBots`. Closed groups have `"open": false` and an empty `children`.
+
+**`bot`** (one bot in the Bots group)
+
+```json
+{
+  "kind": "bot",
+  "key": "bot:Local|Researcher",
+  "expandKey": "Local|Researcher",
+  "workspaceId": "Local|…",
+  "name": "Researcher",
+  "avatar": {"kind":"image","path":"/home/me/.cache/agent-board/avatars/5e1f….png"},
+  "unread": false,
+  "host": "Local",
+  "open": true,
+  "counts": [],
+  "time": "12m",
+  "tooltip": "Hide this bot's chats",
+  "more": {"text":"Show 4 more","expanded":false},
+  "canMarkRead": false,
+  "path": "/home/me/.orca/bots/researcher",
+  "profileKey": "bot:Researcher",
+  "cards": [Card…]
+}
+```
+
+- A header click sends `board.setGroup` with `key`. `more` (absent when every chat shows) sends `board.toggleBot` with `expandKey`. `counts` is filled only while the bot is closed.
+
+**Avatar**: `{"kind":"image","path":"…png"}`, `{"kind":"emoji","text":"🦊"}` or `{"kind":"initial","text":"R","color":3}`. `color` (0–5) picks the initial circle's colour, in the Mac app's order: unread blue, merged purple, passing green, working, waiting, failed. The PNG files are written once per picture version and never change.
+
+**`run`** (one orchestration Run)
+
+```json
+{
+  "kind": "run",
+  "key": "run:Local|run_12ab",
+  "title": "Ship the Linux engine",
+  "runId": "run_12ab",
+  "hosts": ["Local"],
+  "open": true,
+  "time": "4m",
+  "counts": [{"status":"working","count":1,"label":"1 running"}],
+  "coordinator": Card,
+  "tasks": [RunTask…]
+}
+```
+
+- `title` is the objective (the Run id when it has none). A header click sends `board.setGroup` with `key`.
+- `coordinator`: the coordinator's chat card, when it is on the board and passes the pills and search.
+- `more` ("Show 4 more" / "Show less", absent when every task shows) sends `runs.toggleTasks` with `key`. `empty`: "No tasks yet.".
+- `counts` labels the waiting count "2 waiting (gate, question or a prompt)": in Runs only a worker's own prompt is "needs you".
+
+**RunTask**
+
+```json
+{"id":"run:Local|run_12ab|task_1","title":"Linux M4: agent-board-engine","label":"running","state":"running","status":"working","strong":true,"muted":false,"time":"1m","model":"claude · opus-5-5","note":"Writing the tests","where":"orca-agent-board-plugin / agent-board-linux-m4","host":"Local","agentId":"…","workspaceId":"…","prs":[],"taskId":"task_1","dispatchId":"ctx_1","sessionRef":"orca_session_id:…"}
+```
+
+- `state`: `needsYou`, `gate`, `question`, `running`, `failed`, `review`, `done`, `queued`, `blocked`; `status` is the card status whose icon and colour it borrows. `muted` (done, queued, blocked): draw the title muted. `strong`: the strong title weight.
+- `note`: the gate's or the question's text, else the worker's last reply.
+- `agentId`/`workspaceId` are absent when the worker's chat is not on the board (`where` then says "workspace not on the board"). A click with a `workspaceId` sends `agent.open`. `stale` as on a card.
+
+#### `machines`
+
+Every machine the board reads, its health, and its OrcaLink pairing.
+
+```json
+{
+  "linked": "3 of 3 machines on OrcaLink",
+  "hosts": [
+    {
+      "label": "Local",
+      "key": "local",
+      "isLocal": true,
+      "display": "Local (this computer)",
+      "state": "online",
+      "statusText": "",
+      "line": "Local · OrcaLink",
+      "tooltip": "Local: online\nLast successful fetch: 14:32\nvia OrcaLink\nEndpoint: this computer",
+      "via": "link",
+      "picked": false,
+      "link": {"phase":"connected","paired":true,"stateText":"Paired · connected · live updates","busy":false,"canRename":true},
+      "login": null,
+      "defaultLogin": null
+    }
+  ],
+  "hidden": [{"name":"Mac","reason":"Orca's SSH-managed runtime on another machine, not a machine of its own"}]
+}
+```
+
+- `state`: `unknown`, `online`, `degraded`, `offline`; `statusText`: "offline · 4m", "slow · 12s", "reconnecting", "" when online.
+- `line` is the machines menu's line. Picking a machine sends `board.setHost`; "All machines" sends `board.setHost` with `""`.
+- `link` is absent for a machine OrcaLink does not know yet. `link.phase`: `unpaired`, `connecting`, `connected`, `waiting`, `refused`, `stopped`. `paired` decides between Pair and Unpair. `busy` while a pairing runs. `note`: `{"text":…, "tone":"success"|"warning"|"danger"|"info"}` after Pair/Unpair. `canRename`: the machine lets paired devices rename chats.
+- `login` is the SSH login saved for a paired server, `defaultLogin` the one used when it is empty (both absent for this computer).
+- `hidden`: saved Orca environments the board leaves out, with why (see "Machines" below).
+
+#### `profiles`
+
+```json
+{
+  "active": "",
+  "activeName": "All",
+  "list": [{"id":"6F1…","name":"Work","members":["github.com/acme/web","bot:Researcher"]}],
+  "candidates": [{"key":"github.com/acme/web","name":"web-shop","kind":"project","seen":true}]
+}
+```
+
+`candidates` is the Profiles screen's checklist: projects by name, then bots, then saved keys not on the board now (`seen: false`, muted).
+
+#### `settings`
+
+```json
+{
+  "values": {
+    "defaultView":"list","floatingChats":true,"appearance":"system","cliPath":"","bringOrcaToFront":true,
+    "showBotsBoard":false,"switcherEnabled":true,"notifyNeedsYou":false,"zoom":100,"minWidth":380,"maxWidth":520,
+    "hidden":["agent"]
+  },
+  "cliResolved": "/home/me/.config/orca/linux-orca-cli-shim/orca",
+  "zoomSteps": [80,90,100,110,125,150,175],
+  "widthRange": [300,1400],
+  "appearances": [{"id":"system","title":"System"},{"id":"light","title":"Light"},{"id":"dark","title":"Dark"}],
+  "elements": [{"id":"project","label":"Project / workspace","shown":true}, …],
+  "elementsTooltip": "Card elements (1 hidden)"
+}
+```
+
+`elements` lists every card element with its label and whether it shows; the panel sends `settings.set` with key `hidden`.
+
+#### `tray`
+
+```json
+{"count":2,"title":" 2","tooltip":"Agent Board: 2 need you","header":"2 need you","first":{"key":"agent:…","agentId":"…","workspaceId":"…","title":"Fix the checkout flow","subtitle":"web-shop / checkout · Mac Mini"}}
+```
+
+A left click on the tray item opens the switcher on `first` (`switcher.query` with `""`, then select `first.key`), or the board when there is no `first`.
+
+### `reply`
+
+The answer to an intent that carried an `id`.
+
+```json
+{"type":"reply","id":"7","ok":true,"result":{…}}
+{"type":"reply","id":"8","ok":false,"error":{"code":"not_found","message":"No agent with this id on the board."}}
+```
+
+Error codes:
+
+| Code | Meaning |
+|---|---|
+| `bad_request` | the line is not JSON, or a parameter is missing or has the wrong type |
+| `unknown_intent` | the engine does not know this `type` |
+| `not_found` | the agent, workspace, group, profile or machine is not on the board |
+| `unavailable` | the action is not possible now (Rename on a machine read through the CLI, no Orca CLI) |
+| `busy` | the same machine is already pairing |
+| `failed` | it ran and failed; `message` says why (already scrubbed of tokens and links) |
+
+### `toast`
+
+```json
+{"type":"toast","text":"Opened in Orca: web-shop/checkout","tone":"success","seconds":3}
+```
+
+`tone`: `info`, `success`, `warning`, `danger`. Show one at a time; a new toast replaces the old one.
+
+### `notify`
+
+Sent when an agent starts needing the person and Settings › Notify is on (never for the first read).
+
+```json
+{"type":"notify","title":"Fix the checkout flow","subtitle":"web-shop / checkout · Mac Mini","body":"needs you","key":"agent:…"}
+```
+
+Clicking the notification opens the switcher on `key`.
+
+## Intents (interface → engine)
+
+```json
+{"id":"7","type":"agent.open","agentId":"…","workspaceId":"…"}
+```
+
+`id` is optional; with it the engine answers with a `reply`. Board changes come back as a `state`.
+
+### Board
+
+| Intent | Parameters | Effect |
+|---|---|---|
+| `board.setView` | `view`: `list` `projects` `tree` `runs` | switches the view (Runs starts reading Runs) |
+| `board.togglePill` | `key` | toggles a pill |
+| `board.setRecentDays` | `days`: 1, 3, 7, 14 or 30 | sets Recent's period and turns it on |
+| `board.search` | `text` | the search text |
+| `board.setHost` | `host` (`""` = all) | the machines chip's pick |
+| `board.setGroup` | `key`, `open` | opens or closes a group (project, Bots, bot, Run) |
+| `board.toggleGroup` | `key` | flips it |
+| `board.toggleAll` | | Collapse all / Expand all for the current view |
+| `board.toggleBot` | `key` (a bot's `expandKey`) | Show N more / Show less |
+| `runs.toggleTasks` | `key` (a Run's `key`) | a Run's Show N more / Show less |
+| `runs.showOlder` | `on` | Runs older than the period |
+| `board.refresh` | | reads every machine now (and the Runs in the Runs view) |
+
+### Agents
+
+| Intent | Parameters | Result |
+|---|---|---|
+| `agent.open` | `workspaceId`, optional `agentId`, optional `bringToFront` | opens the agent on its chat tab in this computer's Orca window (without `agentId`: a bot's Home Chat, else the workspace's newest agent). `{"opened":bool,"activate":bool,"reply":"…"}` plus a `toast`. `activate`: raise Orca's window (Settings › Bring Orca to front). |
+| `agent.rename` | `agentId`, `title` | renames a chat over its machine's OrcaLink; the card shows the new title at once. `{"sent":true}`, or `{"sent":false}` for no change. An empty title is refused with a `toast`. |
+| `agent.markRead` | `workspaceId` | marks the workspace read |
+
+### Switcher
+
+| Intent | Parameters | Result |
+|---|---|---|
+| `switcher.query` | `text` | `{"entries":[Entry…],"empty":"Nothing matches “x”."}` |
+| `switcher.choose` | `key`, optional `bringToFront` | opens it, like `agent.open`; remembered in Recent |
+
+**Entry**
+
+```json
+{"key":"agent:…","kind":"agent","title":"Fix the checkout flow","detail":"web-shop / checkout","host":"Mac Mini","time":"5m","status":"waiting","strong":true,"section":"needsYou","sectionLabel":"Needs you","agentId":"…","workspaceId":"…","sessionRef":"orca_session_id:…"}
+```
+
+`kind`: `agent`, `project` (`time` is "project"), `workspace` (`time` is "workspace"). With an empty query the list is in sections (`needsYou`, `recent`, `rest`, labelled "Needs you", "Recent", "Agents"); draw a section label where `section` changes, only when there is a `recent` section. With a query `section` is `rest` and the order is the rank.
+
+### Profiles
+
+| Intent | Parameters | Effect |
+|---|---|---|
+| `profiles.set` | `id` (`""` = All) | the active profile |
+| `profiles.save` | `profiles`: `[{"id"?, "name", "members"}]` | replaces the whole list (create, rename, delete, reorder, members); a missing `id` gets one. Deleting the active profile picks All. |
+| `profiles.toggleMember` | `profile`, `key` | adds or removes one project or bot (context menu) |
+
+### Settings
+
+| Intent | Parameters | Effect |
+|---|---|---|
+| `settings.set` | `key`, `value` | one of the `settings.values` keys; `hidden` takes a list of element ids, `zoom` is snapped to a step |
+| `settings.zoom` | `action`: `in` `out` `actual` | Ctrl+= / Ctrl+- / Ctrl+0 |
+
+### Machines
+
+| Intent | Parameters | Result |
+|---|---|---|
+| `machines.list` | | the `machines` section, as the result |
+| `machines.pair` | `key` | runs `orca pair` on the machine (an SSH shell for a server), saves the credential in Secret Service, starts its OrcaLink. `{"label","device","route":"local"|"environment"|"ssh"}`. |
+| `machines.unpair` | `key` | revokes this device on the machine and deletes the credential; the board reads it through the CLI. `{"label","device","revokeError"}` |
+| `machines.setLogin` | `key`, `login` | the SSH login (`user@host`) for a server; `""` uses `defaultLogin` |
+| `machines.add` | `name`, `login`, optional `address` | adds an Orca machine this computer's Orca does not know yet: runs `orca pair --address <address> --json` on it over SSH (key-based, `BatchMode`, `StrictHostKeyChecking=accept-new`), saves it with `orca environment add --name <name> --pairing-code …` (the link stays in memory, never logged), then pairs its OrcaLink like `machines.pair` and remembers `login` for it. `address` defaults to the login's host. `{"label","key","device","route"}` |
+
+Pair and add run one at a time per machine (`busy` otherwise) and can take up to a minute.
+
+### Lifecycle
+
+| Intent | Effect |
+|---|---|
+| `quit` | stops the links and exits (status 0) |
+
+## Machines
+
+- The board reads this computer (`Local`) and every saved Orca environment (`orca environment list`), each over OrcaLink when it is paired and connected, through the Orca CLI otherwise.
+- **Left out:** an environment with `orcadDeployment` (`connectionDependency: "ssh-tunnel"`) is a runtime Orca deployed over SSH for SSH workspaces on another machine, not a machine of its own; the board lists it under `machines.hidden` and does not read it.
+- **Opening:** this computer's chats and terminals through its runtime socket (`~/.config/orca/orca-runtime.json`), a paired server's chat tab over its OrcaLink, and `worktree activate` through the Orca CLI (`~/.config/orca/linux-orca-cli-shim/orca`, then `/usr/local/bin/orca`, or Settings › CLI path).
+
+## Size
+
+Measured with `--once` on `cachyos-fps` on 2026-12-13 (four machines' worth of Orca: 127 workspaces, 108 agents; Projects view):
+
+| View | Full `state` | `board` section |
+|---|---|---|
+| Projects | 135 KB | 125 KB |
+| Tree | 127 KB | 118 KB |
+| List | 98 KB | 88 KB |
+| Runs (22 Runs, 282 tasks) | 64 KB | 54 KB |
+
+The other sections are small: `profiles` 6.5 KB (the candidates checklist), `settings` 1.2 KB, `machines` 1.1 KB, `header` 0.6 KB, `tray` 0.1 KB. A partial `state` carries only the sections that changed: a status change is usually `board` and `tray`; the 20 s clock tick re-sends `board` (its relative times) and `machines`. At most a few hundred KB a minute over a local pipe, so the engine sends whole sections and no finer diffs. Cards, groups and Runs keep stable `id`/`key` values between states, so a QML model can update rows in place instead of rebuilding the list.
+
+## Example session
+
+```
+→ {"type":"hello","protocol":1,"engine":"0.1.0",…}
+→ {"type":"state","full":true,"seq":1,…}
+← {"id":"1","type":"board.setView","view":"projects"}
+→ {"type":"state","full":false,"seq":2,"header":{…},"board":{…}}
+→ {"type":"reply","id":"1","ok":true,"result":{}}
+← {"id":"2","type":"agent.open","workspaceId":"Local|…","agentId":"Local|…|5b1c…"}
+→ {"type":"toast","text":"Opened in Orca: web-shop/checkout","tone":"success","seconds":3}
+→ {"type":"reply","id":"2","ok":true,"result":{"opened":true,"activate":true,"reply":"selected; navigated"}}
+← {"type":"quit"}
+```

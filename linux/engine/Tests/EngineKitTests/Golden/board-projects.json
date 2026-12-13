@@ -1,0 +1,1194 @@
+{
+  "collapseAll" : {
+    "allCollapsed" : false,
+    "keys" : [
+      "github.com/acme/payments-api",
+      "github.com/acme/web-shop",
+      "orca:bots",
+      "github.com/acme/legacy-importer",
+      "bot:Build server|Release Watcher",
+      "bot:Local|Researcher"
+    ],
+    "label" : "Collapse all"
+  },
+  "count" : "23 agents · 15 workspaces",
+  "errors" : [
+
+  ],
+  "items" : [
+    {
+      "children" : [
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "waiting",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-pay::/home/dev/code/payments-api|c-keys",
+              "kind" : "card",
+              "message" : "Which key store should the new keys go to: the shared vault or the per-service one?",
+              "path" : "/home/dev/code/payments-api",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-keys",
+              "showStatus" : true,
+              "status" : "waiting",
+              "statusLabel" : "needs you",
+              "strong" : true,
+              "tail" : "claude",
+              "time" : "2m",
+              "title" : "Rotate the signing keys",
+              "workspaceId" : "Local|repo-pay::/home/dev/code/payments-api"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Local",
+          "icon" : "main",
+          "id" : "Local|repo-pay::/home/dev/code/payments-api",
+          "kind" : "workspace",
+          "name" : "key-rotation",
+          "path" : "/home/dev/code/payments-api",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/payments-api",
+          "prs" : [
+
+          ],
+          "time" : "2m",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        },
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "failed",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Build server|repo-b-pay::/srv/work/flaky|c-flaky",
+              "kind" : "card",
+              "message" : "The retry helper still times out on the slow runner; I stopped after three attempts.",
+              "path" : "/srv/work/flaky",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : false,
+                "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
+              },
+              "sessionRef" : "orca_session_id:c-flaky",
+              "showStatus" : true,
+              "status" : "failed",
+              "statusLabel" : "failed",
+              "strong" : true,
+              "tail" : "claude",
+              "time" : "1h",
+              "title" : "Fix flaky tests",
+              "workspaceId" : "Build server|repo-b-pay::/srv/work/flaky"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Build server",
+          "icon" : "branch",
+          "id" : "Build server|repo-b-pay::/srv/work/flaky",
+          "kind" : "workspace",
+          "name" : "flaky-tests",
+          "path" : "/srv/work/flaky",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/payments-api",
+          "prs" : [
+            {
+              "ci" : "failing",
+              "number" : 55,
+              "review" : "changesRequested",
+              "state" : "open",
+              "url" : "https://github.com/acme/payments-api/pull/55"
+            }
+          ],
+          "time" : "1h",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        },
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Build server|repo-b-pay::/srv/work/webhook-retries|c-hooks",
+              "kind" : "card",
+              "message" : "Retries now back off exponentially; merged after review.",
+              "path" : "/srv/work/webhook-retries",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : false,
+                "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
+              },
+              "sessionRef" : "orca_session_id:c-hooks",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "1d",
+              "title" : "Webhook retries",
+              "workspaceId" : "Build server|repo-b-pay::/srv/work/webhook-retries"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Build server",
+          "icon" : "branch",
+          "id" : "Build server|repo-b-pay::/srv/work/webhook-retries",
+          "kind" : "workspace",
+          "name" : "webhook-retries",
+          "path" : "/srv/work/webhook-retries",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/payments-api",
+          "prs" : [
+            {
+              "ci" : "none",
+              "number" : 60,
+              "review" : "none",
+              "state" : "merged",
+              "url" : "https://github.com/acme/payments-api/pull/60"
+            }
+          ],
+          "time" : "1d",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        },
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-pay::/home/dev/wt/refunds|c-refunds",
+              "kind" : "card",
+              "message" : "Finished the change; the tests pass and the branch is ready for your review.",
+              "path" : "/home/dev/wt/refunds",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-refunds",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "9d",
+              "title" : "Refund flow",
+              "workspaceId" : "Local|repo-pay::/home/dev/wt/refunds"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Local",
+          "icon" : "branch",
+          "id" : "Local|repo-pay::/home/dev/wt/refunds",
+          "kind" : "workspace",
+          "name" : "refund-flow",
+          "path" : "/home/dev/wt/refunds",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/payments-api",
+          "prs" : [
+            {
+              "ci" : "none",
+              "number" : 51,
+              "review" : "none",
+              "state" : "merged",
+              "url" : "https://github.com/acme/payments-api/pull/51"
+            }
+          ],
+          "time" : "9d",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        }
+      ],
+      "counts" : [
+        {
+          "count" : 1,
+          "label" : "1 needs you",
+          "status" : "waiting"
+        },
+        {
+          "count" : 1,
+          "label" : "1 failed",
+          "status" : "failed"
+        },
+        {
+          "count" : 2,
+          "label" : "2 finished",
+          "status" : "done"
+        }
+      ],
+      "hosts" : [
+        "Local",
+        "Build server"
+      ],
+      "isBots" : false,
+      "key" : "github.com/acme/payments-api",
+      "kind" : "group",
+      "meta" : "4 ws · 2m",
+      "name" : "Payments API",
+      "open" : true
+    },
+    {
+      "children" : [
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "children" : {
+                "count" : 2,
+                "failed" : 0,
+                "unread" : 1,
+                "waiting" : 1,
+                "working" : 1
+              },
+              "emphasis" : "waiting",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-shop::/home/dev/code/web-shop|c-main-new",
+              "kind" : "card",
+              "message" : "I split the checkout into three steps and the payment step is in progress on the build server.",
+              "path" : "/home/dev/code/web-shop",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-main-new",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "4m",
+              "title" : "Checkout redesign",
+              "workspaceId" : "Local|repo-shop::/home/dev/code/web-shop"
+            },
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-shop::/home/dev/code/web-shop|c-main-old",
+              "kind" : "card",
+              "message" : "Finished the change; the tests pass and the branch is ready for your review.",
+              "path" : "/home/dev/code/web-shop",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-main-old",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "5h",
+              "title" : "Old cleanup",
+              "workspaceId" : "Local|repo-shop::/home/dev/code/web-shop"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Local",
+          "icon" : "main",
+          "id" : "Local|repo-shop::/home/dev/code/web-shop",
+          "kanban" : "in-review",
+          "kind" : "workspace",
+          "name" : "main",
+          "path" : "/home/dev/code/web-shop",
+          "pinned" : true,
+          "profileKey" : "github.com/acme/web-shop",
+          "prs" : [
+            {
+              "ci" : "passing",
+              "number" : 42,
+              "review" : "approved",
+              "state" : "open",
+              "url" : "https://github.com/acme/web-shop/pull/42"
+            }
+          ],
+          "time" : "4m",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        },
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "waiting",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Build server|repo-b-shop::/srv/work/payment-step|c-pay",
+              "kind" : "card",
+              "message" : "Blocked: the sandbox payment provider needs a webhook secret I do not have.",
+              "path" : "/srv/work/payment-step",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : false,
+                "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
+              },
+              "sessionRef" : "orca_session_id:c-pay",
+              "showStatus" : true,
+              "status" : "waiting",
+              "statusLabel" : "blocked: needs you",
+              "strong" : true,
+              "tail" : "claude",
+              "time" : "10m",
+              "title" : "Payment step",
+              "workspaceId" : "Build server|repo-b-shop::/srv/work/payment-step"
+            }
+          ],
+          "depth" : 1,
+          "host" : "Build server",
+          "icon" : "branch",
+          "id" : "Build server|repo-b-shop::/srv/work/payment-step",
+          "kind" : "workspace",
+          "name" : "payment-step",
+          "path" : "/srv/work/payment-step",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/web-shop",
+          "prs" : [
+            {
+              "ci" : "none",
+              "number" : 58,
+              "review" : "none",
+              "state" : "draft",
+              "url" : "https://github.com/acme/web-shop/pull/58"
+            }
+          ],
+          "time" : "10m",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        },
+        {
+          "canMarkRead" : true,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : true,
+              "emphasis" : "working",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-shop::/home/dev/code/web-shop-cart|c-cart",
+              "kind" : "card",
+              "message" : "Recomputing totals with tax rounding per line item; 14 of 20 cases done.",
+              "path" : "/home/dev/wt/cart-totals",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-cart",
+              "showStatus" : true,
+              "status" : "working",
+              "statusLabel" : "running",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "20m",
+              "title" : "Cart totals",
+              "workspaceId" : "Local|repo-shop::/home/dev/code/web-shop-cart"
+            }
+          ],
+          "depth" : 1,
+          "host" : "Local",
+          "icon" : "branch",
+          "id" : "Local|repo-shop::/home/dev/code/web-shop-cart",
+          "kind" : "workspace",
+          "name" : "cart-totals",
+          "path" : "/home/dev/wt/cart-totals",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/web-shop",
+          "prs" : [
+            {
+              "ci" : "pending",
+              "number" : 57,
+              "review" : "reviewRequired",
+              "state" : "open",
+              "url" : "https://github.com/acme/web-shop/pull/57"
+            }
+          ],
+          "time" : "20m",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : true
+        },
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-shop::/home/dev/wt/search-filters|c-filters",
+              "kind" : "card",
+              "message" : "Brand and price filters are in, with tests; PR #61 is open for your review.",
+              "path" : "/home/dev/wt/search-filters",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-filters",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "45m",
+              "title" : "Search filters",
+              "workspaceId" : "Local|repo-shop::/home/dev/wt/search-filters"
+            },
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "fork" : "forked from Checkout redesign · 4m",
+              "forked" : true,
+              "homeChat" : false,
+              "id" : "Local|repo-shop::/home/dev/wt/search-filters|c-checkout-copy",
+              "kind" : "card",
+              "message" : "Same checkout plan with half the words on each step; the copy is in the PR description.",
+              "path" : "/home/dev/wt/search-filters",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-checkout-copy",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "1h",
+              "title" : "Checkout copy, shorter variant",
+              "workspaceId" : "Local|repo-shop::/home/dev/wt/search-filters"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Local",
+          "icon" : "branch",
+          "id" : "Local|repo-shop::/home/dev/wt/search-filters",
+          "kind" : "workspace",
+          "name" : "search-filters",
+          "path" : "/home/dev/wt/search-filters",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/web-shop",
+          "prs" : [
+            {
+              "ci" : "passing",
+              "number" : 61,
+              "review" : "reviewRequired",
+              "state" : "open",
+              "url" : "https://github.com/acme/web-shop/pull/61"
+            }
+          ],
+          "time" : "45m",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        },
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-shop::/home/dev/wt/price-check|c-price",
+              "kind" : "card",
+              "message" : "Competitors list the bundle 8 to 12% lower; the summary is in the Researcher's notes.",
+              "path" : "/home/dev/wt/price-check",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-price",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "50m",
+              "title" : "Price check for the promo",
+              "workspaceId" : "Local|repo-shop::/home/dev/wt/price-check"
+            }
+          ],
+          "depth" : 0,
+          "foreignParent" : "child of Bots/Researcher",
+          "host" : "Local",
+          "icon" : "branch",
+          "id" : "Local|repo-shop::/home/dev/wt/price-check",
+          "kind" : "workspace",
+          "name" : "price-check",
+          "path" : "/home/dev/wt/price-check",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/web-shop",
+          "prs" : [
+
+          ],
+          "time" : "50m",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        },
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-shop::/home/dev/wt/promo-banner|c-promo",
+              "kind" : "card",
+              "message" : "The banner ships behind the promo flag; both PRs are merged.",
+              "path" : "/home/dev/wt/promo-banner",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-promo",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "2d",
+              "title" : "Promo banner",
+              "workspaceId" : "Local|repo-shop::/home/dev/wt/promo-banner"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Local",
+          "icon" : "branch",
+          "id" : "Local|repo-shop::/home/dev/wt/promo-banner",
+          "kind" : "workspace",
+          "name" : "promo-banner",
+          "path" : "/home/dev/wt/promo-banner",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/web-shop",
+          "prs" : [
+            {
+              "ci" : "none",
+              "number" : 47,
+              "review" : "none",
+              "state" : "merged",
+              "url" : "https://github.com/acme/web-shop/pull/47"
+            },
+            {
+              "ci" : "none",
+              "number" : 48,
+              "review" : "none",
+              "state" : "merged",
+              "url" : "https://github.com/acme/web-shop/pull/48"
+            }
+          ],
+          "time" : "2d",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        },
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Build server|repo-b-shop::/srv/work/coupon-codes|c-coupons",
+              "kind" : "card",
+              "message" : "Coupon codes validate on the server; the PR is merged.",
+              "path" : "/srv/work/coupon-codes",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : false,
+                "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
+              },
+              "sessionRef" : "orca_session_id:c-coupons",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "3d",
+              "title" : "Coupon codes",
+              "workspaceId" : "Build server|repo-b-shop::/srv/work/coupon-codes"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Build server",
+          "icon" : "branch",
+          "id" : "Build server|repo-b-shop::/srv/work/coupon-codes",
+          "kind" : "workspace",
+          "name" : "coupon-codes",
+          "path" : "/srv/work/coupon-codes",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/web-shop",
+          "prs" : [
+            {
+              "ci" : "none",
+              "number" : 53,
+              "review" : "none",
+              "state" : "merged",
+              "url" : "https://github.com/acme/web-shop/pull/53"
+            }
+          ],
+          "time" : "3d",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        },
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-shop::/home/dev/wt/old-search|c-search",
+              "kind" : "card",
+              "message" : "Finished the change; the tests pass and the branch is ready for your review.",
+              "path" : "/home/dev/wt/old-search",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-search",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "12d",
+              "title" : "Rewrite product search",
+              "workspaceId" : "Local|repo-shop::/home/dev/wt/old-search"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Local",
+          "icon" : "branch",
+          "id" : "Local|repo-shop::/home/dev/wt/old-search",
+          "kind" : "workspace",
+          "name" : "search-rewrite",
+          "path" : "/home/dev/wt/old-search",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/web-shop",
+          "prs" : [
+            {
+              "ci" : "passing",
+              "number" : 49,
+              "review" : "none",
+              "state" : "merged",
+              "url" : "https://github.com/acme/web-shop/pull/49"
+            }
+          ],
+          "time" : "12d",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        }
+      ],
+      "counts" : [
+        {
+          "count" : 1,
+          "label" : "1 running",
+          "status" : "working"
+        },
+        {
+          "count" : 1,
+          "label" : "1 needs you",
+          "status" : "waiting"
+        },
+        {
+          "count" : 8,
+          "label" : "8 finished",
+          "status" : "done"
+        }
+      ],
+      "hosts" : [
+        "Local",
+        "Build server"
+      ],
+      "isBots" : false,
+      "key" : "github.com/acme/web-shop",
+      "kind" : "group",
+      "meta" : "8 ws · 4m",
+      "name" : "Storefront",
+      "open" : true
+    },
+    {
+      "children" : [
+        {
+          "avatar" : {
+            "color" : 0,
+            "kind" : "initial",
+            "text" : "R"
+          },
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : true,
+              "id" : "Build server|folder:bot-release|b-rel-home",
+              "kind" : "card",
+              "message" : "Nothing new today; I will look again tomorrow morning.",
+              "path" : "/srv/.orca/bots/release-watcher",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : false,
+                "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
+              },
+              "sessionRef" : "orca_session_id:b-rel-home",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "8h",
+              "title" : "Home Chat",
+              "workspaceId" : "Build server|folder:bot-release"
+            },
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "waiting",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Build server|folder:bot-release|b-rel-notes",
+              "kind" : "card",
+              "message" : "The draft is ready. Should the breaking change to the export format go first or last?",
+              "path" : "/srv/.orca/bots/release-watcher",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : false,
+                "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
+              },
+              "sessionRef" : "orca_session_id:b-rel-notes",
+              "showStatus" : true,
+              "status" : "waiting",
+              "statusLabel" : "needs you",
+              "strong" : true,
+              "tail" : "claude",
+              "time" : "15m",
+              "title" : "Approve the 2.4 release notes",
+              "workspaceId" : "Build server|folder:bot-release"
+            }
+          ],
+          "counts" : [
+
+          ],
+          "expandKey" : "Build server|Release Watcher",
+          "host" : "Build server",
+          "key" : "bot:Build server|Release Watcher",
+          "kind" : "bot",
+          "name" : "Release Watcher",
+          "open" : true,
+          "path" : "/srv/.orca/bots/release-watcher",
+          "profileKey" : "bot:Release Watcher",
+          "time" : "15m",
+          "tooltip" : "Hide this bot's chats",
+          "unread" : false,
+          "workspaceId" : "Build server|folder:bot-release"
+        },
+        {
+          "avatar" : {
+            "kind" : "image",
+            "path" : "/cache/agent-board/avatars/b7b61abafb275ceb.png"
+          },
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : true,
+              "id" : "Local|folder:bot-researcher|b-res-home",
+              "kind" : "card",
+              "message" : "Nothing new today; I will look again tomorrow morning.",
+              "path" : "/home/dev/.orca/bots/researcher",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:b-res-home",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "4h",
+              "title" : "Home Chat",
+              "workspaceId" : "Local|folder:bot-researcher"
+            },
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "children" : {
+                "count" : 1,
+                "failed" : 0,
+                "unread" : 0,
+                "waiting" : 0,
+                "working" : 0
+              },
+              "emphasis" : "working",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|folder:bot-researcher|b-res-log",
+              "kind" : "card",
+              "message" : "Reading the changelog entries since Monday; six of eleven done.",
+              "path" : "/home/dev/.orca/bots/researcher",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:b-res-log",
+              "showStatus" : true,
+              "status" : "working",
+              "statusLabel" : "running",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "6m",
+              "title" : "Summarise this week's changelog",
+              "workspaceId" : "Local|folder:bot-researcher"
+            },
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : true,
+              "emphasis" : "unread",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|folder:bot-researcher|b-res-plans",
+              "kind" : "card",
+              "message" : "The middle plan wins on egress; the cheapest one has no backups below the paid tier.",
+              "path" : "/home/dev/.orca/bots/researcher",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:b-res-plans",
+              "showStatus" : true,
+              "status" : "unread",
+              "statusLabel" : "unread",
+              "strong" : true,
+              "tail" : "claude",
+              "time" : "35m",
+              "title" : "Compare three hosting plans",
+              "workspaceId" : "Local|folder:bot-researcher"
+            },
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|folder:bot-researcher|b-res-survey",
+              "kind" : "card",
+              "message" : "Nothing new today; I will look again tomorrow morning.",
+              "path" : "/home/dev/.orca/bots/researcher",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:b-res-survey",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "1h",
+              "title" : "Draft the onboarding survey",
+              "workspaceId" : "Local|folder:bot-researcher"
+            }
+          ],
+          "counts" : [
+
+          ],
+          "expandKey" : "Local|Researcher",
+          "host" : "Local",
+          "key" : "bot:Local|Researcher",
+          "kind" : "bot",
+          "more" : {
+            "expanded" : false,
+            "text" : "Show 2 more"
+          },
+          "name" : "Researcher",
+          "open" : true,
+          "path" : "/home/dev/.orca/bots/researcher",
+          "profileKey" : "bot:Researcher",
+          "time" : "6m",
+          "tooltip" : "Hide this bot's chats",
+          "unread" : false,
+          "workspaceId" : "Local|folder:bot-researcher"
+        }
+      ],
+      "counts" : [
+        {
+          "count" : 1,
+          "label" : "1 running",
+          "status" : "working"
+        },
+        {
+          "count" : 1,
+          "label" : "1 needs you",
+          "status" : "waiting"
+        },
+        {
+          "count" : 1,
+          "label" : "1 unread",
+          "status" : "unread"
+        },
+        {
+          "count" : 5,
+          "label" : "5 finished",
+          "status" : "done"
+        }
+      ],
+      "hosts" : [
+        "Local",
+        "Build server"
+      ],
+      "isBots" : true,
+      "key" : "orca:bots",
+      "kind" : "group",
+      "meta" : "2 ws · 6m",
+      "name" : "Bots",
+      "open" : true
+    },
+    {
+      "children" : [
+        {
+          "canMarkRead" : false,
+          "cards" : [
+            {
+              "agentKind" : "chat",
+              "canMarkRead" : false,
+              "emphasis" : "done",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Local|repo-legacy::/home/dev/code/legacy-importer|c-legacy",
+              "kind" : "card",
+              "message" : "Finished the change; the tests pass and the branch is ready for your review.",
+              "path" : "/home/dev/code/legacy-importer",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : true,
+                "help" : "Rename chat"
+              },
+              "sessionRef" : "orca_session_id:c-legacy",
+              "showStatus" : true,
+              "status" : "done",
+              "statusLabel" : "done",
+              "strong" : false,
+              "tail" : "claude",
+              "time" : "40d",
+              "title" : "Port the CSV importer",
+              "workspaceId" : "Local|repo-legacy::/home/dev/code/legacy-importer"
+            }
+          ],
+          "depth" : 0,
+          "host" : "Local",
+          "icon" : "branch",
+          "id" : "Local|repo-legacy::/home/dev/code/legacy-importer",
+          "kind" : "workspace",
+          "name" : "main",
+          "path" : "/home/dev/code/legacy-importer",
+          "pinned" : false,
+          "profileKey" : "github.com/acme/legacy-importer",
+          "prs" : [
+
+          ],
+          "time" : "40d",
+          "tooltip" : "Open workspace in Orca",
+          "unread" : false
+        }
+      ],
+      "counts" : [
+        {
+          "count" : 1,
+          "label" : "1 finished",
+          "status" : "done"
+        }
+      ],
+      "hosts" : [
+        "Local"
+      ],
+      "isBots" : false,
+      "key" : "github.com/acme/legacy-importer",
+      "kind" : "group",
+      "meta" : "1 ws · 40d",
+      "name" : "Legacy importer",
+      "open" : true
+    }
+  ],
+  "loaded" : true,
+  "notices" : [
+
+  ],
+  "pills" : {
+    "scope" : [
+      {
+        "hint" : "Only each project's main workspace, where work usually starts. Bots and the floating workspace always show.",
+        "key" : "main",
+        "label" : "Main",
+        "on" : false,
+        "slashed" : false
+      },
+      {
+        "detail" : "Right-click to change the period",
+        "hint" : "Click to hide workspaces with no activity in the last 7 days. Right-click to change the period. Anything that needs you or runs always shows.",
+        "key" : "recent",
+        "label" : "Recent: last 7 days",
+        "on" : false,
+        "slashed" : false,
+        "text" : "7d"
+      },
+      {
+        "key" : "hideIdle",
+        "label" : "Hide idle",
+        "on" : true,
+        "slashed" : false
+      }
+    ],
+    "status" : [
+      {
+        "count" : 4,
+        "key" : "needsMe",
+        "label" : "Needs you",
+        "on" : false,
+        "slashed" : false
+      },
+      {
+        "count" : 3,
+        "key" : "running",
+        "label" : "Running",
+        "on" : false,
+        "slashed" : false
+      },
+      {
+        "count" : 2,
+        "key" : "unread",
+        "label" : "Unread",
+        "on" : false,
+        "slashed" : false
+      }
+    ]
+  },
+  "recentPeriods" : [
+    1,
+    3,
+    7,
+    14,
+    30
+  ],
+  "refreshing" : false,
+  "stops" : [
+    "group:github.com/acme/payments-api",
+    "card:Local|repo-pay::/home/dev/code/payments-api|c-keys",
+    "card:Build server|repo-b-pay::/srv/work/flaky|c-flaky",
+    "card:Build server|repo-b-pay::/srv/work/webhook-retries|c-hooks",
+    "card:Local|repo-pay::/home/dev/wt/refunds|c-refunds",
+    "group:github.com/acme/web-shop",
+    "card:Local|repo-shop::/home/dev/code/web-shop|c-main-new",
+    "card:Local|repo-shop::/home/dev/code/web-shop|c-main-old",
+    "card:Build server|repo-b-shop::/srv/work/payment-step|c-pay",
+    "card:Local|repo-shop::/home/dev/code/web-shop-cart|c-cart",
+    "card:Local|repo-shop::/home/dev/wt/search-filters|c-filters",
+    "card:Local|repo-shop::/home/dev/wt/search-filters|c-checkout-copy",
+    "card:Local|repo-shop::/home/dev/wt/price-check|c-price",
+    "card:Local|repo-shop::/home/dev/wt/promo-banner|c-promo",
+    "card:Build server|repo-b-shop::/srv/work/coupon-codes|c-coupons",
+    "card:Local|repo-shop::/home/dev/wt/old-search|c-search",
+    "group:orca:bots",
+    "group:bot:Build server|Release Watcher",
+    "card:Build server|folder:bot-release|b-rel-home",
+    "card:Build server|folder:bot-release|b-rel-notes",
+    "group:bot:Local|Researcher",
+    "card:Local|folder:bot-researcher|b-res-home",
+    "card:Local|folder:bot-researcher|b-res-log",
+    "card:Local|folder:bot-researcher|b-res-plans",
+    "card:Local|folder:bot-researcher|b-res-survey",
+    "group:github.com/acme/legacy-importer",
+    "card:Local|repo-legacy::/home/dev/code/legacy-importer|c-legacy"
+  ],
+  "updated" : "updated now",
+  "view" : "projects"
+}
