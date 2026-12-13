@@ -43,6 +43,16 @@ TestCase {
         compare(first.answerInOrca, true)
     }
 
+    function test_replyFieldOnTheCard() {
+        const first = Board.items.get(0)
+        const item = Object.assign({}, first, {answerInOrca: false, suggestion: "",
+            draft: {text: "", rev: 0, editable: true, sending: false, canSend: false, ghost: "Use Stripe", send: "Send",
+                    hint: "⇥ accept · ↩ send · esc cancel", placeholder: "Reply to this chat…", focus: 1, selectAll: false}})
+        const card = createTemporaryObject(cardC, tc, {item: item})
+        const plain = createTemporaryObject(cardC, tc, {item: first})
+        verify(card.implicitHeight > plain.implicitHeight + 40, "the reply field adds its height")
+    }
+
     function test_repeaterOverTheModel() {
         const r = createTemporaryObject(listC, tc)
         compare(r.count, Board.items.count)

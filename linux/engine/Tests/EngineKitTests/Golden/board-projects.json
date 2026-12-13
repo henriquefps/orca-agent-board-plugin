@@ -19,12 +19,14 @@
     {
       "children" : [
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : true,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "waiting",
               "forked" : false,
               "homeChat" : false,
@@ -40,6 +42,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-keys",
               "showStatus" : true,
               "status" : "waiting",
@@ -68,12 +71,14 @@
           "unread" : false
         },
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "failed",
               "forked" : false,
               "homeChat" : false,
@@ -89,6 +94,7 @@
                 "available" : false,
                 "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-flaky",
               "showStatus" : true,
               "status" : "failed",
@@ -123,12 +129,14 @@
           "unread" : false
         },
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -144,6 +152,7 @@
                 "available" : false,
                 "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-hooks",
               "showStatus" : true,
               "status" : "done",
@@ -178,12 +187,14 @@
           "unread" : false
         },
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -199,6 +210,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-refunds",
               "showStatus" : true,
               "status" : "done",
@@ -264,12 +276,14 @@
     {
       "children" : [
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "children" : {
                 "count" : 2,
                 "failed" : 0,
@@ -292,6 +306,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-main-new",
               "showStatus" : true,
               "status" : "done",
@@ -306,6 +321,7 @@
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -321,6 +337,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-main-old",
               "showStatus" : true,
               "status" : "done",
@@ -356,12 +373,14 @@
           "unread" : false
         },
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : true,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "waiting",
               "forked" : false,
               "homeChat" : false,
@@ -377,6 +396,7 @@
                 "available" : false,
                 "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-pay",
               "showStatus" : true,
               "status" : "waiting",
@@ -411,12 +431,14 @@
           "unread" : false
         },
         {
+          "canClose" : false,
           "canMarkRead" : true,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : true,
+              "canReply" : true,
               "emphasis" : "working",
               "forked" : false,
               "homeChat" : false,
@@ -432,6 +454,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-cart",
               "showStatus" : true,
               "status" : "working",
@@ -466,12 +489,14 @@
           "unread" : true
         },
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -487,6 +512,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-filters",
               "showStatus" : true,
               "status" : "done",
@@ -501,6 +527,7 @@
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "fork" : "forked from Checkout redesign · 4m",
               "forked" : true,
@@ -517,6 +544,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-checkout-copy",
               "showStatus" : true,
               "status" : "done",
@@ -551,12 +579,14 @@
           "unread" : false
         },
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -572,6 +602,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-price",
               "showStatus" : true,
               "status" : "done",
@@ -601,12 +632,14 @@
           "unread" : false
         },
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -622,6 +655,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-promo",
               "showStatus" : true,
               "status" : "done",
@@ -663,12 +697,14 @@
           "unread" : false
         },
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -684,6 +720,7 @@
                 "available" : false,
                 "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-coupons",
               "showStatus" : true,
               "status" : "done",
@@ -718,12 +755,14 @@
           "unread" : false
         },
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -739,6 +778,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-search",
               "showStatus" : true,
               "status" : "done",
@@ -815,6 +855,7 @@
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : true,
@@ -830,6 +871,7 @@
                 "available" : false,
                 "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:b-rel-home",
               "showStatus" : true,
               "status" : "done",
@@ -844,6 +886,7 @@
               "agentKind" : "chat",
               "answerInOrca" : true,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "waiting",
               "forked" : false,
               "homeChat" : false,
@@ -859,6 +902,7 @@
                 "available" : false,
                 "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:b-rel-notes",
               "showStatus" : true,
               "status" : "waiting",
@@ -897,6 +941,7 @@
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : true,
@@ -912,6 +957,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:b-res-home",
               "showStatus" : true,
               "status" : "done",
@@ -926,6 +972,7 @@
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "children" : {
                 "count" : 1,
                 "failed" : 0,
@@ -948,6 +995,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:b-res-log",
               "showStatus" : true,
               "status" : "working",
@@ -962,6 +1010,7 @@
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : true,
+              "canReply" : true,
               "emphasis" : "unread",
               "forked" : false,
               "homeChat" : false,
@@ -977,6 +1026,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : true,
               "sessionRef" : "orca_session_id:b-res-plans",
               "showStatus" : true,
               "status" : "unread",
@@ -991,6 +1041,7 @@
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -1006,6 +1057,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:b-res-survey",
               "showStatus" : true,
               "status" : "done",
@@ -1074,12 +1126,14 @@
     {
       "children" : [
         {
+          "canClose" : false,
           "canMarkRead" : false,
           "cards" : [
             {
               "agentKind" : "chat",
               "answerInOrca" : false,
               "canMarkRead" : false,
+              "canReply" : true,
               "emphasis" : "done",
               "forked" : false,
               "homeChat" : false,
@@ -1095,6 +1149,7 @@
                 "available" : true,
                 "help" : "Rename chat"
               },
+              "replyButton" : false,
               "sessionRef" : "orca_session_id:c-legacy",
               "showStatus" : true,
               "status" : "done",
@@ -1143,6 +1198,9 @@
   ],
   "loaded" : true,
   "notices" : [
+
+  ],
+  "orphans" : [
 
   ],
   "pills" : {

@@ -12,7 +12,9 @@ A native Agent Board for KDE Plasma on Wayland, first on CachyOS. It has the sam
 - zoom;
 - the quick switcher;
 - opening an agent on its chat tab in this computer's Orca window, also for paired servers;
+- replying to a chat from its card, with Orca's suggested replies (the "↳" line and the ghost text in the reply field);
 - renaming a chat;
+- closing merged worktrees;
 - OrcaLink pairing with every machine.
 
 **Linux equivalents:**
@@ -45,6 +47,9 @@ The board's rules live in Swift and are shared by both apps.
   | `PrefsStorage` | where settings live (`BoardPrefs` holds keys, defaults, codecs) | UserDefaults; on Linux a JSON file under `$XDG_CONFIG_HOME` |
   | `Localization.lookup` | translates every user-facing string Core builds | the bundle's `Localizable.strings` (the default) |
   | `RuntimeTransport` | one request over Orca's runtime socket | `UnixSocketTransport` |
+  | `ReplySending` | `orca agent send` and `orca agent wait` for a typed reply | `CliReplySender` over the Orca CLI (both apps; `DemoReplySender` for demo data) |
+
+- Shared controllers both apps drive: `ReplyController` (Core: the open reply fields, Sent / Queued, following a send, the text back after a refusal), `CloseMergedController` (Core: the uncommitted check, the confirmation's rows, the run that removes only confirmed, still eligible worktrees) and `SuggestionFeed` (`AgentBoardLink`: the suggested-reply streams over OrcaLink and their book).
 
 **`OrcaLink` and `AgentBoardLink`**
 - Contents: the OrcaLink connection.
@@ -87,6 +92,7 @@ The board's rules live in Swift and are shared by both apps.
    - the global switcher shortcut;
    - notifications;
    - packaging for CachyOS.
+6. **The last parity gaps:** replies and suggested replies from the board, Close merged worktrees, and the Recent period picker as on the Mac. The reply and close-merged flows moved into the shared targets.
 
 ## Building on Linux
 
@@ -104,14 +110,14 @@ The toolchain is per user, with no sudo.
 
   Repeat after installing another toolchain version.
 - **System libraries:** `libsodium`, `libsecret` and `zlib` (Arch packages of the same names; Debian/Ubuntu `libsodium-dev`, `libsecret-1-dev`, `zlib1g-dev`), found with pkg-config.
-- **Build and test:** `cd mac && swift build -j 8 && swift test -j 8`. On Linux `Package.swift` builds `AgentBoardCore`, `OrcaLink`, `AgentBoardLink`, the `agentboard-link` probe and their tests; the app (`AgentBoard`, `AgentBoardAppTests`) is inside `#if os(macOS)`. Counts on 2026-12-13: Core 288, OrcaLink 37, AgentBoardLink 61.
-- **The engine:** `cd linux/engine && swift build -j 8 && swift test -j 8` (24 tests on 2026-12-13). It depends on `../../mac` as a path package and has its own `Package.resolved` with the same pins; building it leaves `mac/Package.resolved` alone. `UPDATE_GOLDEN=1 swift test` rewrites the golden view models in `Tests/EngineKitTests/Golden/`.
+- **Build and test:** `cd mac && swift build -j 8 && swift test -j 8`. On Linux `Package.swift` builds `AgentBoardCore`, `OrcaLink`, `AgentBoardLink`, the `agentboard-link` probe and their tests; the app (`AgentBoard`, `AgentBoardAppTests`) is inside `#if os(macOS)`. Counts on 2026-12-13: Core 297, OrcaLink 37, AgentBoardLink 61.
+- **The engine:** `cd linux/engine && swift build -j 8 && swift test -j 8` (28 tests on 2026-12-13). It depends on `../../mac` as a path package and has its own `Package.resolved` with the same pins; building it leaves `mac/Package.resolved` alone. `UPDATE_GOLDEN=1 swift test` rewrites the golden view models in `Tests/EngineKitTests/Golden/`.
 - **cmake and ECM** (for the Plasma app), per user:
   - cmake: the official Linux tarball (`cmake-<version>-linux-x86_64.tar.gz` from github.com/Kitware/CMake, checked against its `SHA-256.txt`) unpacked into `~/.local/opt/cmake-<version>`, with `cmake`, `ctest` and `cpack` linked into `~/.local/bin`. Installed: 4.5.1.
   - ECM (extra-cmake-modules): the release tarball from download.kde.org (`stable/frameworks/<x.y>/extra-cmake-modules-<version>.tar.xz`, the version of the installed KDE Frameworks, checked against its `.sha256`), built with `cmake -S <src> -B <build> -G Ninja -DCMAKE_INSTALL_PREFIX=$HOME/.local -DBUILD_TESTING=OFF -DBUILD_HTML_DOCS=OFF -DBUILD_MAN_DOCS=OFF -DBUILD_QTHELP_DOCS=OFF`, then `cmake --build` and `cmake --install`. Installed: 6.32.0 into `~/.local/share/ECM`.
   - Configure with `-DCMAKE_PREFIX_PATH=$HOME/.local` so cmake finds ECM.
 - **System packages for the app** (Arch names, all installed on `cachyos-fps`): `qt6-base`, `qt6-declarative`, `qt6-svg`, `kirigami`, `kirigami-addons`, `qqc2-desktop-style`, `kstatusnotifieritem`, `kglobalaccel`, `knotifications`, `kdbusaddons`, `layer-shell-qt`, `ninja`.
-- **The app:** `cd linux/app && cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/.local && cmake --build build && (cd build && ctest)`. A build from the source tree finds the engine in `linux/engine/.build/{release,debug}`, Inter in `mac/resources/Fonts` and the strings in `mac/resources`. Tests on 2026-12-13: `tst_bridge` 11, `tst_qml` 6 (QML tests run with `-platform offscreen`).
+- **The app:** `cd linux/app && cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/.local && cmake --build build && (cd build && ctest)`. A build from the source tree finds the engine in `linux/engine/.build/{release,debug}`, Inter in `mac/resources/Fonts` and the strings in `mac/resources`. Tests on 2026-12-13: `tst_bridge` 12, `tst_qml` 7 (QML tests run with `-platform offscreen`).
 - **Secret Service tests** need the session bus. Over SSH: `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus swift test`.
 
 ## OrcaLink on Linux
@@ -205,10 +211,17 @@ linux/install.sh
 - **Start:** from the menu (Agent Board), or `agent-board`. At login the autostart entry starts it in the tray. One board runs per session: starting it again shows the running one.
 - **The window:** a normal Plasma window (KWin draws its frame). It remembers its size; Wayland does not let apps place their windows, so KWin decides where it opens (a KWin window rule can pin it). Closing it keeps the tray running; Quit (tray menu, the settings menu or Ctrl+Q) exits.
 - **Header:** the profile picker (All or a profile), the view control (List, Projects, Tree, Runs), the machines chip (every machine's health in one dot; a click picks one machine or All machines), and the settings menu (Card elements, Settings…, Refresh, Zoom, Quick switcher, Quit).
-- **Pills:** icon and count, the name on hover. Right-click Recent to pick its period.
-- **Cards:** a click opens the agent on its chat tab in this computer's Orca window, also for paired servers, and brings Orca to the front (Settings › Board › Bring Orca to the front). Right-click (or ⋯) for Open in Orca, Rename…, Copy Orca session id, Mark workspace as read, Copy workspace path and Profiles ▸.
+- **Pills:** icon and count, the name on hover. A click on Recent turns it on or off; right-click picks its period and turns it on. Settings › Board › Recent period only sets the period.
+- **Cards:** a click opens the agent on its chat tab in this computer's Orca window, also for paired servers, and brings Orca to the front (Settings › Board › Bring Orca to the front). Right-click (or ⋯) for Open in Orca, Reply…, Rename…, Copy Orca session id, Mark workspace as read, Copy workspace path and Profiles ▸.
+- **Replies:** a chat card takes a typed reply (`orca agent send`, never `--now`, so a busy chat queues it):
+  - Space on the selected card, Reply… in its menu, or the quiet Reply button on a finished, unread chat opens the reply field inside the card. Enter sends, Shift+Enter adds a line, Esc cancels. The text stays while the card scrolls away or the board refreshes.
+  - After a send the card shows "Sent 14:32" for a short while, or "Queued 14:32" while the message waits behind a running turn or a prompt.
+  - A chat waiting on a prompt (a question or a permission) keeps "Answer in Orca", which opens it; its reply field says the message will queue.
+  - A failed send keeps the text with the error; a lost answer offers Retry, which never sends twice. A reply whose chat left the board stays in a banner above the cards (Copy text, Discard).
+  - **Suggested replies:** Orca's suggestion for a chat shows as a quiet "↳" line on its card; a click opens the reply field with it, selected, so typing replaces it. In an empty reply field it is ghost text, and Tab takes it. Nothing is sent until Enter or Send. They need the chat's machine on OrcaLink with an Orca that offers them; Settings › Connection says which machines give them. Always on, as on the Mac.
+- **Close merged worktrees:** "Close N merged" above the cards (also Close Merged Worktrees… in the settings menu, and Close worktree… in a workspace header's menu) opens a dialog with every worktree whose linked pull requests are all merged and that has no uncommitted changes, all checked, and the ones that can't be verified, unchecked with the reason. Close runs `orca worktree rm --force` on each checked one, after reading Orca and checking for uncommitted changes again; anything that changed is skipped. The uncommitted check runs `git status --porcelain` locally, or over `ssh -o BatchMode=yes` with this computer's keys for a paired server; a Windows machine can't be checked.
 - **Tray:** the glyph with a badge counting the agents that need you. Left click: the quick switcher on the first agent that needs you, or the board when none does. Middle click: the board. Right-click: Show Agent Board, Quick switcher, Settings…, Quit.
-- **Quick switcher:** Meta+Space by default (Alt+Space when Meta+Space is taken), from any app. Change it in System Settings › Keyboard › Shortcuts › Agent Board › Quick switcher. Type to find agents, projects and workspaces; Enter opens; Ctrl+Enter also brings Orca to the front; Ctrl+C copies the Orca session id; Esc or a click elsewhere closes it.
+- **Quick switcher:** Meta+Space by default (Alt+Space when Meta+Space is taken), from any app. Change it in System Settings › Keyboard › Shortcuts › Agent Board › Quick switcher. Type to find agents, projects and workspaces; Enter opens; Ctrl+Enter also brings Orca to the front; Ctrl+R shows the chat's card on the board with its reply field open (with the suggestion when there is one); Ctrl+C copies the Orca session id; Esc or a click elsewhere closes it.
 - **Notifications:** off by default. Settings › Quick switcher › Notify when an agent needs you turns them on; clicking one opens the switcher on that agent.
 - **Theme:** Plasma draws the window frames, menus, dialogs and Settings, and its colour scheme picks light or dark. The board itself keeps the Agent Board design (Orca's colours, Inter). Settings › Appearance can force the board light or dark.
 - **Language:** pt-BR when `LANG` starts with `pt`, English otherwise.
@@ -224,6 +237,8 @@ linux/install.sh
 | Ctrl+F | board | search |
 | ↑ ↓, j k | board | move the selection |
 | Enter | board | open the selected card |
+| Space | board | reply to the selected chat |
+| Enter, Shift+Enter, Tab, Esc | reply field | send, new line, take the suggestion, cancel |
 | R | board | mark the selected card's workspace read |
 | F2 | board | rename the selected chat |
 | ← → | board | close or open the selected group |
@@ -273,7 +288,5 @@ The OrcaLink pairings stay in the Secret Service and on each machine; unpair the
 
 ### Not on Linux
 
-- **Typed replies from the board** (the Mac's reply field, suggested replies, ⌘R from the switcher): not in the Linux scope; "Answer in Orca" opens the chat instead.
-- **Close merged worktrees:** a Mac board action, not in the Linux scope.
 - **Window position:** Wayland lets only KWin place windows; the size is remembered.
 - **Pull request states** need `gh` signed in on this computer (`gh auth login`); signed out, PRs show as their plain number.

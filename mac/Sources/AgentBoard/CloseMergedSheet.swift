@@ -132,10 +132,5 @@ struct CloseMergedSheet: View {
         .font(Theme.Fonts.body)
     }
 
-    private func progressText(_ run: ClosingRun) -> String {
-        if let id = run.current, let r = request.rows.first(where: { $0.id == id }) {
-            return L("Closing %@ (%d of %d)…", r.ws.name, run.outcomes.count + 1, run.ids.count)
-        }
-        return L("Checking again for uncommitted changes…")
-    }
+    private func progressText(_ run: ClosingRun) -> String { run.progressText(request.rows) }
 }

@@ -87,6 +87,12 @@ Item {
                     text: S.t("Copy workspace path"); icon.name: "edit-copy-path"
                     onTriggered: Ui.copy(ws.item.path, S.t("workspace path"))
                 }
+                QQC2.MenuSeparator { visible: !!ws.item.canClose; height: visible ? implicitHeight : 0 }
+                QQC2.MenuItem {
+                    visible: !!ws.item.canClose; height: visible ? implicitHeight : 0
+                    text: S.t("Close worktree…"); icon.name: "edit-delete"
+                    onTriggered: Board.send("close.open", {workspaceId: ws.item.id})
+                }
                 ProfilesMenu { id: pm; memberKey: ws.item.profileKey || "" }
                 Component.onCompleted: if ((Board.profiles.list || []).length === 0) removeMenu(pm)
             }

@@ -201,7 +201,7 @@ struct ReplyBox: View {
                     Text(L("Reply to this chat…")).font(Theme.Fonts.body).foregroundStyle(Theme.mutedForeground).allowsHitTesting(false)
                 }
                 ReplyEditor(text: Binding(get: { store.replies[agent.id]?.text ?? "" },
-                                          set: { v in if store.replies[agent.id]?.editable == true { store.replies[agent.id]?.text = v } }),
+                                          set: { v in store.setReplyText(agent.id, v) }),
                             height: $height, focused: $focused, editable: d.editable, focusToken: token, selectAll: focus?.selectAll ?? false,
                             onSubmit: send, onCancel: { store.cancelReply(agent.id) }, onTab: { store.acceptSuggestion(agent) })
                     .frame(height: height)

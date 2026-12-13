@@ -28,6 +28,18 @@ public struct BoardInputs {
     public var hiddenEnvironments: [String] = []
     public var cliResolved: String?
     public var userName = NSUserName()
+    /// The reply fields (`ReplyController`): drafts, marks, the focused field, each field's text revision.
+    public var replies: [String: ReplyDraft] = [:]
+    public var replyMarks: [String: ReplyMark] = [:]
+    public var replyFocus: ReplyFocus?
+    public var replyRevs: [String: Int] = [:]
+    public var orphans: [OrphanReply] = []
+    /// Orca's suggested replies by session id.
+    public var suggestions = SuggestionBook()
+    /// "Close merged worktrees" (`CloseMergedController`): the uncommitted check, the confirmation and its run.
+    public var closeDirty: [String: DirtyState] = [:]
+    public var closeSheet: CloseSheetRequest?
+    public var closeRun: ClosingRun?
     /// The file of an uploaded bot picture (`AvatarCache.file`), by its key.
     public var avatarFile: (String, Data) -> String? = { _, _ in nil }
     public init() {}
@@ -38,6 +50,7 @@ public struct BoardInputs {
     var family: Family { AgentBoardCore.family(snapshot.workspaces) }
     var query: BoardQuery { prefs.query(view: view, search: search, now: now) }
     var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
+    var closeRows: [CloseRow] { AgentBoardCore.closeRows(snapshot, status: { [prs] in prs.status($0) }, dirty: closeDirty) }
 }
 
 // MARK: Shapes
@@ -52,6 +65,7 @@ public struct StateMessage: Encodable {
     public var profiles: ProfilesVM?
     public var settings: SettingsVM?
     public var tray: TrayVM?
+    public var close: CloseVM?
 }
 
 public struct ViewTitle: Encodable, Equatable { public var id: String; public var title: String }
@@ -101,7 +115,14 @@ public struct BoardVM: Encodable {
     var items: [ItemVM]
     var stops: [String]
     var showOlder: ToggleVM?
+    /// "Close 3 merged" above the cards (not in Runs), absent when nothing can be closed.
+    var closeMerged: CloseButtonVM?
+    /// Reply fields with text whose chat left the board.
+    var orphans: [OrphanVM]
 }
+
+public struct CloseButtonVM: Encodable { var count: Int; var text: String; var tooltip: String }
+public struct OrphanVM: Encodable { var id: String; var title: String; var text: String; var error: String? }
 
 public enum ItemVM: Encodable {
     case card(CardVM), workspace(WorkspaceVM), group(GroupVM), bot(BotVM), run(RunVM)
@@ -143,6 +164,16 @@ public struct CardVM: Encodable {
     var showStatus: Bool
     /// The chat waits on a prompt (a question or a permission): offer "Answer in Orca", which opens it.
     var answerInOrca: Bool
+    /// A chat that takes a typed reply: "Reply…" in the menu and Space.
+    var canReply: Bool
+    /// The quiet "Reply" button in the state row (a finished, unread chat).
+    var replyButton: Bool
+    /// Orca's suggested reply, the "↳" line (absent while a reply field is open or for chats blocked on a prompt).
+    var suggestion: String?
+    /// "Sent 14:32" / "Queued 14:32".
+    var mark: MarkVM?
+    /// The open reply field.
+    var draft: DraftVM?
     var tail: String?
     var children: ChildrenVM?
     var parent: ParentVM?
@@ -155,6 +186,28 @@ public struct CardVM: Encodable {
     var sessionRef: String?
     /// The member key for "Profiles ›" (`profiles.toggleMember`).
     var profileKey: String
+}
+
+public struct MarkVM: Encodable { var text: String; var queued: Bool; var tooltip: String }
+
+public struct DraftVM: Encodable {
+    var text: String
+    /// Bumped when the engine replaced the text (a prefill, Tab, the text back after a refusal): take `text` then.
+    var rev: Int
+    var editable: Bool
+    var sending: Bool
+    var canSend: Bool
+    /// The chat's suggestion as ghost text in the empty field (Tab takes it).
+    var ghost: String?
+    var queueNote: String?
+    var outdated: String?
+    var error: String?
+    var send: String
+    var hint: String
+    var placeholder: String
+    /// Take the keyboard focus when this changes; `selectAll`: select the text (a prefill).
+    var focus: Int?
+    var selectAll: Bool
 }
 
 public struct WorkspaceVM: Encodable {
@@ -174,6 +227,8 @@ public struct WorkspaceVM: Encodable {
     var tooltip: String
     var empty: String?
     var canMarkRead: Bool
+    /// "Close worktree…" in its menu: every PR merged, nothing uncommitted.
+    var canClose: Bool
     var path: String?
     var profileKey: String
     var cards: [CardVM]
@@ -272,7 +327,40 @@ public struct HostVM: Encodable {
     var defaultLogin: String?
 }
 public struct HiddenHostVM: Encodable { var name: String; var reason: String }
-public struct MachinesVM: Encodable { var linked: String; var hosts: [HostVM]; var hidden: [HiddenHostVM] }
+public struct MachinesVM: Encodable {
+    var linked: String; var hosts: [HostVM]; var hidden: [HiddenHostVM]
+    /// Which machines give suggested replies (Settings › Connection).
+    var suggestions: String
+}
+
+public struct CloseRowVM: Encodable {
+    var id: String
+    var title: String
+    var host: String
+    var prs: String
+    var eligible: Bool
+    var blocker: String?
+    /// `closed`, `skipped` or `failed` once the run reached it; `outcomeText` says why.
+    var outcome: String?
+    var outcomeText: String?
+    var current: Bool
+}
+
+/// The "Close merged worktrees" confirmation. Always sent; `open` false when it is closed.
+public struct CloseVM: Encodable {
+    var open: Bool
+    var single: Bool = false
+    var title: String?
+    var intro: String?
+    var readyLabel: String?
+    var blockedLabel: String?
+    var ready: [CloseRowVM] = []
+    var blocked: [CloseRowVM] = []
+    var running: Bool = false
+    var finished: Bool = false
+    var progress: String?
+    var summary: String?
+}
 
 public struct ProfileVM: Encodable { var id: String; var name: String; var members: [String] }
 public struct CandidateVM: Encodable { var key: String; var name: String; var kind: String; var seen: Bool }
@@ -282,6 +370,8 @@ public struct SettingsValuesVM: Encodable {
     var defaultView: String, floatingChats: Bool, appearance: String, cliPath: String, bringOrcaToFront: Bool
     var showBotsBoard: Bool, switcherEnabled: Bool, notifyNeedsYou: Bool, zoom: Int, minWidth: Double, maxWidth: Double
     var hidden: [String]
+    /// Recent's period in days (the pill turns Recent on or off; this only sets the period).
+    var recentDays: Int
 }
 public struct ElementVM: Encodable { var id: String; var label: String; var shown: Bool }
 public struct SettingsVM: Encodable {
@@ -312,6 +402,8 @@ public struct SwitcherEntryVM: Encodable {
     var agentId: String?
     var workspaceId: String
     var sessionRef: String?
+    /// Orca's suggested reply for the chat (Ctrl+R opens the reply field with it).
+    var suggestion: String? = nil
 }
 public struct SwitcherVM: Encodable { var entries: [SwitcherEntryVM]; var empty: String? }
 
@@ -353,16 +445,41 @@ public enum ViewModels {
             let parts = parentLineParts(r)
             return ParentVM(before: parts.before, label: parts.label, after: parts.after, avatar: r.parent.isBot ? avatar(r.parent, i) : nil)
         }
+        let draft = i.replies[a.id]
+        let mark = i.replyMarks[a.id].flatMap { $0.visible(now: i.now) ? $0 : nil }
+        let action = draft == nil && mark == nil ? replyAffordance(a, w) : .none
+        let current = i.suggestions.suggestion(a.orcaSessionId)
         return CardVM(
             id: a.id, workspaceId: w.id, title: m.title, status: m.status.rawValue, emphasis: cardEmphasis(f, a, w).rawValue,
             statusLabel: m.statusLabel, strong: m.strong, homeChat: m.homeChat, forked: m.forked, time: m.time, message: m.message,
             projectLine: m.projectLine, avatar: m.projectLine != nil && w.isBot ? avatar(w, i) : nil,
             host: m.showHost ? w.host : nil, prs: m.showPrs ? w.prs.map { pr($0, i.prs) } : [],
-            showStatus: m.showStatus, answerInOrca: replyAffordance(a, w) == .answerInOrca, tail: m.tail,
+            showStatus: m.showStatus, answerInOrca: action == .answerInOrca,
+            canReply: canReply(a), replyButton: action == .reply,
+            suggestion: showsSuggestionLine(a, w, suggestion: current, replyOpen: draft != nil) ? current?.text : nil,
+            mark: mark.map(markVM), draft: draft.map { draftVM($0, a, current, i) }, tail: m.tail,
             children: m.children.map { ChildrenVM(count: $0.count, working: $0.working, waiting: $0.waiting, failed: $0.failed, unread: $0.unread) },
             parent: parent, fork: m.fork.map { forkLineText($0, now: i.now) }, stale: stale(w), agentKind: a.kind.rawValue,
             rename: RenameVM(available: ren == .available, help: renameHelp(ren)), canMarkRead: canMarkRead(a, w),
             path: canCopyPath(w) ? w.path : nil, sessionRef: orcaSessionRef(a), profileKey: profileMemberKey(w))
+    }
+
+    static func markVM(_ m: ReplyMark) -> MarkVM {
+        let t = clockTime(m.at)
+        return MarkVM(text: m.queued ? L("Queued %@", t) : L("Sent %@", t), queued: m.queued,
+                      tooltip: m.queued ? L("Orca queued the reply: it goes in when the chat's current turn or prompt is done.") : L("The chat took the reply."))
+    }
+
+    static func draftVM(_ d: ReplyDraft, _ a: BoardAgent, _ current: PromptSuggestion?, _ i: BoardInputs) -> DraftVM {
+        let ghost = d.ghost(current)
+        let focused = i.replyFocus?.id == a.id ? i.replyFocus : nil
+        return DraftVM(
+            text: d.text, rev: i.replyRevs[a.id] ?? 0, editable: d.editable, sending: d.sending, canSend: d.canSend, ghost: ghost,
+            queueNote: replyQueuesBehindPrompt(a) ? L("This chat is waiting on a prompt in Orca: the message queues until the prompt is answered there.") : nil,
+            outdated: d.outdated ? L("Outdated: the chat moved on after this suggestion. Edit the text or clear it to reply.") : nil,
+            error: d.error, send: d.sending ? L("Sending…") : d.pendingRetry != nil ? L("Retry") : L("Send"),
+            hint: ghost != nil ? L("⇥ accept · ↩ send · esc cancel") : L("↩ send · ⇧↩ new line · esc cancel"),
+            placeholder: L("Reply to this chat…"), focus: focused?.token, selectAll: focused?.selectAll ?? false)
     }
 
     static func workspace(_ n: TreeNode, showProject: Bool, _ i: BoardInputs, _ f: Family) -> WorkspaceVM {
@@ -373,7 +490,8 @@ public enum ViewModels {
             prs: w.prs.map { pr($0, i.prs) }, kanban: w.kanban == "in-progress" ? nil : w.kanban, pinned: w.pinned,
             time: ago(w.lastAt, now: i.now), depth: n.depth, foreignParent: n.foreignParent.map { L("child of %@", $0) },
             tooltip: stale(w) ?? L("Open workspace in Orca"), empty: n.ws.agents.isEmpty ? L("no open agent") : nil,
-            canMarkRead: w.agents.first.map { canMarkRead($0, w) } ?? false, path: canCopyPath(w) ? w.path : nil,
+            canMarkRead: w.agents.first.map { canMarkRead($0, w) } ?? false,
+            canClose: i.closeRows.first { $0.id == w.id }?.eligible == true, path: canCopyPath(w) ? w.path : nil,
             profileKey: profileMemberKey(w), cards: n.ws.agents.map { card($0, w, grouped: true, i, f) })
     }
 
@@ -475,7 +593,7 @@ public enum ViewModels {
                 collapseAll: keys.isEmpty ? nil : collapse(keys, p.closedGroups), empty: empty.map(emptyVM), pinned: nil,
                 items: runs.groups.map { .run(run($0, i, f)) },
                 stops: runStops(runs.groups, closed: p.closedGroups, expanded: i.expandedRuns, searching: i.searching).map(\.id),
-                showOlder: showOlder)
+                showOlder: showOlder, closeMerged: nil, orphans: orphans(i))
         }
         var items: [ItemVM] = []
         switch i.view {
@@ -494,7 +612,39 @@ public enum ViewModels {
             empty: boardEmptyState(snap, content: content, loaded: i.loaded, profileName: p.activeProfileName, scope: p.profileScope).map(emptyVM),
             pinned: content.pinned.map { .group(group($0, i, f)) }, items: items,
             stops: boardStops(content, view: i.view, f: f, closed: p.closedGroups, expandedBots: p.expandedBots, searching: i.searching).map(\.id),
-            showOlder: nil)
+            showOlder: nil, closeMerged: closeButton(i), orphans: orphans(i))
+    }
+
+    static func orphans(_ i: BoardInputs) -> [OrphanVM] { i.orphans.map { OrphanVM(id: $0.id, title: $0.title, text: $0.text, error: $0.error) } }
+
+    static func closeButton(_ i: BoardInputs) -> CloseButtonVM? {
+        let n = i.closeRows.filter(\.eligible).count
+        return n == 0 ? nil : CloseButtonVM(count: n, text: L("Close %d merged", n),
+                                            tooltip: L("Close the worktrees whose pull requests are all merged and that have no uncommitted changes"))
+    }
+
+    public static func close(_ i: BoardInputs) -> CloseVM {
+        guard let sheet = i.closeSheet else { return CloseVM(open: false) }
+        let run = i.closeRun
+        func row(_ r: CloseRow) -> CloseRowVM {
+            var outcome: String?, text: String?
+            switch run?.outcomes[r.id] {
+            case .closed?: outcome = "closed"
+            case .skipped(let why)?: outcome = "skipped"; text = L("Skipped: %@", why)
+            case .failed(let why)?: outcome = "failed"; text = why
+            case nil: break
+            }
+            return CloseRowVM(id: r.id, title: r.title(i.snapshot), host: r.ws.host, prs: r.prNumbers.map { "#\($0)" }.joined(separator: " "),
+                              eligible: r.eligible, blocker: r.blocker, outcome: outcome, outcomeText: text, current: run?.current == r.id)
+        }
+        let ready = sheet.rows.filter(\.eligible), blocked = sheet.rows.filter { !$0.eligible }
+        return CloseVM(
+            open: true, single: sheet.single, title: sheet.single ? L("Close worktree") : L("Close merged worktrees"),
+            intro: L("Every linked pull request is merged and there are no uncommitted changes. Closing runs orca worktree rm --force on the worktree's host; its local branch stays."),
+            readyLabel: ready.isEmpty ? nil : L("Ready to close · %d", ready.count),
+            blockedLabel: blocked.isEmpty ? nil : L("Can't verify · %d", blocked.count),
+            ready: ready.map(row), blocked: blocked.map(row), running: run != nil && run?.finished != true, finished: run?.finished == true,
+            progress: run.flatMap { $0.finished ? nil : $0.progressText(sheet.rows) }, summary: run.flatMap { $0.finished ? $0.summary : nil })
     }
 
     static func collapse(_ keys: [String], _ closed: Set<String>) -> CollapseVM {
@@ -564,7 +714,8 @@ public enum ViewModels {
         let linked = i.links.filter { $0.source == .link }.count
         return MachinesVM(
             linked: L("%d of %d machines on OrcaLink", linked, hosts.count), hosts: hosts,
-            hidden: i.hiddenEnvironments.map { HiddenHostVM(name: $0, reason: L("Orca's SSH-managed runtime on another machine, not a machine of its own")) })
+            hidden: i.hiddenEnvironments.map { HiddenHostVM(name: $0, reason: L("Orca's SSH-managed runtime on another machine, not a machine of its own")) },
+            suggestions: suggestionSupportText(i.links))
     }
 
     public static func profiles(_ i: BoardInputs) -> ProfilesVM {
@@ -583,7 +734,7 @@ public enum ViewModels {
                 defaultView: p.defaultView.rawValue, floatingChats: p.floatingChats, appearance: p.appearance.rawValue, cliPath: p.cliPath,
                 bringOrcaToFront: p.bringOrcaToFront, showBotsBoard: p.showBotsBoard, switcherEnabled: p.switcherEnabled,
                 notifyNeedsYou: p.notifyNeedsYou, zoom: p.zoom, minWidth: p.minWidth, maxWidth: p.maxWidth,
-                hidden: p.hidden.map(\.rawValue).sorted()),
+                hidden: p.hidden.map(\.rawValue).sorted(), recentDays: p.filters.recentDays),
             cliResolved: i.cliResolved, zoomSteps: Zoom.steps,
             widthRange: [BoardPrefs.widthRange.lowerBound, BoardPrefs.widthRange.upperBound],
             appearances: AppearanceChoice.allCases.map { ViewTitle(id: $0.rawValue, title: $0.title) },
@@ -624,7 +775,7 @@ public enum ViewModels {
                     key: e.id, kind: "agent", title: i.pendingTitles[a.id]?.title ?? a.title ?? a.prompt ?? L("(untitled)"),
                     detail: w.floating ? e.project : "\(e.project) / \(w.name)", host: w.host, time: ago(a.updatedAt, now: i.now),
                     status: status.rawValue, strong: status != .done, section: section, sectionLabel: sectionLabel, avatar: av,
-                    agentId: a.id, workspaceId: w.id, sessionRef: orcaSessionRef(a))
+                    agentId: a.id, workspaceId: w.id, sessionRef: orcaSessionRef(a), suggestion: i.suggestions.suggestion(a.orcaSessionId)?.text)
             }
             let project = e.kind == .project
             let branch = shortBranch(w.branch)

@@ -31,7 +31,7 @@ set(QML_FILES
     qml/ElementsPanel.qml qml/Pills.qml
     qml/BoardView.qml qml/Card.qml qml/CardMenu.qml qml/ProfilesMenu.qml qml/WorkspaceBlock.qml qml/GroupSection.qml
     qml/BotBlock.qml qml/RunSection.qml qml/RunTaskCard.qml
-    qml/Switcher.qml qml/SettingsWindow.qml)
+    qml/Switcher.qml qml/SettingsWindow.qml qml/ReplyBox.qml qml/CloseMergedDialog.qml)
 set_source_files_properties(qml/Theme.qml qml/Ui.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_library(agentboard_ui STATIC)
 qt_add_qml_module(agentboard_ui

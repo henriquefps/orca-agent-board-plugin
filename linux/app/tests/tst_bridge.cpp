@@ -165,6 +165,20 @@ private Q_SLOTS:
         QCOMPARE(b.pinned()->count(), 1);
     }
 
+    void closeSectionOpensAndCloses()
+    {
+        Bridge b;
+        QSignalSpy close(&b, &Bridge::closeChanged);
+        b.handleLine(R"({"type":"state","full":true,"seq":1,"close":{"open":false}})");
+        QCOMPARE(close.count(), 1);
+        QVERIFY(!b.close().value(QStringLiteral("open")).toBool());
+        b.handleLine(R"({"type":"state","full":false,"seq":2,"close":{"open":true,"ready":[{"id":"w1","eligible":true}]}})");
+        QCOMPARE(close.count(), 2);
+        QCOMPARE(b.close().value(QStringLiteral("ready")).toList().size(), 1);
+        b.handleLine(R"({"type":"state","full":false,"seq":3,"tray":{"count":1}})");
+        QCOMPARE(close.count(), 2); // not sent: unchanged
+    }
+
     void backoffDoublesUpToThirtySeconds()
     {
         QCOMPARE(EngineProcess::backoffMs(0), 500);

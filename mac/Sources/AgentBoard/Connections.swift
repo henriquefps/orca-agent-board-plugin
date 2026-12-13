@@ -179,14 +179,7 @@ struct SuggestionsCard: View {
     }
 
     /// One line: which machines give suggestions now, and which don't.
-    private var supportText: String {
-        let yes = model.rows.filter(\.suggestionsReady).map(\.label)
-        let no = model.rows.filter { !$0.suggestionsReady }.map(\.label)
-        if model.rows.isEmpty { return L("No machines yet.") }
-        if no.isEmpty { return L("Suggested replies come from: %@.", yes.joined(separator: ", ")) }
-        if yes.isEmpty { return L("No machine gives suggested replies now: they need a machine on OrcaLink that offers them (%@).", no.joined(separator: ", ")) }
-        return L("Suggested replies come from: %@. Not from: %@ (not on OrcaLink, or its Orca doesn't offer them).", yes.joined(separator: ", "), no.joined(separator: ", "))
-    }
+    private var supportText: String { suggestionSupportText(model.rows) }
 }
 
 struct ConnectionRow: View {

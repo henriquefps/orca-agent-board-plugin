@@ -22,29 +22,6 @@ enum SuggestionRecorder {
     }
 }
 
-struct CloseSheetRequest: Identifiable {
-    let id = UUID()
-    var rows: [CloseRow]
-    /// Opened from one workspace header.
-    var single: Bool
-}
-
-/// One "Close" run: the confirmed ids in order, the one being removed, and what happened to each.
-struct ClosingRun: Equatable {
-    var ids: [String]
-    var current: String?
-    var outcomes: [String: CloseOutcome] = [:]
-    var finished = false
-    var summary: String {
-        let v = outcomes.values
-        return closeSummaryText(closed: v.filter { $0 == .closed }.count,
-                                skipped: v.filter { if case .skipped = $0 { true } else { false } }.count,
-                                failed: v.filter { if case .failed = $0 { true } else { false } }.count)
-    }
-}
-
-struct ReplyFocus: Equatable { var id: String; var token: Int; var selectAll = false }
-
 /// A toast on screen (its text and tone are Core's `BoardToast`).
 struct Toast: Equatable, Identifiable { let id = UUID(); var text: String; var tone: Tone
     typealias Tone = ToastTone }
@@ -73,30 +50,35 @@ final class BoardStore: ObservableObject {
 
     /// Pull request states from `gh` (open and draft ones refreshed at most every 60 s, merged and closed kept).
     @Published private(set) var prCache = PrCache()
-    /// The uncommitted check of the close candidates, by workspace id, and when it ran.
-    @Published private(set) var dirty: [String: DirtyState] = [:]
-    private var dirtyAt: [String: Int64] = [:]
-    /// The "Close merged worktrees" sheet, when open, and the run it started.
-    @Published var closeSheet: CloseSheetRequest?
-    @Published private(set) var closing: ClosingRun?
+    /// "Close merged worktrees": the uncommitted check, the confirmation and its run (Core's `CloseMergedController`).
+    private(set) lazy var close = CloseMergedController(
+        demo: Self.demo, snapshot: { [unowned self] in self.snapshot }, status: { [unowned self] in self.prCache.status($0) },
+        refresh: { [weak self] in await self?.refresh() },
+        remove: { [weak self] w in await self?.removeWorktree(w) ?? .failed(L("Orca CLI not found")) },
+        say: { [weak self] t in self?.say(t.text, t.tone) },
+        onChange: { [weak self] in self?.objectWillChange.send() })
+    var dirty: [String: DirtyState] { close.dirty }
+    var closeSheet: CloseSheetRequest? { get { close.sheet } set { close.sheet = newValue } }
+    var closing: ClosingRun? { close.run }
 
-    /// Open reply fields by card agent id. The text lives here, so it survives scrolling, refreshes and failures.
-    @Published var replies: [String: ReplyDraft] = [:]
-    /// "Sent 14:32" / "Queued 14:32" after a reply, by card agent id.
-    @Published private(set) var replyMarks: [String: ReplyMark] = [:]
-    /// The reply field that takes the keyboard focus, and a counter that changes on every request.
-    @Published private(set) var replyFocus: ReplyFocus?
+    /// The open reply fields, their marks and what a send does next (Core's `ReplyController`).
+    private(set) lazy var reply = ReplyController(
+        sender: { [unowned self] in self.replySender() }, refresh: { [weak self] in await self?.refresh() },
+        onChange: { [weak self] in self?.objectWillChange.send() })
+    var replies: [String: ReplyDraft] { reply.drafts }
+    var replyFocus: ReplyFocus? { reply.focus }
     private var replyRunner: CliRunner?
-    /// The chat title of each open reply field, for the banner that keeps a draft whose chat closed.
-    private var replyTitles: [String: String] = [:]
-    /// The send each card's `agent wait` follows (a newer send to the same chat takes over).
-    private var replyFollowing: [String: String] = [:]
 
-    /// Orca's suggested replies by session id (memory only), and the reader that keeps one chat stream per
-    /// watched chat. See `syncSuggestions`.
-    @Published private(set) var suggestions = SuggestionBook()
-    private var suggestionReader: SuggestionReader?
-    private var suggestionCount = -1
+    /// Orca's suggested replies (memory only) and the chat streams that keep them (`AgentBoardLink.SuggestionFeed`).
+    private(set) lazy var feed: SuggestionFeed = {
+        let f = SuggestionFeed(links: links) { BoardLog.note($0) }
+        f.onChange = { [weak self] in
+            guard let self else { return }
+            self.objectWillChange.send()
+            self.reply.suggestionsChanged(self.snapshot) { self.suggestion(for: $0) }
+        }
+        return f
+    }()
     private var suggestionPrefs: AnyCancellable?
     /// When the read that built the current snapshot began, ms since 1970.
     private var readStartedAt: Int64 = 0
@@ -105,7 +87,6 @@ final class BoardStore: ObservableObject {
     private var ghCheckedAt: Date?
     private var ghLogged = false
     private var prBusy = false
-    private var dirtyBusy = false
     private var demoRemoved: Set<String> = []
     /// Demo data: titles renamed on the cards, by agent id.
     private var demoTitles: [String: String] = [:]
@@ -357,7 +338,7 @@ final class BoardStore: ObservableObject {
         if !pendingTitles.isEmpty { pendingTitles = livePendingTitles(pendingTitles, Array(fam.byId.values), now: now) }
         loaded = true
         if !prefs.host.isEmpty && !s.hosts.isEmpty && !s.hosts.contains(prefs.host) { prefs.host = "" }
-        if !Self.demo, suggestions.dropWorking(s.workspaces, readStartedAt: readStartedAt) { suggestionsChanged() }
+        if !Self.demo { feed.dropWorking(s.workspaces, readStartedAt: readStartedAt) }
         syncSuggestions()
         Task { await refreshPullRequests() }
     }
@@ -377,12 +358,12 @@ final class BoardStore: ObservableObject {
 
     func prStatus(_ pr: BoardPr) -> PrStatus? { prCache.status(pr) }
     /// No PR read or uncommitted check running (for the self-tests).
-    var prIdle: Bool { !prBusy && !dirtyBusy }
+    var prIdle: Bool { !prBusy && !close.checking }
 
     /// Rows for the close sheet: eligible worktrees and the ones that can't be verified.
-    var closeRowsNow: [CloseRow] { closeRows(snapshot, status: { [prCache] in prCache.status($0) }, dirty: dirty) }
-    var closableCount: Int { closeRowsNow.filter(\.eligible).count }
-    func closeRow(_ w: BoardWorkspace) -> CloseRow? { closeRowsNow.first { $0.id == w.id } }
+    var closeRowsNow: [CloseRow] { close.rows }
+    var closableCount: Int { close.closableCount }
+    func closeRow(_ w: BoardWorkspace) -> CloseRow? { close.row(w.id) }
 
     /// Asks `gh` for the PRs that are due (never more than once a minute each, merged and closed ones once), then
     /// checks the close candidates for uncommitted changes. Runs beside the agent polling and never holds it up:
@@ -390,7 +371,7 @@ final class BoardStore: ObservableObject {
     func refreshPullRequests() async {
         if Self.demo {
             prCache = demoPrStatuses()
-            dirty = demoDirtyStates(snapshot)
+            await close.refreshDirty()
             return
         }
         if prBusy { return }
@@ -426,71 +407,27 @@ final class BoardStore: ObservableObject {
             for (owner, name, asked, answer) in answers { c.store(owner: owner, name: name, asked: asked, answer: answer ?? [:], at: now) }
             prCache = c
         }
-        await refreshDirty()
-    }
-
-    /// Runs the uncommitted check for close candidates not checked in the last minute (or `only`, now).
-    func refreshDirty(only: [String]? = nil) async {
-        if Self.demo { dirty = demoDirtyStates(snapshot); return }
-        if dirtyBusy && only == nil { return }
-        dirtyBusy = true
-        defer { dirtyBusy = false }
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let cands = snapshot.workspaces.filter { w in
-            if let only { return only.contains(w.id) }
-            return isCloseCandidate(w, status: { [prCache] in prCache.status($0) }) && now - (dirtyAt[w.id] ?? 0) >= 60_000
-        }
-        if cands.isEmpty { return }
-        let result = await Task.detached { DirtyChecker().check(cands) }.value
-        for (id, st) in result { dirty[id] = st; dirtyAt[id] = now }
+        await close.refreshDirty()
     }
 
     // MARK: Closing merged worktrees
 
-    /// Opens the confirmation sheet: every row, or only `only` (a header's "Close worktree…"). The candidates are
-    /// checked again first, so the sheet never offers a worktree on an old answer.
-    func openCloseSheet(only: String? = nil) async {
-        let ids = closeRowsNow.map(\.id).filter { only == nil || $0 == only }
-        await refreshDirty(only: ids)
-        let rows = closeRowsNow.filter { only == nil || $0.id == only }
-        guard !rows.isEmpty else { say(L("No merged worktree to close."), .info); return }
-        closing = nil
-        closeSheet = CloseSheetRequest(rows: rows, single: only != nil)
-    }
+    /// Opens the confirmation sheet: every row, or only `only` (a header's "Close worktree…").
+    func openCloseSheet(only: String? = nil) async { await close.open(only: only) }
 
-    /// Removes the confirmed worktrees, one at a time. Before any removal it reads Orca and runs the uncommitted
-    /// check again, and removes only confirmed ids that are still eligible; nothing outside `ids` is ever touched.
-    func closeConfirmed(_ ids: [String]) async {
-        guard closing == nil || closing?.finished == true, !ids.isEmpty else { return }
-        var run = ClosingRun(ids: ids)
-        closing = run
-        if !Self.demo { await refresh() }
-        await refreshDirty(only: ids)
-        let check = recheck(confirmed: ids, snapshot, status: { [prCache] in prCache.status($0) }, dirty: dirty)
-        for (id, why) in check.skipped { run.outcomes[id] = .skipped(why) }
-        closing = run
-        for w in check.go {
-            run.current = w.id
-            closing = run
-            if Self.demo {
-                try? await Task.sleep(for: .milliseconds(700))
-                demoRemoved.insert(w.id)
-                run.outcomes[w.id] = .closed
-            } else if let args = removeArgs(w), let cli = runner {
-                let r = await cli.run(args, timeout: 180)
-                run.outcomes[w.id] = r.error.map { .failed($0) } ?? .closed
-            } else {
-                run.outcomes[w.id] = .failed(L("Orca CLI not found"))
-            }
-            if run.outcomes[w.id] == .closed { dirty[w.id] = nil; dirtyAt[w.id] = nil }
-            closing = run
+    /// Removes the confirmed worktrees (Core's `CloseMergedController.confirm`).
+    func closeConfirmed(_ ids: [String]) async { await close.confirm(ids) }
+
+    /// One confirmed, rechecked worktree: `orca worktree rm` (demo data hides it).
+    private func removeWorktree(_ w: BoardWorkspace) async -> CloseOutcome {
+        if Self.demo {
+            try? await Task.sleep(for: .milliseconds(700))
+            demoRemoved.insert(w.id)
+            return .closed
         }
-        run.current = nil
-        run.finished = true
-        closing = run
-        let n = run.outcomes.values.filter { $0 == .closed }.count
-        say(run.summary, n == ids.count ? .success : .warning)
-        await refresh()
+        guard let args = removeArgs(w), let cli = runner else { return .failed(L("Orca CLI not found")) }
+        let r = await cli.run(args, timeout: 180)
+        return r.error.map { .failed($0) } ?? .closed
     }
 
     /// What one poll learned (Core's `HostRead`).
@@ -669,25 +606,14 @@ final class BoardStore: ObservableObject {
     /// card's suggestion line, ⌘R in the switcher), an empty field takes the suggestion, all selected so typing
     /// replaces it; only while that suggestion is still the chat's current one.
     func openReply(_ a: BoardAgent, prefill: PromptSuggestion? = nil) {
-        guard canReply(a) else { return }
-        var select = false
-        if let p = prefill, p == suggestion(for: a), replyText(replies[a.id]?.text ?? "") == nil, replies[a.id]?.editable ?? true {
-            replies[a.id] = ReplyDraft(prefill: p)
-            select = true
-        } else if replies[a.id] == nil {
-            replies[a.id] = ReplyDraft()
-        }
-        replyTitles[a.id] = a.title ?? a.prompt ?? L("(untitled)")
-        replyFocus = ReplyFocus(id: a.id, token: (replyFocus?.token ?? 0) + 1, selectAll: select)
+        guard reply.open(a, prefill: prefill, current: suggestion(for: a)) else { return }
         syncSuggestions()
     }
 
+    func setReplyText(_ id: String, _ text: String) { reply.setText(id, text) }
+
     /// Tab in an empty reply field: it takes the ghost suggestion (nothing is sent).
-    func acceptSuggestion(_ a: BoardAgent) -> Bool {
-        guard var d = replies[a.id], d.acceptGhost(suggestion(for: a)) else { return false }
-        replies[a.id] = d
-        return true
-    }
+    func acceptSuggestion(_ a: BoardAgent) -> Bool { reply.acceptGhost(a.id, current: suggestion(for: a)) }
 
     /// Space on the board: the selected card's reply field, when it is a chat.
     @discardableResult
@@ -699,110 +625,28 @@ final class BoardStore: ObservableObject {
 
     /// Esc or Cancel: closes the field and drops its text. Not while a send is running.
     func cancelReply(_ id: String) {
-        guard replies[id]?.sending != true else { return }
-        replies[id] = nil
-        replyTitles = replyTitles.filter { replies[$0.key] != nil }
-        if replyFocus?.id == id { replyFocus = nil }
+        guard reply.cancel(id) else { return }
         WindowHub.shared.window?.makeFirstResponder(nil)
         syncSuggestions()
     }
 
     /// Reply fields with text whose chat is no longer on the board (it closed, or its host went away): the banner
     /// above the cards keeps their text until the person copies or discards it.
-    var orphanReplies: [OrphanReply] { AgentBoardCore.orphanReplies(replies, titles: replyTitles, snapshot, loaded: loaded) }
+    var orphanReplies: [OrphanReply] { reply.orphans(snapshot, loaded: loaded) }
 
-    /// Sends the field's text, only from an explicit Send (button or Enter). On success the field closes and the
-    /// card shows "Sent" or "Queued"; on failure the text stays with the error.
-    func sendReply(_ a: BoardAgent, in w: BoardWorkspace) async {
-        // `request` is nil for an untouched suggestion that went stale (`ReplyDraft.outdated`): never sent.
-        guard var d = replies[a.id], let ref = orcaSessionRef(a), let req = d.request(ref: ref, env: w.env) else { return }
-        d.sending = true
-        d.error = nil
-        replies[a.id] = d
-        let result: SendResult
-        if Self.demo {
-            try? await Task.sleep(for: .milliseconds(600))
-            // `AGENTBOARD_DEMO_SEND_FAIL=1`: a simulated refusal, for the failure screenshot.
-            result = ProcessInfo.processInfo.environment["AGENTBOARD_DEMO_SEND_FAIL"] == "1"
-                ? .failed(L("Demo data: no chat %@ on this Orca.", ref))
-                : .accepted(requestId: "", queued: replyQueuesBehindPrompt(a))
-        } else if let run = replyCli() {
-            let raw = await run.runRaw(req.args, timeout: 45)
-            result = raw.startError.map { .failed($0) } ?? parseSendResult(stdout: raw.stdout, stderr: raw.stderr, timedOut: raw.timedOut)
-        } else {
-            result = .failed(L("Orca CLI not found"))
-        }
-        var now = replies[a.id] ?? d
-        if now.finish(result, sentText: req.text), case .accepted(let rid, let queued) = result {
-            replies[a.id] = nil
-            if replyFocus?.id == a.id { replyFocus = nil }
-            let mark = ReplyMark(at: Self.clockNow, queued: queued, requestId: rid)
-            replyMarks[a.id] = mark
-            if !queued { expireMark(a.id, mark) }
-            Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(1500))
-                await self?.refresh()
-            }
-            if !rid.isEmpty, !Self.demo {
-                replyFollowing[a.id] = rid
-                Task { await follow(a, env: w.env, text: req.text, mark: mark) }
-            }
-        } else {
-            replies[a.id] = now
-        }
-    }
-
-    /// `orca agent wait` after a send: "Queued" while the message waits, "Sent" once a turn takes it, and the text
-    /// back in the field when the chat refused it. Never sends again.
-    private func follow(_ a: BoardAgent, env: String, text: String, mark start: ReplyMark) async {
-        guard let run = replyCli() else { return }
-        var mark = start
-        let began = Date()
-        var timeout = 15
-        while Date().timeIntervalSince(began) < Double(REPLY_QUEUED_MS / 1000) {
-            let raw = await run.runRaw(waitArgs(requestId: mark.requestId, env: env, timeout: timeout),
-                                       timeout: TimeInterval(timeout + 20), gated: false)
-            guard replyFollowing[a.id] == mark.requestId, let w = parseWaitResult(stdout: raw.stdout) else { return }
-            if w.notDelivered {
-                replyFollowing[a.id] = nil
-                replyMarks[a.id] = nil
-                var d = replies[a.id] ?? ReplyDraft(text: text)
-                if replyText(d.text) == nil { d.text = text }
-                d.error = w == .refused ? L("The chat refused the message: it never reached the agent.")
-                                        : L("The chat's conversation was replaced before the message ran.")
-                replies[a.id] = d
-                return
-            }
-            let wasQueued = mark.queued
-            mark.apply(w, now: Self.clockNow)
-            // A "Sent" mark that already expired stays gone; "Queued" (or Queued -> Sent) shows.
-            if mark.queued || wasQueued || replyMarks[a.id] != nil { replyMarks[a.id] = mark }
-            if wasQueued && !mark.queued { expireMark(a.id, mark); await refresh() }
-            if !w.queued { break }
-            timeout = 60
-        }
-        if replyFollowing[a.id] == mark.requestId { replyFollowing[a.id] = nil }
-    }
-
-    private func expireMark(_ id: String, _ mark: ReplyMark) {
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(Int(REPLY_SENT_MS)))
-            if self?.replyMarks[id] == mark { self?.replyMarks[id] = nil }
-        }
-    }
+    /// Sends the field's text, only from an explicit Send (button or Enter).
+    func sendReply(_ a: BoardAgent, in w: BoardWorkspace) async { await reply.send(a, in: w) }
 
     /// The mark to draw on a card now, if any.
-    func replyMark(_ id: String) -> ReplyMark? {
-        guard let m = replyMarks[id], m.visible(now: Self.clockNow) else { return nil }
-        return m
-    }
+    func replyMark(_ id: String) -> ReplyMark? { reply.mark(id, now: Self.clockNow) }
 
-    private func replyCli() -> CliRunner? {
-        if let r = replyRunner { return r }
+    private func replySender() -> ReplySending? {
+        if Self.demo { return DemoReplySender() }
+        if let r = replyRunner { return CliReplySender(runner: r) }
         guard let cmd = OrcaCLI.resolve(override: prefs.cliPath) else { return nil }
         let r = CliRunner(command: cmd, limit: 4)
         replyRunner = r
-        return r
+        return CliReplySender(runner: r)
     }
 
     static var clockNow: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -810,71 +654,19 @@ final class BoardStore: ObservableObject {
     // MARK: Suggested replies
 
     /// The chat's current suggestion.
-    func suggestion(for a: BoardAgent) -> PromptSuggestion? { suggestions.suggestion(a.orcaSessionId) }
+    func suggestion(for a: BoardAgent) -> PromptSuggestion? { feed.suggestion(for: a) }
+    var suggestions: SuggestionBook { feed.book }
 
-    /// Makes the chat streams match the policy (`suggestionTargets`), whether the board window shows or not (0.9.1:
-    /// always on, so a suggestion is ready when the person looks): only chats on hosts whose OrcaLink advertises the
-    /// capability; working chats, and chats that need the person or are done and unread within 10 minutes; chats with
-    /// an open reply field first; at most 12, newest first. Everything else is unsubscribed.
+    /// Makes the chat streams match the policy (`SuggestionFeed.sync`), whether the board window shows or not.
     func syncSuggestions() {
-        if Self.demo {
-            let book = demoSuggestions(now: 0)
-            if book != suggestions { suggestions = book; suggestionsChanged() }
-            return
-        }
+        if Self.demo { feed.setDemo(demoSuggestions(now: 0)); return }
         // The board's own chats: the host picker and the filters, not the search text.
         let q = prefs.model.query(view: view == .runs ? .list : view, search: "", now: now)
-        let visible = visibleWorkspaces(snapshot, fam, q)
-        let capable = Set(links.all.filter(\.suggestionsReady).map(\.label))
-        let targets = suggestionTargets(visible, capable: capable, pinned: Set(replies.keys), now: now)
-        if suggestionReader == nil && targets.isEmpty { return }
-        let reader = suggestionReader ?? SuggestionReader(links: links) { t, e in
-            Task { @MainActor in BoardStore.shared.suggestionEvent(t, e) }
-        }
-        suggestionReader = reader
-        reader.set(targets)
-        if suggestions.keep(Set(targets.map(\.sessionId))) { suggestionsChanged() }
-        if targets.count != suggestionCount {
-            suggestionCount = targets.count
-            let hosts = Set(targets.map(\.host)).sorted().joined(separator: ", ")
-            BoardLog.note("suggestions: \(targets.count) chat\(targets.count == 1 ? "" : "s") wanted (cap \(SUGGESTION_SUBSCRIPTION_CAP))\(hosts.isEmpty ? "" : " on " + hosts)")
-            Task { [weak reader] in
-                try? await Task.sleep(for: .seconds(3))
-                BoardLog.note("suggestions: \(reader?.count ?? 0) chat streams open")
-            }
-        }
+        feed.sync(visibleWorkspaces(snapshot, fam, q), pinned: reply.pinned, now: now)
     }
 
     /// Open chat streams right now (for the log and checks).
-    var suggestionStreams: Int { suggestionReader?.count ?? 0 }
-
-    private func suggestionEvent(_ t: SuggestionTarget, _ e: SuggestionEvent) {
-        let before = suggestions.suggestion(t.sessionId)
-        let changed: Bool
-        switch e {
-        case .frame(let c, let working, let latency):
-            changed = suggestions.apply(t.sessionId, c, working: working, now: Self.clockNow)
-            if changed, let s = suggestions.suggestion(t.sessionId), s.id != before?.id {
-                BoardLog.note("suggestion on \(t.host) \(t.sessionId.prefix(8)): \(redactedSuggestion(s.text))\(latency.map { ", \($0) ms after the turn ended" } ?? ", cached by the host")")
-            }
-        case .ended:
-            changed = suggestions.apply(t.sessionId, .cleared, now: Self.clockNow)
-        }
-        if changed {
-            if before != nil, suggestions.suggestion(t.sessionId) == nil { BoardLog.note("suggestion on \(t.host) \(t.sessionId.prefix(8)) dropped") }
-            suggestionsChanged()
-        }
-    }
-
-    /// Reply fields seeded from a suggestion that is no longer the chat's current one become outdated.
-    private func suggestionsChanged() {
-        guard replies.contains(where: { $0.value.seed != nil }) else { return }
-        for w in snapshot.workspaces {
-            for a in w.agents where replies[a.id]?.seed != nil {
-                replies[a.id]?.suggestionChanged(suggestion(for: a))
-            }
-        }
-    }
+    var suggestionStreams: Int { feed.streams }
 
     // MARK: Card actions
 
