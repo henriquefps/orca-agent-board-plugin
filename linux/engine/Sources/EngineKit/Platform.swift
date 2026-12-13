@@ -209,8 +209,11 @@ public enum StringsFile {
         func has(_ d: String) -> Bool { fm.fileExists(atPath: "\(d)/en.lproj/Localizable.strings") }
         if let d = env["AGENT_BOARD_STRINGS"], has(d) { return d }
         let exe = URL(fileURLWithPath: executable).resolvingSymlinksInPath().deletingLastPathComponent()
-        let share = exe.deletingLastPathComponent().appendingPathComponent("share/agent-board/strings").path
-        if has(share) { return share }
+        // `<prefix>/bin/x` or `<prefix>/libexec/agent-board/x`.
+        for prefix in [exe.deletingLastPathComponent(), exe.deletingLastPathComponent().deletingLastPathComponent()] {
+            let share = prefix.appendingPathComponent("share/agent-board/strings").path
+            if has(share) { return share }
+        }
         var dir = exe
         for _ in 0..<8 {
             let candidate = dir.appendingPathComponent("mac/resources").path
