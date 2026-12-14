@@ -129,8 +129,8 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
   workspace, the machine, pull requests with checks and review, the state, children, parent and fork lines.
   A tap opens the chat (see The chat); **⋯** has Open chat, Open in Orca mobile, Reply…, Mark workspace as read
   and Copy Orca session id. A workspace's **⋯** has New chat when its machine is connected over OrcaLink.
-- **Replies:** Reply (or the ↳ line, which fills the field with the suggestion, selected) opens the field inside
-  the card. Send sends it with `orca agent send` on the computer; the card then shows "Sent 14:32", or
+- **Replies:** Reply opens the field inside the card, with Orca's suggestion (the ↳ line) filled in and selected when
+  there is one; a tap on the ↳ line itself opens the chat like the rest of the card. Send sends it with `orca agent send` on the computer; the card then shows "Sent 14:32", or
   "Queued 14:32" while the chat is busy. A failed send keeps the text with the error. Nothing is sent without Send.
 - **Close merged worktrees:** "Close N merged" above the cards, or **⋯ › Close worktree…** on a workspace, opens
   the same confirmation as the desktop, every ready worktree checked.

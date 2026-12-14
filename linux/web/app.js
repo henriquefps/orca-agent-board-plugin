@@ -316,7 +316,9 @@ function cardHtml(c) {
     ${c.time ? `<span class="time">${esc(c.time)}</span>` : ''}
     <button class="icon-btn more" data-act="card-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button></div>`
   if (c.message) h += `<div class="msg ind">${esc(c.message)}</div>`
-  if (c.suggestion) h += `<button class="sugg ind" data-act="suggest" aria-label="${esc(t('Suggested reply: %@', c.suggestion))}">↳ <span>${esc(c.suggestion.replace(/\n/g, ' '))}</span></button>`
+  // Text only: a tap on it opens the chat like the rest of the card (a full-width button here caught taps meant for the
+  // card). Reply… fills the field with it.
+  if (c.suggestion) h += `<div class="sugg ind" aria-label="${esc(t('Suggested reply: %@', c.suggestion))}">↳ <span>${esc(c.suggestion.replace(/\n/g, ' '))}</span></div>`
   const where = []
   if (c.avatar) where.push(avatarHtml(c.avatar))
   if (c.projectLine) where.push(`<span class="proj">${esc(c.projectLine)}</span>`)
@@ -742,9 +744,8 @@ document.addEventListener('click', async (e) => {
     case 'tap-opens': store.set('tapOpens', d.v); closeSheet(); return settingsSheet()
     case 'open-id': closeSheet(); return openOrca(findCard(d.id)?.mobile)
     case 'ws-open-id': closeSheet(); return openOrca(findWs(d.ws)?.mobile)
-    case 'reply': wantFocus.add(item.id); return act('reply.open', { agentId: item.id })
+    case 'reply': wantFocus.add(item.id); return act('reply.open', { agentId: item.id, prefill: !!item.suggestion })
     case 'reply-id': closeSheet(); wantFocus.add(d.id); return act('reply.open', { agentId: d.id })
-    case 'suggest': wantFocus.add(item.id); return act('reply.open', { agentId: item.id, prefill: true })
     case 'ghost': return act('reply.acceptGhost', { agentId: item.id })
     case 'reply-cancel': return act('reply.cancel', { agentId: item.id })
     case 'reply-send': return sendReply(card._reply, item.id)
