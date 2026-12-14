@@ -115,8 +115,10 @@ function build() {
       <div class="sugg-row"></div>
       <div class="cfield">
         <button class="icon-btn" data-c="plus" aria-label="${esc(t('Attach'))}">${icon('plus')}</button>
-        <textarea id="chat-text" rows="1" enterkeyhint="enter" autocomplete="off"></textarea>
-        <button class="icon-btn expand" data-c="expand" hidden aria-label="${esc(t('Expand message'))}">${icon('arrows-out-simple')}</button>
+        <div class="tawrap">
+          <textarea id="chat-text" rows="1" enterkeyhint="enter" autocomplete="off"></textarea>
+          <button class="icon-btn expand" data-c="expand" hidden aria-label="${esc(t('Expand message'))}">${icon('arrows-out-simple')}</button>
+        </div>
         <button class="send" data-c="send" aria-label="${esc(t('Send'))}">${icon('paper-plane-right')}</button>
       </div>
       <div class="chips"></div>

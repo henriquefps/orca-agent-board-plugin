@@ -204,11 +204,17 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   // caret; Back closes it and keeps the text; Send from it clears the draft.
   const expand = () => page.evaluate(() => { const b = document.querySelector('#chat [data-c="expand"]'); const r = b.getBoundingClientRect(); return { shown: !b.hidden && r.width > 0, w: r.width, h: r.height } })
   await page.fill('#chat-text', 'short'); await page.waitForTimeout(200)
+  const fieldBox = () => page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const t = r('#chat-text'); return { w: Math.round(t.width), left: Math.round(t.left - r('#chat [data-c="plus"]').right), right: Math.round(r('#chat .cfield [data-c="send"]').left - t.right) } })
+  const fieldShort = await fieldBox()
   ok(!(await expand()).shown, `${tag}: the expand button is hidden for short text`)
   const longText = Array.from({ length: 12 }, (_, i) => `line ${i + 1} of a long message`).join('\n')
   await page.fill('#chat-text', longText); await page.waitForTimeout(200)
   const eb = await expand()
   ok(eb.shown && eb.w >= 44 && eb.h >= 44, `${tag}: the expand button shows after long text (${eb.w}x${eb.h})`)
+  const fieldLong = await fieldBox()
+  ok(fieldLong.w === fieldShort.w && fieldLong.left === fieldShort.left && fieldLong.right === fieldShort.right && fieldLong.right <= 8 && fieldLong.left <= 8,
+    `${tag}: the field keeps its full width, + to Send, with the expand button (${fieldShort.w} px without, ${fieldLong.w} px with)`)
+  ok(await page.evaluate(() => { const b = document.querySelector('#chat [data-c="expand"]').getBoundingClientRect(), t = document.querySelector('#chat-text').getBoundingClientRect(); return b.right <= t.right + 1 && b.top >= t.top - 1 && parseFloat(getComputedStyle(document.querySelector('#chat-text')).paddingRight) >= 44 }), `${tag}: the expand button sits inside the field's top-right corner and the text is padded clear of it`)
   if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-composer-expand-${dark ? 'dark' : 'light'}.png` })
   await page.evaluate(() => document.querySelector('#chat-text').setSelectionRange(10, 25))
   await page.tap('#chat [data-c="expand"]'); await page.waitForTimeout(400)

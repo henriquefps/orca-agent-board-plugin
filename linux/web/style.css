@@ -341,7 +341,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .sugg-row .sugg { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; color: var(--muted-fg); font-style: italic; min-height: 2.25rem; padding: 0 6px; }
 .sugg-row .sugg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfield { display: flex; align-items: flex-end; gap: 6px; }
-.cfield textarea { flex: 1; min-height: 2.75rem; max-height: 10rem; }
+.cfield textarea { flex: 1; min-width: 0; min-height: 2.75rem; max-height: 10rem; }
 .cfield .icon-btn { width: 2.75rem; height: 2.75rem; flex: none; }
 .cfield .send {
   width: 2.75rem; height: 2.75rem; border-radius: 50%; background: var(--primary); color: var(--primary-fg); display: flex;
@@ -353,6 +353,9 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .chip-btn.on { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
 
 /* The full-screen editor (chat.js): over the chat, as tall as the visual viewport (the keyboard's room is left out). */
+.tawrap { position: relative; flex: 1; min-width: 0; display: flex; }
+.tawrap textarea { padding-right: 2.75rem; }
+.cfield .tawrap .expand { position: absolute; top: 0; right: 0; width: 2.75rem; height: 2.75rem; }
 .cfield .expand[hidden] { display: none; }
 .editor {
   position: fixed; left: 0; right: 0; top: 0; height: 100%; z-index: 6; background: var(--bg); display: flex; flex-direction: column;
