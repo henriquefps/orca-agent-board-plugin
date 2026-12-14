@@ -1,0 +1,540 @@
+// The phone's own chat view (docs/phone.md, "The chat"): a card's structured chat, full screen, at `#chat=<card id>`.
+// The engine holds the host's stream (`chat.open` … `chat.close`) and sends `chat.frame` lines; this page keeps the
+// items, draws them (lib.js turns them into rows and Markdown) and sends what the person does. Nothing is sent to the
+// agent without a tap: Send, Stop, a prompt's option, a queued message's delete.
+import { addOlder, applyFrame, chatRows, chatStatus, duration, escapeHtml as esc, markdown, splitVisuals } from './lib.js'
+
+/** What app.js lends: the connection, strings, icons, toasts, sheets, the board's cards and Orca mobile. */
+let ui = null
+/** The open chat, or null. */
+let C = null
+let ticker = null
+const MAX_UPLOAD = 20 * 1024 * 1024
+const STATUS_ICON = { waiting: 'hand-palm', working: 'circle-notch', done: 'check-circle' }
+
+const $ = (sel, root = document) => root.querySelector(sel)
+const t = (...a) => ui.t(...a)
+const icon = (...a) => ui.icon(...a)
+
+export function initChat(u) {
+  ui = u
+  addEventListener('message', (e) => {
+    if (e.data?.type !== 'orca-visual-size') return
+    for (const f of document.querySelectorAll('#chat iframe')) {
+      if (f.contentWindow === e.source) f.style.height = `${Math.max(80, Math.min(1600, +e.data.height || 0))}px`
+    }
+  })
+}
+
+export const chatKey = () => C?.key ?? null
+
+// MARK: Opening and closing
+
+/** Shows `key`'s chat (building the view once) and asks the engine for it. */
+export function showChat(key) {
+  if (C?.key === key) return
+  if (C) ui.send('chat.close', { key: C.key })
+  C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null,
+        open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false }
+  let v = $('#chat')
+  if (!v) { v = build(); document.body.append(v) }
+  v.hidden = false
+  document.documentElement.classList.add('in-chat')
+  $('.rows', v).replaceChildren()
+  $('.rows', v)._keyed = new Map()
+  $('#chat-text').value = ''
+  render()
+  open()
+  clearInterval(ticker)
+  ticker = setInterval(() => { if (C?.working && !document.hidden) render() }, 1000)
+}
+
+async function open() {
+  if (!ui.connected()) return // `hello` opens it (chatReconnected)
+  const key = C.key
+  const r = await ui.send('chat.open', { key })
+  if (C?.key !== key) return
+  if (!r.ok) { C.error = r.error?.message || t('Not connected'); render(); return }
+  C.header = r.result
+  C.error = null
+  if (C.header.canMarkRead) ui.send('agent.markRead', { workspaceId: C.header.workspaceId })
+  render()
+  loadOptions()
+}
+
+/** Leaves the chat for the board. */
+export function hideChat() {
+  if (!C) return
+  ui.send('chat.close', { key: C.key })
+  for (const a of C.attach) if (a.url) URL.revokeObjectURL(a.url)
+  C = null
+  clearInterval(ticker)
+  const v = $('#chat')
+  if (v) v.hidden = true
+  document.documentElement.classList.remove('in-chat')
+}
+
+/** The connection came back (or the page returned to the screen): the engine forgot the chat, open it again. */
+export function chatReconnected() { if (C) { C.items = new Map(); C.loaded = false; C.error = null; open() } }
+
+/** A `chat.frame` line. */
+export function chatLine(m) {
+  if (m.type !== 'chat.frame' || !C || m.key !== C.key) return
+  if (m.ended) { C.error = t('The chat\'s stream ended.'); render(); return }
+  const first = !C.loaded && m.page
+  applyFrame(C, m)
+  C.loaded = true
+  render(first ? 'bottom' : undefined)
+}
+
+// MARK: The view
+
+function build() {
+  const v = document.createElement('section')
+  v.id = 'chat'
+  v.setAttribute('aria-label', 'Chat')
+  v.innerHTML = `
+    <header class="chat-head">
+      <button class="icon-btn" data-c="back" aria-label="${esc(t('Back'))}">${icon('arrow-left')}</button>
+      <div class="ct"><div class="title"></div><div class="sub"></div></div>
+      <button class="icon-btn" data-c="others" aria-label="${esc(t('Chats in this workspace'))}">${icon('chats')}</button>
+      <button class="icon-btn" data-c="menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button>
+    </header>
+    <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="chat-error"></div></div>
+    <button class="jump hide" data-c="jump" aria-label="${esc(t('Jump to latest'))}">${icon('arrow-down')}</button>
+    <footer class="composer">
+      <div class="queued"></div>
+      <div class="cstatus"></div>
+      <div class="attached"></div>
+      <div class="sugg-row"></div>
+      <div class="cfield">
+        <button class="icon-btn" data-c="plus" aria-label="${esc(t('Attach'))}">${icon('plus')}</button>
+        <textarea id="chat-text" rows="1" enterkeyhint="enter" autocomplete="off"></textarea>
+        <button class="send" data-c="send" aria-label="${esc(t('Send'))}">${icon('paper-plane-right')}</button>
+      </div>
+      <div class="chips"></div>
+      <input type="file" id="chat-photos" accept="image/*" multiple hidden>
+      <input type="file" id="chat-files" multiple hidden>
+    </footer>`
+  const scroll = $('.chat-scroll', v), ta = $('#chat-text', v)
+  scroll.addEventListener('scroll', () => {
+    $('.jump', v).classList.toggle('hide', scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 300)
+    if (scroll.scrollTop < 400) loadOlder()
+  }, { passive: true })
+  ta.addEventListener('input', () => { grow(ta); drawComposer() })
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage() } })
+  for (const id of ['chat-photos', 'chat-files']) $(`#${id}`, v).addEventListener('change', (e) => { pick([...e.target.files]); e.target.value = '' })
+  v.addEventListener('click', onClick)
+  v.addEventListener('input', onAnswerInput)
+  return v
+}
+
+const grow = (ta) => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 160)}px` }
+
+function render(scrollTo) {
+  const v = $('#chat')
+  if (!v || !C) return
+  const scroll = $('.chat-scroll', v)
+  const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
+  const items = [...C.items.values()]
+  const status = chatStatus(items, C.working)
+  const h = C.header
+  $('.title', v).textContent = h?.title || t('Chat')
+  const where = h ? [h.workspace, h.branch, h.machine].filter(Boolean).join(' · ') : ''
+  $('.sub', v).innerHTML = (C.loaded && items.length ? `<span class="c-${status}">${icon(STATUS_ICON[status], status === 'working' ? 'spin' : '')} ${esc(statusText(status))}</span>` : '') +
+    (where ? `<span class="where">${esc(where)}</span>` : '')
+  $('.older', v).innerHTML = C.hasOlder ? `<div class="empty">${icon('circle-notch', 'spin')}</div>` : ''
+  $('.chat-error', v).innerHTML = C.error ? `<div class="banner error"><div>${esc(C.error)}</div>${h?.mobile || ui.cardOf(C.key)?.mobile
+    ? `<div class="acts"><button class="btn" data-c="orca">${icon('arrow-up-right')}${esc(t('Open in Orca mobile'))}</button></div>` : ''}</div>`
+    : !C.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>` : ''
+  const rows = chatRows(items)
+  syncRows($('.rows', v), rows)
+  drawComposer(status)
+  if (scrollTo === 'bottom' || (atBottom && scrollTo !== 'keep')) scroll.scrollTop = scroll.scrollHeight
+}
+
+const statusText = (s) => s === 'working' ? t('Working') : s === 'waiting' ? t('Waiting for you') : t('Finished')
+
+function syncRows(box, rows) {
+  const old = box._keyed || new Map(), next = new Map()
+  let ref = box.firstChild
+  for (const r of rows) {
+    const html = rowHtml(r)
+    let e = old.get(r.id)
+    if (!e) { e = document.createElement('div'); e.dataset.row = r.id }
+    // A row whose field has the keyboard keeps it (its answer's text is kept in C.answers).
+    if (e._html !== html && !(e.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA')) {
+      e._html = html; e.className = `row r-${r.kind}`; e.innerHTML = html
+    }
+    next.set(r.id, e)
+    if (e === ref) ref = ref.nextSibling
+    else box.insertBefore(e, ref)
+  }
+  for (const [k, e] of old) if (next.get(k) !== e) e.remove()
+  box._keyed = next
+}
+
+// MARK: Rows
+
+function rowHtml(r) {
+  switch (r.kind) {
+    case 'user': return userHtml(r.item)
+    case 'reply': return replyHtml(r.item, r.live)
+    case 'steps': return stepsHtml(r)
+    case 'approval': return approvalHtml(r.item)
+    case 'question': return questionHtml(r.item)
+    case 'files': return `<button class="files" data-c="files" data-row="${esc(r.id)}">${icon('file-text')}<span>${esc(t(r.files.length === 1 ? '%d file changed' : '%d files changed', r.files.length))}</span>
+      <span class="add">+${r.added}</span><span class="del">−${r.removed}</span>${icon('caret-right', 'dim')}</button>`
+    case 'note': return `<div class="note dim">${esc(r.item.text)}</div>`
+  }
+  return ''
+}
+
+function userHtml(it) {
+  const imgs = (it.images || []).map((p) => /^https?:/i.test(p) ? '' : `<img alt="" loading="lazy" src="/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(p)}">`).join('')
+  return `<div class="bubble">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${it.text ? `<div class="md">${markdown(it.text)}</div>` : ''}</div>`
+}
+
+function replyHtml(it, live) {
+  const dark = document.documentElement.classList.contains('dark') ? 1 : 0
+  const parts = splitVisuals(it.text || '').map((p) => p.visual
+    ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<iframe sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
+        src="/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(p.visual)}&dark=${dark}"></iframe></figure>`
+    : `<div class="md">${markdown(p.text)}</div>`).join('')
+  return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}`
+}
+
+function stepsHtml(r) {
+  const open = C.open.has(r.id)
+  const label = r.running ? t('Working for %@', duration(r.ms)) : t('Worked for %@', duration(r.ms))
+  let h = `<button class="steps-head" data-c="steps" data-row="${esc(r.id)}" aria-expanded="${open}">${r.running ? icon('circle-notch', 'spin c-working') : ''}<span>${esc(label)}</span>
+    ${r.items.length ? `<span class="dim">· ${esc(t(r.items.length === 1 ? '%d step' : '%d steps', r.items.length))}</span>${icon(open ? 'caret-down' : 'caret-right', 'dim')}` : ''}</button>`
+  if (!open) return h
+  h += '<div class="steps">'
+  for (const s of r.items) {
+    if (s.kind === 'message') {
+      h += `<div class="step msg ${s.role === 'reasoning' ? 'dim' : ''}">${s.role === 'reasoning' ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}<div class="md">${markdown(s.text || '')}</div></div>`
+      continue
+    }
+    const shown = C.tools.has(s.id)
+    const full = C.full.get(s.id)
+    const st = s.state === 'failed' ? icon('x-circle', 'c-failed') : s.state === 'running' ? icon('circle-notch', 'spin c-working') : icon('check', 'dim')
+    h += `<div class="step"><button class="tool" data-c="tool" data-item="${esc(s.id)}" aria-expanded="${shown}">${st}<span class="name">${esc(s.name || s.kind)}</span><span class="sum mono">${esc(s.summary || s.path || '')}</span></button>`
+    if (shown) {
+      const out = full?.output ?? s.output
+      h += out ? `<pre class="code out"><code>${esc(out)}</code></pre>` : `<div class="dim small">${esc(t('No output.'))}</div>`
+      if ((full ?? s).truncated && !full) h += `<button class="quiet" data-c="full" data-item="${esc(s.id)}">${esc(t('Show full output'))}</button>`
+    }
+    h += '</div>'
+  }
+  return h + '</div>'
+}
+
+function approvalHtml(it) {
+  const pending = it.resolution === 'pending'
+  const picked = it.options?.find((o) => it.picked?.includes(o.id))
+  let h = `<div class="prompt ${pending ? 'pending' : ''}"><div class="ph">${icon('shield-check', pending ? 'c-waiting' : 'dim')}<b>${esc(it.title || t('Permission'))}</b></div>`
+  if (it.detail) h += `<div class="pd">${esc(it.detail)}</div>`
+  if (it.code) h += `<pre class="code"><code>${esc(it.code)}</code></pre>`
+  if (pending) {
+    h += `<div class="acts">${(it.options || []).map((o) => `<button class="btn ${o.intent === 'allow_once' ? 'primary' : ''}" data-c="approve" data-item="${esc(it.id)}" data-rev="${it.rev}" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`
+  } else {
+    h += `<div class="dim">${esc(it.resolution === 'cancelled' ? t('No longer asked') : t('Answered: %@', picked?.label || '—'))}</div>`
+  }
+  return h + '</div>'
+}
+
+function questionHtml(it) {
+  const pending = it.resolution === 'pending'
+  const state = C.answers.get(it.id) || new Map()
+  let h = `<div class="prompt ${pending ? 'pending' : ''}"><div class="ph">${icon('question', pending ? 'c-waiting' : 'dim')}<b>${esc(t('Question'))}</b></div>`
+  for (const q of it.questions || []) {
+    const a = state.get(q.id) || { ids: new Set(), other: '' }
+    h += `${q.header ? `<div class="eyebrow">${esc(q.header)}</div>` : ''}<div class="pq">${esc(q.question)}</div><div class="choices">`
+    for (const o of q.options) {
+      const on = pending ? a.ids.has(o.id) : it.picked?.includes(o.id)
+      h += `<button class="choice ${on ? 'on' : ''}" ${pending ? '' : 'disabled'} data-c="choose" data-item="${esc(it.id)}" data-q="${esc(q.id)}" data-opt="${esc(o.id)}" data-multi="${q.multiSelect}" aria-pressed="${!!on}">
+        <span class="grow">${esc(o.label)}${o.description ? `<span class="sub">${esc(o.description)}</span>` : ''}</span>${on ? icon('check', 'check') : ''}</button>`
+    }
+    h += '</div>'
+    if (pending && q.freeText) h += `<textarea class="other" rows="2" data-item="${esc(it.id)}" data-q="${esc(q.id)}" placeholder="${esc(t('Or write an answer'))}">${esc(a.other)}</textarea>`
+  }
+  if (pending) {
+    const ready = (it.questions || []).every((q) => { const a = state.get(q.id); return a && (a.ids.size || a.other.trim()) })
+    h += `<div class="acts"><button class="btn primary" data-c="answer" data-item="${esc(it.id)}" data-rev="${it.rev}" ${ready ? '' : 'disabled'}>${esc(t('Send answer'))}</button></div>`
+  } else if (it.resolution === 'cancelled') h += `<div class="dim">${esc(t('No longer asked'))}</div>`
+  return h + '</div>'
+}
+
+// MARK: The composer
+
+function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
+  const v = $('#chat')
+  if (!v || !C) return
+  const ta = $('#chat-text', v)
+  ta.placeholder = t('Message')
+  $('.queued', v).innerHTML = C.queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + C.queued.map((q) => `<div class="q"><span class="grow">${esc(q.text)}</span>
+    <button class="icon-btn" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${esc(t('Delete'))}">${icon('trash')}</button></div>`).join('') : ''
+  $('.cstatus', v).innerHTML = status === 'working'
+    ? `<span class="c-working">${icon('circle-notch', 'spin')} ${esc(t('Working'))}</span><button class="btn stop" data-c="stop">${icon('stop')}${esc(t('Stop'))}</button>`
+    : ''
+  $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
+    ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
+  const sugg = ui.cardOf(C.key)?.suggestion
+  $('.sugg-row', v).innerHTML = sugg && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
+  const o = C.options
+  const mode = o?.permissionMode
+  $('.chips', v).innerHTML = o ? [
+    o.models?.length ? `<button class="chip-btn" data-c="model">${esc(o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'))}${icon('caret-down')}</button>` : '',
+    mode ? `<button class="chip-btn" data-c="model">${icon('shield-check')}${esc(modeLabel(mode))}</button>` : '',
+    o.plan === true ? `<button class="chip-btn on" data-c="plan">${icon('lightbulb')}${esc(t('Plan first'))}</button>` : '',
+  ].join('') : ''
+  v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`)
+  const uploading = C.attach.some((a) => a.state === 'uploading')
+  $('[data-c="send"]', v).disabled = C.sending || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
+}
+
+const modeLabel = (m) => ({ ask: t('Ask before edits'), 'accept-edits': t('Accept edits'), auto: t('Auto'), 'full-access': t('Full access') }[m] || m)
+
+async function loadOptions() {
+  if (!C?.header?.caps?.length) return
+  const key = C.key
+  const r = await ui.send('chat.options', { key })
+  if (C?.key === key && r.ok) { C.options = r.result; drawComposer() }
+}
+
+async function sendMessage() {
+  const ta = $('#chat-text')
+  const ready = C.attach.filter((a) => a.state === 'ready')
+  if (C.sending || (!ta.value.trim() && !ready.length)) return
+  C.sending = true
+  drawComposer()
+  const r = await ui.send('chat.send', { key: C.key, text: ta.value, images: ready.filter((a) => a.image).map((a) => a.path), files: ready.filter((a) => !a.image).map((a) => a.path) })
+  if (!C) return
+  C.sending = false
+  if (r.ok) {
+    ta.value = ''
+    grow(ta)
+    for (const a of C.attach) if (a.url) URL.revokeObjectURL(a.url)
+    C.attach = []
+    render('bottom')
+  } else {
+    if (r.error && r.error.code !== 'offline') ui.toast(r.error.message, 'danger')
+    drawComposer()
+  }
+}
+
+/** Uploads picked files to the chat's computer; images show a preview. */
+async function pick(files) {
+  for (const f of files) {
+    const a = { name: f.name || 'file', image: (f.type || '').startsWith('image/'), state: 'uploading', url: null, path: null }
+    if (a.image) a.url = URL.createObjectURL(f)
+    C.attach.push(a)
+    drawComposer()
+    if (f.size > MAX_UPLOAD) { a.state = 'failed'; ui.toast(t('%@ is larger than 20 MB.', a.name), 'danger'); drawComposer(); continue }
+    try {
+      const r = await fetch(`/chat/upload?key=${encodeURIComponent(C.key)}&name=${encodeURIComponent(a.name)}`, { method: 'POST', body: f })
+      if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`)
+      a.path = (await r.json()).path
+      a.state = 'ready'
+    } catch (e) {
+      a.state = 'failed'
+      ui.toast(t('Could not upload %@: %@', a.name, e.message), 'danger')
+    }
+    if (C) drawComposer()
+  }
+}
+
+async function loadOlder() {
+  if (!C?.hasOlder || !C.oldest || C.loadingOlder) return
+  C.loadingOlder = true
+  const key = C.key
+  const r = await ui.send('chat.older', { key, cursor: C.oldest })
+  if (C?.key !== key) return
+  C.loadingOlder = false
+  if (!r.ok) return
+  const scroll = $('#chat .chat-scroll')
+  const before = scroll.scrollHeight - scroll.scrollTop
+  addOlder(C, r.result)
+  render('keep')
+  scroll.scrollTop = scroll.scrollHeight - before
+}
+
+// MARK: Sheets
+
+function filesSheet(rowId) {
+  const r = chatRows([...C.items.values()]).find((x) => x.id === rowId)
+  if (!r) return
+  ui.openSheet(t(r.files.length === 1 ? '%d file changed' : '%d files changed', r.files.length), (box) => {
+    box.insertAdjacentHTML('beforeend', r.files.map((f) => `<details class="file"><summary><span class="grow mono">${esc(f.path)}</span><span class="add">+${f.added}</span><span class="del">−${f.removed}</span></summary>
+      <pre class="diff" data-no-drag>${f.patches.join('\n').split('\n').map((l) => `<span class="${l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${esc(l) || ' '}</span>`).join('\n')}</pre>
+      ${f.truncated ? `<p class="help">${esc(t('The change is cut here; Orca on the computer has it whole.'))}</p>` : ''}</details>`).join(''))
+  })
+}
+
+function attachSheet() {
+  const o = C.options
+  ui.openSheet(t('Attach'), (box) => {
+    box.insertAdjacentHTML('beforeend', [
+      ui.option(t('Photos'), { act: 'chat-photos' }),
+      ui.option(t('Files'), { act: 'chat-files' }),
+      ui.option(t('Commands and skills'), { act: 'chat-commands' }),
+      o?.plan != null ? ui.option(t('Plan first'), { act: 'chat-plan', checked: o.plan, sub: t('The agent proposes a plan and waits for you before it changes anything.') }) : '',
+    ].join(''))
+    if (!C.header?.caps?.includes('agent-session.attachments.phone.v1')) box.insertAdjacentHTML('beforeend', `<p class="help">${esc(t('This computer\'s Orca takes no attachments from paired devices.'))}</p>`)
+  })
+}
+
+async function commandsSheet() {
+  const key = C.key
+  const s = ui.openSheet(t('Commands and skills'), (box) => box.insertAdjacentHTML('beforeend', `<div class="empty">${icon('circle-notch', 'spin')}</div>`))
+  const r = await ui.send('chat.commands', { key })
+  if (C?.key !== key || ui.currentSheet() !== s) return
+  const list = r.ok ? r.result : []
+  s.box.querySelector('.empty')?.remove()
+  s.box.insertAdjacentHTML('beforeend', list.length ? list.map((c) => ui.option(`/${c.name}${c.hint ? ` ${c.hint}` : ''}`, { act: 'chat-command', data: { name: c.name }, sub: [c.kind === 'skill' ? t('Skill') : '', c.description].filter(Boolean).join(' · ') })).join('')
+    : `<p class="help">${esc(r.ok ? t('This chat has no commands.') : r.error?.message || '')}</p>`)
+}
+
+function modelSheet() {
+  const o = C.options
+  if (!o) return
+  ui.openSheet(t('Model and mode'), (box) => {
+    box.insertAdjacentHTML('beforeend', `<div class="eyebrow">${esc(t('Model'))}</div>` +
+      o.models.map((m) => ui.option(m.label, { act: 'chat-set', data: { k: 'model', v: m.value }, checked: m.value === o.model })).join('') +
+      (o.permissionModes?.length ? `<div class="eyebrow">${esc(t('Permissions'))}</div>` + o.permissionModes.map((m) => ui.option(modeLabel(m), { act: 'chat-set', data: { k: 'permissionMode', v: m }, checked: m === o.permissionMode })).join('') : '') +
+      (o.plan != null ? `<div class="eyebrow">${esc(t('Plan first'))}</div>` + ui.option(t('Plan first'), { act: 'chat-plan', checked: o.plan }) : ''))
+  })
+}
+
+export function othersSheet() {
+  const h = C?.header
+  if (!h) return
+  ui.openSheet(t('Chats in %@', h.workspace), (box) => {
+    box.insertAdjacentHTML('beforeend', (h.others || []).map((o) => `<button class="opt" data-act="chat-switch" data-key="${esc(o.key)}" ${o.structured ? '' : 'disabled'}>
+      <span class="c-${o.status}">${icon(STATUS_ICON[o.status] || 'check-circle', o.status === 'working' ? 'spin' : '')}</span><span class="grow">${esc(o.title)}${o.structured ? '' : `<span class="sub">${esc(t('In a terminal'))}</span>`}</span>${o.key === C.key ? icon('check', 'check') : ''}</button>`).join('') +
+      ui.option(t('New chat'), { act: 'chat-new', data: { ws: h.workspaceId } }))
+  })
+}
+
+function menuSheet() {
+  const h = C.header
+  ui.openSheet(h?.title || t('Chat'), (box) => {
+    box.insertAdjacentHTML('beforeend', [
+      (h?.mobile || ui.cardOf(C.key)?.mobile) ? ui.option(t('Open in Orca mobile'), { act: 'chat-orca' }) : '',
+      h?.sessionRef ? ui.option(t('Copy Orca session id'), { act: 'copy', data: { text: h.sessionRef } }) : '',
+      h ? ui.option(t('New chat'), { act: 'chat-new', data: { ws: h.workspaceId } }) : '',
+    ].join(''))
+  })
+}
+
+/** A sheet option of the chat's (app.js routes `chat-*` acts here). Returns true when it handled it. */
+export async function chatAct(act, d) {
+  if (!C) return false
+  switch (act) {
+    case 'chat-photos': ui.closeSheet(); $('#chat-photos').click(); return true
+    case 'chat-files': ui.closeSheet(); $('#chat-files').click(); return true
+    case 'chat-commands': ui.closeSheet(); commandsSheet(); return true
+    case 'chat-command': {
+      ui.closeSheet()
+      const ta = $('#chat-text')
+      ta.value = `/${d.name} ${ta.value.replace(/^\/\S*\s*/, '')}`
+      grow(ta); ta.focus(); drawComposer()
+      return true
+    }
+    case 'chat-plan': ui.closeSheet(); await setOption('interactionMode', C.options?.plan ? 'default' : 'plan'); return true
+    case 'chat-set': ui.closeSheet(); await setOption(d.k, d.v); return true
+    case 'chat-orca': ui.closeSheet(); ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile); return true
+  }
+  return false
+}
+
+async function setOption(optionKey, value) {
+  const r = await ui.send('chat.setOption', { key: C.key, optionKey, value })
+  if (!r.ok && r.error?.code !== 'offline') ui.toast(r.error?.message || t('Not connected'), 'danger')
+  loadOptions()
+}
+
+// MARK: Taps
+
+async function onClick(e) {
+  const b = e.target.closest('[data-c]')
+  if (!b || !C) return
+  const d = b.dataset
+  switch (d.c) {
+    case 'back': return history.back()
+    case 'others': return othersSheet()
+    case 'menu': return menuSheet()
+    case 'jump': { const s = $('#chat .chat-scroll'); s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' }); return }
+    case 'orca': return ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile)
+    case 'steps': if (C.open.has(d.row)) C.open.delete(d.row); else C.open.add(d.row); return render('keep')
+    case 'tool': if (C.tools.has(d.item)) C.tools.delete(d.item); else C.tools.add(d.item); return render('keep')
+    case 'full': {
+      const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
+      if (!r.ok) return ui.toast(r.error?.message || t('Not connected'), 'danger')
+      if (r.result.kind === 'message') C.items.set(r.result.id, { ...r.result, truncated: false })
+      else C.full.set(d.item, r.result)
+      return render('keep')
+    }
+    case 'files': return filesSheet(d.row)
+    case 'approve': {
+      b.disabled = true
+      const r = await ui.send('chat.approve', { key: C.key, itemId: d.item, rev: +d.rev, optionId: d.opt })
+      if (!r.ok) { b.disabled = false; ui.toast(r.error?.message || t('Not connected'), 'danger') }
+      return
+    }
+    case 'choose': {
+      const st = C.answers.get(d.item) || new Map()
+      const a = st.get(d.q) || { ids: new Set(), other: '' }
+      if (d.multi === 'true') { if (a.ids.has(d.opt)) a.ids.delete(d.opt); else a.ids.add(d.opt) } else a.ids = new Set(a.ids.has(d.opt) ? [] : [d.opt])
+      st.set(d.q, a); C.answers.set(d.item, st)
+      return render('keep')
+    }
+    case 'answer': {
+      const st = C.answers.get(d.item) || new Map()
+      const answers = [...st].map(([questionId, a]) => ({ questionId, optionIds: [...a.ids], ...(a.other.trim() ? { other: a.other.trim() } : {}) }))
+        .filter((a) => a.optionIds.length || a.other)
+      b.disabled = true
+      const r = await ui.send('chat.answer', { key: C.key, itemId: d.item, rev: +d.rev, answers })
+      if (!r.ok) { b.disabled = false; ui.toast(r.error?.message || t('Not connected'), 'danger') }
+      return
+    }
+    case 'stop': {
+      b.disabled = true
+      const r = await ui.send('chat.cancel', { key: C.key })
+      if (!r.ok) { b.disabled = false; ui.toast(r.error?.message || t('Not connected'), 'danger') }
+      return
+    }
+    case 'unqueue': {
+      const r = await ui.send('chat.queue.delete', { key: C.key, messageId: d.id })
+      if (!r.ok) ui.toast(r.error?.message || t('Not connected'), 'danger')
+      else { C.queued = C.queued.filter((q) => q.id !== d.id); drawComposer() }
+      return
+    }
+    case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a?.url) URL.revokeObjectURL(a.url); return drawComposer() }
+    case 'sugg': {
+      const ta = $('#chat-text')
+      ta.value = ui.cardOf(C.key)?.suggestion || ''
+      grow(ta); ta.focus(); ta.select(); drawComposer()
+      return
+    }
+    case 'send': return sendMessage()
+    case 'plus': return attachSheet()
+    case 'model': return modelSheet()
+    case 'plan': return setOption('interactionMode', 'default')
+  }
+}
+
+function onAnswerInput(e) {
+  const ta = e.target.closest('textarea.other')
+  if (!ta || !C) return
+  const st = C.answers.get(ta.dataset.item) || new Map()
+  const a = st.get(ta.dataset.q) || { ids: new Set(), other: '' }
+  a.other = ta.value
+  st.set(ta.dataset.q, a); C.answers.set(ta.dataset.item, st)
+  const btn = ta.closest('.prompt')?.querySelector('[data-c="answer"]')
+  if (btn) {
+    const it = C.items.get(ta.dataset.item)
+    btn.disabled = !(it?.questions || []).every((q) => { const x = st.get(q.id); return x && (x.ids.size || x.other.trim()) })
+  }
+}

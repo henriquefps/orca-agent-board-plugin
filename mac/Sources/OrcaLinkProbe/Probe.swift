@@ -2,7 +2,7 @@ import AgentBoardCore
 import Foundation
 import OrcaLink
 
-/// `agentboard-link`: a probe for OrcaLink against real hosts. Read-only towards chats; never prints a token.
+/// `agentboard-link`: a probe for OrcaLink against real hosts. Read-only towards chats except `chat`, which drives a throwaway one; never prints a token.
 @main
 struct Probe {
     static let usage = """
@@ -23,6 +23,8 @@ struct Probe {
       stream <host> <method> [--params J] [--seconds N]
                                         any stream, as frame types and field names only
       raw <host> <method> [--params J]  one request's raw result (local use: includes chat text)
+      chat <host> create|send|cancel|approve|answer|option|upload|capture …
+                                        drive a throwaway structured chat (local use: includes chat text)
 
     Credentials live in the Keychain (service dev.hfps.agent-board.link; on Linux the Secret Service). Set ORCALINK_DEBUG=1 for frame stats.
     """
@@ -49,6 +51,7 @@ struct Probe {
             case "floating": try await Commands.floating(opts)
             case "stream": try await Commands.stream(opts)
             case "raw": try await Commands.raw(opts)
+            case "chat": try await Commands.chat(opts)
             default:
                 FileHandle.standardError.write(Data("unknown command \(cmd)\n\n\(usage)\n".utf8))
                 exit(2)

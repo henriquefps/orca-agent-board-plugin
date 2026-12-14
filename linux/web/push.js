@@ -150,22 +150,3 @@ export function listenForOpen() {
     else location.hash = hash
   })
 }
-
-/** Until the app has its own chat (`#chat=<id>`): scroll to that card and flash it. Remove when the chat route lands. */
-export function followChatHash() {
-  const go = () => {
-    const id = chatOfHash(location.hash)
-    if (!id) return
-    let tries = 0
-    const find = () => {
-      const card = [...document.querySelectorAll('.card')].find((c) => c.dataset.id === id)
-      if (!card) { if (++tries < 40) setTimeout(find, 250); return }
-      card.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      card.classList.add('flash')
-      setTimeout(() => card.classList.remove('flash'), 2200)
-    }
-    find()
-  }
-  addEventListener('hashchange', go)
-  go()
-}

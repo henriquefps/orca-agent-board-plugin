@@ -379,6 +379,34 @@ PT.update({
 "This browser cannot show notifications from the board. Open it as the installed app in Chrome.":
     "Este navegador não consegue mostrar notificações do quadro. Abra o app instalado no Chrome.",
 })
+# The phone's chat (linux/web/chat.js and the engine's chat messages).
+PT.update({
+"%@ is larger than 20 MB.": "%@ tem mais de 20 MB.",
+"%@ is not connected over OrcaLink: open the chat in Orca mobile.": "%@ não está conectada pelo OrcaLink: abra o chat no Orca mobile.",
+"Accept edits": "Aceitar edições", "Agent Board chat": "Chat do Agent Board", "Answered: %@": "Respondido: %@",
+"Ask before edits": "Perguntar antes de editar", "Attach": "Anexar", "Auto": "Automático", "Back": "Voltar", "Chat": "Chat",
+"Chats in %@": "Chats em %@", "Chats in this workspace": "Chats deste workspace", "Commands and skills": "Comandos e skills",
+"Could not upload %@: %@": "Não foi possível enviar %@: %@", "Delete": "Apagar", "Files": "Arquivos", "Full access": "Acesso total",
+"In a terminal": "Em um terminal", "Jump to latest": "Ir para o mais recente", "Message": "Mensagem",
+"Model": "Modelo", "Model and mode": "Modelo e modo",
+"New chat": "Novo chat", "No longer asked": "Não é mais perguntado", "No output.": "Sem saída.",
+"No workspace with this id on the board.": "Nenhum workspace com esse id no quadro.", "Nothing to send.": "Nada para enviar.",
+"Open chat": "Abrir chat", "Or write an answer": "Ou escreva uma resposta", "Permission": "Permissão", "Permissions": "Permissões",
+"Photos": "Fotos", "Pick an answer first.": "Escolha uma resposta primeiro.", "Plan first": "Planejar antes", "Question": "Pergunta",
+"Queued": "Na fila", "Remove": "Remover", "Send answer": "Enviar resposta", "Show full message": "Mostrar a mensagem inteira",
+"Show full output": "Mostrar a saída inteira", "Skill": "Skill", "Stop": "Parar",
+"Structured chats open here; terminal agents open in Orca mobile.": "Os chats estruturados abrem aqui; agentes em terminal abrem no Orca mobile.",
+"Tapping a card opens": "Tocar em um cartão abre",
+"The agent proposes a plan and waits for you before it changes anything.": "O agente propõe um plano e espera por você antes de mudar qualquer coisa.",
+"The change is cut here; Orca on the computer has it whole.": "A mudança está cortada aqui; o Orca no computador tem ela inteira.",
+"The chat's stream ended.": "A transmissão do chat terminou.", "Thinking": "Pensando", "This chat has no commands.": "Este chat não tem comandos.",
+"This chat is no longer on the board.": "Este chat não está mais no quadro.", "This chat is not open.": "Este chat não está aberto.",
+"This chat runs in a terminal: open it in Orca mobile.": "Este chat roda em um terminal: abra-o no Orca mobile.",
+"This computer's Orca has no chats for paired devices.": "O Orca deste computador não tem chats para dispositivos pareados.",
+"This computer's Orca takes no attachments from paired devices.": "O Orca deste computador não aceita anexos de dispositivos pareados.",
+"Waiting for you": "Esperando por você", "Worked for %@": "Trabalhou por %@", "Working": "Trabalhando", "Working for %@": "Trabalhando há %@",
+"%d file changed": "%d arquivo alterado", "%d files changed": "%d arquivos alterados", "%d step": "%d passo", "%d steps": "%d passos",
+})
 used = set()
 # The Linux engine reads the same strings (linux/engine).
 for f in glob.glob("Sources/**/*.swift", recursive=True) + glob.glob("../linux/engine/Sources/**/*.swift", recursive=True):

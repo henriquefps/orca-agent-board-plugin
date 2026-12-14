@@ -5,7 +5,8 @@
 import { paths } from './phosphor.js'
 import { format, machinesLabel, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, shortCount } from './lib.js'
 import { initSheetDrag } from './sheet.js'
-import { followChatHash, listenForOpen, pushSection, refreshPush } from './push.js'
+import { chatOfHash, listenForOpen, pushSection, refreshPush } from './push.js'
+import { chatAct, chatKey, chatLine, chatReconnected, hideChat, initChat, showChat } from './chat.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
 const S = { locale: 'en' }
@@ -49,6 +50,32 @@ function applyTheme() {
 
 /** The phone's own id for each machine (Orca mobile picks `host-<time>` when it pairs), by the board's machine label. */
 const hostIds = () => store.get('hosts', {})
+
+/** A card's tap: its chat here (Settings › Tapping a card opens), or Orca mobile when it has no chat here. */
+function openCard(c) {
+  if (c?.chat && store.get('tapOpens', 'chat') === 'chat') return goChat(c.id)
+  openOrca(c?.mobile)
+}
+
+/** The chat route: `#chat=<card id>` (push notifications open this exact URL). */
+const CHAT_HASH = '#chat='
+function goChat(key, replace = false) {
+  const url = CHAT_HASH + encodeURIComponent(key)
+  if (replace) { history.replaceState(null, '', url); route() } else location.hash = url
+}
+
+let boardScroll = 0
+/** Shows what the URL names: a chat, or the board at the scroll it had. */
+function route() {
+  const key = chatOfHash(location.hash)
+  if (key && chatKey() !== key) {
+    if (!chatKey()) boardScroll = scrollY
+    showChat(key)
+  } else if (!key && chatKey()) {
+    hideChat()
+    requestAnimationFrame(() => scrollTo(0, boardScroll))
+  }
+}
 
 function openOrca(m) {
   const url = orcaLink(m, hostIds())
@@ -110,7 +137,8 @@ function onLine(text) {
   let m
   try { m = JSON.parse(text) } catch { return }
   switch (m.type) {
-    case 'hello': S.locale = m.locale; break
+    case 'hello': S.locale = m.locale; chatReconnected(); break
+    case 'chat.frame': chatLine(m); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) S[k] = m[k]
       live = 'live'
@@ -474,7 +502,14 @@ function updateRun(e, r) {
 
 let sheet = null
 
+// Android's back closes an open sheet first: a sheet adds a history entry, which back (or closing it) takes away.
+let sheetEntry = false, backPending = false, afterBack = []
+
+/** Runs `fn` once a closed sheet's history entry is gone, so a navigation never lands on it. */
+function whenSettled(fn) { if (sheetEntry || backPending) afterBack.push(fn); else fn() }
+
 function openSheet(title, build, refresh) {
+  if (!sheetEntry) { history.pushState({ sheet: true }, '', location.href); sheetEntry = true }
   const layer = $('#sheet-layer')
   const box = el('div', 'sheet')
   box.setAttribute('role', 'dialog')
@@ -490,9 +525,12 @@ function openSheet(title, build, refresh) {
   return sheet
 }
 
-function closeSheet() {
+function closeSheet(fromBack = false) {
   const s = sheet
   sheet = null
+  if (fromBack === true) sheetEntry = false
+  // Closed by a tap: take its history entry away, unless another sheet opens at once (it keeps the entry).
+  else setTimeout(() => { if (!sheet && sheetEntry) { sheetEntry = false; backPending = true; history.back() } }, 0)
   s?.off?.()
   $('#sheet-layer').hidden = true
   $('#sheet-layer').removeAttribute('style')
@@ -531,6 +569,9 @@ function settingsSheet() {
     const theme = store.get('theme', 'system'), zoom = store.get('zoom', 100)
     pushSection(box, { t, esc, icon, toast })
     box.insertAdjacentHTML('beforeend', `
+      <div class="eyebrow">${esc(t('Tapping a card opens'))}</div>
+      ${option(t('Agent Board chat'), { act: 'tap-opens', data: { v: 'chat' }, checked: store.get('tapOpens', 'chat') === 'chat', sub: t('Structured chats open here; terminal agents open in Orca mobile.') })}
+      ${option(t('Orca mobile'), { act: 'tap-opens', data: { v: 'orca' }, checked: store.get('tapOpens', 'chat') === 'orca' })}
       <div class="eyebrow">${esc(t('Orca mobile'))}</div>
       <p class="help">${esc(t('A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine\'s id or an orca://h/… link once. Without it, a card opens Orca mobile\'s home, and a bot\'s card opens that bot.'))}</p>
       ${hosts.map((h) => `<div class="field"><label for="hid-${esc(h.key)}">${esc(h.label)}</label>
@@ -562,6 +603,7 @@ function settingsSheet() {
 function cardMenu(c) {
   openSheet(c.title, (box) => {
     box.insertAdjacentHTML('beforeend', [
+      c.chat ? option(t('Open chat'), { act: 'chat-id', data: { id: c.id } }) : '',
       c.mobile ? option(t('Open in Orca mobile'), { act: 'open-id', data: { id: c.id } }) : '',
       c.canReply ? option(t('Reply…'), { act: 'reply-id', data: { id: c.id } }) : '',
       c.canMarkRead ? option(t('Mark workspace as read'), { act: 'mark-read', data: { ws: c.workspaceId } }) : '',
@@ -574,6 +616,7 @@ function wsMenu(w) {
   openSheet(w.name, (box) => {
     box.insertAdjacentHTML('beforeend', [
       w.mobile ? option(t('Open in Orca mobile'), { act: 'ws-open-id', data: { ws: w.id } }) : '',
+      w.newChat ? option(t('New chat'), { act: 'chat-new', data: { ws: w.id } }) : '',
       w.canMarkRead ? option(t('Mark workspace as read'), { act: 'mark-read', data: { ws: w.id } }) : '',
       w.canClose ? option(t('Close worktree…'), { act: 'close-one', data: { ws: w.id } }) : '',
     ].join('') || `<p class="help">${esc(t('Nothing to do here.'))}</p>`)
@@ -639,16 +682,17 @@ function toast(text, tone = 'info', seconds = 3) {
 const findCard = (id) => [...document.querySelectorAll('.card')].find((c) => c.dataset.id === id)?._item
 const findWs = (id) => [...document.querySelectorAll('.ws')].find((w) => w.dataset.ws === id)?._item
 
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   const t0 = e.target.closest('[data-act]')
   const card = e.target.closest('.card')
   if (!t0) {
     // A card's empty parts open it, never its reply field.
-    if (card && !e.target.closest('.reply')) openOrca(card._item?.mobile)
+    if (card && !e.target.closest('.reply')) openCard(card._item)
     return
   }
   const d = t0.dataset
   const item = card?._item
+  if (d.act.startsWith('chat-') && await chatAct(d.act, d)) return
   switch (d.act) {
     case 'link': return
     case 'profiles': return profilesSheet()
@@ -671,7 +715,16 @@ document.addEventListener('click', (e) => {
     }
     case 'install': installEvent?.prompt(); installEvent = null; return closeSheet()
     case 'card-menu': e.stopPropagation(); return item && cardMenu(item)
-    case 'open': return openOrca(item?.mobile)
+    case 'open': return openCard(item)
+    case 'chat-id': closeSheet(); return whenSettled(() => goChat(d.id))
+    case 'chat-switch': closeSheet(); return whenSettled(() => goChat(d.key, true))
+    case 'chat-new': {
+      closeSheet()
+      const r = await act('chat.create', { workspaceId: d.ws })
+      if (r.ok) whenSettled(() => goChat(r.result.key, !!chatKey()))
+      return
+    }
+    case 'tap-opens': store.set('tapOpens', d.v); closeSheet(); return settingsSheet()
     case 'open-id': closeSheet(); return openOrca(findCard(d.id)?.mobile)
     case 'ws-open-id': closeSheet(); return openOrca(findWs(d.ws)?.mobile)
     case 'reply': wantFocus.add(item.id); return act('reply.open', { agentId: item.id })
@@ -720,7 +773,7 @@ function refresh() {
 
 // Pull to refresh at the top of the board.
 let pullFrom = null, pullBy = 0
-addEventListener('touchstart', (e) => { pullFrom = scrollY <= 0 && !sheet ? e.touches[0].clientY : null; pullBy = 0 }, { passive: true })
+addEventListener('touchstart', (e) => { pullFrom = scrollY <= 0 && !sheet && !chatKey() ? e.touches[0].clientY : null; pullBy = 0 }, { passive: true })
 addEventListener('touchmove', (e) => {
   if (pullFrom == null) return
   pullBy = Math.max(0, Math.min(110, e.touches[0].clientY - pullFrom))
@@ -757,11 +810,26 @@ async function start() {
     S.locale = j.locale || 'en'
     document.documentElement.lang = S.locale
   } catch { /* English keys */ }
+  initChat({ send, t, icon, toast, openSheet, closeSheet, option, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1 })
+  // Back: a sheet closes first, then the chat leaves for the board.
+  addEventListener('popstate', () => {
+    if (sheet && sheetEntry) { sheetEntry = false; closeSheet(true) }
+    backPending = false
+    route()
+    for (const fn of afterBack.splice(0)) fn()
+  })
+  addEventListener('hashchange', route)
+  // Opened at a chat (a notification): the board sits under it, so back leaves the chat, not the app.
+  if (location.hash.startsWith(CHAT_HASH)) {
+    const h = location.hash
+    history.replaceState(null, '', location.pathname + location.search)
+    history.pushState(null, '', h)
+  }
   connect()
+  route()
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
   listenForOpen()
   refreshPush()
-  followChatHash()
 }
 
 start()
