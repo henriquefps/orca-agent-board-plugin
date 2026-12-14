@@ -1,0 +1,745 @@
+// Agent Board on the phone. The engine (`agent-board-engine --serve`) computes the whole board; this page draws what
+// it sends over /ws and sends back what the person does (linux/docs/engine-protocol.md, docs/phone.md). It holds no
+// board rules. Kept here, per device: the view (the engine sends it as `client.view`), theme, text size and each
+// machine's Orca mobile host id.
+import { paths } from './phosphor.js'
+import { format, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId } from './lib.js'
+
+const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
+const S = { locale: 'en' }
+let TABLE = {}
+
+// MARK: Small helpers
+
+const $ = (sel, el = document) => el.querySelector(sel)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const icon = (name, cls = '') => paths[name] ? `<svg class="i ${cls}" viewBox="0 0 256 256" aria-hidden="true"><path d="${paths[name]}"/></svg>` : ''
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e }
+
+/** The shared strings table (mac/scripts/gen-strings.py), English keys. */
+const t = (key, ...args) => format(TABLE[key] ?? key, args)
+
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('ab.' + k)) ?? d } catch { return d } },
+  set(k, v) { localStorage.setItem('ab.' + k, JSON.stringify(v)) },
+}
+
+const STATUS_ICON = { waiting: 'hand-palm', failed: 'warning-circle', working: 'circle-notch', unread: 'bell-simple', done: 'check-circle' }
+const PILL_LOOK = {
+  needsMe: ['hand-palm', 'c-waiting'], running: ['circle-notch', 'c-working'], unread: ['bell-simple', 'c-unread'], review: ['eye', 'c-unread'],
+  main: ['house', 'c-done'], recent: ['clock', 'c-done'], hideChildren: ['git-branch', 'c-done'], hideIdle: ['moon', 'c-done'],
+}
+const AVATAR_TINT = ['unread', 'merged', 'passing', 'working', 'waiting', 'failed']
+/** Views that fit a phone (Tree's indentation does not). */
+const PHONE_VIEWS = ['list', 'projects', 'runs']
+
+// MARK: Theme and text size
+
+function applyTheme() {
+  const pick = store.get('theme', 'system')
+  const dark = pick === 'dark' || (pick === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+  document.documentElement.classList.toggle('dark', dark)
+  $('meta[name="theme-color"]').setAttribute('content', dark ? '#0a0a0a' : '#f5f5f5')
+  document.documentElement.style.fontSize = `${16 * store.get('zoom', 100) / 100}px`
+}
+
+// MARK: Orca mobile
+
+/** The phone's own id for each machine (Orca mobile picks `host-<time>` when it pairs), by the board's machine label. */
+const hostIds = () => store.get('hosts', {})
+
+function openOrca(m) {
+  const url = orcaLink(m, hostIds())
+  if (url) { location.href = url; return }
+  if (m) toast(t('Set the Orca mobile id of %@ in Settings to open its workspaces.', m.machine), 'info', 4)
+  location.href = 'orca://'
+}
+
+// MARK: The connection
+
+let ws = null
+let live = 'connecting'
+let retry = 0
+let nextId = 1
+let hideTimer = null
+const pending = new Map()
+
+function connect() {
+  if (ws || document.hidden) return
+  live = 'connecting'
+  renderStatus()
+  const s = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)
+  ws = s
+  s.onopen = () => { retry = 0; s.send(JSON.stringify({ type: 'client.hello', view: store.get('view', null) })) }
+  s.onmessage = (e) => onLine(e.data)
+  s.onclose = () => {
+    if (ws !== s) return
+    ws = null
+    live = 'offline'
+    for (const done of pending.values()) done({ ok: false, error: { code: 'offline', message: t('Not connected') } })
+    pending.clear()
+    renderStatus()
+    if (!document.hidden) setTimeout(connect, Math.min(15000, 500 * 2 ** retry++))
+  }
+}
+
+// Hidden (Orca mobile in front, screen off): drop the socket after a while; back in front: connect at once.
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(hideTimer)
+  if (document.hidden) hideTimer = setTimeout(() => { const s = ws; ws = null; s?.close(); live = 'offline' }, 20000)
+  else connect()
+})
+
+/** Sends an intent; resolves with the engine's `reply` (`{ok, result}` or `{ok: false, error}`). */
+function send(type, params = {}) {
+  if (!ws || ws.readyState !== 1) { toast(t('Not connected'), 'danger'); connect(); return Promise.resolve({ ok: false }) }
+  const id = String(nextId++)
+  ws.send(JSON.stringify({ id, type, ...params }))
+  return new Promise((done) => pending.set(id, done))
+}
+
+async function act(type, params) {
+  const r = await send(type, params)
+  if (!r.ok && r.error && r.error.code !== 'offline') toast(r.error.message, 'danger')
+  return r
+}
+
+function onLine(text) {
+  let m
+  try { m = JSON.parse(text) } catch { return }
+  switch (m.type) {
+    case 'hello': S.locale = m.locale; break
+    case 'state':
+      for (const k of SECTIONS) if (m[k] !== undefined) S[k] = m[k]
+      live = 'live'
+      schedule()
+      break
+    case 'reply': pending.get(m.id)?.(m); pending.delete(m.id); break
+    case 'toast': toast(m.text, m.tone, m.seconds); break
+    case 'client.view': store.set('view', m.view); break
+  }
+}
+
+// MARK: Rendering
+
+let queued = false
+function schedule() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render() }) } }
+
+function render() {
+  if (!S.header || !S.board) return
+  if (!PHONE_VIEWS.includes(S.header.view)) { act('board.setView', { view: 'list' }); return }
+  renderHeader()
+  renderStatus()
+  renderTop()
+  sync($('#items'), S.board.pinned ? [S.board.pinned, ...S.board.items] : S.board.items, itemKey, makeItem, updateItem)
+  syncCloseSheet()
+  if (sheet?.refresh) sheet.refresh()
+}
+
+/** Keeps `items` as `container`'s children, reusing each one's element by key so a focused reply field stays. */
+function sync(container, items, key, make, update) {
+  const old = container._keyed || new Map()
+  const next = new Map()
+  let ref = container.firstChild
+  for (const it of items) {
+    const k = key(it)
+    let e = old.get(k)
+    if (!e || e._kind !== it.kind) e = make(it)
+    e._kind = it.kind
+    update(e, it)
+    next.set(k, e)
+    if (e === ref) ref = ref.nextSibling
+    else container.insertBefore(e, ref)
+  }
+  for (const [k, e] of old) if (next.get(k) !== e) e.remove()
+  container._keyed = next
+}
+
+const itemKey = (it) => `${it.kind}:${it.id ?? it.key}`
+
+function makeItem(it) {
+  switch (it.kind) {
+    case 'card': return makeCard()
+    case 'group': case 'run': { const g = el('section', `group ${it.kind}`); g.append(el('div', 'ghead'), el('div', 'gbody')); return g }
+    default: { const w = el('section', 'ws'); w.append(el('div', 'whead'), el('div', 'wcards')); return w }
+  }
+}
+
+function updateItem(e, it) {
+  switch (it.kind) {
+    case 'card': return updateCard(e, it)
+    case 'group': return updateGroup(e, it)
+    case 'run': return updateRun(e, it)
+    case 'bot': return updateBot(e, it)
+    default: return updateWorkspace(e, it)
+  }
+}
+
+// The header: profile, machines, settings; the views; the search; the pills.
+function renderHeader() {
+  const top = $('#top')
+  if (!top._built) {
+    top._built = true
+    top.innerHTML = `
+      <div class="bar">
+        <button class="ctl" data-act="profiles">${icon('push-pin')}<span class="label" id="profile-name"></span>${icon('caret-down')}</button>
+        <span class="grow"></span>
+        <button class="ctl" data-act="machines"><span class="dot" id="mach-dot"></span><span class="label" id="mach-text"></span></button>
+        <button class="icon-btn" data-act="settings" aria-label="Settings">${icon('gear')}</button>
+      </div>
+      <div class="seg" id="views" role="tablist"></div>
+      <div class="search">${icon('magnifying-glass')}<input id="search" type="search" enterkeyhint="search" autocomplete="off"><button class="icon-btn clear hide" data-act="clear-search" aria-label="Clear">${icon('x')}</button></div>
+      <div class="pills" id="pills"></div>`
+    const input = $('#search')
+    let timer
+    input.addEventListener('input', () => {
+      $('[data-act="clear-search"]').classList.toggle('hide', !input.value)
+      clearTimeout(timer)
+      timer = setTimeout(() => send('board.search', { text: input.value }), 150)
+    })
+  }
+  const h = S.header, b = S.board
+  $('#profile-name').textContent = h.profile?.title || t('All')
+  $('[data-act="settings"]').setAttribute('aria-label', t('Settings'))
+  $('#mach-dot').className = `dot ${h.machines?.tone || ''}`
+  $('#mach-text').textContent = h.machines?.text || ''
+  $('[data-act="machines"]').classList.toggle('on', !!h.machines?.picked)
+  $('#views').innerHTML = (h.views || []).filter((v) => PHONE_VIEWS.includes(v.id))
+    .map((v) => `<button role="tab" aria-selected="${v.id === h.view}" class="${v.id === h.view ? 'on' : ''}" data-act="view" data-view="${v.id}">${esc(v.title)}</button>`).join('')
+  const input = $('#search')
+  input.placeholder = h.searchPlaceholder || ''
+  if (document.activeElement !== input && input.value !== (h.search || '')) input.value = h.search || ''
+  $('[data-act="clear-search"]').classList.toggle('hide', !input.value)
+  const pills = [...(b.pills?.status || []), ...(b.pills?.scope || [])]
+  $('#pills').innerHTML = pills.map((p) => {
+    const [ic, tone] = PILL_LOOK[p.key] || ['circle-dashed', 'c-done']
+    const n = p.text ?? (p.count ?? '')
+    return `<button class="pill ${p.on ? 'on' : ''}" aria-pressed="${!!p.on}" data-act="pill" data-key="${p.key}">${icon(ic, tone)}<span class="${p.slashed ? 'slash' : ''}">${esc(p.label)}</span>${n !== '' ? `<span class="n dim">${esc(n)}</span>` : ''}</button>`
+  }).join('')
+}
+
+function renderStatus() {
+  const s = $('#status')
+  if (!s || !S.board) return
+  const state = live === 'live' ? ['ok', t('Live')] : live === 'connecting' ? ['warning', t('Connecting…')] : ['error', t('Offline: reconnecting…')]
+  s.innerHTML = `<span class="live"><span class="dot ${state[0]}"></span>${esc(state[1])}</span>
+    <button class="quiet" data-act="refresh">${S.board.refreshing ? icon('circle-notch', 'spin') : ''}${esc(S.board.updated || '')}</button>
+    <span>${esc(S.board.count || '')}</span>`
+}
+
+// Above the cards: status, banners, replies whose chat left, Close merged, Collapse all, the empty state.
+function renderTop() {
+  const b = S.board
+  const board = $('#board')
+  if (!board._built) {
+    board._built = true
+    board.innerHTML = `<div class="status-line" id="status"></div><div id="banners" class="group"></div><div id="items" class="group"></div><div id="empty"></div>`
+    renderStatus()
+  }
+  const parts = []
+  for (const n of [...(b.notices || []), ...(b.staleNote ? [b.staleNote] : [])]) parts.push(`<div class="banner notice">${esc(n)}</div>`)
+  for (const e of b.errors || []) parts.push(`<div class="banner error">${esc(e)}</div>`)
+  for (const o of b.orphans || []) {
+    parts.push(`<div class="banner notice"><div><b>${esc(o.title)}</b></div><div>${esc(o.text)}</div>${o.error ? `<div class="c-failed">${esc(o.error)}</div>` : ''}
+      <div class="acts"><button class="btn" data-act="copy" data-text="${esc(o.text)}">${esc(t('Copy text'))}</button><button class="btn" data-act="discard" data-id="${esc(o.id)}">${esc(t('Discard'))}</button></div></div>`)
+  }
+  const tools = []
+  if (b.closeMerged) tools.push(`<button class="quiet" data-act="close-open">${icon('broom')}${esc(b.closeMerged.text)}</button>`)
+  if (b.collapseAll) tools.push(`<button class="quiet" data-act="toggle-all">${icon(b.collapseAll.allCollapsed ? 'caret-right' : 'caret-down')}${esc(b.collapseAll.label)}</button>`)
+  if (b.showOlder) tools.push(`<button class="quiet" data-act="show-older" data-on="${b.showOlder.on}">${icon('clock')}${esc(b.showOlder.text)}</button>`)
+  if (tools.length) parts.push(`<div class="status-line">${tools.join('')}</div>`)
+  $('#banners').innerHTML = parts.join('')
+  $('#empty').innerHTML = !b.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
+    : b.empty ? `<div class="empty"><span>${esc(b.empty.text)}</span>${b.empty.kind === 'profile' ? `<button class="btn" data-act="profile" data-id="">${esc(t('Show all'))}</button>` : ''}</div>` : ''
+}
+
+// MARK: Cards
+
+function makeCard() {
+  const c = el('article', 'card')
+  c.append(el('div', 'main'))
+  return c
+}
+
+function updateCard(e, c) {
+  e.dataset.id = c.id
+  e.classList.toggle('stale', !!c.stale)
+  const { draft, ...rest } = c
+  const sig = JSON.stringify(rest)
+  if (e._sig !== sig) { e._sig = sig; e._item = c; e.firstChild.innerHTML = cardHtml(c) }
+  e._item = c
+  syncReply(e, c)
+}
+
+function cardHtml(c) {
+  const st = c.status || 'done'
+  let h = `<div class="row1"><span class="st c-${st}">${icon(STATUS_ICON[st] || 'check-circle', st === 'working' ? 'spin' : '')}</span>
+    <div class="title ${c.strong || st === 'working' ? 'strong' : ''} ${st === 'done' ? 'done' : ''}">${c.homeChat ? icon('house') : ''}${c.forked ? icon('git-fork') : ''}${esc(c.title)}</div>
+    ${c.time ? `<span class="time">${esc(c.time)}</span>` : ''}
+    <button class="icon-btn more" data-act="card-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button></div>`
+  if (c.message) h += `<div class="msg ind">${esc(c.message)}</div>`
+  if (c.suggestion) h += `<button class="sugg ind" data-act="suggest" aria-label="${esc(t('Suggested reply: %@', c.suggestion))}">↳ <span>${esc(c.suggestion.replace(/\n/g, ' '))}</span></button>`
+  const where = []
+  if (c.avatar) where.push(avatarHtml(c.avatar))
+  if (c.projectLine) where.push(`<span class="proj">${esc(c.projectLine)}</span>`)
+  if (c.host) where.push(`<span class="chip">${c.stale ? icon('wifi-slash', 'c-failed') : ''}${esc(c.host)}</span>`)
+  where.push(...(c.prs || []).map(prHtml))
+  if (where.length) h += `<div class="where ind">${where.join('')}</div>`
+  const how = []
+  if (c.showStatus) how.push(`<span class="label c-${st}">${esc(c.statusLabel)}</span>`)
+  if (c.tail) how.push(`<span>${esc(c.tail)}</span>`)
+  if (c.children) {
+    const k = c.children
+    let s = `${icon('git-branch')} ${esc(t(k.count > 1 ? '%d children' : '%d child', k.count))}`
+    for (const [tone, n, key] of [['waiting', k.waiting, k.waiting > 1 ? '%d need you' : '%d needs you'], ['failed', k.failed, '%d failed'], ['working', k.working, '%d running'], ['unread', k.unread, '%d unread']]) {
+      if (n > 0) s += ` <span class="label c-${tone}">· ${esc(t(key, n))}</span>`
+    }
+    how.push(`<span>${s}</span>`)
+  }
+  if (c.mark) how.push(`<span class="mark ${c.mark.queued ? 'queued' : ''}" title="${esc(c.mark.tooltip)}">${icon('check')} ${esc(c.mark.text)}</span>`)
+  if (c.replyButton) how.push(`<button class="quiet" data-act="reply">${icon('arrow-bend-up-left')}${esc(t('Reply'))}</button>`)
+  if (c.answerInOrca) how.push(`<button class="quiet c-waiting" data-act="open">${icon('arrow-up-right')}${esc(t('Answer in Orca'))}</button>`)
+  if (how.length) h += `<div class="how ind">${how.join('')}</div>`
+  const lines = []
+  if (c.parent) lines.push(`<span>${esc(c.parent.before)}<b>${esc(c.parent.label)}</b>${esc(c.parent.after)}</span>`)
+  if (c.fork) lines.push(`<span>${icon('git-fork')} ${esc(c.fork)}</span>`)
+  if (c.stale) lines.push(`<span>${esc(c.stale)}</span>`)
+  if (lines.length) h += `<div class="lines ind">${lines.join('')}</div>`
+  return h
+}
+
+function avatarHtml(a) {
+  if (a.kind === 'image' && a.path) return `<img class="avatar" alt="" src="/avatars/${esc(a.path.split('/').pop())}">`
+  if (a.kind === 'emoji') return `<span class="avatar">${esc(a.text)}</span>`
+  return `<span class="avatar avatar-${AVATAR_TINT[(a.color || 0) % 6]}">${esc(a.text)}</span>`
+}
+
+function prHtml(p) {
+  const ic = p.state === 'draft' ? 'circle-dashed' : p.state === 'merged' ? 'git-merge' : 'git-pull-request'
+  const final = p.state === 'merged' || p.state === 'closed'
+  let h = `<a class="pr c-${p.state === 'closed' ? 'failed' : p.state} ${p.state}" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" data-act="link">${icon(ic)}<span class="n">#${p.number}</span>`
+  if (p.state !== 'unknown' && !final && p.ci !== 'none') h += icon(p.ci === 'passing' ? 'check' : p.ci === 'failing' ? 'x' : 'clock', p.ci === 'passing' ? 'c-passing' : p.ci === 'failing' ? 'c-failed' : 'c-working')
+  if (p.state !== 'unknown' && !final && p.review !== 'none') h += icon(p.review === 'approved' ? 'seal-check' : p.review === 'changesRequested' ? 'chat-circle-dots' : 'eye', p.review === 'approved' ? 'c-passing' : p.review === 'changesRequested' ? 'c-waiting' : 'c-done')
+  return h + '</a>'
+}
+
+// MARK: The reply field (kept across states, so typing and the keyboard survive every update)
+
+const wantFocus = new Set()
+
+function syncReply(card, c) {
+  let box = card._reply
+  if (!c.draft) { if (box) { box.remove(); card._reply = null } return }
+  if (!box) { box = makeReply(c.id); card.append(box); card._reply = box }
+  const d = c.draft
+  const ta = box._ta
+  if (box._rev !== d.rev) { box._rev = d.rev; ta.value = d.text || '' }
+  ta.placeholder = d.placeholder || ''
+  ta.disabled = !d.editable
+  const ghost = box._ghost
+  ghost.classList.toggle('hide', !(d.ghost && !ta.value))
+  ghost.innerHTML = d.ghost ? `↳ <span>${esc(d.ghost.replace(/\n/g, ' '))}</span>` : ''
+  box._notes.innerHTML = [d.queueNote && `<div class="note">${esc(d.queueNote)}</div>`, d.outdated && `<div class="note err">${esc(d.outdated)}</div>`,
+    d.error && `<div class="note err">${esc(d.error)}</div>`].filter(Boolean).join('')
+  box._send.innerHTML = `${icon('paper-plane-right')}${esc(d.send || t('Send'))}`
+  box._send.disabled = !(d.canSend || (d.editable && !d.sending && ta.value.trim()))
+  box._cancel.disabled = !!d.sending
+  if (wantFocus.has(c.id)) {
+    wantFocus.delete(c.id)
+    ta.focus()
+    if (d.selectAll) ta.select()
+    box.scrollIntoView({ block: 'nearest' })
+  }
+}
+
+function makeReply(agentId) {
+  const box = el('div', 'reply')
+  box.innerHTML = `<textarea rows="3" enterkeyhint="enter"></textarea><button class="quiet ghost hide" data-act="ghost"></button><div class="notes"></div>
+    <div class="acts"><button class="btn" data-act="reply-cancel">${esc(t('Cancel'))}</button><button class="btn primary" data-act="reply-send"></button></div>`
+  box._ta = $('textarea', box); box._ghost = $('.ghost', box); box._notes = $('.notes', box)
+  box._send = $('[data-act="reply-send"]', box); box._cancel = $('[data-act="reply-cancel"]', box)
+  let timer
+  const flush = () => { clearTimeout(timer); timer = null; send('reply.setText', { agentId, text: box._ta.value }) }
+  box._flush = () => { if (timer) flush() }
+  box._ta.addEventListener('input', () => {
+    box._ghost.classList.add('hide')
+    box._send.disabled = !box._ta.value.trim()
+    clearTimeout(timer)
+    timer = setTimeout(flush, 150)
+  })
+  box._ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendReply(box, agentId) }
+    if (e.key === 'Escape') act('reply.cancel', { agentId })
+  })
+  return box
+}
+
+function sendReply(box, agentId) {
+  box._flush()
+  send('reply.setText', { agentId, text: box._ta.value })
+  act('reply.send', { agentId })
+}
+
+// MARK: Projects, Runs, bots
+
+function wsHead(w) {
+  const ic = w.icon === 'main' ? 'house' : w.icon === 'bot' ? 'folder' : 'git-branch'
+  return `${icon(ic)}<span class="name">${esc(w.name)}</span><span class="chip">${w.stale ? icon('wifi-slash', 'c-failed') : ''}${esc(w.host)}</span>
+    ${(w.prs || []).map(prHtml).join('')}${w.kanban ? `<span class="chip">${icon('kanban')}${esc(w.kanban)}</span>` : ''}
+    <span class="time">${esc(w.time || '')}</span>
+    <button class="icon-btn more" data-act="ws-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button>`
+}
+
+function updateWorkspace(e, w) {
+  e.dataset.ws = w.id
+  e._item = w
+  const head = e.firstChild
+  head.className = `whead ${w.unread ? 'unread' : ''}`
+  head.dataset.act = 'ws-open'
+  head.innerHTML = wsHead(w) + (w.foreignParent ? `<span class="dim">${esc(w.foreignParent)}</span>` : '') + (w.empty ? `<span class="dim">· ${esc(w.empty)}</span>` : '')
+  sync(e.lastChild, w.cards || [], itemKey, makeCard, updateCard)
+}
+
+function countsHtml(counts) {
+  return (counts || []).length ? `<span class="counts">${counts.map((c) => `<span class="c-${c.status}">${esc(c.label)}</span>`).join('')}</span>` : ''
+}
+
+function updateGroup(e, g) {
+  const head = e.firstChild
+  head.dataset.act = 'group'
+  head.dataset.key = g.key
+  head.setAttribute('aria-expanded', g.open)
+  head.innerHTML = `${icon(g.open ? 'caret-down' : 'caret-right', 'caret')}<span class="name">${esc(g.name)}</span>${g.open ? '' : countsHtml(g.counts)}
+    <span class="meta">${esc((g.hosts || []).join(' · '))}${g.meta ? ` · ${esc(g.meta)}` : ''}</span>`
+  sync(e.lastChild, g.children || [], itemKey, makeItem, updateItem)
+}
+
+function updateBot(e, b) {
+  e._item = b
+  const head = e.firstChild
+  head.className = `whead ${b.unread ? 'unread' : ''}`
+  head.dataset.act = 'bot'
+  head.dataset.key = b.key
+  head.dataset.open = b.open
+  head.innerHTML = `${icon(b.open ? 'caret-down' : 'caret-right', 'caret')}${avatarHtml(b.avatar || {})}<span class="name">${esc(b.name)}</span>
+    <span class="chip">${esc(b.host)}</span>${countsHtml(b.counts)}<span class="time">${esc(b.time || '')}</span>`
+  const cards = e.lastChild
+  sync(cards, [...(b.cards || []), ...(b.more ? [{ kind: 'more', key: b.expandKey, more: b.more }] : [])], itemKey,
+    (it) => it.kind === 'more' ? el('button', 'quiet') : makeCard(),
+    (x, it) => {
+      if (it.kind !== 'more') return updateCard(x, it)
+      x.dataset.act = 'bot-more'; x.dataset.key = it.key; x.textContent = it.more.text
+    })
+}
+
+function updateRun(e, r) {
+  const head = e.firstChild
+  head.dataset.act = 'group'
+  head.dataset.key = r.key
+  head.innerHTML = `${icon(r.open ? 'caret-down' : 'caret-right', 'caret')}<span class="name">${esc(r.title)}</span>${countsHtml(r.counts)}
+    <span class="meta">${r.review ? `<span class="c-unread">${esc(r.review)}</span> · ` : ''}${esc(r.time || '')}</span>`
+  const parts = []
+  if (r.open && r.coordinator) parts.push(r.coordinator)
+  if (r.open && r.tasksLabel) parts.push({ kind: 'label', key: r.key, text: r.tasksLabel })
+  if (r.open) for (const task of r.tasks || []) parts.push({ ...task, kind: 'task' })
+  if (r.open && r.more) parts.push({ kind: 'more', key: r.key, more: r.more })
+  if (r.open && r.empty) parts.push({ kind: 'label', key: r.key + ':empty', text: r.empty })
+  sync(e.lastChild, parts, itemKey, (it) => it.kind === 'card' ? makeCard() : el(it.kind === 'more' ? 'button' : 'div'), (x, it) => {
+    if (it.kind === 'card') return updateCard(x, it)
+    if (it.kind === 'label') { x.className = 'label-row'; x.textContent = it.text; return }
+    if (it.kind === 'more') { x.className = 'quiet'; x.dataset.act = 'run-more'; x.dataset.key = it.key; x.textContent = it.more.text; return }
+    x.className = `task ${it.muted ? 'muted' : ''}`
+    x.dataset.act = 'task'
+    x.dataset.ws = it.workspaceId || ''
+    x.innerHTML = `<div class="t"><span class="c-${it.status}">${icon(STATUS_ICON[it.status] || 'check-circle', it.status === 'working' ? 'spin' : '')}</span>
+      <span class="${it.strong ? 'strong' : ''}">${esc(it.title)}</span><span class="time mono dim">${esc(it.time || '')}</span></div>
+      <div class="sub"><span class="label">${esc(it.label)}</span>${it.model ? ` · ${esc(it.model)}` : ''}${it.where ? ` · ${esc(it.where)}` : ''}</div>
+      ${it.note ? `<div class="sub">${esc(it.note)}</div>` : ''}${(it.prs || []).length ? `<div class="sub where">${it.prs.map(prHtml).join('')}</div>` : ''}`
+  })
+}
+
+// MARK: Sheets
+
+let sheet = null
+
+function openSheet(title, build, refresh) {
+  const layer = $('#sheet-layer')
+  const box = el('div', 'sheet')
+  box.setAttribute('role', 'dialog')
+  box.setAttribute('aria-label', title)
+  layer.replaceChildren(box)
+  layer.hidden = false
+  sheet = { box, refresh: refresh ? () => refresh(box) : null, onClose: null }
+  box.innerHTML = `<div class="grab"></div><h2>${esc(title)}</h2>`
+  build(box)
+  return sheet
+}
+
+function closeSheet() {
+  const s = sheet
+  sheet = null
+  $('#sheet-layer').hidden = true
+  $('#sheet-layer').replaceChildren()
+  s?.onClose?.()
+}
+
+
+function option(label, { sub, act: a, data = {}, checked, danger, disabled } = {}) {
+  const attrs = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')
+  return `<button class="opt ${danger ? 'danger' : ''}" data-act="${a}" ${attrs} ${disabled ? 'disabled' : ''}><span class="grow">${esc(label)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span>${checked ? icon('check', 'check') : ''}</button>`
+}
+
+function profilesSheet() {
+  openSheet(t('Profiles'), (box) => {
+    const p = S.profiles || {}
+    box.insertAdjacentHTML('beforeend', option(t('All'), { act: 'profile', data: { id: '' }, checked: !p.active }) +
+      (p.list || []).map((x) => option(x.name, { act: 'profile', data: { id: x.id }, checked: p.active === x.id })).join('') +
+      `<p class="help">${esc(t('Profiles are edited in Agent Board on the computer.'))}</p>`)
+  })
+}
+
+function machinesSheet() {
+  openSheet(t('Machines'), (box) => {
+    const m = S.machines || {}
+    const picked = (m.hosts || []).find((h) => h.picked)
+    box.insertAdjacentHTML('beforeend', option(t('All machines'), { act: 'host', data: { host: '' }, checked: !picked }) +
+      (m.hosts || []).map((h) => `<button class="opt" data-act="host" data-host="${esc(h.label)}"><span class="dot ${h.state}"></span><span class="grow">${esc(h.label)}<span class="sub">${esc([h.line, h.statusText].filter(Boolean).join(' · '))}</span></span>${h.picked ? icon('check', 'check') : ''}</button>`).join(''))
+  })
+}
+
+function settingsSheet() {
+  openSheet(t('Settings'), (box) => {
+    const ids = hostIds()
+    const hosts = S.machines?.hosts || []
+    const theme = store.get('theme', 'system'), zoom = store.get('zoom', 100)
+    box.insertAdjacentHTML('beforeend', `
+      <div class="eyebrow">${esc(t('Orca mobile'))}</div>
+      <p class="help">${esc(t('A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine\'s id or an orca://h/… link once. Without it, a card opens Orca mobile\'s home.'))}</p>
+      ${hosts.map((h) => `<div class="field"><label for="hid-${esc(h.key)}">${esc(h.label)}</label>
+        <div class="bar"><input class="grow" id="hid-${esc(h.key)}" data-machine="${esc(h.label)}" value="${esc(ids[h.label] || '')}" placeholder="host-…" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn" data-act="host-test" data-machine="${esc(h.label)}">${esc(t('Test'))}</button></div></div>`).join('')}
+      <div class="eyebrow">${esc(t('Appearance'))}</div>
+      ${['system', 'light', 'dark'].map((x) => option(t(x[0].toUpperCase() + x.slice(1)), { act: 'theme', data: { theme: x }, checked: theme === x })).join('')}
+      <div class="eyebrow">${esc(t('Text size'))}</div>
+      <div class="seg">${[90, 100, 110, 125].map((z) => `<button class="${z === zoom ? 'on' : ''}" data-act="zoom" data-zoom="${z}">${z}%</button>`).join('')}</div>
+      <div class="eyebrow">${esc(t('Machines'))}</div>
+      ${hosts.map((h) => `<div class="opt"><span class="dot ${h.state}"></span><span class="grow">${esc(h.display || h.label)}<span class="sub">${esc([h.line, h.statusText].filter(Boolean).join(' · '))}</span></span></div>`).join('')}
+      ${S.machines?.suggestions ? `<p class="help">${esc(S.machines.suggestions)}</p>` : ''}
+      ${installEvent ? option(t('Install app'), { act: 'install' }) : ''}
+      <p class="help">${esc(t('Profiles, card elements and machines come from Agent Board on the computer.'))}</p>`)
+    box.addEventListener('change', (e) => {
+      const input = e.target.closest('input[data-machine]')
+      if (!input) return
+      const next = hostIds()
+      const id = parseHostId(input.value)
+      if (input.value.trim() && !id) { toast(t('That is not an Orca mobile id or link.'), 'danger'); return }
+      if (id) next[input.dataset.machine] = id; else delete next[input.dataset.machine]
+      input.value = id || ''
+      store.set('hosts', next)
+      toast(t('Saved'), 'success', 2)
+    })
+  })
+}
+
+function cardMenu(c) {
+  openSheet(c.title, (box) => {
+    box.insertAdjacentHTML('beforeend', [
+      c.mobile ? option(t('Open in Orca mobile'), { act: 'open-id', data: { id: c.id } }) : '',
+      c.canReply ? option(t('Reply…'), { act: 'reply-id', data: { id: c.id } }) : '',
+      c.canMarkRead ? option(t('Mark workspace as read'), { act: 'mark-read', data: { ws: c.workspaceId } }) : '',
+      c.sessionRef ? option(t('Copy Orca session id'), { act: 'copy', data: { text: c.sessionRef } }) : '',
+    ].join(''))
+  })
+}
+
+function wsMenu(w) {
+  openSheet(w.name, (box) => {
+    box.insertAdjacentHTML('beforeend', [
+      w.mobile ? option(t('Open in Orca mobile'), { act: 'ws-open-id', data: { ws: w.id } }) : '',
+      w.canMarkRead ? option(t('Mark workspace as read'), { act: 'mark-read', data: { ws: w.id } }) : '',
+      w.canClose ? option(t('Close worktree…'), { act: 'close-one', data: { ws: w.id } }) : '',
+    ].join('') || `<p class="help">${esc(t('Nothing to do here.'))}</p>`)
+  })
+}
+
+function recentSheet() {
+  openSheet(t('Recent period'), (box) => {
+    const cur = S.settings?.values?.recentDays
+    box.insertAdjacentHTML('beforeend', (S.board.recentPeriods || []).map((d) => option(d === 1 ? t('1 day') : t('%d days', d), { act: 'recent-days', data: { days: d }, checked: d === cur })).join(''))
+  })
+}
+
+// Close merged worktrees: the engine's dialog (`close`), as a sheet.
+let closeChecked = null
+function syncCloseSheet() {
+  const c = S.close
+  if (!c?.open) { if (sheet?.close) closeSheet(); closeChecked = null; return }
+  if (!closeChecked) closeChecked = new Set((c.ready || []).filter((r) => r.eligible).map((r) => r.id))
+  if (sheet?.close) return
+  const s = openSheet(c.title, () => {}, drawClose)
+  s.close = true
+  s.onClose = () => { if (S.close?.open && !S.close.running) send('close.dismiss') }
+  drawClose(s.box)
+}
+
+function drawClose(box) {
+  const c = S.close
+  if (!c?.open) return
+  const row = (r, ok) => `<label class="close-row"><input type="checkbox" data-close="${esc(r.id)}" ${ok && closeChecked.has(r.id) ? 'checked' : ''} ${!ok || c.running || c.finished ? 'disabled' : ''}>
+    <span class="grow">${esc(r.title)}<span class="sub">${esc([r.host, r.prs, r.blocker, r.outcomeText].filter(Boolean).join(' · '))}</span></span>${r.current ? icon('circle-notch', 'spin') : ''}</label>`
+  const n = [...closeChecked].filter((id) => (c.ready || []).some((r) => r.id === id)).length
+  box.innerHTML = `<div class="grab"></div><h2>${esc(c.title)}</h2><p class="help">${esc(c.intro || '')}</p>
+    ${(c.ready || []).length ? `<div class="eyebrow">${esc(c.readyLabel)}</div>${c.ready.map((r) => row(r, r.eligible)).join('')}` : ''}
+    ${(c.blocked || []).length ? `<div class="eyebrow">${esc(c.blockedLabel)}</div>${c.blocked.map((r) => row(r, false)).join('')}` : ''}
+    ${c.progress ? `<p class="help">${esc(c.progress)}</p>` : ''}${c.summary ? `<p><b>${esc(c.summary)}</b></p>` : ''}
+    <div class="acts">${c.finished ? `<button class="btn primary" data-act="close-dismiss">${esc(t('Done'))}</button>`
+      : `<button class="btn" data-act="close-dismiss" ${c.running ? 'disabled' : ''}>${esc(t('Cancel'))}</button>
+         <button class="btn primary" data-act="close-confirm" ${c.running || !n ? 'disabled' : ''}>${esc(t(n === 1 ? 'Close %d worktree' : 'Close %d worktrees', n))}</button>`}</div>`
+}
+
+document.addEventListener('change', (e) => {
+  const box = e.target.closest('[data-close]')
+  if (!box || !closeChecked) return
+  if (box.checked) closeChecked.add(box.dataset.close); else closeChecked.delete(box.dataset.close)
+  if (sheet?.close) drawClose(sheet.box)
+})
+
+// MARK: Toast
+
+let toastTimer
+function toast(text, tone = 'info', seconds = 3) {
+  const tEl = $('#toast')
+  tEl.textContent = text
+  tEl.className = tone === 'danger' ? 'danger' : ''
+  tEl.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { tEl.hidden = true }, Math.max(2, seconds) * 1000)
+}
+
+// MARK: What the person does
+
+const findCard = (id) => [...document.querySelectorAll('.card')].find((c) => c.dataset.id === id)?._item
+const findWs = (id) => [...document.querySelectorAll('.ws')].find((w) => w.dataset.ws === id)?._item
+
+document.addEventListener('click', (e) => {
+  const t0 = e.target.closest('[data-act]')
+  const card = e.target.closest('.card')
+  if (!t0) {
+    // A card's empty parts open it, never its reply field.
+    if (card && !e.target.closest('.reply')) openOrca(card._item?.mobile)
+    return
+  }
+  const d = t0.dataset
+  const item = card?._item
+  switch (d.act) {
+    case 'link': return
+    case 'profiles': return profilesSheet()
+    case 'machines': return machinesSheet()
+    case 'settings': return settingsSheet()
+    case 'view': return act('board.setView', { view: d.view })
+    case 'pill': return act('board.togglePill', { key: d.key })
+    case 'clear-search': { const i = $('#search'); i.value = ''; send('board.search', { text: '' }); t0.classList.add('hide'); return }
+    case 'refresh': return refresh()
+    case 'profile': closeSheet(); return act('profiles.set', { id: d.id })
+    case 'host': closeSheet(); return act('board.setHost', { host: d.host })
+    case 'theme': store.set('theme', d.theme); applyTheme(); closeSheet(); return settingsSheet()
+    case 'zoom': store.set('zoom', +d.zoom); applyTheme(); closeSheet(); return settingsSheet()
+    case 'host-test': {
+      const input = t0.parentElement.querySelector('input')
+      const id = parseHostId(input.value)
+      if (!id) { toast(t('That is not an Orca mobile id or link.'), 'danger'); return }
+      location.href = `orca://h/${encodeURIComponent(id)}`
+      return
+    }
+    case 'install': installEvent?.prompt(); installEvent = null; return closeSheet()
+    case 'card-menu': e.stopPropagation(); return item && cardMenu(item)
+    case 'open': return openOrca(item?.mobile)
+    case 'open-id': closeSheet(); return openOrca(findCard(d.id)?.mobile)
+    case 'ws-open-id': closeSheet(); return openOrca(findWs(d.ws)?.mobile)
+    case 'reply': wantFocus.add(item.id); return act('reply.open', { agentId: item.id })
+    case 'reply-id': closeSheet(); wantFocus.add(d.id); return act('reply.open', { agentId: d.id })
+    case 'suggest': wantFocus.add(item.id); return act('reply.open', { agentId: item.id, prefill: true })
+    case 'ghost': return act('reply.acceptGhost', { agentId: item.id })
+    case 'reply-cancel': return act('reply.cancel', { agentId: item.id })
+    case 'reply-send': return sendReply(card._reply, item.id)
+    case 'mark-read': closeSheet(); return act('agent.markRead', { workspaceId: d.ws })
+    case 'copy': closeSheet(); navigator.clipboard?.writeText(d.text).then(() => toast(t('Copied %@', d.text.length > 40 ? d.text.slice(0, 40) + '…' : d.text), 'success', 2)); return
+    case 'discard': return act('reply.cancel', { agentId: d.id })
+    case 'ws-open': {
+      if (e.target.closest('.pr')) return
+      const w = t0.closest('.ws')?._item
+      return openOrca(w?.mobile)
+    }
+    case 'ws-menu': { e.stopPropagation(); const w = t0.closest('.ws')?._item; return w && wsMenu(w) }
+    case 'group': return act('board.toggleGroup', { key: d.key })
+    case 'bot': return act('board.setGroup', { key: d.key, open: d.open !== 'true' })
+    case 'bot-more': return act('board.toggleBot', { key: d.key })
+    case 'run-more': return act('runs.toggleTasks', { key: d.key })
+    case 'show-older': return act('runs.showOlder', { on: d.on !== 'true' })
+    case 'task': return d.ws && openOrca(mobileOfWorkspace(d.ws))
+    case 'toggle-all': return act('board.toggleAll')
+    case 'close-open': return act('close.open')
+    case 'close-one': closeSheet(); return act('close.open', { workspaceId: d.ws })
+    case 'close-dismiss': { const s = sheet; if (s) s.onClose = null; closeSheet(); return act('close.dismiss') }
+    case 'close-confirm': {
+      const ids = (S.close?.ready || []).map((r) => r.id).filter((id) => closeChecked?.has(id))
+      return ids.length && act('close.confirm', { ids })
+    }
+    case 'recent-days': closeSheet(); return act('board.setRecentDays', { days: +d.days })
+  }
+})
+
+// Long press on Recent picks its period (the desktop's right-click).
+document.addEventListener('contextmenu', (e) => {
+  const p = e.target.closest('[data-act="pill"][data-key="recent"]')
+  if (p) { e.preventDefault(); recentSheet() }
+})
+
+function refresh() {
+  if (!ws) { connect(); return }
+  act('board.refresh')
+}
+
+// Pull to refresh at the top of the board.
+let pullFrom = null, pullBy = 0
+addEventListener('touchstart', (e) => { pullFrom = scrollY <= 0 && !sheet ? e.touches[0].clientY : null; pullBy = 0 }, { passive: true })
+addEventListener('touchmove', (e) => {
+  if (pullFrom == null) return
+  pullBy = Math.max(0, Math.min(110, e.touches[0].clientY - pullFrom))
+  const p = $('#pull')
+  p.style.opacity = String(Math.min(1, pullBy / 70))
+  p.style.transform = `translateY(${pullBy - 48}px) rotate(${pullBy * 3}deg)`
+}, { passive: true })
+addEventListener('touchend', () => {
+  if (pullFrom != null && pullBy >= 70) refresh()
+  pullFrom = null
+  const p = $('#pull')
+  p.style.opacity = '0'
+  p.style.transform = 'translateY(-48px)'
+})
+addEventListener('scroll', () => $('#top').classList.toggle('scrolled', scrollY > 4), { passive: true })
+
+// Installing: Chrome's prompt, kept for Settings › Install app.
+let installEvent = null
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e })
+addEventListener('appinstalled', () => { installEvent = null })
+
+// MARK: Start
+
+async function start() {
+  applyTheme()
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme)
+  $('#sheet-layer').addEventListener('click', (e) => { if (e.target.id === 'sheet-layer') closeSheet() })
+  $('#pull').innerHTML = icon('circle-notch')
+  try {
+    const r = await fetch('/strings.json', { cache: 'no-cache' })
+    const j = await r.json()
+    TABLE = j.strings || {}
+    S.locale = j.locale || 'en'
+    document.documentElement.lang = S.locale
+  } catch { /* English keys */ }
+  connect()
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
+}
+
+start()

@@ -4,6 +4,8 @@
 #   ~/.local/libexec/agent-board/agent-board-engine       the engine it starts
 #   ~/.local/share/applications/dev.hfps.agent-board.desktop, the icon, the notifyrc, fonts and strings
 #   ~/.config/autostart/dev.hfps.agent-board.desktop      starts the tray at login (--hidden)
+#   ~/.local/share/agent-board/web, ~/.config/systemd/user/agent-board-serve.service   the board for the phone
+#     (docs/phone.md; linux/phone-setup.sh turns it on once)
 # Re-running it updates the install and restarts a running board. Needs: swift (swiftly), cmake and ECM in ~/.local
 # (docs/linux.md, "Building on Linux"), Qt 6, Kirigami and the KDE Frameworks listed there.
 set -eu
@@ -31,6 +33,18 @@ echo "==> install into $prefix"
 cmake --install "$build" >/dev/null
 install -Dm755 "$here/engine/.build/release/agent-board-engine" "$prefix/libexec/agent-board/agent-board-engine"
 strip "$prefix/libexec/agent-board/agent-board-engine" 2>/dev/null || true
+
+# The board for the phone: its files and its user service (enabled by linux/phone-setup.sh, restarted here when on).
+rm -rf "$prefix/share/agent-board/web"
+mkdir -p "$prefix/share/agent-board"
+cp -RL "$here/web" "$prefix/share/agent-board/web"
+rm -f "$prefix/share/agent-board/web/"*.test.mjs
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+mkdir -p "$units"
+sed "s|@PREFIX@|$prefix|" "$here/app/data/agent-board-serve.service" > "$units/agent-board-serve.service"
+if command -v systemctl >/dev/null && systemctl --user is-enabled -q agent-board-serve.service 2>/dev/null; then
+    systemctl --user daemon-reload && systemctl --user restart agent-board-serve.service && echo "==> restarted the board for the phone"
+fi
 
 # Autostart: the tray at login, without the window.
 autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"

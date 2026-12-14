@@ -349,6 +349,18 @@ PT.update({
 "none": "nenhum",
 "Show in the switcher": "Mostrar no seletor",
 })
+# The phone's board (linux/web): its own words; the board's text comes from the engine.
+PT.update({
+"A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine's id or an orca://h/… link once. Without it, a card opens Orca mobile's home.":
+    "Um cartão abre o chat no Orca mobile. O Orca mobile dá a cada computador um id próprio (host-…), que o quadro não consegue ler: cole uma vez o id ou um link orca://h/… de cada máquina. Sem ele, o cartão abre a tela inicial do Orca mobile.",
+"Connecting…": "Conectando…", "Install app": "Instalar app", "Live": "Ao vivo", "Not connected": "Sem conexão",
+"Nothing to do here.": "Nada a fazer aqui.", "Offline: reconnecting…": "Offline: reconectando…",
+"Open in Orca mobile": "Abrir no Orca mobile", "Orca mobile": "Orca mobile",
+"Profiles are edited in Agent Board on the computer.": "Os perfis são editados no Agent Board do computador.",
+"Profiles, card elements and machines come from Agent Board on the computer.": "Perfis, elementos do cartão e máquinas vêm do Agent Board do computador.",
+"Saved": "Salvo", "Set the Orca mobile id of %@ in Settings to open its workspaces.": "Defina o id do Orca mobile de %@ em Ajustes para abrir os workspaces dela.",
+"Test": "Testar", "Text size": "Tamanho do texto", "That is not an Orca mobile id or link.": "Isso não é um id nem um link do Orca mobile.",
+})
 used = set()
 # The Linux engine reads the same strings (linux/engine).
 for f in glob.glob("Sources/**/*.swift", recursive=True) + glob.glob("../linux/engine/Sources/**/*.swift", recursive=True):
@@ -362,6 +374,8 @@ for f in glob.glob("../linux/app/qml/*.qml") + glob.glob("../linux/app/src/*.cpp
     src = open(f).read()
     used |= set(re.findall(r'S\.t\("((?:[^"\\]|\\.)*)"', src))
     used |= set(re.findall(r'm_s->t\(QStringLiteral\("((?:[^"\\]|\\.)*)"\)', src))
+for f in glob.glob("../linux/web/*.js"):
+    used |= {k.replace("\\'", "'") for k in re.findall(r"\bt\('((?:[^'\\]|\\.)*)'", open(f).read())}
 missing = sorted(k for k in used if k not in PT and not k.startswith("%") or (k.startswith("%") and k not in PT))
 missing = [k for k in missing if k not in ("", " · ") and "\\(" not in k]
 if missing:

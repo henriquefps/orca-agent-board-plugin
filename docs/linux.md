@@ -162,7 +162,7 @@ The toolchain is per user, with no sudo.
   Repeat after installing another toolchain version.
 - **System libraries:** `libsodium`, `libsecret` and `zlib` (Arch packages of the same names; Debian/Ubuntu `libsodium-dev`, `libsecret-1-dev`, `zlib1g-dev`), found with pkg-config.
 - **Build and test:** `cd mac && swift build -j 8 && swift test -j 8`. On Linux `Package.swift` builds `AgentBoardCore`, `OrcaLink`, `AgentBoardLink`, the `agentboard-link` probe and their tests; the app (`AgentBoard`, `AgentBoardAppTests`) is inside `#if os(macOS)`. Counts on 2026-12-13: Core 297, OrcaLink 37, AgentBoardLink 61.
-- **The engine:** `cd linux/engine && swift build -j 8 && swift test -j 8` (28 tests on 2026-12-13). It depends on `../../mac` as a path package and has its own `Package.resolved` with the same pins; building it leaves `mac/Package.resolved` alone. `UPDATE_GOLDEN=1 swift test` rewrites the golden view models in `Tests/EngineKitTests/Golden/`.
+- **The engine:** `cd linux/engine && swift build -j 8 && swift test -j 8` (33 tests on 2026-12-14). It depends on `../../mac` as a path package and has its own `Package.resolved` with the same pins; building it leaves `mac/Package.resolved` alone. `UPDATE_GOLDEN=1 swift test` rewrites the golden view models in `Tests/EngineKitTests/Golden/`.
 - **cmake and ECM** (for the Plasma app), per user:
   - cmake: the official Linux tarball (`cmake-<version>-linux-x86_64.tar.gz` from github.com/Kitware/CMake, checked against its `SHA-256.txt`) unpacked into `~/.local/opt/cmake-<version>`, with `cmake`, `ctest` and `cpack` linked into `~/.local/bin`. Installed: 4.5.1.
   - ECM (extra-cmake-modules): the release tarball from download.kde.org (`stable/frameworks/<x.y>/extra-cmake-modules-<version>.tar.xz`, the version of the installed KDE Frameworks, checked against its `.sha256`), built with `cmake -S <src> -B <build> -G Ninja -DCMAKE_INSTALL_PREFIX=$HOME/.local -DBUILD_TESTING=OFF -DBUILD_HTML_DOCS=OFF -DBUILD_MAN_DOCS=OFF -DBUILD_QTHELP_DOCS=OFF`, then `cmake --build` and `cmake --install`. Installed: 6.32.0 into `~/.local/share/ECM`.
@@ -254,6 +254,7 @@ linux/install.sh
   | `~/.local/share/knotifications6/agent-board.notifyrc` | the notification event (System Settings › Notifications › Agent Board) |
   | `~/.local/share/agent-board/fonts`, `…/strings` | Inter and the shared `Localizable.strings` |
   | `~/.config/autostart/dev.hfps.agent-board.desktop` | starts the tray at login (`agent-board --hidden`) |
+  | `~/.local/share/agent-board/web`, `~/.config/systemd/user/agent-board-serve.service` | the board for the phone ([`phone.md`](phone.md)), off until `linux/phone-setup.sh` |
 
 - **Update:** run it again. It rebuilds, reinstalls and restarts a running board.
 - **Needs:** `swift` (swiftly), `cmake` and ECM in `~/.local`, and the system packages above (see "Building on Linux").
@@ -346,6 +347,12 @@ The options also work while a board runs: they go to it.
 
 The Flatpak keeps its own copies under `~/.var/app/dev.hfps.agent-board/` (`config/agent-board`, `.local/state/agent-board`, `cache/agent-board`).
 
+### The board for the phone
+
+The same computer can serve the board to a phone over Tailscale: `agent-board-engine --serve`, a user service next
+to the app, with the PWA in `linux/web`. `linux/install.sh` installs it; `linux/phone-setup.sh` turns it on. See
+[`docs/phone.md`](phone.md).
+
 ### Uninstall
 
 The Flatpak and the AppImage: see "Install". A source install:
@@ -356,6 +363,7 @@ rm -f ~/.local/bin/agent-board ~/.config/autostart/dev.hfps.agent-board.desktop 
       ~/.local/share/applications/dev.hfps.agent-board.desktop \
       ~/.local/share/icons/hicolor/scalable/apps/dev.hfps.agent-board.svg \
       ~/.local/share/knotifications6/agent-board.notifyrc
+systemctl --user disable --now agent-board-serve 2>/dev/null; rm -f ~/.config/systemd/user/agent-board-serve.service
 rm -rf ~/.local/libexec/agent-board ~/.local/share/agent-board
 # Also the settings, the log and the cache:
 rm -rf ~/.config/agent-board ~/.local/state/agent-board ~/.cache/agent-board

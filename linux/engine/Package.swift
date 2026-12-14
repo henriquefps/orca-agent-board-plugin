@@ -8,7 +8,11 @@ let package = Package(
     name: "agent-board-engine",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "agent-board-engine", targets: ["agent-board-engine"])],
-    dependencies: [.package(path: "../../mac")],
+    dependencies: [
+        .package(path: "../../mac"),
+        // `--serve` (the phone's board): the same swift-nio as OrcaLink's Linux transport.
+        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.99.0"),
+    ],
     targets: [
         .target(
             name: "EngineKit",
@@ -16,13 +20,17 @@ let package = Package(
                 .product(name: "AgentBoardCore", package: "mac"),
                 .product(name: "AgentBoardLink", package: "mac"),
                 .product(name: "OrcaLink", package: "mac"),
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
+                .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "NIOWebSocket", package: "swift-nio"),
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .executableTarget(name: "agent-board-engine", dependencies: ["EngineKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(
             name: "EngineKitTests",
-            dependencies: ["EngineKit"],
+            dependencies: ["EngineKit", .product(name: "NIOEmbedded", package: "swift-nio")],
             exclude: ["Golden"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

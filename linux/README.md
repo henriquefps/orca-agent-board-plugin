@@ -24,7 +24,9 @@ Details, autostart and other desktops than Plasma: [`docs/linux.md`](../docs/lin
 | `engine/` | `agent-board-engine`: the whole board without a window, in Swift on the shared targets; JSON lines over stdio ([`docs/engine-protocol.md`](docs/engine-protocol.md)) |
 | `app/` | `agent-board`: C++, Qt 6, QML and Kirigami. `src/` holds the bridge (keyed models updated in place, intents, the engine process with restart) and the Plasma side (tray, global shortcut, notifications); `qml/` the board, the switcher and Settings |
 | `app/tests/` | `tst_bridge` (C++) and `tst_qml` (QML against the engine's golden view models) |
-| `install.sh` | builds both and installs them for this user under `~/.local`, with autostart |
+| `web/` | the board for the phone: a PWA that `agent-board-engine --serve` serves over Tailscale ([`docs/phone.md`](../docs/phone.md)) |
+| `install.sh` | builds both and installs them for this user under `~/.local`, with autostart and the phone's service |
+| `phone-setup.sh` | turns the board for the phone on: the service's config, the service, `tailscale serve` |
 | `packaging/` | the release: `release.sh` (Flatpak, AppImage, source tarball, PKGBUILD, checksums into `dist/`), `smoke-test.sh` (both packages on Ubuntu and Fedora in Docker), `flatpak/`, `appimage/`, `PKGBUILD` |
 
 ```sh

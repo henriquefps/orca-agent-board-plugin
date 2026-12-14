@@ -42,6 +42,8 @@ public struct BoardInputs {
     public var closeRun: ClosingRun?
     /// The file of an uploaded bot picture (`AvatarCache.file`), by its key.
     public var avatarFile: (String, Data) -> String? = { _, _ in nil }
+    /// `--serve`: cards and workspaces carry `mobile`, what Orca mobile's link needs.
+    public var mobileLinks = false
     public init() {}
 
     public struct Note: Equatable, Sendable { public var text: String; public var tone: ToastTone
@@ -186,7 +188,13 @@ public struct CardVM: Encodable {
     var sessionRef: String?
     /// The member key for "Profiles ›" (`profiles.toggleMember`).
     var profileKey: String
+    /// `--serve` only: where Orca mobile opens this agent.
+    var mobile: MobileVM? = nil
 }
+
+/// Orca mobile's `orca://h/<host id>/session/<worktreeId>?paneKey=…`: the machine (the board's label), Orca's
+/// worktree id and the agent's pane key. The phone maps the machine to its own host id.
+public struct MobileVM: Encodable, Equatable { var machine: String; var worktreeId: String; var paneKey: String? }
 
 public struct MarkVM: Encodable { var text: String; var queued: Bool; var tooltip: String }
 
@@ -232,6 +240,7 @@ public struct WorkspaceVM: Encodable {
     var path: String?
     var profileKey: String
     var cards: [CardVM]
+    var mobile: MobileVM? = nil
 }
 
 public struct GroupVM: Encodable {
@@ -461,7 +470,13 @@ public enum ViewModels {
             children: m.children.map { ChildrenVM(count: $0.count, working: $0.working, waiting: $0.waiting, failed: $0.failed, unread: $0.unread) },
             parent: parent, fork: m.fork.map { forkLineText($0, now: i.now) }, stale: stale(w), agentKind: a.kind.rawValue,
             rename: RenameVM(available: ren == .available, help: renameHelp(ren)), canMarkRead: canMarkRead(a, w),
-            path: canCopyPath(w) ? w.path : nil, sessionRef: orcaSessionRef(a), profileKey: profileMemberKey(w))
+            path: canCopyPath(w) ? w.path : nil, sessionRef: orcaSessionRef(a), profileKey: profileMemberKey(w),
+            mobile: mobile(w, a, i))
+    }
+
+    static func mobile(_ w: BoardWorkspace, _ a: BoardAgent?, _ i: BoardInputs) -> MobileVM? {
+        guard i.mobileLinks, !w.floating, !w.worktreeId.isEmpty else { return nil }
+        return MobileVM(machine: w.host, worktreeId: w.worktreeId, paneKey: a?.paneKey)
     }
 
     static func markVM(_ m: ReplyMark) -> MarkVM {
@@ -492,7 +507,7 @@ public enum ViewModels {
             tooltip: stale(w) ?? L("Open workspace in Orca"), empty: n.ws.agents.isEmpty ? L("no open agent") : nil,
             canMarkRead: w.agents.first.map { canMarkRead($0, w) } ?? false,
             canClose: i.closeRows.first { $0.id == w.id }?.eligible == true, path: canCopyPath(w) ? w.path : nil,
-            profileKey: profileMemberKey(w), cards: n.ws.agents.map { card($0, w, grouped: true, i, f) })
+            profileKey: profileMemberKey(w), cards: n.ws.agents.map { card($0, w, grouped: true, i, f) }, mobile: mobile(w, nil, i))
     }
 
     static func counts(_ c: StatusCounts) -> [CountVM] {
