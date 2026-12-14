@@ -193,8 +193,9 @@ public struct CardVM: Encodable {
 }
 
 /// Orca mobile's `orca://h/<host id>/session/<worktreeId>?paneKey=…`: the machine (the board's label), Orca's
-/// worktree id and the agent's pane key. The phone maps the machine to its own host id.
-public struct MobileVM: Encodable, Equatable { var machine: String; var worktreeId: String; var paneKey: String? }
+/// worktree id and the agent's pane key. The phone maps the machine to its own host id. `botId` (a bot's home): Orca
+/// mobile's `orca://bot/<id>` finds the bot's computer by itself, with no host id.
+public struct MobileVM: Encodable, Equatable { var machine: String; var worktreeId: String; var paneKey: String?; var botId: String? = nil }
 
 public struct MarkVM: Encodable { var text: String; var queued: Bool; var tooltip: String }
 
@@ -476,7 +477,7 @@ public enum ViewModels {
 
     static func mobile(_ w: BoardWorkspace, _ a: BoardAgent?, _ i: BoardInputs) -> MobileVM? {
         guard i.mobileLinks, !w.floating, !w.worktreeId.isEmpty else { return nil }
-        return MobileVM(machine: w.host, worktreeId: w.worktreeId, paneKey: a?.paneKey)
+        return MobileVM(machine: w.host, worktreeId: w.worktreeId, paneKey: a?.paneKey, botId: w.botId)
     }
 
     static func markVM(_ m: ReplyMark) -> MarkVM {

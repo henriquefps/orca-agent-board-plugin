@@ -65,6 +65,11 @@ if pgrep -x agent-board >/dev/null 2>&1; then
     echo "==> restarting the running board"
     pkill -x agent-board || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x agent-board >/dev/null || break; sleep 0.3; done
-    nohup "$prefix/bin/agent-board" --hidden >/dev/null 2>&1 &
+    if [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && command -v systemd-run >/dev/null; then
+        # Over SSH there is no display here: the user manager starts it in the Plasma session's environment.
+        systemd-run --user --quiet --collect "$prefix/bin/agent-board" --hidden
+    else
+        nohup "$prefix/bin/agent-board" --hidden >/dev/null 2>&1 &
+    fi
 fi
 echo "Agent Board $("$prefix/libexec/agent-board/agent-board-engine" --version) installed. Start it from the menu, or: agent-board"

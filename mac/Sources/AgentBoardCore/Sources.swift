@@ -204,7 +204,7 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
                 prs: prs, lastAt: max(w["lastActivityAt"].int, agents.map(\.updatedAt).max() ?? 0), bot: bot,
                 workBot: bot == nil ? w["bot"].optString : nil, sshHost: h.sshHost, agents: agents,
                 staleSince: d.staleSince))
-            if let info { workspaces[workspaces.count - 1].avatar = info.boardAvatar(host: h.label) }
+            if let info { workspaces[workspaces.count - 1].avatar = info.boardAvatar(host: h.label); workspaces[workspaces.count - 1].botId = info.id }
             let p = w["parent"]
             if !p.isNull {
                 var envName = p["environment"]["name"].string
