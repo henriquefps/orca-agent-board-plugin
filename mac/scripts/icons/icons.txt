@@ -60,3 +60,13 @@ shield-check
 sparkle
 arrows-out-simple
 arrows-in-simple
+text-aa
+device-mobile
+info
+arrow-square-out
+envelope-simple-open
+chat-circle
+download-simple
+hand-tap
+translate
+identification-badge

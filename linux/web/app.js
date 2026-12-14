@@ -3,10 +3,11 @@
 // board rules. Kept here, per device: the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id.
 import { paths } from './phosphor.js'
-import { format, machinesLabel, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, shortCount } from './lib.js'
+import { format, machinesLabel, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
-import { chatOfHash, listenForOpen, pushSection, refreshPush } from './push.js'
+import { chatOfHash, listenForOpen, refreshPush } from './push.js'
+import { hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings } from './settings.js'
 import { chatAct, chatKey, chatLine, chatReconnected, hideChat, initChat, showChat } from './chat.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
@@ -45,7 +46,8 @@ function applyTheme() {
   const pick = store.get('theme', 'system')
   const dark = pick === 'dark' || (pick === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.classList.toggle('dark', dark)
-  $('meta[name="theme-color"]').setAttribute('content', dark ? '#0a0a0a' : '#f5f5f5')
+  // The status bar takes the page's colour (Settings' page is a step darker in light).
+  $('meta[name="theme-color"]').setAttribute('content', dark ? '#0a0a0a' : settingsOpen() ? '#f0f0f0' : '#f5f5f5')
   document.documentElement.style.fontSize = `${16 * store.get('zoom', 100) / 100}px`
 }
 
@@ -67,17 +69,44 @@ function goChat(key, replace = false) {
   if (replace) { history.replaceState(null, '', url); route() } else location.hash = url
 }
 
-let boardScroll = 0
-/** Shows what the URL names: a chat, or the board at the scroll it had. */
+let boardScroll = 0, firstRoute = true
+/** Shows what the URL names: a chat, Settings (`#settings`, `#settings/<screen>`), or the board at the scroll it had. */
 function route() {
+  const set = settingsOfHash(location.hash)
   const key = chatOfHash(location.hash)
+  const first = firstRoute
+  firstRoute = false
+  if (set) {
+    if (set.screen && !isScreen(set.screen)) { history.replaceState(history.state, '', SET_HASH); return route() }
+    if (!settingsOpen() && !chatKey()) boardScroll = scrollY
+    if (chatKey()) hideChat()
+    showSettings(set.screen, { focus: !first })
+    applyTheme()
+    return
+  }
+  const fromSettings = settingsOpen()
+  if (fromSettings) { hideSettings(); applyTheme() }
   if (key && chatKey() !== key) {
-    if (!chatKey()) boardScroll = scrollY
+    if (!chatKey() && !fromSettings) boardScroll = scrollY
     showChat(key)
   } else if (!key && chatKey()) {
     hideChat()
     requestAnimationFrame(() => scrollTo(0, boardScroll))
-  }
+  } else if (!key && fromSettings) requestAnimationFrame(() => scrollTo(0, boardScroll))
+}
+
+/** Settings' routes. Each step forward is a history entry, so Android's back goes screen → list → board. */
+const SET_HASH = '#settings'
+function goSettings(screen) {
+  history.pushState({ set: screen ? 2 : 1 }, '', screen ? `${SET_HASH}/${screen}` : SET_HASH)
+  route()
+}
+/** The page's back arrow: one step back, or up a level when the app was opened right here. */
+function settingsBack() {
+  if (history.state?.set) return history.back()
+  const set = settingsOfHash(location.hash)
+  history.replaceState(null, '', set?.screen ? SET_HASH : location.pathname + location.search)
+  route()
 }
 
 function openOrca(m) {
@@ -145,7 +174,7 @@ function onLine(text) {
   let m
   try { m = JSON.parse(text) } catch { return }
   switch (m.type) {
-    case 'hello': S.locale = m.locale; chatReconnected(); break
+    case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); refreshSettings(); break
     case 'chat.frame': chatLine(m); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) S[k] = m[k]
@@ -172,6 +201,7 @@ function render() {
   sync($('#items'), S.board.pinned ? [S.board.pinned, ...S.board.items] : S.board.items, itemKey, makeItem, updateItem)
   syncCloseSheet()
   if (sheet?.refresh) sheet.refresh()
+  refreshSettings()
 }
 
 /** Keeps `items` as `container`'s children, reusing each one's element by key so a focused reply field stays. */
@@ -518,7 +548,7 @@ let sheetEntry = false, backPending = false, afterBack = []
 /** Runs `fn` once a closed sheet's history entry is gone, so a navigation never lands on it. */
 function whenSettled(fn) { if (sheetEntry || backPending) afterBack.push(fn); else fn() }
 
-function openSheet(title, build, refresh) {
+function openSheet(title, build, refresh, subtitle) {
   if (!sheetEntry) { history.pushState({ sheet: true }, '', location.href); sheetEntry = true }
   const layer = $('#sheet-layer')
   const box = el('div', 'sheet')
@@ -530,10 +560,12 @@ function openSheet(title, build, refresh) {
   layer.removeAttribute('style')
   sheet = { box, refresh: refresh ? () => refresh(box) : null, onClose: null }
   sheet.off = initSheetDrag(box, { backdrop: layer, onDismiss: closeSheet })
-  box.innerHTML = `<div class="grab"></div><h2>${esc(title)}</h2>`
+  box.innerHTML = sheetHead(title, subtitle)
   build(box)
   return sheet
 }
+
+const sheetHead = (title, subtitle) => `<div class="grab"></div><h2>${esc(title)}</h2>${subtitle ? `<p class="subtitle">${esc(subtitle)}</p>` : ''}`
 
 function closeSheet(fromBack = false) {
   const s = sheet
@@ -548,18 +580,41 @@ function closeSheet(fromBack = false) {
   s?.onClose?.()
 }
 
+// MARK: Grouped rows (every sheet and the settings screens; the hfps kit's settings pattern)
 
-function option(label, { sub, act: a, data = {}, checked, danger, disabled } = {}) {
-  const attrs = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')
-  return `<button class="opt ${danger ? 'danger' : ''}" data-act="${a}" ${attrs} ${disabled ? 'disabled' : ''}><span class="grow">${esc(label)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span>${checked ? icon('check', 'check') : ''}</button>`
+/** One row of a grouped list. What it gets decides its kind: `on` a switch (the whole row toggles); `checked`
+ *  (true or false) one choice of a group, the selected one checked; `to` a settings screen (value, chevron);
+ *  otherwise an action (leading icon, no mark), red with `danger`, in the link colour with `link`. `lead` is HTML
+ *  in the icon's place (a status dot); a row with neither `act`, `to` nor `on` only shows (label, value). */
+function row(label, { sub, act: a, data = {}, icon: ic, lead, checked, on, value, valueKey, to, danger, link, disabled } = {}) {
+  const attrs = Object.entries(data).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')
+  const sw = on !== undefined, choice = checked !== undefined
+  const tag = a || to || sw ? 'button' : 'div'
+  const cls = ['opt', ic || lead ? 'has-icon' : '', danger ? 'danger' : '', link ? 'link' : ''].filter(Boolean).join(' ')
+  const role = sw ? ` role="switch" aria-checked="${!!on}"` : choice ? ` role="menuitemradio" aria-checked="${!!checked}"` : ''
+  const val = value != null || valueKey ? `<span class="val"${valueKey ? ` data-value="${valueKey}"` : ''}>${esc(value ?? '')}</span>` : ''
+  const trail = sw ? '<span class="switch" aria-hidden="true"></span>' : choice ? (checked ? icon('check', 'check') : '<span class="check"></span>')
+    : to ? val + icon('caret-right', 'mark') : val
+  return `<${tag} class="${cls}"${to ? ` data-act="set-go" data-screen="${to}"` : a ? ` data-act="${a}"` : ''}${attrs}${role}${disabled ? ' disabled' : ''}>` +
+    `${lead || (ic ? icon(ic, 'lead') : '')}<span class="grow"><span class="label">${esc(label)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span>${trail}</${tag}>`
 }
 
+/** A group: its eyebrow heading, the card of rows, footer notes under it. Nothing when it has no rows. */
+function group(rows, { title, note, warn } = {}) {
+  const html = [].concat(rows).filter(Boolean).join('')
+  if (!html) return ''
+  const notes = [].concat(note || []).filter(Boolean)
+  return `${title ? `<div class="eyebrow">${esc(title)}</div>` : ''}<div class="list">${html}</div>${notes.map((n) => `<p class="note ${warn ? 'warn' : ''}">${esc(n)}</p>`).join('')}`
+}
+
+const note = (text, warn) => text ? `<p class="note ${warn ? 'warn' : ''}">${esc(text)}</p>` : ''
+
 function profilesSheet() {
+  const p = S.profiles || {}
   openSheet(t('Profiles'), (box) => {
-    const p = S.profiles || {}
-    box.insertAdjacentHTML('beforeend', option(t('All'), { act: 'profile', data: { id: '' }, checked: !p.active }) +
-      (p.list || []).map((x) => option(x.name, { act: 'profile', data: { id: x.id }, checked: p.active === x.id })).join('') +
-      `<p class="help">${esc(t('Profiles are edited in Orca Agents on the computer.'))}</p>`)
+    box.insertAdjacentHTML('beforeend', group([row(t('All'), { act: 'profile', data: { id: '' }, checked: !p.active }),
+      ...(p.list || []).map((x) => row(x.name, { act: 'profile', data: { id: x.id }, checked: p.active === x.id }))],
+    { note: t('Profiles are edited in Orca Agents on the computer.') }))
   })
 }
 
@@ -567,78 +622,38 @@ function machinesSheet() {
   openSheet(t('Machines'), (box) => {
     const m = S.machines || {}
     const picked = (m.hosts || []).find((h) => h.picked)
-    box.insertAdjacentHTML('beforeend', option(t('All machines'), { act: 'host', data: { host: '' }, checked: !picked }) +
-      (m.hosts || []).map((h) => `<button class="opt" data-act="host" data-host="${esc(h.label)}"><span class="dot ${h.state}"></span><span class="grow">${esc(h.label)}<span class="sub">${esc([h.line, h.statusText].filter(Boolean).join(' · '))}</span></span>${h.picked ? icon('check', 'check') : ''}</button>`).join(''))
-  })
-}
-
-function settingsSheet() {
-  openSheet(t('Settings'), (box) => {
-    const ids = hostIds()
-    const hosts = S.machines?.hosts || []
-    const theme = store.get('theme', 'system'), zoom = store.get('zoom', 100)
-    pushSection(box, { t, esc, icon, toast })
-    box.insertAdjacentHTML('beforeend', `
-      <div class="eyebrow">${esc(t('Tapping a card opens'))}</div>
-      ${option(t('Orca Agents chat'), { act: 'tap-opens', data: { v: 'chat' }, checked: store.get('tapOpens', 'chat') === 'chat', sub: t('Structured chats open here; terminal agents open in Orca mobile.') })}
-      ${option(t('Orca mobile'), { act: 'tap-opens', data: { v: 'orca' }, checked: store.get('tapOpens', 'chat') === 'orca' })}
-      <details class="fold">
-        <summary class="opt"><span class="grow">${esc(t('Orca mobile ids'))}</span>${icon('caret-down', 'caret')}</summary>
-        <p class="help">${esc(t('Optional. Orca mobile names each computer with its own id (host-…), which the board cannot read. Paste each machine\'s id or an orca://h/… link once, and Open in Orca mobile lands on the right workspace. Empty, it opens Orca mobile\'s home; a bot\'s card opens its bot either way.'))}</p>
-        ${hosts.map((h) => `<div class="field"><label for="hid-${esc(h.key)}">${esc(h.label)}</label>
-          <div class="bar"><input class="grow" id="hid-${esc(h.key)}" data-machine="${esc(h.label)}" value="${esc(ids[h.label] || '')}" placeholder="host-…" autocomplete="off" autocapitalize="off" spellcheck="false">
-          <button class="btn" data-act="host-test" data-machine="${esc(h.label)}">${esc(t('Test'))}</button></div></div>`).join('')}
-      </details>
-      <div class="eyebrow">${esc(t('Appearance'))}</div>
-      ${['system', 'light', 'dark'].map((x) => option(t(x[0].toUpperCase() + x.slice(1)), { act: 'theme', data: { theme: x }, checked: theme === x })).join('')}
-      <div class="eyebrow">${esc(t('Text size'))}</div>
-      <div class="seg">${[90, 100, 110, 125].map((z) => `<button class="${z === zoom ? 'on' : ''}" data-act="zoom" data-zoom="${z}">${z}%</button>`).join('')}</div>
-      <div class="eyebrow">${esc(t('Machines'))}</div>
-      ${hosts.map((h) => `<div class="opt"><span class="dot ${h.state}"></span><span class="grow">${esc(h.display || h.label)}<span class="sub">${esc([h.line, h.statusText].filter(Boolean).join(' · '))}</span></span></div>`).join('')}
-      ${S.machines?.suggestions ? `<p class="help">${esc(S.machines.suggestions)}</p>` : ''}
-      ${installEvent ? option(t('Install app'), { act: 'install' }) : ''}
-      <p class="help">${esc(t('Profiles, card elements and machines come from Orca Agents on the computer.'))}</p>`)
-    box.addEventListener('change', (e) => {
-      const input = e.target.closest('input[data-machine]')
-      if (!input) return
-      const next = hostIds()
-      const id = parseHostId(input.value)
-      if (input.value.trim() && !id) { toast(t('That is not an Orca mobile id or link.'), 'danger'); return }
-      if (id) next[input.dataset.machine] = id; else delete next[input.dataset.machine]
-      input.value = id || ''
-      store.set('hosts', next)
-      toast(t('Saved'), 'success', 2)
-    })
-  })
+    box.insertAdjacentHTML('beforeend', group([row(t('All machines'), { act: 'host', data: { host: '' }, checked: !picked }),
+      ...(m.hosts || []).map((h) => row(h.label, { act: 'host', data: { host: h.label }, checked: !!h.picked, lead: `<span class="lead"><span class="dot ${esc(h.state)}"></span></span>`,
+        sub: [h.line, h.statusText].filter(Boolean).join(' · ') }))]))
+  }, null, S.machines?.linked)
 }
 
 function cardMenu(c) {
   openSheet(c.title, (box) => {
-    box.insertAdjacentHTML('beforeend', [
-      c.chat ? option(t('Open chat'), { act: 'chat-id', data: { id: c.id } }) : '',
-      c.mobile ? option(t('Open in Orca mobile'), { act: 'open-id', data: { id: c.id } }) : '',
-      c.canReply ? option(t('Reply…'), { act: 'reply-id', data: { id: c.id } }) : '',
-      c.canMarkRead ? option(t('Mark workspace as read'), { act: 'mark-read', data: { ws: c.workspaceId } }) : '',
-      c.sessionRef ? option(t('Copy Orca session id'), { act: 'copy', data: { text: c.sessionRef } }) : '',
-    ].join(''))
-  })
+    box.insertAdjacentHTML('beforeend', group([
+      c.chat ? row(t('Open chat'), { icon: 'chat-circle', act: 'chat-id', data: { id: c.id } }) : '',
+      c.mobile ? row(t('Open in Orca mobile'), { icon: 'arrow-square-out', act: 'open-id', data: { id: c.id } }) : '',
+      c.canReply ? row(t('Reply…'), { icon: 'arrow-bend-up-left', act: 'reply-id', data: { id: c.id } }) : '',
+      c.canMarkRead ? row(t('Mark workspace as read'), { icon: 'envelope-simple-open', act: 'mark-read', data: { ws: c.workspaceId } }) : '',
+      c.sessionRef ? row(t('Copy Orca session id'), { icon: 'copy', act: 'copy', data: { text: c.sessionRef } }) : '',
+    ]) || note(t('Nothing to do here.')))
+  }, null, [c.projectLine, c.host].filter(Boolean).join(' · '))
 }
 
 function wsMenu(w) {
   openSheet(w.name, (box) => {
-    box.insertAdjacentHTML('beforeend', [
-      w.mobile ? option(t('Open in Orca mobile'), { act: 'ws-open-id', data: { ws: w.id } }) : '',
-      w.newChat ? option(t('New chat'), { act: 'chat-new', data: { ws: w.id } }) : '',
-      w.canMarkRead ? option(t('Mark workspace as read'), { act: 'mark-read', data: { ws: w.id } }) : '',
-      w.canClose ? option(t('Close worktree…'), { act: 'close-one', data: { ws: w.id } }) : '',
-    ].join('') || `<p class="help">${esc(t('Nothing to do here.'))}</p>`)
-  })
+    box.insertAdjacentHTML('beforeend', (group([
+      w.mobile ? row(t('Open in Orca mobile'), { icon: 'arrow-square-out', act: 'ws-open-id', data: { ws: w.id } }) : '',
+      w.newChat ? row(t('New chat'), { icon: 'plus', act: 'chat-new', data: { ws: w.id } }) : '',
+      w.canMarkRead ? row(t('Mark workspace as read'), { icon: 'envelope-simple-open', act: 'mark-read', data: { ws: w.id } }) : '',
+    ]) + group(w.canClose ? row(t('Close worktree…'), { icon: 'trash', act: 'close-one', data: { ws: w.id }, danger: true }) : '')) || note(t('Nothing to do here.')))
+  }, null, w.host)
 }
 
 function recentSheet() {
   openSheet(t('Recent period'), (box) => {
     const cur = S.settings?.values?.recentDays
-    box.insertAdjacentHTML('beforeend', (S.board.recentPeriods || []).map((d) => option(d === 1 ? t('1 day') : t('%d days', d), { act: 'recent-days', data: { days: d }, checked: d === cur })).join(''))
+    box.insertAdjacentHTML('beforeend', group((S.board.recentPeriods || []).map((d) => row(d === 1 ? t('1 day') : t('%d days', d), { act: 'recent-days', data: { days: d }, checked: d === cur }))))
   })
 }
 
@@ -658,13 +673,13 @@ function syncCloseSheet() {
 function drawClose(box) {
   const c = S.close
   if (!c?.open) return
-  const row = (r, ok) => `<label class="close-row"><input type="checkbox" data-close="${esc(r.id)}" ${ok && closeChecked.has(r.id) ? 'checked' : ''} ${!ok || c.running || c.finished ? 'disabled' : ''}>
-    <span class="grow">${esc(r.title)}<span class="sub">${esc([r.host, r.prs, r.blocker, r.outcomeText].filter(Boolean).join(' · '))}</span></span>${r.current ? icon('circle-notch', 'spin') : ''}</label>`
+  const row = (r, ok) => `<label class="opt close-row"><input type="checkbox" data-close="${esc(r.id)}" ${ok && closeChecked.has(r.id) ? 'checked' : ''} ${!ok || c.running || c.finished ? 'disabled' : ''}>
+    <span class="grow"><span class="label">${esc(r.title)}</span><span class="sub">${esc([r.host, r.prs, r.blocker, r.outcomeText].filter(Boolean).join(' · '))}</span></span>${r.current ? icon('circle-notch', 'spin') : ''}</label>`
   const n = [...closeChecked].filter((id) => (c.ready || []).some((r) => r.id === id)).length
-  box.innerHTML = `<div class="grab"></div><h2>${esc(c.title)}</h2><p class="help">${esc(c.intro || '')}</p>
-    ${(c.ready || []).length ? `<div class="eyebrow">${esc(c.readyLabel)}</div>${c.ready.map((r) => row(r, r.eligible)).join('')}` : ''}
-    ${(c.blocked || []).length ? `<div class="eyebrow">${esc(c.blockedLabel)}</div>${c.blocked.map((r) => row(r, false)).join('')}` : ''}
-    ${c.progress ? `<p class="help">${esc(c.progress)}</p>` : ''}${c.summary ? `<p><b>${esc(c.summary)}</b></p>` : ''}
+  box.innerHTML = `${sheetHead(c.title, c.intro)}
+    ${group((c.ready || []).map((r) => row(r, r.eligible)), { title: c.readyLabel })}
+    ${group((c.blocked || []).map((r) => row(r, false)), { title: c.blockedLabel })}
+    ${note(c.progress)}${c.summary ? `<p class="note"><b>${esc(c.summary)}</b></p>` : ''}
     <div class="acts">${c.finished ? `<button class="btn primary" data-act="close-dismiss">${esc(t('Done'))}</button>`
       : `<button class="btn" data-act="close-dismiss" ${c.running ? 'disabled' : ''}>${esc(t('Cancel'))}</button>
          <button class="btn primary" data-act="close-confirm" ${c.running || !n ? 'disabled' : ''}>${esc(t(n === 1 ? 'Close %d worktree' : 'Close %d worktrees', n))}</button>`}</div>`
@@ -688,7 +703,7 @@ function toast(text, tone = 'info', seconds = 3) {
   if (!toastSwipe) { toastSwipe = true; initToastSwipe(tEl, { onDismiss: () => { clearTimeout(toastTimer); hide() }, onHold: () => clearTimeout(toastTimer), onResume: () => wait() }) }
   tEl.textContent = text
   tEl.className = tone === 'danger' ? 'danger' : ''
-  const head = document.querySelector('#chat:not([hidden]) .chat-head') || $('#top')
+  const head = document.querySelector('#chat:not([hidden]) .chat-head') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-head') || $('#top')
   tEl.style.top = `${Math.max(0, head?.getBoundingClientRect().bottom ?? 0) + 8}px`
   tEl.hidden = false
   wait()
@@ -714,15 +729,17 @@ document.addEventListener('click', async (e) => {
     case 'link': return
     case 'profiles': return profilesSheet()
     case 'machines': return machinesSheet()
-    case 'settings': return settingsSheet()
+    case 'settings': return goSettings(null)
+    case 'set-go': return goSettings(d.screen)
+    case 'set-back': return settingsBack()
     case 'view': return act('board.setView', { view: d.view })
     case 'pill': return act('board.togglePill', { key: d.key })
     case 'clear-search': { const i = $('#search'); i.value = ''; send('board.search', { text: '' }); t0.classList.add('hide'); return }
     case 'refresh': return refresh()
     case 'profile': closeSheet(); return act('profiles.set', { profile: d.id })
     case 'host': closeSheet(); return act('board.setHost', { host: d.host })
-    case 'theme': store.set('theme', d.theme); applyTheme(); closeSheet(); return settingsSheet()
-    case 'zoom': store.set('zoom', +d.zoom); applyTheme(); closeSheet(); return settingsSheet()
+    case 'theme': store.set('theme', d.theme); applyTheme(); return redrawSettings()
+    case 'zoom': store.set('zoom', +d.zoom); applyTheme(); return redrawSettings()
     case 'host-test': {
       const input = t0.parentElement.querySelector('input')
       const id = parseHostId(input.value)
@@ -730,7 +747,7 @@ document.addEventListener('click', async (e) => {
       location.href = `orca://h/${encodeURIComponent(id)}`
       return
     }
-    case 'install': installEvent?.prompt(); installEvent = null; return closeSheet()
+    case 'install': installEvent?.prompt(); installEvent = null; return redrawSettings()
     case 'card-menu': e.stopPropagation(); return item && cardMenu(item)
     case 'open': return openCard(item)
     case 'chat-id': closeSheet(); return whenSettled(() => goChat(d.id))
@@ -741,7 +758,7 @@ document.addEventListener('click', async (e) => {
       if (r.ok) whenSettled(() => goChat(r.result.key, !!chatKey()))
       return
     }
-    case 'tap-opens': store.set('tapOpens', d.v); closeSheet(); return settingsSheet()
+    case 'tap-opens': store.set('tapOpens', d.v); return redrawSettings()
     case 'open-id': closeSheet(); return openOrca(findCard(d.id)?.mobile)
     case 'ws-open-id': closeSheet(); return openOrca(findWs(d.ws)?.mobile)
     case 'reply': wantFocus.add(item.id); return act('reply.open', { agentId: item.id, prefill: !!item.suggestion })
@@ -789,7 +806,7 @@ function refresh() {
 
 // Pull to refresh at the top of the board.
 let pullFrom = null, pullBy = 0
-addEventListener('touchstart', (e) => { pullFrom = scrollY <= 0 && !sheet && !chatKey() ? e.touches[0].clientY : null; pullBy = 0 }, { passive: true })
+addEventListener('touchstart', (e) => { pullFrom = scrollY <= 0 && !sheet && !chatKey() && !settingsOpen() ? e.touches[0].clientY : null; pullBy = 0 }, { passive: true })
 addEventListener('touchmove', (e) => {
   if (pullFrom == null) return
   pullBy = Math.max(0, Math.min(110, e.touches[0].clientY - pullFrom))
@@ -826,7 +843,8 @@ async function start() {
     S.locale = j.locale || 'en'
     document.documentElement.lang = S.locale
   } catch { /* English keys */ }
-  initChat({ send, t, icon, toast, openSheet, closeSheet, option, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1 })
+  initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1 })
+  initSettings({ S, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
   // Back: a sheet closes first, then the chat leaves for the board.
   addEventListener('popstate', () => {
     if (sheet && sheetEntry) { sheetEntry = false; closeSheet(true) }
@@ -835,11 +853,17 @@ async function start() {
     for (const fn of afterBack.splice(0)) fn()
   })
   addEventListener('hashchange', route)
-  // Opened at a chat (a notification): the board sits under it, so back leaves the chat, not the app.
+  // Opened at a chat (a notification): the board sits under it, so back leaves the chat, not the app. Opened at a
+  // Settings screen: the list and the board sit under it.
   if (location.hash.startsWith(CHAT_HASH)) {
     const h = location.hash
     history.replaceState(null, '', location.pathname + location.search)
     history.pushState(null, '', h)
+  } else if (settingsOfHash(location.hash)) {
+    const set = settingsOfHash(location.hash)
+    history.replaceState(null, '', location.pathname + location.search)
+    history.pushState({ set: 1 }, '', SET_HASH)
+    if (isScreen(set.screen)) history.pushState({ set: 2 }, '', `${SET_HASH}/${set.screen}`)
   }
   connect()
   route()
