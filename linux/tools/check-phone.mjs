@@ -200,6 +200,13 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     await page.waitForTimeout(300)
     await page.screenshot({ path: `${shots}/phone-chat-prompts-${dark ? 'dark' : 'light'}.png` })
   }
+  // A draft survives leaving the chat: type, go back to the board, reopen, the text is there (caret at the end).
+  await page.fill('#chat-text', `draft ${width}`); await page.waitForTimeout(600)
+  await page.click('#chat [data-c="back"]'); await page.waitForTimeout(400)
+  await openChat(page)
+  ok(await page.evaluate((w) => { const ta = document.querySelector('#chat-text'); return ta.value === `draft ${w}` && ta.selectionStart === ta.value.length }, width), `${tag}: the typed text is back after leaving and reopening the chat`)
+  await page.fill('#chat-text', '')
+  await page.waitForTimeout(600)
   // Back: the sheet, then the chat.
   await page.click('#chat [data-c="menu"]'); await page.waitForTimeout(300)
   await page.goBack(); await page.waitForTimeout(400)

@@ -17,6 +17,8 @@ let TABLE = {}
 
 const $ = (sel, el = document) => el.querySelector(sel)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+/** An icon with a diagonal line across it, with a gap behind the line (the Linux app's PIcon `slashed`). */
+const slashed = (svg) => svg.replace('</svg>', '<path class="gap" d="M31 31L225 225"/><path class="line" d="M31 31L225 225"/></svg>')
 const icon = (name, cls = '') => paths[name] ? `<svg class="i ${cls}" viewBox="0 0 256 256" aria-hidden="true"><path d="${paths[name]}"/></svg>` : ''
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e }
 
@@ -250,7 +252,7 @@ function renderHeader() {
   $('#pills').innerHTML = pills.map((p) => {
     const [ic, tone] = PILL_LOOK[p.key] || ['circle-dashed', 'c-done']
     const n = p.text ?? (p.count ?? '')
-    return `<button class="pill ${p.on ? 'on' : ''}" aria-pressed="${!!p.on}" data-act="pill" data-key="${p.key}">${icon(ic, tone)}<span class="${p.slashed ? 'slash' : ''}">${esc(p.label)}</span>${n !== '' ? `<span class="n dim">${esc(n)}</span>` : ''}</button>`
+    return `<button class="pill ${p.on ? 'on' : ''}" aria-pressed="${!!p.on}" data-act="pill" data-key="${p.key}">${p.slashed ? slashed(icon(ic, tone)) : icon(ic, tone)}<span>${esc(p.label)}</span>${n !== '' ? `<span class="n dim">${esc(n)}</span>` : ''}</button>`
   }).join('')
 }
 

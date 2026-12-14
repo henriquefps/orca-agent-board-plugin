@@ -2,7 +2,7 @@
 // The engine holds the host's stream (`chat.open` … `chat.close`) and sends `chat.frame` lines; this page keeps the
 // items, draws them (lib.js turns them into rows and Markdown) and sends what the person does. Nothing is sent to the
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete.
-import { addOlder, applyFrame, chatRows, chatStatus, duration, escapeHtml as esc, markdown, splitVisuals } from './lib.js'
+import { addOlder, applyFrame, chatRows, chatStatus, draftOf, duration, escapeHtml as esc, markdown, pruneDrafts, saveDraft, splitVisuals } from './lib.js'
 
 /** What app.js lends: the connection, strings, icons, toasts, sheets, the board's cards and Orca mobile. */
 let ui = null
@@ -33,7 +33,7 @@ export const chatKey = () => C?.key ?? null
 /** Shows `key`'s chat (building the view once) and asks the engine for it. */
 export function showChat(key) {
   if (C?.key === key) return
-  if (C) ui.send('chat.close', { key: C.key })
+  if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); ui.send('chat.close', { key: C.key }) }
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false }
   let v = $('#chat')
@@ -42,7 +42,10 @@ export function showChat(key) {
   document.documentElement.classList.add('in-chat')
   $('.rows', v).replaceChildren()
   $('.rows', v)._keyed = new Map()
-  $('#chat-text').value = ''
+  const ta0 = $('#chat-text')
+  ta0.value = draftOf(loadDrafts(), key)
+  grow(ta0)
+  if (ta0.value) ta0.setSelectionRange(ta0.value.length, ta0.value.length)
   render()
   open()
   clearInterval(ticker)
@@ -65,6 +68,7 @@ async function open() {
 /** Leaves the chat for the board. */
 export function hideChat() {
   if (!C) return
+  keepDraft(C.key, $('#chat-text')?.value || '', true)
   ui.send('chat.close', { key: C.key })
   for (const a of C.attach) if (a.url) URL.revokeObjectURL(a.url)
   C = null
@@ -121,7 +125,7 @@ function build() {
     $('.jump', v).classList.toggle('hide', scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 300)
     if (scroll.scrollTop < 400) loadOlder()
   }, { passive: true })
-  ta.addEventListener('input', () => { grow(ta); drawComposer() })
+  ta.addEventListener('input', () => { grow(ta); drawComposer(); keepDraft(C?.key, ta.value) })
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage() } })
   for (const id of ['chat-photos', 'chat-files']) $(`#${id}`, v).addEventListener('change', (e) => { pick([...e.target.files]); e.target.value = '' })
   v.addEventListener('click', onClick)
@@ -317,6 +321,7 @@ async function sendMessage() {
   C.sending = false
   if (r.ok) {
     ta.value = ''
+    keepDraft(C.key, '', true)
     grow(ta)
     for (const a of C.attach) if (a.url) URL.revokeObjectURL(a.url)
     C.attach = []
@@ -326,6 +331,19 @@ async function sendMessage() {
     drawComposer()
   }
 }
+
+// MARK: Drafts: the composer's text per chat in localStorage (attachments are not kept)
+
+const DRAFTS = 'ab.chat-drafts'
+let draftTimer = 0
+function loadDrafts() { try { return pruneDrafts(JSON.parse(localStorage.getItem(DRAFTS))) } catch { return {} } }
+/** Saves `text` as `key`'s draft (debounced; `now` writes at once, and an empty text clears it). */
+function keepDraft(key, text, now = false) {
+  clearTimeout(draftTimer)
+  const write = () => { try { const d = saveDraft(loadDrafts(), key, text); Object.keys(d).length ? localStorage.setItem(DRAFTS, JSON.stringify(d)) : localStorage.removeItem(DRAFTS) } catch {} }
+  if (now) write(); else draftTimer = setTimeout(write, 400)
+}
+addEventListener('pagehide', () => { if (C) { clearTimeout(draftTimer); keepDraft(C.key, $('#chat-text')?.value || '', true) } })
 
 /** Uploads picked files to the chat's computer; images show a preview. */
 async function pick(files) {
