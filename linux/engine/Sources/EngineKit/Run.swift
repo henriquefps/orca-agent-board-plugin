@@ -23,6 +23,7 @@ public enum EngineMain {
         let writer = LineWriter()
         // The demo keeps its settings in a file of its own, so it never changes the real ones.
         let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile)
+        if args.contains("--push-notice") { return await pushNotice(args: args, paths: paths) }
         if let i = args.firstIndex(of: "--serve") {
             return await serve(args: args, portArg: i + 1 < args.count ? args[i + 1] : "", opts: opts, paths: paths)
         }
@@ -47,6 +48,30 @@ public enum EngineMain {
         await MainActor.run { engine.stop() }
         log("agent-board-engine stopped")
         return 0
+    }
+
+    /// `--push-notice --title <t> --body <b> [--url <https url>]`: one Web Push to every subscribed phone (the
+    /// `--serve` engine's subscriptions and key), then exit; no board starts. 0 when at least one phone's push service
+    /// took it.
+    static func pushNotice(args: [String], paths: XDGPaths) async -> Int32 {
+        func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        func fail(_ s: String) -> Int32 { FileHandle.standardError.write(Data("agent-board-engine: \(s)\n".utf8)); return 2 }
+        guard let title = value("--title"), !title.isEmpty, let body = value("--body") else {
+            return fail("usage: --push-notice --title <title> --body <body> [--url <https url>]")
+        }
+        let url = value("--url")
+        if let url, !(URL(string: url)?.scheme?.lowercased() == "https") { return fail("--url must be an https link") }
+        EngineLog.shared.open("\(paths.state)/agent-board/serve.log")
+        let file = PushSubscriberFile(path: "\(paths.config)/agent-board/push-subscriptions.json")
+        let total = file.load().count
+        guard total > 0 else { return fail("no phone is subscribed (Settings › Notifications on the phone)") }
+        let vapid: VAPID
+        do { vapid = try PushKeys.load() } catch { return fail("no Web Push key (Secret Service): \(error)") }
+        let center = await PushCenter(vapid: vapid, file: file)
+        let sent = await center.notice(title: title, body: body, url: url)
+        log("push: notice sent to \(sent) of \(total) phones")
+        print("sent to \(sent) of \(total) phones")
+        return sent > 0 ? 0 : 1
     }
 
     /// `--serve <port>`: the board for a phone on 127.0.0.1 (docs/phone.md). The owner's Tailscale login comes from

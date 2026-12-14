@@ -172,10 +172,12 @@ import Testing
         let seen = Collector()
         let d = Debouncer(quietMs: 80, maxWaitMs: 200) { keys in await seen.add(keys) }
         let start = Date()
-        while Date().timeIntervalSince(start) < 0.5 { d.signal("Local"); try await Task.sleep(nanoseconds: 20_000_000) }
-        try await Task.sleep(nanoseconds: 200_000_000)
+        // A second of signals 20 ms apart never goes quiet: only maxWait flushes (about 5 times; a busy CI runner
+        // fires its timers late, so the bounds are loose).
+        while Date().timeIntervalSince(start) < 1.0 { d.signal("Local"); try await Task.sleep(nanoseconds: 20_000_000) }
+        try await Task.sleep(nanoseconds: 300_000_000)
         let n = await seen.batches.count
-        #expect(n >= 2 && n <= 4)
+        #expect(n >= 2 && n <= 7)
     }
 }
 

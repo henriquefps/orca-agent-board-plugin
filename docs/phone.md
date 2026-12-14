@@ -11,6 +11,9 @@ closing merged worktrees work from the cards, as on the Mac and Linux apps.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
+Follows Orca mobile up to mobile-android-v0.0.65 (2026-12-14). A daily automation keeps the chat in step with Orca's
+releases: [`orca-watch.md`](orca-watch.md).
+
 ## Using it
 
 ### Install on the phone
@@ -234,8 +237,13 @@ encrypts each message itself.
   `POST /push/unsubscribe` and `POST /push/test` (`{endpoint}`).
 - **The PWA:** `push.js` (Settings › Notifications, subscribing) and `push-sw.js` (loaded by
   `sw.js`: `push` shows the notification with tag `card:<id>`, `notificationclick` focuses an open window and
-  sends it to `#chat=<id>`, or opens one). The app sends its subscription again at each start, so the engine's copy
+  sends it to `#chat=<id>`, or opens one; a notice with an https `url` opens that link). The app sends its subscription again at each start, so the engine's copy
   stays current.
+- **From the command line:** `agent-board-engine --push-notice --title <t> --body <b> [--url <https url>]` sends one
+  push to every subscribed phone, whatever its prefs, with the same key and subscriptions file, then exits (no board
+  starts; it can run next to the service). The payload is `{title, body, kind: "notice", url}`, `url` only when it is
+  an https link. A tap opens `url` when there is one, else the app. Exit 0 when at least one push service took it, 1
+  when none did, 2 for bad arguments, no subscribed phone or no key. The daily orca-watch run uses it.
 - **Logs** name a subscription by a short hash of its endpoint. Never endpoints, keys or message text.
 - `--demo` uses a throwaway key and subscriptions file: never the Secret Service or the real phones.
 
@@ -372,6 +380,11 @@ node --test linux/web                                                           
 - `agentboard-link chat <host> create|send|cancel|approve|answer|option|upload|capture …` (`mac/`) drives one structured
   chat from a terminal the way the phone does, and `capture` prints its stream's frames whole: for a throwaway chat
   only, as it prints chat text.
+- **CI** (`.github/workflows/ci.yml`, every pull request and push to `main`): `swift build` and `swift test` in
+  `mac/` on macOS; on Linux (the `swift:6.4.3-noble` image) the strings check, `node --test linux/web/*.test.mjs`,
+  `check-contrast.mjs`, the shared package's and the engine's tests, and `check-phone.mjs` in headless Chromium
+  against two `--demo` engines (English and Portuguese). The Keychain and Secret Service tests are skipped there
+  (`ORCALINK_SKIP_KEYCHAIN_TESTS=1`); they run on the developers' machines.
 - The PWA's own words go through `t("…")` and are checked by `mac/scripts/gen-strings.py` like the apps' strings.
 - `tailscale serve` must sit in front for any request to pass: without `Tailscale-User-Login`, even a local `curl`
   gets 403. To try it locally, add the header: `curl -H 'Tailscale-User-Login: me@example.com' http://127.0.0.1:8445/`.

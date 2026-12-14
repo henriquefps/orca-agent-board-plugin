@@ -151,6 +151,37 @@ final class RecordingTransport: PushTransport, @unchecked Sendable {
         #expect(t.requests[1].value(forHTTPHeaderField: "Urgency") == "normal")
     }
 
+    /// `--push-notice`: `{title, body, kind: "notice"}` plus `url` only for an https link, to every phone.
+    @Test func noticeGoesToEveryPhoneWithOnlyHttpsLinks() async throws {
+        func obj(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:] }
+        let ok = obj(PushCenter.noticePayload(title: "Orca watch", body: "shipped", url: "https://github.com/o/r/pull/7"))
+        #expect(ok["title"] as? String == "Orca watch" && ok["body"] as? String == "shipped" && ok["kind"] as? String == "notice")
+        #expect(ok["url"] as? String == "https://github.com/o/r/pull/7")
+        #expect(ok["id"] == nil)
+        for bad in ["http://example.com/", "javascript:alert(1)", "file:///etc/passwd", "/relative", "https://"] {
+            #expect(obj(PushCenter.noticePayload(title: "t", body: "b", url: bad))["url"] == nil, "\(bad)")
+        }
+        #expect(obj(PushCenter.noticePayload(title: "t", body: "b", url: nil)).keys.sorted() == ["body", "kind", "title"])
+
+        let t = RecordingTransport()
+        let file = PushSubscriberFile(path: tempFile())
+        defer { unlink(file.path) }
+        let a = PushReceiver(), b = PushReceiver()
+        // A notice ignores the card prefs: every subscribed phone gets it.
+        file.save([
+            PushSubscriber(endpoint: "https://push.example.net/a", p256dh: a.p256dh, auth: a.authSecret, prefs: PushPrefs(), addedAt: 0),
+            PushSubscriber(endpoint: "https://push.example.net/b", p256dh: b.p256dh, auth: b.authSecret,
+                           prefs: PushPrefs(needsYou: false, finished: false, failed: false), addedAt: 0),
+        ])
+        let center = PushCenter(vapid: VAPID(), file: file, transport: t)
+        #expect(await center.notice(title: "Orca watch", body: "shipped", url: "https://github.com/o/r/pull/7") == 2)
+        #expect(t.requests.map { $0.url!.lastPathComponent } == ["a", "b"])
+        let payload = obj(try b.open(try #require(t.requests[1].httpBody)))
+        #expect(payload["url"] as? String == "https://github.com/o/r/pull/7" && payload["kind"] as? String == "notice")
+        t.status = 500
+        #expect(await center.notice(title: "t", body: "b", url: nil) == 0)
+    }
+
     @Test func routes() async throws {
         let t = RecordingTransport()
         let file = PushSubscriberFile(path: tempFile())

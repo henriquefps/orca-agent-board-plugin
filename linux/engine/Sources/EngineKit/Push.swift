@@ -144,6 +144,23 @@ public final class PushCenter {
         return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data()
     }
 
+    /// `--push-notice`: `{title, body, url?}`, `url` only when it is an https link (the service worker opens it on tap).
+    static func noticePayload(title: String, body: String, url: String?) -> Data {
+        var o: [String: Any] = ["title": title, "body": body, "kind": "notice"]
+        if let url, let u = URL(string: url), u.scheme?.lowercased() == "https", u.host?.isEmpty == false { o["url"] = url }
+        return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+    }
+
+    /// One push to every subscribed phone, waiting for each answer; how many the push services accepted.
+    public func notice(title: String, body: String, url: String?) async -> Int {
+        let payload = Self.noticePayload(title: title, body: body, url: url)
+        var sent = 0
+        for s in subscribers {
+            if let c = await send(s, payload: payload, urgency: .normal, topic: nil)?.value, (200..<300).contains(c) { sent += 1 }
+        }
+        return sent
+    }
+
     @discardableResult
     func send(_ s: PushSubscriber, payload: Data, urgency: WebPushRequest.Urgency, topic: String?) -> Task<Int?, Never>? {
         guard let vapid, let url = URL(string: s.endpoint), let key = Base64URL.decode(s.p256dh), let auth = Base64URL.decode(s.auth),
