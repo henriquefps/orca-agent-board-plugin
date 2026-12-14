@@ -351,3 +351,13 @@ export const draftOf = (drafts, key, now = Date.now()) => {
   const d = drafts?.[key]
   return d && typeof d.text === 'string' && now - d.at <= DRAFT_MAX_AGE ? d.text : ''
 }
+
+// MARK: The full-screen editor
+
+/** Whether the composer offers the full-screen editor: its text takes more than 3 lines (`contentHeight` is the field's
+ *  scrollHeight, `padding` its vertical padding, `lineHeight` in px). */
+export const wantsExpand = (contentHeight, lineHeight, padding = 0, lines = 3) =>
+  lineHeight > 0 && contentHeight - padding > lineHeight * (lines + 0.5)
+
+/** The editor's box over the visual viewport (what the on-screen keyboard leaves), in whole px. */
+export const editorBox = (vv) => ({ top: Math.round(vv?.offsetTop || 0), height: Math.round(vv?.height || 0) })

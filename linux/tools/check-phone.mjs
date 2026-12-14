@@ -200,6 +200,39 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     await page.waitForTimeout(300)
     await page.screenshot({ path: `${shots}/phone-chat-prompts-${dark ? 'dark' : 'light'}.png` })
   }
+  // The full-screen editor: the expand button shows once the text passes 3 lines; the editor opens with the same text and
+  // caret; Back closes it and keeps the text; Send from it clears the draft.
+  const expand = () => page.evaluate(() => { const b = document.querySelector('#chat [data-c="expand"]'); const r = b.getBoundingClientRect(); return { shown: !b.hidden && r.width > 0, w: r.width, h: r.height } })
+  await page.fill('#chat-text', 'short'); await page.waitForTimeout(200)
+  ok(!(await expand()).shown, `${tag}: the expand button is hidden for short text`)
+  const longText = Array.from({ length: 12 }, (_, i) => `line ${i + 1} of a long message`).join('\n')
+  await page.fill('#chat-text', longText); await page.waitForTimeout(200)
+  const eb = await expand()
+  ok(eb.shown && eb.w >= 44 && eb.h >= 44, `${tag}: the expand button shows after long text (${eb.w}x${eb.h})`)
+  if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-composer-expand-${dark ? 'dark' : 'light'}.png` })
+  await page.evaluate(() => document.querySelector('#chat-text').setSelectionRange(10, 25))
+  await page.tap('#chat [data-c="expand"]'); await page.waitForTimeout(400)
+  const ed = await page.evaluate(() => { const e = document.querySelector('#chat .editor'), t = document.querySelector('#editor-text'), r = e.getBoundingClientRect()
+    return { shown: !e.hidden, v: t.value, a: t.selectionStart, b: t.selectionEnd, focus: document.activeElement === t, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight,
+      title: !!e.querySelector('.title').textContent, over: document.documentElement.scrollWidth <= document.documentElement.clientWidth } })
+  ok(ed.shown && ed.v === longText && ed.a === 10 && ed.b === 25 && ed.focus, `${tag}: the editor opens with the same text and caret, focused`)
+  ok(ed.w === ed.vw && ed.title && ed.over, `${tag}: the editor fills the width, shows the chat's title, no sideways scroll`)
+  if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-editor-${dark ? 'dark' : 'light'}.png` })
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(await page.evaluate((txt) => { const t = document.querySelector('#chat-text'); return document.querySelector('#chat .editor').hidden && !document.querySelector('#chat').hidden && t.value === txt && t.selectionStart === 10 && t.selectionEnd === 25 }, longText),
+    `${tag}: Back closes the editor, stays in the chat and keeps the text and caret`)
+  await page.tap('#chat [data-c="expand"]'); await page.waitForTimeout(300)
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => document.querySelector('#chat .editor').hidden && !document.querySelector('#chat').hidden), `${tag}: Escape closes the editor`)
+  if (dark && width === 390) { // the last round: a send adds a message to the demo chat, which the earlier screenshots must not show
+    await page.tap('#chat [data-c="expand"]'); await page.waitForTimeout(300)
+    await page.fill('#editor-text', `${longText}\nmore`); await page.waitForTimeout(600)
+    ok(await page.evaluate((txt) => document.querySelector('#chat-text').value === `${txt}\nmore` && JSON.stringify(JSON.parse(localStorage.getItem('ab.chat-drafts'))).includes('more'), longText), `${tag}: text typed in the editor is the inline text and the draft`)
+    await page.tap('#chat .editor [data-c="send"]'); await page.waitForTimeout(800)
+    ok(await page.evaluate(() => document.querySelector('#chat .editor').hidden && document.querySelector('#chat-text').value === '' && !localStorage.getItem('ab.chat-drafts')),
+      `${tag}: Send from the editor sends, clears the field and the draft, and closes the editor`)
+    ok(await page.evaluate(() => !!location.hash && !document.querySelector('#chat').hidden), `${tag}: the editor left no extra history step`)
+  }
   // A draft survives leaving the chat: type, go back to the board, reopen, the text is there (caret at the end).
   await page.fill('#chat-text', `draft ${width}`); await page.waitForTimeout(600)
   await page.click('#chat [data-c="back"]'); await page.waitForTimeout(400)

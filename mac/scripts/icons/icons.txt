@@ -58,3 +58,5 @@ terminal-window
 lightbulb
 shield-check
 sparkle
+arrows-out-simple
+arrows-in-simple

@@ -499,6 +499,9 @@
 "Files" = "Arquivos";
 "Full access" = "Acesso total";
 "In a terminal" = "Em um terminal";
+"Expand message" = "Expandir mensagem";
+"Collapse message" = "Recolher mensagem";
+"Attachments: %d" = "Anexos: %d";
 "Jump to latest" = "Ir para o mais recente";
 "Message" = "Mensagem";
 "Model" = "Modelo";

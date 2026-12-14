@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DRAFT_MAX, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { DRAFT_MAX, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -228,4 +228,16 @@ test('chat drafts: older than 30 days expire, and the oldest beyond 50 go', () =
   assert.equal(Object.keys(many).length, DRAFT_MAX)
   assert.equal(draftOf(many, 'k0', 2000), '')
   assert.equal(draftOf(many, 'k59', 2000), 't')
+})
+
+test('the expand button shows past 3 lines of text', () => {
+  assert.equal(wantsExpand(18 + 21.6 * 3, 21.6, 18), false)   // 3 lines
+  assert.equal(wantsExpand(18 + 21.6 * 4, 21.6, 18), true)    // 4 lines
+  assert.equal(wantsExpand(18 + 21.6, 21.6, 18), false)
+  assert.equal(wantsExpand(500, 0, 18), false)
+})
+
+test('the editor box follows the visual viewport', () => {
+  assert.deepEqual(editorBox({ offsetTop: 0.4, height: 412.6 }), { top: 0, height: 413 })
+  assert.deepEqual(editorBox(null), { top: 0, height: 0 })
 })

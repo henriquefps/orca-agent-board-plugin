@@ -2,7 +2,7 @@
 // The engine holds the host's stream (`chat.open` … `chat.close`) and sends `chat.frame` lines; this page keeps the
 // items, draws them (lib.js turns them into rows and Markdown) and sends what the person does. Nothing is sent to the
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete.
-import { addOlder, applyFrame, chatRows, chatStatus, draftOf, duration, escapeHtml as esc, markdown, pruneDrafts, saveDraft, splitVisuals } from './lib.js'
+import { addOlder, applyFrame, chatRows, chatStatus, draftOf, duration, editorBox, escapeHtml as esc, markdown, pruneDrafts, saveDraft, splitVisuals, wantsExpand } from './lib.js'
 
 /** What app.js lends: the connection, strings, icons, toasts, sheets, the board's cards and Orca mobile. */
 let ui = null
@@ -33,6 +33,7 @@ export const chatKey = () => C?.key ?? null
 /** Shows `key`'s chat (building the view once) and asks the engine for it. */
 export function showChat(key) {
   if (C?.key === key) return
+  closeEditor(true)
   if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); ui.send('chat.close', { key: C.key }) }
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false }
@@ -68,6 +69,7 @@ async function open() {
 /** Leaves the chat for the board. */
 export function hideChat() {
   if (!C) return
+  closeEditor(true)
   keepDraft(C.key, $('#chat-text')?.value || '', true)
   ui.send('chat.close', { key: C.key })
   for (const a of C.attach) if (a.url) URL.revokeObjectURL(a.url)
@@ -114,18 +116,31 @@ function build() {
       <div class="cfield">
         <button class="icon-btn" data-c="plus" aria-label="${esc(t('Attach'))}">${icon('plus')}</button>
         <textarea id="chat-text" rows="1" enterkeyhint="enter" autocomplete="off"></textarea>
+        <button class="icon-btn expand" data-c="expand" hidden aria-label="${esc(t('Expand message'))}">${icon('arrows-out-simple')}</button>
         <button class="send" data-c="send" aria-label="${esc(t('Send'))}">${icon('paper-plane-right')}</button>
       </div>
       <div class="chips"></div>
       <input type="file" id="chat-photos" accept="image/*" multiple hidden>
       <input type="file" id="chat-files" multiple hidden>
-    </footer>`
+    </footer>
+    <div class="editor" hidden role="dialog" aria-modal="true" aria-label="${esc(t('Message'))}">
+      <header class="chat-head">
+        <button class="icon-btn" data-c="collapse" aria-label="${esc(t('Collapse message'))}">${icon('arrows-in-simple')}</button>
+        <div class="ct"><div class="title"></div></div>
+      </header>
+      <textarea id="editor-text" enterkeyhint="enter" autocomplete="off"></textarea>
+      <footer class="ed-foot">
+        <div class="meta"></div>
+        <button class="send" data-c="send" aria-label="${esc(t('Send'))}">${icon('paper-plane-right')}</button>
+      </footer>
+    </div>`
   const scroll = $('.chat-scroll', v), ta = $('#chat-text', v)
   scroll.addEventListener('scroll', () => {
     $('.jump', v).classList.toggle('hide', scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 300)
     if (scroll.scrollTop < 400) loadOlder()
   }, { passive: true })
   ta.addEventListener('input', () => { grow(ta); drawComposer(); keepDraft(C?.key, ta.value) })
+  $('#editor-text', v).addEventListener('input', (e) => { ta.value = e.target.value; grow(ta); drawComposer(); keepDraft(C?.key, ta.value) })
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage() } })
   for (const id of ['chat-photos', 'chat-files']) $(`#${id}`, v).addEventListener('change', (e) => { pick([...e.target.files]); e.target.value = '' })
   v.addEventListener('click', onClick)
@@ -133,7 +148,13 @@ function build() {
   return v
 }
 
-const grow = (ta) => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 160)}px` }
+const grow = (ta) => {
+  ta.style.height = 'auto'
+  ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`
+  const cs = getComputedStyle(ta)
+  const btn = $('#chat [data-c="expand"]')
+  if (btn) btn.hidden = !wantsExpand(ta.scrollHeight, parseFloat(cs.lineHeight), parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom))
+}
 
 function render(scrollTo) {
   const v = $('#chat')
@@ -295,7 +316,9 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   ].join('') : ''
   v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`)
   const uploading = C.attach.some((a) => a.state === 'uploading')
-  $('[data-c="send"]', v).disabled = C.sending || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
+  const off = C.sending || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
+  for (const b of v.querySelectorAll('[data-c="send"]')) b.disabled = off
+  drawEditorMeta()
 }
 
 /** The current effort's label, or '' when the host or the model offers no levels. */
@@ -323,6 +346,8 @@ async function sendMessage() {
     ta.value = ''
     keepDraft(C.key, '', true)
     grow(ta)
+    $('#editor-text').value = ''
+    closeEditor()
     for (const a of C.attach) if (a.url) URL.revokeObjectURL(a.url)
     C.attach = []
     render('bottom')
@@ -331,6 +356,69 @@ async function sendMessage() {
     drawComposer()
   }
 }
+
+// MARK: The full-screen editor: a second field over the chat for long messages. It copies the composer's text and
+// caret in, mirrors every edit back (so drafts and Send work as before) and copies the caret out when it closes.
+// Back closes it first: it holds a history entry, like a sheet.
+
+let editorEntry = false
+
+function openEditor() {
+  const v = $('#chat'), ed = $('.editor', v)
+  if (!C || !ed.hidden) return
+  const ta = $('#chat-text'), et = $('#editor-text')
+  et.value = ta.value
+  $('.title', ed).textContent = $('.chat-head .title', v).textContent
+  history.pushState({ editor: true }, '', location.href)
+  editorEntry = true
+  ed.hidden = false
+  fitEditor()
+  drawEditorMeta()
+  et.focus({ preventScroll: true })
+  et.setSelectionRange(ta.selectionStart, ta.selectionEnd)
+  const y = et.selectionEnd / Math.max(1, et.value.length) * et.scrollHeight
+  et.scrollTop = Math.max(0, y - et.clientHeight / 2)
+}
+
+/** Closes the editor; the text stays in the composer. `popped`: the history entry is already gone (Back, or leaving the chat). */
+function closeEditor(popped = false) {
+  const ed = $('#chat .editor')
+  if (!ed || ed.hidden) return
+  const ta = $('#chat-text'), et = $('#editor-text')
+  if (ta.value !== et.value) { ta.value = et.value; grow(ta) }
+  ta.setSelectionRange(et.selectionStart, et.selectionEnd)
+  ed.hidden = true
+  et.blur()
+  if (editorEntry && !popped) history.back()
+  editorEntry = false
+}
+
+/** Sizes the editor to what the on-screen keyboard leaves of the page. */
+function fitEditor() {
+  const ed = $('#chat .editor')
+  if (!ed || ed.hidden) return
+  const b = editorBox(window.visualViewport)
+  ed.style.top = `${b.top}px`
+  ed.style.height = b.height ? `${b.height}px` : ''
+  drawEditorMeta()
+}
+
+/** The attachments count and the model chip beside Send, only the ones that fit on the line. */
+function drawEditorMeta() {
+  const ed = $('#chat .editor')
+  if (!ed || ed.hidden || !C) return
+  const o = C.options
+  const model = o?.models?.length ? esc([o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'), effortLabel(o)].filter(Boolean).join(' · ')) : ''
+  const att = C.attach.length ? `${icon('paperclip')}${C.attach.length}` : ''
+  const meta = $('.meta', ed)
+  meta.innerHTML = `${att ? `<span class="chip" aria-label="${esc(t('Attachments: %d', C.attach.length))}">${att}</span>` : ''}${model ? `<span class="chip">${model}</span>` : ''}`
+  for (const c of [...meta.children].reverse()) if (meta.scrollWidth > meta.clientWidth) c.remove()
+}
+
+addEventListener('popstate', () => { if (editorEntry) { editorEntry = false; closeEditor(true) } })
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#chat .editor')?.hidden) { e.preventDefault(); closeEditor() } })
+window.visualViewport?.addEventListener('resize', fitEditor)
+window.visualViewport?.addEventListener('scroll', fitEditor)
 
 // MARK: Drafts: the composer's text per chat in localStorage (attachments are not kept)
 
@@ -541,6 +629,8 @@ async function onClick(e) {
       return
     }
     case 'send': return sendMessage()
+    case 'expand': return openEditor()
+    case 'collapse': return closeEditor()
     case 'plus': return attachSheet()
     case 'model': return modelSheet()
     case 'plan': return setOption('interactionMode', 'default')

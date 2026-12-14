@@ -55,6 +55,16 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   the field. Chips under the field switch the model, its reasoning effort ("Opus 5.5 · High") and the permission mode;
   **Plan first** shows there while it is on. The effort lists only the levels the current model offers, and is
   hidden when the host or the model offers none.
+- **Full-screen editor:** once the text passes 3 lines, an expand button (⤢, 44×44) appears beside Send. It opens
+  an editor over the chat: a top bar with a collapse button and the chat's title, the text filling the screen
+  (it scrolls on its own and sits above the on-screen keyboard, sized from `visualViewport`), and Send at the bottom
+  with the model chip and the attachments count when they fit. It opens with the composer's text and selection,
+  focused; every edit is the composer's text and the same draft. The collapse button, Android's Back (the first Back
+  closes the editor, the next leaves the chat) and Escape close it and keep the text in the composer; as a
+  full-screen sheet it does not drag to close. Send from the editor sends like the composer's Send and closes it.
+
+  ![The composer with the expand button](screenshots/phone-composer-expand-light.png)
+  ![The full-screen editor, dark](screenshots/phone-editor-dark.png)
 - **+:** Photos and Files (the phone's picker; photos show a preview while they upload to the chat's computer),
   Commands and skills (the chat's `/` list; a tap puts `/<name>` in the field) and Plan first.
 - **Permissions and questions:** a permission card shows what the agent asks to run, with its options (Allow, Allow
