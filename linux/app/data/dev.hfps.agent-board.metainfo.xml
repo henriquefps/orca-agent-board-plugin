@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>dev.hfps.agent-board</id>
-  <name>Agent Board</name>
-  <summary>Every Orca agent on every machine, at a glance</summary>
+  <name>Orca Agents</name>
+  <summary>One list of your coding agents across every host, for Orca</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <developer id="dev.hfps"><name>Henrique Silva</name></developer>
@@ -15,6 +15,7 @@
   <url type="homepage">https://github.com/henriquefps/orca-agent-board-plugin</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.0" date="2026-12-14"/>
     <release version="0.11.1" date="2026-12-14"/>
     <release version="0.11.0" date="2026-12-13"/>
   </releases>

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds "Agent Board.app" from the SwiftPM package: no Xcode project to edit.
+# Builds "Orca Agents.app" from the SwiftPM package: no Xcode project to edit.
 # Signing, first found wins:
 #   1. a "Developer ID Application" identity (matched by that prefix; AGENTBOARD_SIGN_IDENTITY overrides). It has a
 #      Team ID, so the Keychain items the app saves (its OrcaLink pairings) are pinned to the team and every later
@@ -10,10 +10,10 @@
 # --release (used by scripts/release.sh): Developer ID only, hardened runtime and a secure timestamp, as notarization
 # requires. The app needs no hardened runtime entitlements: Keychain, network, subprocesses (orca, gh, ssh, git,
 # aerospace), the global hotkey and notifications all work without one.
-#   mac/scripts/build-app.sh [--debug] [--release] [--out <dir>]      -> <dir>/Agent Board.app (default mac/build)
+#   mac/scripts/build-app.sh [--debug] [--release] [--out <dir>]      -> <dir>/Orca Agents.app (default mac/build)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CONFIG=release; OUT=build; VERSION=0.11.1; SIGN_OPTS=(--timestamp=none)
+CONFIG=release; OUT=build; VERSION=0.12.0; SIGN_OPTS=(--timestamp=none)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) CONFIG=debug ;;
@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
 done
 swift build -c "$CONFIG"
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/AgentBoard"
-APP="$OUT/Agent Board.app"
+APP="$OUT/Orca Agents.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/AgentBoard"
@@ -37,8 +37,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Agent Board</string>
-  <key>CFBundleDisplayName</key><string>Agent Board</string>
+  <key>CFBundleName</key><string>Orca Agents</string>
+  <key>CFBundleDisplayName</key><string>Orca Agents</string>
   <key>CFBundleIdentifier</key><string>dev.hfps.agent-board</string>
   <key>CFBundleExecutable</key><string>AgentBoard</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>

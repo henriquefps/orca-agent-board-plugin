@@ -10,13 +10,13 @@ enum SettingsScreen: String, CaseIterable, Identifiable {
     var icon: PhosphorIcon { switch self { case .appearance: .circleHalf; case .board: .kanban; case .profiles: .folder; case .switcher: .keyboard; case .connection: .plugsConnected; case .window: .desktop; case .orca: .gitBranch } }
     var blurb: String {
         switch self {
-        case .appearance: L("How Agent Board looks: light, dark, or the same as macOS.")
+        case .appearance: L("How Orca Agents looks: light, dark, or the same as macOS.")
         case .board: L("What the board reads and shows.")
         case .profiles: L("Named sets of projects and bots. The picker at the top of the board shows one profile, or All; the quick switcher and the menu bar count always cover everything.")
         case .switcher: L("A shortcut that opens a search over every agent on every machine, from any app, and the board's own keys.")
         case .connection: L("How the board reaches each machine: OrcaLink, Orca's pairing protocol, or the Orca CLI.")
         case .window: L("The window's width, where it sits, and how a tiling window manager treats it.")
-        case .orca: L("Where Agent Board finds Orca's command line, which it reads the agents from.")
+        case .orca: L("Where Orca Agents finds Orca's command line, which it reads the agents from.")
         }
     }
 }
@@ -149,7 +149,7 @@ struct AppearanceScreen: View {
     @EnvironmentObject var prefs: Prefs
     var body: some View {
         SettingsCard {
-            SettingRow(title: L("Theme"), help: L("System follows the macOS appearance and changes with it. Light and Dark keep Agent Board that way whatever macOS does. Applies at once.")) {
+            SettingRow(title: L("Theme"), help: L("System follows the macOS appearance and changes with it. Light and Dark keep Orca Agents that way whatever macOS does. Applies at once.")) {
                 Picker(L("Theme"), selection: $prefs.appearance) {
                     ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
@@ -211,7 +211,7 @@ struct WindowScreen: View {
             SettingsCard {
                 SettingRow(title: L("Width in AeroSpace"), help: aero == nil
                     ? L("AeroSpace was not found, so the window is a regular window and nothing else happens.")
-                    : L("When AeroSpace tiles the window, Agent Board asks it for a width between the minimum and the maximum (aerospace resize) at launch and when you change them. Using %@.", aero ?? "")) {
+                    : L("When AeroSpace tiles the window, Orca Agents asks it for a width between the minimum and the maximum (aerospace resize) at launch and when you change them. Using %@.", aero ?? "")) {
                     Toggle("", isOn: $prefs.aeroWidth).labelsHidden().toggleStyle(.switch).disabled(aero == nil)
                 }
                 Hairline()
@@ -292,7 +292,7 @@ struct SwitcherScreen: View {
             return L("Another app already uses %@ (error %d): choose other keys.", k, Int(status))
         }
         if prefs.switcherEnabled && GlobalHotKey.systemConflict(prefs.switcherShortcut) {
-            return L("macOS uses %@ for one of its own shortcuts (Keyboard settings), so it may never reach Agent Board: choose other keys.", k)
+            return L("macOS uses %@ for one of its own shortcuts (Keyboard settings), so it may never reach Orca Agents: choose other keys.", k)
         }
         return L("Click it, then press the new keys, with ⌘, ⌥ or ⌃. Esc cancels. The default is ⌥Space: ⌘Space is Spotlight, and ⌃Space and ⌃⌥Space switch input sources.")
     }

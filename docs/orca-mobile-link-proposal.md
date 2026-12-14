@@ -1,6 +1,6 @@
 # Proposal for Orca: links that name a computer by its key
 
-A draft issue for Orca (stablyai/orca), not filed. It would let Agent Board for the phone (`docs/phone.md`) open any
+A draft issue for Orca (stablyai/orca), not filed. It would let Orca Agents for the phone (`docs/phone.md`) open any
 chat in Orca mobile with no setup on the phone.
 
 ## Issue text
@@ -65,7 +65,7 @@ export async function redirectSystemPath({ path }: { path: string | null }): Pro
 Tests: a known fingerprint becomes that host's route with the rest of the path and the query kept; an unknown or
 malformed one goes Home; `orca://bot/…` and connector links stay as they are.
 
-## What Agent Board would change
+## What Orca Agents would change
 
 Nothing on the phone. The engine already holds each machine's pinned key (`HostCredential.hostPublicKeyB64`); it
 would add the fingerprint to each card's `mobile`, and the PWA would build

@@ -2,7 +2,7 @@ pragma Singleton
 import QtQuick
 import AgentBoard.Native
 
-// The Agent Board design (the Mac app's Theme): Orca's colours, Inter, one card per agent. Light or dark follows
+// The Orca Agents design (the Mac app's Theme): Orca's colours, Inter, one card per agent. Light or dark follows
 // Plasma's colour scheme unless Settings › Theme forces one. Sizes are the Mac app's points, as logical pixels, times
 // the zoom; text never under 12.
 QtObject {

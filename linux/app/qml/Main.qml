@@ -9,7 +9,7 @@ import AgentBoard.Native
 // tray; Quit exits. The quick switcher and Settings are windows of their own.
 Kirigami.ApplicationWindow {
     id: win
-    title: "Agent Board"
+    title: "Orca Agents"
     width: 460
     height: 820
     minimumWidth: Math.round((Board.settings.values || {}).minWidth || 380)

@@ -1,10 +1,10 @@
-# Agent Board for Orca: the plugin
+# Orca Agents: the Orca plugin
 
 An [Orca](https://github.com/stablyai/orca) plugin that lists your coding agents the way you work with them:
 one list of chats across every machine Orca reaches, newest first, with what each one needs from you.
 
 Orca lets one agent start many workers in their own worktrees, often on other machines, and merge their
-work back. The built-in sidebar shows workspaces; Agent Board shows **agents**:
+work back. The built-in sidebar shows workspaces; Orca Agents shows **agents**:
 
 - **One list across hosts.** This computer and every paired Orca server, in one place.
 - **Parents, not workers.** "Hide children" keeps only the chats you talk to. Each one says how many child
@@ -35,7 +35,7 @@ Rendered by `orca plugin shot` from the invented fixtures in [`src/fixtures.ts`]
 
 ## The Mac app is the recommended version
 
-The native [Agent Board for macOS](../mac/README.md) shows the same board in its own window and goes further:
+The native [Orca Agents for macOS](../mac/README.md) shows the same board in its own window and goes further:
 opening any agent, also one on a paired Orca server, in this Mac's Orca window, a quick switcher, keyboard
 navigation, pull request status and closing merged worktrees. This plugin stays in maintenance.
 
@@ -48,7 +48,7 @@ installs and `orca plugin update` working.
 
 ## Install
 
-Agent Board runs its own code (a worker), so Orca asks you to approve it before it loads. It needs Orca
+Orca Agents runs its own code (a worker), so Orca asks you to approve it before it loads. It needs Orca
 1.4.259 or newer.
 
 **From GitHub:** in Orca, Settings → Plugins → Install from link, and paste
@@ -75,7 +75,7 @@ On Linux the CLI is `orca-ide` outside Orca's own terminals.
   that machine (`trusted-worker`). The worker runs the Orca CLI, for floating workspace chats the
   `sqlite3` command (read-only), and, when you press a ⋯ copy action, the platform's clipboard tool.
 - The capabilities below.
-- What it contributes: the **Agent Board** panel in the right sidebar, the **Agent Board: Show** command,
+- What it contributes: the **Orca Agents** panel in the right sidebar, the **Orca Agents: Show** command,
   the **need you** status bar item, the events it listens to and three settings.
 
 ### Capabilities and why
@@ -152,7 +152,7 @@ card elements, collapsed groups) is kept by Orca for the plugin and needs no `st
     computer's own Orca (over its local socket, the same call the Orca CLI falls back to) to reveal the
     agent's pane, or one of the workspace's terminals. If that fails, it falls back to the CLI's
     `orca terminal switch --environment <server>` (a workspace with only chats gets a temporary
-    terminal titled "Agent Board", closed again right away) and says so: that moves the Orca window **on
+    terminal titled "Orca Agents", closed again right away) and says so: that moves the Orca window **on
     that machine**, not this one.
 - **Floating workspace:** a click on one of its chats maximizes it. When it is closed, Orca does not let
   plugins open it, so the panel says: "The floating workspace is closed. Press ⌘⌥A (Ctrl+Alt+A on
@@ -201,7 +201,7 @@ minutes). [docs/orca-data-sources.md](../docs/orca-data-sources.md) lists what e
   runtime (it reads the socket file in Orca's user data folder; the token is never logged). It needs Orca's
   window to be running here, and a later Orca may change it. When it fails, the board falls back to
   `terminal switch` and tells you the agent opened on the other machine. Checked on Orca 1.4.304. In that
-  fallback a chat-only remote workspace may briefly get a temporary "Agent Board" terminal; if a crash
+  fallback a chat-only remote workspace may briefly get a temporary "Orca Agents" terminal; if a crash
   ever leaves one behind, its title says where it came from and you can close it.
 - **Chat-tab focus** uses the same call; when it fails, the window shows the agent's workspace with
   whatever tab was last active there.

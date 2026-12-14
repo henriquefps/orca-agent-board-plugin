@@ -1,38 +1,40 @@
-# Agent Board for Linux
+# Orca Agents for Linux
 
-A native Agent Board for KDE Plasma on Wayland, first on CachyOS. It has the same board as the Mac app, built on Linux conventions. Mac-only features are not part of it.
+Orca Agents as a native KDE Plasma app on Wayland, first on CachyOS. It has the same board as the Mac app, built on Linux conventions. Mac-only features are not part of it.
 
 ## Install
 
-Every release is on GitHub (`agent-board-v<version>`, now **0.11.0**), with the Mac DMG next to the Linux files. Pick one:
+Every release is on GitHub (`agent-board-v<version>`, now **0.12.0**), with the Mac DMG next to the Linux files. Pick one:
 
 | File | For |
 |---|---|
-| `Agent-Board-0.11.0-x86_64.flatpak` | any distro with Flatpak (Fedora, Ubuntu, Arch, openSUSE…) |
-| `Agent-Board-0.11.0-x86_64.AppImage` | any distro with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, and later) |
-| `PKGBUILD` and `agent-board-0.11.0.tar.gz` | Arch and its derivatives, built on the machine |
+| `Orca-Agents-0.12.0-x86_64.flatpak` | any distro with Flatpak (Fedora, Ubuntu, Arch, openSUSE…) |
+| `Orca-Agents-0.12.0-x86_64.AppImage` | any distro with glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, and later) |
+| `PKGBUILD` and `orca-agents-0.12.0.tar.gz` | Arch and its derivatives, built on the machine |
 | `SHA256SUMS` | the checksums: `sha256sum -c SHA256SUMS --ignore-missing` |
+
+The app id is `dev.hfps.agent-board` for historical reasons (Orca Agents was called Agent Board): the commands and paths below use it, as do the `agent-board` command and `~/.config/agent-board`.
 
 All three need Orca on the computer (its CLI and runtime) and, for pull request states, `gh` signed in.
 
 **Flatpak:**
 
 ```sh
-flatpak install --user Agent-Board-0.11.0-x86_64.flatpak     # also installs KDE's runtime 6.11 from Flathub
+flatpak install --user Orca-Agents-0.12.0-x86_64.flatpak     # also installs KDE's runtime 6.11 from Flathub
 flatpak run dev.hfps.agent-board
 ```
 
-- It appears in the menu as Agent Board. The first start asks the desktop (the Background portal) to start it at login in the tray; System Settings › Autostart lists it. When another install already starts Agent Board at login, that entry stays.
+- It appears in the menu as Orca Agents. The first start asks the desktop (the Background portal) to start it at login in the tray; System Settings › Autostart lists it. When another install already starts Orca Agents at login, that entry stays.
 - The sandbox runs the host's tools (the Orca CLI, `ssh`, `gh`, `git`, `sqlite3`) with `flatpak-spawn --host`, so they are the ones on the computer, with its SSH keys and `gh` login.
 - Permissions: the network (OrcaLink), `flatpak-spawn --host`, the Secret Service (the pairings), the tray, KDE's global shortcuts, KWin (bringing Orca to the front), and Orca's folder `~/.config/orca` read-only (its runtime metadata, socket and CLI). Notifications go through the portal.
 - Its settings live in `~/.var/app/dev.hfps.agent-board/` (config, state, cache), apart from a source install's. The pairings are in the Secret Service, so every install shares them.
-- Update: install the new bundle the same way. Uninstall: `flatpak uninstall --user dev.hfps.agent-board` (add `--delete-data` for the settings), and remove Agent Board in System Settings › Autostart.
+- Update: install the new bundle the same way. Uninstall: `flatpak uninstall --user dev.hfps.agent-board` (add `--delete-data` for the settings), and remove Orca Agents in System Settings › Autostart.
 
 **AppImage:**
 
 ```sh
-chmod +x Agent-Board-0.11.0-x86_64.AppImage
-./Agent-Board-0.11.0-x86_64.AppImage
+chmod +x Orca-Agents-0.12.0-x86_64.AppImage
+./Orca-Agents-0.12.0-x86_64.AppImage
 ```
 
 - Qt 6, KDE Frameworks 6, the QML modules and the engine are inside. It runs from any folder; `~/Applications` is a good one.
@@ -48,7 +50,7 @@ makepkg -si
 ```
 
 - It downloads the source tarball from the release, checks it, and builds the engine and the app (installed under `/usr`). `swift` must be on the PATH (see "Building on Linux"); the package does not depend on it.
-- Autostart: add Agent Board in System Settings › Autostart (`agent-board --hidden` starts it in the tray).
+- Autostart: add Orca Agents in System Settings › Autostart (`agent-board --hidden` starts it in the tray).
 
 **Other desktops than Plasma:** the board, notifications and replies work everywhere. The tray item needs a StatusNotifierItem host (GNOME: the AppIndicator extension). The quick switcher's global shortcut uses KDE's KGlobalAccel on Plasma and the XDG GlobalShortcuts portal elsewhere, when the desktop offers it (the desktop then asks for the keys); without either, open the switcher from the tray menu or with `agent-board --switcher`.
 
@@ -177,7 +179,7 @@ Details in `mac/docs/orcalink.md` ("Linux"). In short:
 
 - **Transport:** SwiftNIO's WebSocket client behind OrcaLink's `SocketTransport`. Foundation's `URLSessionWebSocketTask` reported Orca's close code 4001 as 1003 and failed pings, so it was not used.
 - **libsodium:** the system library through a `systemLibrary` target (`CSodium`); swift-crypto replaces CryptoKit and zlib replaces Compression.
-- **Secret Service:** pairings live in whatever serves `org.freedesktop.secrets` (gnome-keyring or KWallet; gnome-keyring on `cachyos-fps`). Items: schema and `service` attribute `dev.hfps.agent-board.link`, `account` = `board:local` or `board:<environment id>`, label `Agent Board link: <account>`. No session bus means a clear error, never a file.
+- **Secret Service:** pairings live in whatever serves `org.freedesktop.secrets` (gnome-keyring or KWallet; gnome-keyring on `cachyos-fps`). Items: schema and `service` attribute `dev.hfps.agent-board.link`, `account` = `board:local` or `board:<environment id>`, label `Orca Agents link: <account>`. No session bus means a clear error, never a file.
 - **Orca paths:** the CLI is `~/.config/orca/linux-orca-cli-shim/orca` (then `/usr/local/bin/orca`), the runtime metadata `~/.config/orca/orca-runtime.json` (`$XDG_CONFIG_HOME` respected), resolved at run time by `OrcaCLI`.
 - **Inside a Flatpak** (`/.flatpak-info`), `HostSpawn` (`AgentBoardCore`, Linux only) runs every child process on the host with `flatpak-spawn --host`: the Orca CLI, `ssh`, `gh`, `/bin/sh` for the uncommitted check, `sqlite3`. It also checks the host for the CLI and `gh`, and reads Orca's folder from the host's config folder (`$HOST_XDG_CONFIG_HOME`, else `~/.config`), not the sandbox's.
 - **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`), `board:025c285d-a9a2-4115-9af2-c62498f82212` (the Mac Mini, over Tailscale), `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` (Winboat, over Tailscale) and `board:efcffb6e-527d-49b4-b8c1-56d6be127523` (the MacBook Air), see "Machines on `cachyos-fps`". Orca lists the devices as `Runtime <date>`; the name cannot be set from the client.
@@ -251,7 +253,7 @@ linux/install.sh
   | `~/.local/libexec/agent-board/agent-board-engine` | the engine the app starts |
   | `~/.local/share/applications/dev.hfps.agent-board.desktop` | the menu entry (actions: Quick switcher, Settings) |
   | `~/.local/share/icons/hicolor/scalable/apps/dev.hfps.agent-board.svg` | the Mac app's icon |
-  | `~/.local/share/knotifications6/agent-board.notifyrc` | the notification event (System Settings › Notifications › Agent Board) |
+  | `~/.local/share/knotifications6/agent-board.notifyrc` | the notification event (System Settings › Notifications › Orca Agents) |
   | `~/.local/share/agent-board/fonts`, `…/strings` | Inter and the shared `Localizable.strings` |
   | `~/.config/autostart/dev.hfps.agent-board.desktop` | starts the tray at login (`agent-board --hidden`) |
   | `~/.local/share/agent-board/web`, `~/.config/systemd/user/agent-board-serve.service` | the board for the phone ([`phone.md`](phone.md)), off until `linux/phone-setup.sh` |
@@ -266,10 +268,10 @@ For the maintainer. One tag, `agent-board-v<version>`, carries the Mac DMG and t
 1. **Version**, the same as the Mac app: `project(agent-board VERSION …)` in `linux/app/CMakeLists.txt`, `ENGINE_VERSION` in `linux/engine/Sources/EngineKit/Engine.swift`, `pkgver` in `linux/packaging/PKGBUILD`, and a `<release>` in `linux/app/data/dev.hfps.agent-board.metainfo.xml`.
 2. **Tag** the commit `agent-board-v<version>` and push the tag.
 3. **Build:** `linux/packaging/release.sh` (or `release.sh <ref>`; with no argument it builds the tag of the version in CMakeLists, or HEAD when that tag does not exist). Per user, no sudo; it needs git, Docker, Flatpak with the Flathub remote, and curl. Everything is built from the source tarball of that ref, and lands in `linux/dist/` (git-ignored):
-   - `agent-board-<version>.tar.gz`: `git archive` of the ref;
+   - `orca-agents-<version>.tar.gz`: `git archive` of the ref;
    - the engine: `swift build -c release --static-swift-stdlib` in the `swift:6.4.3-noble` image (`linux/packaging/build-engine.sh`), with libsodium linked statically, so it needs only glibc 2.38+, libsecret, GLib and zlib;
-   - `Agent-Board-<version>-x86_64.flatpak`: `linux/packaging/flatpak/dev.hfps.agent-board.yml` on KDE's runtime 6.11, with layer-shell-qt and the app built from the tarball and that engine added; `flatpak-builder`, or `org.flatpak.Builder` from Flathub (installed per user when missing);
-   - `Agent-Board-<version>-x86_64.AppImage`: the app built on Ubuntu 24.04 with Qt 6 and KF6 from KDE neon (`linux/packaging/appimage/Dockerfile`), packed with linuxdeploy and its Qt plugin (`build-appimage.sh`);
+   - `Orca-Agents-<version>-x86_64.flatpak`: `linux/packaging/flatpak/dev.hfps.agent-board.yml` on KDE's runtime 6.11, with layer-shell-qt and the app built from the tarball and that engine added; `flatpak-builder`, or `org.flatpak.Builder` from Flathub (installed per user when missing);
+   - `Orca-Agents-<version>-x86_64.AppImage`: the app built on Ubuntu 24.04 with Qt 6 and KF6 from KDE neon (`linux/packaging/appimage/Dockerfile`), packed with linuxdeploy and its Qt plugin (`build-appimage.sh`);
    - `PKGBUILD` with the tarball's checksum, and `SHA256SUMS`.
 
    Downloads and build state go to `~/.cache/agent-board-release`. `UBUNTU_MIRROR=http://<mirror>/ubuntu` picks a closer Ubuntu mirror for the container builds; `JOBS` sets the parallel jobs and the containers' CPUs (default 6).
@@ -282,7 +284,7 @@ For the maintainer. One tag, `agent-board-v<version>`, carries the Mac DMG and t
 
 ### Using it
 
-- **Start:** from the menu (Agent Board), or `agent-board`. At login the autostart entry starts it in the tray. One board runs per session: starting it again shows the running one.
+- **Start:** from the menu (Orca Agents), or `agent-board`. At login the autostart entry starts it in the tray. One board runs per session: starting it again shows the running one.
 - **The window:** a normal Plasma window (KWin draws its frame). It remembers its size; Wayland does not let apps place their windows, so KWin decides where it opens (a KWin window rule can pin it). Closing it keeps the tray running; Quit (tray menu, the settings menu or Ctrl+Q) exits.
 - **Header:** the profile picker (All or a profile), the view control (List, Projects, Tree, Runs), the machines chip (every machine's health in one dot; a click picks one machine or All machines), and the settings menu (Card elements, Settings…, Refresh, Zoom, Quick switcher, Quit).
 - **Pills:** icon and count, the name on hover. A click on Recent turns it on or off; right-click picks its period and turns it on. Settings › Board › Recent period only sets the period.
@@ -294,10 +296,10 @@ For the maintainer. One tag, `agent-board-v<version>`, carries the Mac DMG and t
   - A failed send keeps the text with the error; a lost answer offers Retry, which never sends twice. A reply whose chat left the board stays in a banner above the cards (Copy text, Discard).
   - **Suggested replies:** Orca's suggestion for a chat shows as a quiet "↳" line on its card; a click opens the reply field with it, selected, so typing replaces it. In an empty reply field it is ghost text, and Tab takes it. Nothing is sent until Enter or Send. They need the chat's machine on OrcaLink with an Orca that offers them; Settings › Connection says which machines give them. Always on, as on the Mac.
 - **Close merged worktrees:** "Close N merged" above the cards (also Close Merged Worktrees… in the settings menu, and Close worktree… in a workspace header's menu) opens a dialog with every worktree whose linked pull requests are all merged and that has no uncommitted changes, all checked, and the ones that can't be verified, unchecked with the reason. Close runs `orca worktree rm --force` on each checked one, after reading Orca and checking for uncommitted changes again; anything that changed is skipped. The uncommitted check runs `git status --porcelain` locally, or over `ssh -o BatchMode=yes` with this computer's keys for a paired server; a Windows machine can't be checked.
-- **Tray:** the glyph with a badge counting the agents that need you. Left click: the quick switcher on the first agent that needs you, or the board when none does. Middle click: the board. Right-click: Show Agent Board, Quick switcher, Settings…, Quit.
-- **Quick switcher:** Meta+Space by default (Alt+Space when Meta+Space is taken), from any app. Change it in System Settings › Keyboard › Shortcuts › Agent Board › Quick switcher. Type to find agents, projects and workspaces; Enter opens; Ctrl+Enter also brings Orca to the front; Ctrl+C copies the Orca session id; Ctrl+Alt+C copies the workspace path; Esc or a click elsewhere closes it.
+- **Tray:** the glyph with a badge counting the agents that need you. Left click: the quick switcher on the first agent that needs you, or the board when none does. Middle click: the board. Right-click: Show Orca Agents, Quick switcher, Settings…, Quit.
+- **Quick switcher:** Meta+Space by default (Alt+Space when Meta+Space is taken), from any app. Change it in System Settings › Keyboard › Shortcuts › Orca Agents › Quick switcher. Type to find agents, projects and workspaces; Enter opens; Ctrl+Enter also brings Orca to the front; Ctrl+C copies the Orca session id; Ctrl+Alt+C copies the workspace path; Esc or a click elsewhere closes it.
 - **Notifications:** off by default. Settings › Quick switcher › Notify when an agent needs you turns them on; clicking one opens the switcher on that agent.
-- **Theme:** Plasma draws the window frames, menus, dialogs and Settings, and its colour scheme picks light or dark. The board itself keeps the Agent Board design (Orca's colours, Inter). Settings › Appearance can force the board light or dark.
+- **Theme:** Plasma draws the window frames, menus, dialogs and Settings, and its colour scheme picks light or dark. The board itself keeps the Orca Agents design (Orca's colours, Inter). Settings › Appearance can force the board light or dark.
 - **Language:** pt-BR when `LANG` starts with `pt`, English otherwise.
 
 ### Shortcuts

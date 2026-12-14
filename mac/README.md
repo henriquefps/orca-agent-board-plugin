@@ -1,10 +1,10 @@
-# Agent Board for macOS
+# Orca Agents for macOS
 
 A native Mac app for [Orca](https://github.com/stablyai/orca). It shows your coding agents across every machine
 Orca reaches, in one window: what needs you first, parents and their children, one project per Git remote. Press
 a card and the agent opens in this Mac's Orca window, also when it runs on a paired server.
 
-This is the recommended version of Agent Board. The [Orca plugin](../plugin/README.md) shows the same board inside
+This is the recommended version of Orca Agents. The [Orca plugin](../plugin/README.md) shows the same board inside
 Orca's sidebar and stays in maintenance.
 
 <table>
@@ -49,18 +49,20 @@ The screenshots follow your GitHub theme (light or dark). They use the invented 
 
 It needs macOS 14 or newer and the Orca desktop app on this Mac.
 
-**Download.** Get `Agent-Board-<version>-mac.dmg` from the newest Agent Board release (tag `agent-board-v…`) on the
-[Releases page](https://github.com/henriquefps/orca-agent-board-plugin/releases), open it and drag **Agent Board** to
+**Download.** Get `Orca-Agents-<version>-mac.dmg` from the newest Orca Agents release (tag `agent-board-v…`) on the
+[Releases page](https://github.com/henriquefps/orca-agent-board-plugin/releases), open it and drag **Orca Agents** to
 **Applications**. It is signed with a Developer ID and notarized by Apple, so it opens without a warning. The
-`.sha256` file next to it has its checksum (`shasum -a 256 -c Agent-Board-<version>-mac.dmg.sha256`).
+`.sha256` file next to it has its checksum (`shasum -a 256 -c Orca-Agents-<version>-mac.dmg.sha256`).
+Coming from a version called Agent Board, delete `/Applications/Agent Board.app`: the settings carry over, since the
+bundle id stays `dev.hfps.agent-board` for historical reasons (also the `defaults` domain and the Keychain service).
 
 **Build from source.** It needs Swift 6 (Xcode or its command line tools).
 
 ```sh
 git clone https://github.com/henriquefps/orca-agent-board-plugin
 cd orca-agent-board-plugin/mac
-scripts/build-app.sh              # -> build/Agent Board.app, signed (see below)
-open "build/Agent Board.app"      # or copy it to /Applications first
+scripts/build-app.sh              # -> build/Orca Agents.app, signed (see below)
+open "build/Orca Agents.app"      # or copy it to /Applications first
 ```
 
 **Signing.** `build-app.sh` signs with the first of:
@@ -78,7 +80,7 @@ A local build has no hardened runtime and is not notarized; `--release` adds the
 timestamp and needs a Developer ID ([Releasing](#releasing)).
 
 **Moving from an older build.** Pairings saved by a build without a Team ID stay pinned to that build. The first
-team-signed build asks once per paired machine ("Agent Board wants to access key Agent Board link: board:…"): type
+team-signed build asks once per paired machine ("Orca Agents wants to access key Orca Agents link: board:…"): type
 your login password and choose **Always Allow**. The app then re-creates that item under its team (same data, no
 re-pairing), and later builds read it silently.
 
@@ -672,7 +674,7 @@ is not offered for closing.
 
 ### AeroSpace
 
-Agent Board is a standard window, so AeroSpace tiles it. With **Width in AeroSpace** on (Settings, Window; on when
+Orca Agents is a standard window, so AeroSpace tiles it. With **Width in AeroSpace** on (Settings, Window; on when
 `aerospace` is found) the app runs `aerospace resize --window-id <id> width <n>` at launch and when the width
 settings change. Always on top makes the window floating, so it is not tiled while it is on. To keep it on a
 workspace, add a rule to `~/.aerospace.toml`:
@@ -690,7 +692,7 @@ The quick switcher is a non-activating panel, not a window, so AeroSpace never m
 ```sh
 cd mac
 swift test                       # board rules, CLI parsing, reveal, switcher, PR status, closing, Runs
-scripts/build-app.sh             # release build -> build/Agent Board.app, signed with the local identity
+scripts/build-app.sh             # release build -> build/Orca Agents.app, signed with the local identity
 scripts/build-app.sh --debug     # debug build; --out <dir> picks the folder
 ```
 
@@ -708,7 +710,7 @@ Developer ID, with the login keychain unlocked:
 xcrun notarytool store-credentials agent-board-notary --apple-id <apple id> --team-id Q38GR3BZZ2
 
 cd mac
-scripts/release.sh               # -> dist/Agent-Board-<version>-mac.dmg and .sha256
+scripts/release.sh               # -> dist/Orca-Agents-<version>-mac.dmg and .sha256
 ```
 
 `release.sh` builds with `build-app.sh --release` (hardened runtime, no entitlements: the app needs none), notarizes
@@ -762,8 +764,10 @@ mac/
                             views, Settings, window and menu bar item
   Tests/                    AgentBoardCoreTests, AgentBoardLinkTests (state machine, fallback, recorded
                             snapshot equivalence), OrcaLinkTests, AgentBoardAppTests
-  resources/                Inter, the app icon sources, en and pt-BR strings
-  scripts/build-app.sh      assembles and signs "Agent Board.app" (--release: hardened runtime, for release.sh)
+  resources/                Inter, the app icon, en and pt-BR strings. The icon's source is icon.designer.json (open it
+                            in the Designer); `designer icons resources/icon.designer.json` exports glyph.svg, icon.svg
+                            (black #0b0b0b tile) and the web icons in linux/web/icons
+  scripts/build-app.sh      assembles and signs "Orca Agents.app" (--release: hardened runtime, for release.sh)
   scripts/release.sh        the notarized DMG for a GitHub release (Releasing)
   scripts/make-signing-identity.sh  creates the local signing identity (fallback without a Developer ID), once
   scripts/gen-strings.py    generates the strings files; fails on a missing translation
@@ -772,7 +776,7 @@ mac/
 ```
 
 - Strings are English keys in `resources/{en,pt-BR}.lproj/Localizable.strings`; try Portuguese with
-  `open -n "build/Agent Board.app" --args -AppleLanguages "(pt-BR)"`.
+  `open -n "build/Orca Agents.app" --args -AppleLanguages "(pt-BR)"`.
 - [docs/spike-prompt-suggestion.md](docs/spike-prompt-suggestion.md): the 0.6.0 spike on Orca's prompt suggestions,
   which 0.9.0's suggested replies build on (over OrcaLink instead of Orca's bundled modules).
 

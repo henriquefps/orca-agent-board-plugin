@@ -1,4 +1,4 @@
-// Agent Board prototype: a tiny local server that reads Orca through its CLI
+// Orca Agents prototype: a tiny local server that reads Orca through its CLI
 // and serves one page shaped like an Orca right-sidebar panel.
 // Run: node server.mjs   then open http://localhost:4870
 import { createServer } from 'node:http';
@@ -223,7 +223,7 @@ createServer(async (req, res) => {
         if (pick) { r = await switchHere(pick.handle); how = 'terminal switch'; }
         else {
           how = 'temporary terminal';
-          const made = await orca(['terminal', 'create', '--environment', env, '--worktree', selector, '--title', 'Agent Board']);
+          const made = await orca(['terminal', 'create', '--environment', env, '--worktree', selector, '--title', 'Orca Agents']);
           const temp = made.result?.terminal?.handle;
           if (!temp) r = { error: made.error || 'Orca did not give a terminal handle' };
           else {
@@ -255,4 +255,4 @@ createServer(async (req, res) => {
     res.writeHead(500, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: String(e?.message || e) }));
   }
-}).listen(PORT, '127.0.0.1', () => console.log(`Agent Board prototype on http://localhost:${PORT}`));
+}).listen(PORT, '127.0.0.1', () => console.log(`Orca Agents prototype on http://localhost:${PORT}`));

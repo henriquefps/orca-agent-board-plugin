@@ -1,6 +1,6 @@
 # OrcaLink: a native client of Orca's pairing protocol
 
-Phase 1: the `OrcaLink` library and the `agentboard-link` probe. Phase 2 (Agent Board 0.8.0): the board reads
+Phase 1: the `OrcaLink` library and the `agentboard-link` probe. Phase 2 (Orca Agents 0.8.0): the board reads
 every paired machine through it, with the CLI as fallback per machine ([below](#phase-2-the-board-on-orcalink-080)).
 Phase 3 (0.9.0): Orca's suggested replies on the cards, read per chat over the same connections
 ([below](#phase-3-suggested-replies-090)). Phase 4 (0.9.1): workspace, repo and terminal-agent changes pushed too,
@@ -538,7 +538,7 @@ pings, sends masked pings for the 20 s keepalive, reassembles fragmented message
 - One item per host in the default collection of whatever owns `org.freedesktop.secrets` on the session bus:
   gnome-keyring or KWallet (on `cachyos-fps` it is gnome-keyring). The code only speaks the Secret Service API.
 - Item: schema `dev.hfps.agent-board.link`, attributes `service = dev.hfps.agent-board.link` and `account = <name>`
-  (the board uses `board:local` and `board:<environment id>`), label `Agent Board link: <name>`, secret = the same
+  (the board uses `board:local` and `board:<environment id>`), label `Orca Agents link: <name>`, secret = the same
   JSON as the Keychain item. Find them with `secret-tool search --all service dev.hfps.agent-board.link` (it prints
   the secret too); remove one with `secret-tool clear service dev.hfps.agent-board.link account <name>`, or
   `agentboard-link forget <name>`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the notarized release: dist/Agent-Board-<version>-mac.dmg and its .sha256. Run it in your own Terminal,
+# Builds the notarized release: dist/Orca-Agents-<version>-mac.dmg and its .sha256. Run it in your own Terminal,
 # with the login keychain unlocked (codesign and notarytool read it; over SSH it is locked).
 #   1. build-app.sh --release: Developer ID, hardened runtime, secure timestamp;
 #   2. notarize the app and staple it, so the copy dragged to /Applications opens offline too;
@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PROFILE=agent-board-notary
 VERSION="$(sed -n 's/.*VERSION=\([0-9.]*\).*/\1/p' scripts/build-app.sh | head -n1)"
-DIST=dist; APP="$DIST/Agent Board.app"; DMG="$DIST/Agent-Board-$VERSION-mac.dmg"
+DIST=dist; APP="$DIST/Orca Agents.app"; DMG="$DIST/Orca-Agents-$VERSION-mac.dmg"
 
 if ! xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then
   cat >&2 <<EOF
@@ -54,9 +54,9 @@ xcrun stapler staple "$APP"
 
 echo "Packaging and notarizing the DMG…"
 STAGE="$DIST/dmg"; mkdir -p "$STAGE"
-ditto "$APP" "$STAGE/Agent Board.app"
+ditto "$APP" "$STAGE/Orca Agents.app"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Agent Board" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
+hdiutil create -volname "Orca Agents" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
 rm -rf "$STAGE"
 codesign --force --sign "$IDENTITY" --timestamp "$DMG"
 notarize "$DMG"

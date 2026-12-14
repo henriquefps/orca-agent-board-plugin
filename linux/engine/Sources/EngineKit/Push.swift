@@ -99,7 +99,7 @@ public enum PushKeys {
         let store = CredentialStore(service: service)
         if let text = try store.loadText(account: "vapid"), let raw = Base64URL.decode(text), let v = VAPID(raw: raw) { return v }
         let v = VAPID()
-        try store.saveText(Base64URL.encode(v.raw), account: "vapid", label: "Agent Board phone notifications (Web Push key)")
+        try store.saveText(Base64URL.encode(v.raw), account: "vapid", label: "Orca Agents phone notifications (Web Push key)")
         log("push: made the Web Push key (Secret Service)")
         return v
         #endif
@@ -209,7 +209,7 @@ public final class PushCenter {
             guard let e = Self.endpoint(body), let s = subscribers.first(where: { $0.endpoint == e }) else {
                 return json(["error": "not subscribed"], .notFound)
             }
-            let n = PushNote(cardId: "", kind: .needsYou, title: "Agent Board", body: L("Notifications work on this phone."))
+            let n = PushNote(cardId: "", kind: .needsYou, title: "Orca Agents", body: L("Notifications work on this phone."))
             let status = await send(s, payload: Self.payload(n), urgency: .high, topic: nil)?.value
             return json(["ok": status.map { (200..<300).contains($0) } ?? false, "status": status ?? 0])
         default:

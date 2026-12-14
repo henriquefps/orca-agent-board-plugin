@@ -31,7 +31,7 @@ set -eu
 . /etc/os-release; echo "== $PRETTY_NAME"
 
 echo "-- AppImage"
-cd /tmp && /dist/Agent-Board-$V-x86_64.AppImage --appimage-extract >/dev/null && cd squashfs-root
+cd /tmp && /dist/Orca-Agents-$V-x86_64.AppImage --appimage-extract >/dev/null && cd squashfs-root
 missing=$(find usr -type f \( -name "*.so*" -o -perm -u+x \) -exec sh -c "file -b \"\$1\" | grep -q ELF && LD_LIBRARY_PATH=$PWD/usr/lib ldd \"\$1\" 2>/dev/null | grep \"not found\" | sed \"s|^|\$1: |\"" _ {} \; | sort -u)
 [ -z "$missing" ] && echo "ldd: every library found" || { echo "ldd: missing"; echo "$missing"; exit 1; }
 usr/libexec/agent-board/agent-board-engine </dev/null 2>/dev/null | head -1 | grep "\"type\":\"hello\"" | cut -c1-60
@@ -42,7 +42,7 @@ echo "-- Flatpak"
 mkdir -p /run/dbus && dbus-daemon --system --fork      # flatpak run needs a system bus
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak uninstall --user -y --noninteractive dev.hfps.agent-board >/dev/null 2>&1 || true
-flatpak install --user -y --noninteractive /dist/Agent-Board-$V-x86_64.flatpak >/dev/null
+flatpak install --user -y --noninteractive /dist/Orca-Agents-$V-x86_64.flatpak >/dev/null
 flatpak run --command=/app/libexec/agent-board/agent-board-engine dev.hfps.agent-board </dev/null 2>/dev/null | head -1 | grep "\"type\":\"hello\"" | cut -c1-60
 timeout 12 dbus-run-session -- flatpak run --env=QT_QPA_PLATFORM=offscreen dev.hfps.agent-board --hidden >/tmp/fp.log 2>&1 || true
 grep -m1 "agent-board-engine $V started" /tmp/fp.log || { echo "app did not start its engine"; cat /tmp/fp.log; exit 1; }

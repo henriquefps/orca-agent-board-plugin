@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs inside the agent-board-appimage container (Dockerfile here; release.sh): builds the app from the source
 # tarball /in/agent-board-src.tar.gz, adds the engine /in/out/agent-board-engine, and packs Qt 6, KF6 and the QML
-# modules with linuxdeploy and its Qt plugin into /out/Agent-Board-$VERSION-x86_64.AppImage.
+# modules with linuxdeploy and its Qt plugin into /out/Orca-Agents-$VERSION-x86_64.AppImage.
 # linuxdeploy's tools are downloaded once into /tools (release.sh mounts its cache there).
 set -eu
 : "${VERSION:?}"
@@ -43,7 +43,7 @@ export QML_SOURCES_PATHS="/src/linux/app/qml:$(qmake6 -query QT_INSTALL_QML)/org
 export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqoffscreen.so"
 [ -e "$qt/platforms/libqwayland-egl.so" ] && EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so;libqoffscreen.so"
 export EXTRA_QT_MODULES="waylandclient;svg"
-export LDAI_OUTPUT="/out/Agent-Board-$VERSION-x86_64.AppImage"
+export LDAI_OUTPUT="/out/Orca-Agents-$VERSION-x86_64.AppImage"
 export LINUXDEPLOY_OUTPUT_VERSION="$VERSION"
 cd /tmp
 linuxdeploy-x86_64.AppImage --appdir $app \

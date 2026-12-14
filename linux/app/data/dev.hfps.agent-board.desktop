@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Agent Board
-GenericName=Agent board for Orca
-GenericName[pt_BR]=Quadro de agentes do Orca
+Name=Orca Agents
+GenericName=Coding agents for Orca
+GenericName[pt_BR]=Agentes de código do Orca
 Comment=Every Orca agent on every machine, at a glance
 Comment[pt_BR]=Todos os agentes do Orca em todas as máquinas, de relance
 Exec=agent-board

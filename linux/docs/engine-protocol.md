@@ -1,6 +1,6 @@
 # agent-board-engine protocol
 
-`agent-board-engine` runs the whole Agent Board on Linux: it reads this machine's Orca and every paired machine, keeps the board's state and computes everything the board shows with the shared Swift targets (`AgentBoardCore`, `AgentBoardLink`). The Qt/QML interface starts it, draws what it sends and sends back what the person does. The interface holds no board rules: no filtering, grouping, counting, ranking or wording of board text.
+`agent-board-engine` runs Orca Agents on Linux: it reads this machine's Orca and every paired machine, keeps the board's state and computes everything the board shows with the shared Swift targets (`AgentBoardCore`, `AgentBoardLink`). The Qt/QML interface starts it, draws what it sends and sends back what the person does. The interface holds no board rules: no filtering, grouping, counting, ranking or wording of board text.
 
 - **Transport:** the engine's stdin and stdout, one JSON object per line (UTF-8, `\n`-terminated, no pretty printing).
 - **Direction:** the engine sends *messages* (`hello`, `state`, `reply`, `toast`, `notify`). The interface sends *intents*.
@@ -69,7 +69,7 @@ The engine exits when stdin closes or on the `quit` intent.
 The first line, before anything else.
 
 ```json
-{"type":"hello","protocol":1,"engine":"0.11.0","locale":"pt-BR","settingsPath":"/home/me/.config/agent-board/settings.json","logPath":"/home/me/.local/state/agent-board/engine.log","avatarDir":"/home/me/.cache/agent-board/avatars"}
+{"type":"hello","protocol":1,"engine":"0.12.0","locale":"pt-BR","settingsPath":"/home/me/.config/agent-board/settings.json","logPath":"/home/me/.local/state/agent-board/engine.log","avatarDir":"/home/me/.cache/agent-board/avatars"}
 ```
 
 ### `state`
@@ -398,7 +398,7 @@ Every machine the board reads, its health, and its OrcaLink pairing.
 #### `tray`
 
 ```json
-{"count":2,"title":" 2","tooltip":"Agent Board: 2 need you","header":"2 need you","first":{"key":"agent:…","agentId":"…","workspaceId":"…","title":"Fix the checkout flow","subtitle":"web-shop / checkout · Mac Mini"}}
+{"count":2,"title":" 2","tooltip":"Orca Agents: 2 need you","header":"2 need you","first":{"key":"agent:…","agentId":"…","workspaceId":"…","title":"Fix the checkout flow","subtitle":"web-shop / checkout · Mac Mini"}}
 ```
 
 A left click on the tray item opens the switcher on `first` (`switcher.query` with `""`, then select `first.key`), or the board when there is no `first`.
@@ -588,7 +588,7 @@ The other sections are small: `profiles` 6.5 KB (the candidates checklist), `set
 ## Example session
 
 ```
-→ {"type":"hello","protocol":1,"engine":"0.11.0",…}
+→ {"type":"hello","protocol":1,"engine":"0.12.0",…}
 → {"type":"state","full":true,"seq":1,…}
 ← {"id":"1","type":"board.setView","view":"projects"}
 → {"type":"state","full":false,"seq":2,"header":{…},"board":{…}}

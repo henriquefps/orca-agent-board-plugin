@@ -30,7 +30,7 @@ struct PhosphorImage: View {
 
 /// Small lock-protected cache: a parsed `CGPath` per icon and an `NSImage` per icon and size.
 /// Both are a few hundred bytes; nothing here holds pixels.
-private final class PhosphorCache: @unchecked Sendable {
+final class PhosphorCache: @unchecked Sendable {
     static let shared = PhosphorCache()
 
     private let lock = NSLock()
@@ -78,7 +78,7 @@ private final class PhosphorCache: @unchecked Sendable {
 
     /// Parses the generator's normalised path data: absolute `M x y`, `L x y`,
     /// `C x1 y1 x2 y2 x y` and `Z`, separated by spaces.
-    private static func parse(_ data: String) -> CGPath {
+    static func parse(_ data: String) -> CGPath {
         let path = CGMutablePath()
         var tokens = data.split(separator: " ")[...]
 

@@ -1,4 +1,4 @@
-// Agent Board's worker: builds the board from Orca (the Orca CLI where it is available, the
+// Orca Agents' worker: builds the board from Orca (the Orca CLI where it is available, the
 // plugin host API otherwise), answers the panel, opens workspaces and keeps the status bar item.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { writeClipboard, type CopyAnswer } from './clipboard.ts'
@@ -221,7 +221,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       await orca.host.call('statusBar.update', {
         id: STATUS_ITEM,
         text: n === 1 ? '1 needs you' : `${n} need you`,
-        tooltip: `Agent Board: ${n} agent${n === 1 ? '' : 's'} waiting for you or unread`,
+        tooltip: `Orca Agents: ${n} agent${n === 1 ? '' : 's'} waiting for you or unread`,
         visible: n > 0
       })
     } catch {
@@ -423,7 +423,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       return { ok: false, how, error: noticeRemoteSwitchFailed(w.host, (e as Error).message) }
     } finally {
       const closed = await run(['terminal', 'close', '--environment', w.env, '--terminal', temp]).catch((e: Error) => ({ error: e.message }))
-      if (closed.error) orca.log(`Agent Board could not close its temporary terminal ${temp} on ${w.host}: ${closed.error}`)
+      if (closed.error) orca.log(`Orca Agents could not close its temporary terminal ${temp} on ${w.host}: ${closed.error}`)
     }
   }
 
@@ -517,11 +517,11 @@ export default function activate(orca: OrcaWorkerApi): void {
         .sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running'))[0]
       if (mine) {
         const r = await cli(['plugin', 'open', mine.pluginKey, '--panel', PANEL_ID])
-        if (!r.error) return 'Agent Board'
+        if (!r.error) return 'Orca Agents'
       }
     }
     await orca.host.call('commands.run', { action: 'sidebar.right.toggle' })
-    return 'Agent Board'
+    return 'Orca Agents'
   })
 }
 

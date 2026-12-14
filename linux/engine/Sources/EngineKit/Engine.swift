@@ -3,7 +3,7 @@ import AgentBoardLink
 import Foundation
 import OrcaLink
 
-public let ENGINE_VERSION = "0.11.1"
+public let ENGINE_VERSION = "0.12.0"
 public let PROTOCOL_VERSION = 1
 
 /// A failed intent, as the `reply` says it.

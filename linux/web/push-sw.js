@@ -11,7 +11,7 @@ function onChat(windows, id) {
 
 /** What `showNotification` gets: one tag per card, so a newer push replaces the older one. */
 function notificationOf(d) {
-  return [d.title || 'Agent Board', {
+  return [d.title || 'Orca Agents', {
     body: d.body || '', tag: d.id ? 'card:' + d.id : 'agent-board', renotify: true, icon: '/icons/icon-192.png',
     data: { id: d.id || '' },
   }]

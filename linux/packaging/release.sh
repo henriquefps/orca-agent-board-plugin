@@ -1,9 +1,9 @@
 #!/bin/sh
-# Builds the Linux release of Agent Board into linux/dist/ (git-ignored), from one git ref (default: the tag
+# Builds the Linux release of Orca Agents into linux/dist/ (git-ignored), from one git ref (default: the tag
 # agent-board-v<version> when it exists, else HEAD), all per user, no sudo:
-#   agent-board-<version>.tar.gz           the source tarball (git archive of the ref); everything below is built from it
-#   Agent-Board-<version>-x86_64.flatpak   single-file Flatpak bundle (KDE runtime from Flathub)
-#   Agent-Board-<version>-x86_64.AppImage  Qt 6, KF6 and the QML modules inside
+#   orca-agents-<version>.tar.gz           the source tarball (git archive of the ref); everything below is built from it
+#   Orca-Agents-<version>-x86_64.flatpak   single-file Flatpak bundle (KDE runtime from Flathub)
+#   Orca-Agents-<version>-x86_64.AppImage  Qt 6, KF6 and the QML modules inside
 #   PKGBUILD                               for Arch, with the tarball's checksum
 #   SHA256SUMS
 # Needs: git, docker, flatpak with the flathub remote (per user), curl. flatpak-builder, or else org.flatpak.Builder
@@ -23,14 +23,14 @@ limits="--cpus=$jobs --memory=8g"
 dist="$root/linux/dist"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/agent-board-release"
 work="$cache/work"
-src="agent-board-$version.tar.gz"
+src="orca-agents-$version.tar.gz"
 
-echo "==> Agent Board $version from $ref ($(git -C "$root" rev-parse --short "$ref"))"
+echo "==> Orca Agents $version from $ref ($(git -C "$root" rev-parse --short "$ref"))"
 rm -rf "$work"
 mkdir -p "$dist" "$work/out" "$cache/swiftpm"
 
 echo "==> source tarball"
-git -C "$root" archive --prefix="agent-board-$version/" -o "$dist/$src" "$ref"
+git -C "$root" archive --prefix="orca-agents-$version/" -o "$dist/$src" "$ref"
 cp "$dist/$src" "$work/agent-board-src.tar.gz"
 
 echo "==> engine (Swift 6.4.3 on Ubuntu 24.04, static Swift runtime and libsodium)"
@@ -51,7 +51,7 @@ cp "$here/flatpak/dev.hfps.agent-board.yml" "$work/agent-board-src.tar.gz" "$wor
 (cd "$work/flatpak" && nice $builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse \
     --jobs="$jobs" --state-dir="$cache/flatpak-builder" --repo="$work/repo" build dev.hfps.agent-board.yml)
 flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
-    "$work/repo" "$dist/Agent-Board-$version-x86_64.flatpak" dev.hfps.agent-board
+    "$work/repo" "$dist/Orca-Agents-$version-x86_64.flatpak" dev.hfps.agent-board
 
 echo "==> AppImage (KDE neon, Ubuntu 24.04)"
 docker build -q --build-arg UBUNTU_MIRROR="${UBUNTU_MIRROR:-}" -t agent-board-appimage "$here/appimage" >/dev/null
@@ -65,5 +65,5 @@ sum=$(sha256sum "$dist/$src" | cut -d' ' -f1)
 sed -e "s/^pkgver=.*/pkgver=$version/" -e "s/^sha256sums=.*/sha256sums=('$sum')/" "$here/PKGBUILD" > "$dist/PKGBUILD"
 
 echo "==> SHA256SUMS"
-(cd "$dist" && sha256sum "$src" "Agent-Board-$version-x86_64.flatpak" "Agent-Board-$version-x86_64.AppImage" PKGBUILD > SHA256SUMS)
+(cd "$dist" && sha256sum "$src" "Orca-Agents-$version-x86_64.flatpak" "Orca-Agents-$version-x86_64.AppImage" PKGBUILD > SHA256SUMS)
 cat "$dist/SHA256SUMS"

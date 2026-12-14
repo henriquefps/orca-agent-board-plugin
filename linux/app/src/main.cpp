@@ -92,7 +92,7 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("agent-board"));
     app.setOrganizationName(QStringLiteral("agent-board"));
     app.setOrganizationDomain(QStringLiteral("hfps.dev"));
-    app.setApplicationDisplayName(QStringLiteral("Agent Board"));
+    app.setApplicationDisplayName(QStringLiteral("Orca Agents"));
     app.setApplicationVersion(QStringLiteral(AGENT_BOARD_VERSION));
     app.setDesktopFileName(QStringLiteral("dev.hfps.agent-board"));
     app.setWindowIcon(QIcon::fromTheme(QStringLiteral("dev.hfps.agent-board"), QIcon(QStringLiteral(":/icons/icon.svg"))));
@@ -101,7 +101,7 @@ int main(int argc, char *argv[])
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
 
     QCommandLineParser cli;
-    cli.setApplicationDescription(QStringLiteral("The Agent Board for Plasma"));
+    cli.setApplicationDescription(QStringLiteral("Orca Agents for Plasma"));
     cli.addHelpOption();
     cli.addVersionOption();
     QCommandLineOption hidden(QStringLiteral("hidden"), QStringLiteral("Start in the tray, without the window (autostart)."));

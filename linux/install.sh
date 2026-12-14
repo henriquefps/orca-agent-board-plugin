@@ -72,4 +72,4 @@ if pgrep -x agent-board >/dev/null 2>&1; then
         nohup "$prefix/bin/agent-board" --hidden >/dev/null 2>&1 &
     fi
 fi
-echo "Agent Board $("$prefix/libexec/agent-board/agent-board-engine" --version) installed. Start it from the menu, or: agent-board"
+echo "Orca Agents $("$prefix/libexec/agent-board/agent-board-engine" --version) installed. Start it from the menu, or: agent-board"

@@ -122,6 +122,7 @@ final class StatusItemController: NSObject {
     private let store: BoardStore
     private let prefs: Prefs
     private var count = 0
+    private let glyph = AppGlyph.menuBarImage()
 
     init(store: BoardStore, prefs: Prefs) {
         self.store = store; self.prefs = prefs
@@ -143,7 +144,7 @@ final class StatusItemController: NSObject {
     private func render() {
         count = store.needsMe
         guard let b = item.button else { return }
-        b.image = PhosphorIcon.kanban.nsImage(18)
+        b.image = glyph
         b.imagePosition = count > 0 ? .imageLeading : .imageOnly
         b.title = trayTitle(count)
         b.toolTip = trayTooltip(count, staleNote: staleCountNote(store.snapshot))
@@ -164,13 +165,13 @@ final class StatusItemController: NSObject {
         head.isEnabled = false
         m.addItem(head)
         m.addItem(.separator())
-        m.addItem(item(L("Show Agent Board"), #selector(show)))
+        m.addItem(item(L("Show Orca Agents"), #selector(show)))
         let top = item(L("Always on Top"), #selector(toggleTop))
         top.state = prefs.alwaysOnTop ? .on : .off
         m.addItem(top)
         m.addItem(item(L("Settings…"), #selector(settings), ","))
         m.addItem(.separator())
-        m.addItem(item(L("Quit Agent Board"), #selector(quit), "q"))
+        m.addItem(item(L("Quit Orca Agents"), #selector(quit), "q"))
         self.item.menu = m
         self.item.button?.performClick(nil)
         self.item.menu = nil
