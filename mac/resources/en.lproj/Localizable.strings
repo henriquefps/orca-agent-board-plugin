@@ -445,7 +445,7 @@
 "Zoom in, out, actual size" = "Zoom in, out, actual size";
 "none" = "none";
 "Show in the switcher" = "Show in the switcher";
-"A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine's id or an orca://h/… link once. Without it, a card opens Orca mobile's home." = "A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine's id or an orca://h/… link once. Without it, a card opens Orca mobile's home.";
+"A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine's id or an orca://h/… link once. Without it, a card opens Orca mobile's home, and a bot's card opens that bot." = "A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine's id or an orca://h/… link once. Without it, a card opens Orca mobile's home, and a bot's card opens that bot.";
 "Connecting…" = "Connecting…";
 "Install app" = "Install app";
 "Live" = "Live";

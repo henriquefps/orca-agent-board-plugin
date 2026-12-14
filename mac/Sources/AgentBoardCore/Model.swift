@@ -78,6 +78,8 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
     public var workBot: String?
     /// A bot home's picture (`bots.list` over OrcaLink); `.initial` when the host does not say (CLI) or has none.
     public var avatar: BotAvatar = .initial
+    /// A bot home's Orca bot id (`bots.list` over OrcaLink); nil for every other workspace and when the host does not say.
+    public var botId: String?
     /// How the Mac reaches this workspace's host over SSH (a paired server's endpoint host); nil for this Mac.
     public var sshHost: String?
     /// Newest first.

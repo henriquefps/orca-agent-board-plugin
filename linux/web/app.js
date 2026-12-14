@@ -514,7 +514,7 @@ function settingsSheet() {
     const theme = store.get('theme', 'system'), zoom = store.get('zoom', 100)
     box.insertAdjacentHTML('beforeend', `
       <div class="eyebrow">${esc(t('Orca mobile'))}</div>
-      <p class="help">${esc(t('A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine\'s id or an orca://h/… link once. Without it, a card opens Orca mobile\'s home.'))}</p>
+      <p class="help">${esc(t('A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine\'s id or an orca://h/… link once. Without it, a card opens Orca mobile\'s home, and a bot\'s card opens that bot.'))}</p>
       ${hosts.map((h) => `<div class="field"><label for="hid-${esc(h.key)}">${esc(h.label)}</label>
         <div class="bar"><input class="grow" id="hid-${esc(h.key)}" data-machine="${esc(h.label)}" value="${esc(ids[h.label] || '')}" placeholder="host-…" autocomplete="off" autocapitalize="off" spellcheck="false">
         <button class="btn" data-act="host-test" data-machine="${esc(h.label)}">${esc(t('Test'))}</button></div></div>`).join('')}

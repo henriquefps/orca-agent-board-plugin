@@ -351,8 +351,8 @@ PT.update({
 })
 # The phone's board (linux/web): its own words; the board's text comes from the engine.
 PT.update({
-"A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine's id or an orca://h/… link once. Without it, a card opens Orca mobile's home.":
-    "Um cartão abre o chat no Orca mobile. O Orca mobile dá a cada computador um id próprio (host-…), que o quadro não consegue ler: cole uma vez o id ou um link orca://h/… de cada máquina. Sem ele, o cartão abre a tela inicial do Orca mobile.",
+"A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine's id or an orca://h/… link once. Without it, a card opens Orca mobile's home, and a bot's card opens that bot.":
+    "Um cartão abre o chat no Orca mobile. O Orca mobile dá a cada computador um id próprio (host-…), que o quadro não consegue ler: cole uma vez o id ou um link orca://h/… de cada máquina. Sem ele, o cartão abre a tela inicial do Orca mobile, e o cartão de um bot abre esse bot.",
 "Connecting…": "Conectando…", "Install app": "Instalar app", "Live": "Ao vivo", "Not connected": "Sem conexão",
 "Nothing to do here.": "Nada a fazer aqui.", "Offline: reconnecting…": "Offline: reconectando…",
 "Open in Orca mobile": "Abrir no Orca mobile", "Orca mobile": "Orca mobile",

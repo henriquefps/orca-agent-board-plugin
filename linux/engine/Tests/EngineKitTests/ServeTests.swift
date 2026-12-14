@@ -117,6 +117,10 @@ import Testing
         // Cards carry what Orca mobile's link needs.
         let card = firstA.first { $0["board"] != nil }?["board"]?["items"]?.array?.first
         #expect(card?["mobile"]?["machine"]?.string != nil && card?["mobile"]?["worktreeId"]?.string != nil)
+        // A bot's cards carry its Orca bot id (orca://bot/<id> needs no host id); other cards don't.
+        let cards = firstA.first { $0["board"] != nil }?["board"]?["items"]?.array ?? []
+        #expect(cards.contains { $0["mobile"]?["botId"]?.string != nil && $0["profileKey"]?.string?.hasPrefix("bot:") == true })
+        #expect(!cards.contains { $0["mobile"]?["botId"] != nil && $0["profileKey"]?.string?.hasPrefix("bot:") == false })
 
         // A's search empties A's board only; the reply goes to A with A's own id.
         s.receive(ia, #"{"id":"7","type":"board.search","text":"zzzz-nothing-matches"}"#)

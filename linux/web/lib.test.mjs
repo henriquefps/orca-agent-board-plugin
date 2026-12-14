@@ -28,6 +28,10 @@ test('orcaUrl', () => {
   assert.equal(u.searchParams.get('paneIntent'), '1000-1')
   assert.equal(u.searchParams.get('standalone'), '1')
   assert.ok(!orcaUrl({ ...m, paneKey: undefined }, { 'Mac Mini': 'host-42' }).includes('paneKey'))
+  // A bot's home: the bot link without a host id, the exact chat with one.
+  const bot = { ...m, botId: 'c742c370-8ecc-4b2d' }
+  assert.equal(orcaUrl(bot, {}), 'orca://bot/c742c370-8ecc-4b2d')
+  assert.ok(orcaUrl(bot, { 'Mac Mini': 'host-42' }).startsWith('orca://h/host-42/session/'))
 })
 
 test('mobileOfWorkspace', () => {

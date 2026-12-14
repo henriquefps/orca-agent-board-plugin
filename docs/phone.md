@@ -31,7 +31,9 @@ board cannot read it, and Orca mobile does not show it today.
 
 - **Settings › Orca mobile** has one field per machine. Paste the machine's id, or any `orca://h/<id>/…` link that
   names it, and **Test** opens that computer in Orca mobile.
-- Until a machine has its id, tapping one of its cards opens Orca mobile's home, where the computer and its
+- A bot's cards need no id: they open `orca://bot/<bot id>`, and Orca mobile finds the bot's computer itself and
+  opens the bot's Home chat (the id comes over OrcaLink, so a machine read through the CLI has none).
+- Until a machine has its id, tapping one of its other cards opens Orca mobile's home, where the computer and its
   workspaces are one tap away.
 - The ids stay in this browser (they are the phone's, not the computer's).
 
@@ -71,7 +73,8 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
 - **Each browser has its own view.** A browser starts with `client.hello` and its saved view; the engine computes
   the board for each browser and sends its view back as `client.view` after every change, which the browser keeps.
   Reply fields and the close dialog are the engine's, shared by every browser.
-- **Cards carry `mobile`** (`machine`, `worktreeId`, `paneKey`) in this mode, what Orca mobile's link needs.
+- **Cards carry `mobile`** (`machine`, `worktreeId`, `paneKey`, and `botId` for a bot's chats) in this mode, what
+  Orca mobile's links need.
 - **One writer of the settings:** this engine reads `~/.config/agent-board/settings.json` and never writes it (the
   Linux app's engine does). It reads it again within a few seconds after the Linux app saves.
 - **The pairings** are the Linux board's, from the Secret Service; both engines hold their own OrcaLink connections
@@ -79,6 +82,22 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
   unlocked.
 - **Logs:** the journal and `~/.local/state/agent-board/serve.log` (its own, as `engine.log` is the Linux app's).
   Never tokens, pairing codes, access links or the owner's login.
+
+### Why the host ids can't be found
+
+Checked against Orca's source (2026-12-14) and on a phone:
+
+- Orca mobile takes the id as `host-<Date.now()>` when the phone first pairs with a computer and keeps it when it
+  pairs again with the same computer key. Nothing in its UI, diagnostics report, logs or Android data shows it.
+- The computer's `orca pair devices --json` lists each phone's `pairedAt` to the millisecond, but that is when the
+  QR offer was created (the phone scans later), and a credential migration rewrites it. The first pairings are also
+  older than Orca's logs. So the id can't be narrowed down to a range small enough to try.
+- The desktop can't move a phone to a workspace: Orca mobile ignores the `activateWorktree` event that
+  `worktree.activate` / `session.tabs.activate` send to clients.
+- The only host-free links are a bot's (`orca://bot/<id>`), which the board uses.
+
+[`orca-mobile-link-proposal.md`](orca-mobile-link-proposal.md) drafts a small change to Orca that would let a link
+name the computer by its key fingerprint, which the engine can compute from its pairings.
 
 ### Access
 

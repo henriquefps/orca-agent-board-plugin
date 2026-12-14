@@ -16,9 +16,11 @@ export function parseHostId(text) {
 }
 
 /** Orca mobile's session route (`app/h/[hostId]/session/[worktreeId]`) for a card's or workspace's `mobile`, with
- *  the chat's pane key when there is one; null without the machine's host id. */
+ *  the chat's pane key when there is one. Without the machine's host id, a bot's home opens with `orca://bot/<id>`
+ *  (Orca mobile finds the bot's computer itself); anything else gives null. */
 export function orcaUrl(m, ids, now = Date.now()) {
   const id = m && ids[m.machine]
+  if (!id && m?.botId) return `orca://bot/${encodeURIComponent(m.botId)}`
   if (!id || !m.worktreeId) return null
   const q = new URLSearchParams({ openIntent: '1', standalone: '1' })
   if (m.paneKey) { q.set('paneKey', m.paneKey); q.set('paneIntent', `${now.toString(36)}-1`) }
