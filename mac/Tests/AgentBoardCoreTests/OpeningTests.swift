@@ -12,6 +12,8 @@ import Testing
         var focusOK = true
         var tabOK = true
         var activateOK = true
+        /// Overrides `tabOK` when set.
+        var tabOutcome: TabSelectOutcome?
         func note(_ s: String) { lock.withLock { calls.append(s) } }
         func reveal(_ t: RevealTarget) async -> RevealOutcome {
             let focus = t.tabId == "agent-board-focus"
@@ -20,7 +22,7 @@ import Testing
         }
         func selectTab(_ r: ChatTabRequest, in w: BoardWorkspace) async -> TabSelectOutcome {
             note("tab:\(r.navigation)")
-            return tabOK ? .selected : .failed(code: "not_connected", message: "down")
+            return tabOutcome ?? (tabOK ? .selected : .failed(code: "not_connected", message: "down"))
         }
         func activateWorktree(env: String, selector: String) async -> Bool { note("activate:\(selector)"); return activateOK }
     }
@@ -48,6 +50,17 @@ import Testing
         let r = await openAgent(chat, in: remote([chat]), via: o)
         #expect(o.calls == ["tab:clients", "focus"])
         #expect(r.opened && r.toast.tone == .success)
+    }
+
+    /// A paired server that draws its desktops from its own layout (`layout.remoteClient.v1`): their windows pick their
+    /// own tab, so the board only shows the workspace and says to pick the tab; never a false "Opened".
+    @Test func remoteChatWhoseWindowPicksItsTabOnlySwitches() async {
+        let o = FakeOrca(); o.tabOutcome = .windowPicksTab
+        let r = await openAgent(chat, in: remote([chat]), via: o)
+        #expect(o.calls == ["tab:clients", "focus"])
+        #expect(r == OpenResult(opened: false, toast: BoardToast("Showed shop/srv; select the chat tab in Orca", .warning),
+                                lastReveal: "session.tabs.activate: not sent (layout.remoteClient.v1); reveal.navigated: true",
+                                activate: true))
     }
 
     @Test func tabNotSelectedIsAWarningButShown() async {

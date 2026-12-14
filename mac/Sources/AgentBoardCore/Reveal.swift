@@ -52,14 +52,18 @@ public func workspaceFocusTarget(_ w: BoardWorkspace) -> RevealTarget? {
                         executionHostId: runtimeExecutionHostId(environmentId: w.environmentId))
 }
 
-/// Selecting a chat's tab (0.10.4). `terminal.reveal` only focuses terminal panes: for a chat it switches the window to
-/// the workspace and leaves whatever tab was showing. `session.tabs.activate` (what Orca's phone client sends) selects
-/// the chat's tab on the host that owns the workspace. `navigation` says whose view follows: `host` moves that host's
-/// own window (this Mac's, for its own chats; it follows only while it is on that workspace, so the board switches the
-/// workspace first), `clients` moves the windows paired to that host (this Mac's window viewing a paired server's
-/// workspace; it keeps the selection while elsewhere, so the board selects first and switches after, with no flash).
+/// Selecting a chat's tab. `terminal.reveal` only focuses terminal panes: for a chat it switches the window to the
+/// workspace and leaves whatever tab was showing. `session.tabs.activate` (what Orca's phone client sends) selects the
+/// chat's tab on the host that owns the workspace. `navigation` says whose view follows: `host` moves that host's own
+/// window (this computer's, for its own chats; it follows only while it is on that workspace, so the board switches the
+/// workspace first), `clients` moves the views paired to that host (a desktop window viewing a paired server's
+/// workspace keeps the selection while elsewhere, so the board selects first and switches after, with no flash).
+/// A server that advertises `serverLayoutCapability` draws its paired desktops from its own layout: their windows pick
+/// their own tab there and ignore `clients`, and nothing outside Orca can pick it, so the board does not ask.
 public struct ChatTabRequest: Equatable, Sendable {
     public static let method = "session.tabs.activate"
+    /// A paired server whose desktops draw its workspaces from its layout (`layout.remoteClient.v1`).
+    public static let serverLayoutCapability = "layout.remoteClient.v1"
     /// A workspace selector, `id:<worktreeId>`.
     public var worktree: String
     /// `agent-session:<orca session id>`.
@@ -84,12 +88,15 @@ public func chatTabRequest(workspace w: BoardWorkspace, agent a: BoardAgent?) ->
 /// list from before the selection, so "selected" means the host found the tab and took the request.
 public enum TabSelectOutcome: Equatable, Sendable {
     case selected
+    /// Not sent: the paired server's desktops pick their own tab (`ChatTabRequest.serverLayoutCapability`).
+    case windowPicksTab
     case failed(code: String, message: String)
 
     public var ok: Bool { self == .selected }
     public var summary: String {
         switch self {
         case .selected: return "session.tabs.activate: ok"
+        case .windowPicksTab: return "session.tabs.activate: not sent (\(ChatTabRequest.serverLayoutCapability))"
         case .failed(let c, let m): return "session.tabs.activate: \(c): \(m)"
         }
     }
