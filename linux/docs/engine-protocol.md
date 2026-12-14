@@ -523,7 +523,7 @@ Nothing is ever sent without `reply.send`.
 |---|---|---|
 | `switcher.query` | `text` | `{"entries":[Entry…],"empty":"Nothing matches “x”."}` |
 | `switcher.choose` | `key`, optional `bringToFront` | opens it, like `agent.open`; remembered in Recent |
-| `switcher.reply` | `key` | Ctrl+R: opens the chat's reply field on its card (with the suggestion when the card shows one), clearing the board's search when it hides the card. `{"stop":"card:<agent id>"}`: show the board and select that stop; or `{"message":"…"}` to show in the switcher (a project, a terminal agent, or a chat the filters hide). |
+| `switcher.copyPath` | `key` | Ctrl+Alt+C: the row's workspace path. `{"path","message","danger"}`: copy `path` and show `message` in the switcher; `path` is missing (and `danger` true) for a project with several workspaces or a path the board does not know. |
 
 **Entry**
 

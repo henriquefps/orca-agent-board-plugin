@@ -62,9 +62,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if let n = env["AGENTBOARD_SWITCHER_MOVE"].flatMap(Int.init) {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { SwitcherController.shared.move(n) }
                     }
-                    // Demo data only: ⌘R on the first row (the board opens with that chat's reply field).
-                    if BoardStore.demo && env["AGENTBOARD_SWITCHER_REPLY"] == "1" {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SwitcherController.shared.replyCurrent() }
+                    // ⌥⌘C on the selected row, for screenshots.
+                    if env["AGENTBOARD_SWITCHER_COPYPATH"] == "1" {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { SwitcherController.shared.copyPathCurrent() }
                     }
                 }
             }

@@ -116,10 +116,10 @@ final class SwitcherController: ObservableObject {
 
     // MARK: Keys
 
-    enum Key: UInt16 { case enter = 36, keypadEnter = 76, esc = 53, down = 125, up = 126, pageDown = 121, pageUp = 116, c = 8, r = 15 }
+    enum Key: UInt16 { case enter = 36, keypadEnter = 76, esc = 53, down = 125, up = 126, pageDown = 121, pageUp = 116, c = 8 }
 
-    /// ↑/↓ move, Enter opens, ⌘Enter opens and brings Orca to the front, ⌘R replies from the board, ⌘C copies the Orca session id (unless text
-    /// is selected in the field), Esc closes. Everything else goes to the search field.
+    /// ↑/↓ move, Enter opens, ⌘Enter opens and brings Orca to the front, ⌘C copies the Orca session id (unless text
+    /// is selected in the field), ⌥⌘C copies the workspace path, Esc closes. Everything else goes to the search field.
     func handle(_ e: NSEvent) -> Bool {
         let mods = e.modifierFlags.intersection([.command, .option, .control, .shift])
         if let z = zoomAction(e) { prefs.zoom(z); return true }
@@ -132,8 +132,8 @@ final class SwitcherController: ObservableObject {
         case .enter, .keypadEnter:
             if mods.isEmpty || mods == .command { openCurrent(front: mods == .command) }
             return true
-        case .r where mods == .command:
-            replyCurrent(); return true
+        case .c where mods == [.command, .option]:
+            copyPathCurrent(); return true
         case .c where mods == .command:
             if let t = panel?.firstResponder as? NSTextView, t.selectedRange().length > 0 { return false }
             copyCurrent(); return true
@@ -163,27 +163,6 @@ final class SwitcherController: ObservableObject {
         }
     }
 
-    /// ⌘R: shows the board, selects the chat's card (clearing the board's search when it hides the card) and opens
-    /// its reply field. Nothing is sent from here.
-    func replyCurrent() {
-        guard let e = current else { return }
-        let plan = switcherReplyPlan(e, searching: store.searching) { [store] cleared in
-            if cleared { store.search = "" }
-            return store.stops
-        }
-        guard case .reply(let stop, _) = plan, let a = e.agent else {
-            if case .message(let m, _) = plan { message = (m, true) }
-            return
-        }
-        close()
-        WindowHub.shared.show()
-        store.selection = stop
-        // With a suggestion the field opens with it, all selected (like the card's suggestion line); a chat blocked
-        // on a prompt keeps it as ghost text in the field.
-        let s = store.suggestion(for: a)
-        store.openReply(a, prefill: showsSuggestionLine(a, e.ws, suggestion: s, replyOpen: false) ? s : nil)
-    }
-
     func copyCurrent() {
         guard let e = current else { return }
         let c = switcherCopy(e)
@@ -191,6 +170,17 @@ final class SwitcherController: ObservableObject {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(ref, forType: .string)
+        }
+        message = (c.message, c.danger)
+    }
+
+    func copyPathCurrent() {
+        guard let e = current else { return }
+        let c = switcherCopyPath(e, store.snapshot)
+        if let path = c.copy {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(path, forType: .string)
         }
         message = (c.message, c.danger)
     }
@@ -265,9 +255,9 @@ struct SwitcherView: View {
             } else {
                 // Zoomed in, the hints that fit: the rarer ones give way first.
                 ViewThatFits(in: .horizontal) {
-                    hints(["↑↓", "↩", "⌘↩", "⌘R", "⌘C", "esc"])
-                    hints(["↑↓", "↩", "⌘R", "⌘C", "esc"])
-                    hints(["↑↓", "↩", "⌘R", "esc"])
+                    hints(["↑↓", "↩", "⌘↩", "⌘C", "⌥⌘C", "esc"])
+                    hints(["↑↓", "↩", "⌘C", "⌥⌘C", "esc"])
+                    hints(["↑↓", "↩", "⌥⌘C", "esc"])
                     hints(["↩", "esc"])
                 }
             }
@@ -279,7 +269,7 @@ struct SwitcherView: View {
     }
 
     private func hints(_ keys: [String]) -> some View {
-        let what = ["↑↓": L("move"), "↩": L("open"), "⌘↩": L("open and show Orca"), "⌘R": L("reply"), "⌘C": L("copy id"), "esc": L("close")]
+        let what = ["↑↓": L("move"), "↩": L("open"), "⌘↩": L("open and show Orca"), "⌘C": L("copy id"), "⌥⌘C": L("copy path"), "esc": L("close")]
         return HStack(spacing: 14 * z) { ForEach(keys, id: \.self) { hint($0, what[$0] ?? "") } }
     }
 
@@ -335,7 +325,7 @@ struct SwitcherRow: View {
                 .foregroundStyle(status == .done ? Theme.mutedForeground : Theme.foreground)
                 .lineLimit(1).truncationMode(.tail)
             if let s = store.suggestion(for: a) {
-                SuggestionText(text: s.text).help(L("Suggested reply: %@. ⌘R opens the reply field with it.", s.text))
+                SuggestionText(text: s.text).help(L("Suggested reply: %@", s.text))
             }
             detail(w.floating ? entry.project : "\(entry.project) / \(w.name)")
         }

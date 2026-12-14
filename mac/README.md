@@ -331,7 +331,7 @@ name once a chat is renamed.
 Answer an agent without leaving the board.
 - A chat that finished its turn with a question shows a quiet **Reply** button.
 - A chat blocked on a prompt in Orca (needs you) shows **Answer in Orca** instead, because a typed message would only queue behind the prompt.
-- Every chat has **Reply…** in the ⋯ and right-click menu, and **Space** opens it on the selected card. **⌘R** in the quick switcher does the same.
+- Every chat has **Reply…** in the ⋯ and right-click menu, and **Space** opens it on the selected card.
 
 In the field:
 - **Enter** sends, **Shift+Enter** adds a line, and **Esc** cancels.
@@ -375,8 +375,7 @@ always (no setting since 0.9.1), on machines connected over OrcaLink:
   as always; nothing is sent without Send or Enter, through the same `orca agent send` (never `--now`).
 - **Needs-you cards** (blocked on a prompt) keep **Answer in Orca**; their suggestion shows only inside the
   Reply… field, with the queue note.
-- **Quick switcher:** a row with a suggestion shows it as a second muted line; **⌘R** opens the card's reply
-  field with it.
+- **Quick switcher:** a row with a suggestion shows it as a second muted line.
 - **Never stale:** a suggestion goes away when Orca clears it or the chat starts a new turn. If that happens while
   the field holds the untouched suggestion, the field says **Outdated** and won't send it until you edit or clear it.
 
@@ -429,8 +428,8 @@ board window is hidden or on another AeroSpace workspace. It is not a second boa
   chats. A recent item only wins a tie.
 - **Enter** opens the agent in this Mac's Orca. On a project it opens the project's main workspace on that machine;
   on a workspace, that workspace. Both work for this Mac and for paired servers: the workspace's newest agent is
-  revealed when it has one, otherwise the workspace itself is focused. **⌘C** copies an agent's session id and
-  **⌘R** replies from the board (agents only).
+  revealed when it has one, otherwise the workspace itself is focused. **⌘C** copies an agent's session id (agents only)
+  and **⌥⌘C** the workspace's path (not for a project with several workspaces, or a path the board doesn't know).
 - **The menu-bar item** shows how many agents need you. When that is above 0, a left click opens the switcher with
   the first of them selected; a right click shows the menu.
 - **Settings › Quick switcher** changes or turns off the shortcut, and turns on a macOS notification when an agent
@@ -520,8 +519,8 @@ worktree's own machine; the local branch stays.
 | ↑ ↓, ⌃N ⌃P, Page Up/Down | Quick switcher | Move between rows |
 | Enter | Quick switcher | Opens the agent, the project's main workspace or the workspace in this Mac's Orca and closes the panel |
 | ⌘Enter | Quick switcher | Opens it and brings Orca to the front |
-| ⌘R | Quick switcher | Shows the chat on the board with its reply field open (agents only) |
 | ⌘C | Quick switcher | Copies the agent's `orca_session_id:` (agents only) |
+| ⌥⌘C | Quick switcher | Copies the selected row's workspace path |
 | Esc | Quick switcher | Closes it (so does clicking elsewhere) |
 | ↑ ↓ or j k | Board | Move the selection over cards and group headers |
 | Enter | Board | Opens the selected card, or toggles the selected group |

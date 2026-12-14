@@ -12,7 +12,7 @@ final class TakeAll: ReplySending, @unchecked Sendable {
     var follows: Bool { false }
 }
 
-/// Replies, the switcher's reply key, close merged and Recent's period through `Engine.handle`.
+/// Replies, the switcher's copy-path key, close merged and Recent's period through `Engine.handle`.
 @MainActor
 @Suite struct ReplyCloseTests {
     func state(_ e: Engine) -> WireValue { WireValue.parse(Data((e.emit(full: true) ?? "{}").utf8)) ?? .null }
@@ -60,7 +60,7 @@ final class TakeAll: ReplySending, @unchecked Sendable {
         return (Engine(storage: MemoryPrefsStorage([:]), send: sink.send, options: o), sink)
     }
 
-    @Test func suggestionsAndTheSwitcherReplyKey() async throws {
+    @Test func suggestionsAndTheSwitcherCopyPathKey() async throws {
         let (e, sink) = demoEngine()
         await e.refresh()
         let book = demoSuggestions(now: 0)
@@ -68,8 +68,7 @@ final class TakeAll: ReplySending, @unchecked Sendable {
         let (w, a) = try #require(all.first { book.suggestion($0.1.orcaSessionId) != nil && showsSuggestionLine($0.1, $0.0, suggestion: book.suggestion($0.1.orcaSessionId), replyOpen: false) })
         let s = book.suggestion(a.orcaSessionId)!
         #expect(card(state(e), a.id)?["suggestion"] == .string(s.text))
-        e.handle(#"{"id":"1","type":"switcher.reply","key":"agent:\#(a.id)"}"#)
-        #expect(sink.reply("1")?["result"]?["stop"] == .string("card:\(a.id)"))
+        e.handle(#"{"type":"reply.open","agentId":"\#(a.id)","prefill":true}"#)
         let c = try #require(card(state(e), a.id))
         #expect(c["suggestion"] == nil && c["draft"]?["text"] == .string(s.text) && c["draft"]?["selectAll"] == .bool(true))
         e.handle(#"{"type":"reply.cancel","agentId":"\#(a.id)"}"#)
@@ -79,9 +78,10 @@ final class TakeAll: ReplySending, @unchecked Sendable {
         e.handle(#"{"id":"2","type":"reply.acceptGhost","agentId":"\#(a.id)"}"#)
         #expect(sink.reply("2")?["result"]?["accepted"] == .bool(true))
         #expect(card(state(e), a.id)?["draft"]?["text"] == .string(s.text))
-        e.handle(#"{"id":"3","type":"switcher.reply","key":"project:Local|x"}"#)
-        #expect(sink.reply("3")?["result"]?["message"] == .string("Projects and workspaces have no chat to reply to."))
-        _ = w
+        e.handle(#"{"id":"3","type":"switcher.copyPath","key":"agent:\#(a.id)"}"#)
+        #expect(sink.reply("3")?["result"]?["path"] == .string(w.path) && sink.reply("3")?["result"]?["danger"] == .bool(false))
+        e.handle(#"{"id":"4","type":"switcher.copyPath","key":"nope"}"#)
+        #expect(sink.reply("4")?["error"] != nil)
     }
 
     @Test func closeMergedFromTheEngine() async throws {

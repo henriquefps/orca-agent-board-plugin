@@ -269,7 +269,7 @@ struct SwitcherScreen: View {
             Eyebrow(L("In the switcher"))
             SettingsCard {
                 keys([("↑ ↓", L("Move between rows")), ("↩", L("Open in Orca and close")), ("⌘↩", L("Open and bring Orca to the front, whatever the setting")),
-                      ("⌘C", L("Copy the Orca session id")), ("⌘R", L("Reply: show the chat on the board with its reply field open")),
+                      ("⌘C", L("Copy the Orca session id")), ("⌥⌘C", L("Copy the workspace path")),
                       ("esc", L("Close (clicking elsewhere closes it too)"))])
             }
             Text(L("The switcher lists every agent on every machine: needs you first, then what you opened last (Recent), then running, then by last activity. Typing also finds projects (↩ opens the project's main workspace) and workspaces without a chat, and ranks everything by name, title, project, workspace, bot name and last message. It follows the board's host picker and the Floating workspace chats setting, not the filter pills."))
