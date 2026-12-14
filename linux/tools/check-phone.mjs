@@ -1,0 +1,149 @@
+// Checks the phone PWA in a touch-emulated Chromium against a running `agent-board-engine --serve <port> --demo`:
+// no horizontal overflow in List, Projects and Runs (360 and 390 px, light and dark, with worst-case data added on top
+// of the demo board), and the bottom sheet's drag to close. Needs Playwright (`npm i playwright` somewhere, then
+// `NODE_PATH=<its node_modules>`), e.g.:
+//   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
+//   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
+// Run it once with LANG=en_US.UTF-8 and once with LANG=pt_BR.UTF-8 for the engine to check both languages.
+import http from 'node:http'
+import net from 'node:net'
+import { createRequire } from 'node:module'
+const { chromium } = createRequire(import.meta.url)('playwright')
+
+const target = new URL(process.argv[2] || 'http://127.0.0.1:8445')
+const shots = process.argv[3]
+const owner = process.env.AGENT_BOARD_OWNER || 'me@example.com'
+
+// `tailscale serve` adds the owner's login and the page's https origin; this small proxy stands in for it.
+const proxy = http.createServer((req, res) => {
+  const up = http.request({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: { ...req.headers, 'tailscale-user-login': owner } },
+    (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) })
+  up.on('error', () => res.writeHead(502).end())
+  req.pipe(up)
+})
+proxy.on('upgrade', (req, socket, head) => {
+  const up = net.connect(target.port, target.hostname, () => {
+    const h = { ...req.headers, 'tailscale-user-login': owner, origin: `https://${req.headers.host.replace(/^[^:]*/, target.hostname)}` }
+    h.host = `${target.hostname}:${target.port}`; h.origin = `https://${h.host}`
+    up.write(`${req.method} ${req.url} HTTP/1.1\r\n${Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`)
+    up.write(head); up.pipe(socket); socket.pipe(up)
+  })
+  up.on('error', () => socket.destroy()); socket.on('error', () => up.destroy())
+})
+await new Promise((r) => proxy.listen(0, '127.0.0.1', r))
+const base = `http://127.0.0.1:${proxy.address().port}`
+const LONG = 'a-very-long-project-name-that-never-breaks-'.repeat(3)
+let failed = 0
+const ok = (cond, what) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${what}`); if (!cond) failed++ }
+
+/** Worst-case rows added to the engine's board: long unbreakable names, 4 machines, big counts, several PRs. */
+function worstCase(state) {
+  const b = state.board
+  if (!b?.items) return state
+  const pr = (n) => ({ number: n, url: `https://example.com/pull/${n}`, state: 'open', ci: 'passing', review: 'approved' })
+  const card = (id) => ({ kind: 'card', id, status: 'unread', title: LONG, message: LONG, time: '12 d', projectLine: `${LONG} / ${LONG}`, host: LONG, prs: [1, 2, 3, 4, 5, 6].map(pr),
+    parent: { before: 'child of ', label: LONG, after: '' }, mobile: { machine: 'M', worktreeId: 'w' } })
+  const counts = [['waiting', 1234], ['failed', 12], ['working', 99], ['unread', 5], ['done', 9]].map(([status, count]) => ({ status, count, label: `${count} ${status} in a very long phrase that must not widen the row` }))
+  const ws = { kind: 'workspace', id: 'w-worst', name: LONG, host: LONG, icon: 'branch', prs: [1, 2, 3, 4, 5, 6].map(pr), kanban: LONG, time: '12 d', cards: [card('c-worst')], mobile: { machine: 'M', worktreeId: 'w' } }
+  const group = { kind: 'group', key: 'worst', name: LONG, hosts: ['Machine one', 'Machine two', 'Machine three', LONG], open: false, counts, meta: '9999 ws · 12 d', children: [ws] }
+  const open = { ...group, key: 'worst-open', open: true, hosts: [LONG] }
+  const run = { kind: 'run', key: 'run-worst', title: LONG, open: true, counts, review: '99 to review', time: '12 d', tasks: [{ title: LONG, status: 'working', label: LONG, model: LONG, where: LONG, workspaceId: 'M|w', prs: [1, 2, 3, 4, 5, 6].map(pr), note: LONG }] }
+  const items = b.items
+  const hasRuns = items.some((i) => i.kind === 'run')
+  return { ...state, board: { ...b, items: hasRuns ? [run, ...items] : [group, open, ...items], pinned: b.pinned } }
+}
+
+async function open(browser, { width, dark, worst }) {
+  const ctx = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2,
+    colorScheme: dark ? 'dark' : 'light', })
+  const page = await ctx.newPage()
+  if (worst) await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((m) => {
+      let j; try { j = JSON.parse(m) } catch { return ws.send(m) }
+      ws.send(j.type === 'state' ? JSON.stringify(worstCase(j)) : m)
+    })
+    ws.onMessage((m) => server.send(m))
+  })
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.waitForSelector('#items > *', { timeout: 15000 })
+  return { ctx, page }
+}
+
+const overflow = (page) => page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }))
+
+async function view(page, id) {
+  await page.click(`[data-act="view"][data-view="${id}"]`)
+  await page.waitForTimeout(500)
+  // Open every group so the rows inside are checked too.
+  for (let i = 0; i < 3; i++) {
+    const closed = await page.$$('.ghead[aria-expanded="false"], .run .ghead')
+    if (!closed.length) break
+    await page.evaluate(() => document.querySelectorAll('.ghead[aria-expanded="false"]').forEach((h) => h.click()))
+    await page.waitForTimeout(300)
+  }
+}
+
+const browser = await chromium.launch()
+for (const worst of [false, true]) for (const dark of [false, true]) for (const width of [360, 390]) {
+  const { ctx, page } = await open(browser, { width, dark, worst })
+  for (const v of ['list', 'projects', 'runs']) {
+    await view(page, v)
+    const o = await overflow(page)
+    ok(o.sw <= o.cw, `${worst ? 'worst-case ' : ''}${v} ${width}px ${dark ? 'dark' : 'light'} ${await page.evaluate(() => document.documentElement.lang)}: scrollWidth ${o.sw} <= ${o.cw}`)
+    if (shots && width === 390 && v === 'projects') {   // the group rows, collapsed: name, counts, one meta line
+      await page.click('[data-act="toggle-all"]'); await page.waitForTimeout(400)
+      await page.evaluate(() => scrollTo(0, 0))
+      await page.screenshot({ path: `${shots}/projects${worst ? '-worst-case' : ''}-${dark ? 'dark' : 'light'}.png` })
+      await page.click('[data-act="toggle-all"]'); await page.waitForTimeout(300)
+    }
+  }
+  // Settings and the card menu are sheets too: no overflow inside them either.
+  await page.click('[data-act="settings"]')
+  const so = await page.evaluate(() => { const s = document.querySelector('.sheet'); return s.scrollWidth <= s.clientWidth })
+  ok(so, `${worst ? 'worst-case ' : ''}settings sheet ${width}px ${dark ? 'dark' : 'light'}: no overflow`)
+  await ctx.close()
+}
+
+// The drag: a scripted touch drag on the Settings sheet.
+async function drag(page, fractionOfHeight, { steps = 12, stepMs = 30, fromBody = false } = {}) {
+  const box = await page.evaluate(() => { const r = document.querySelector('.sheet').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })
+  const cdp = await page.context().newCDPSession(page)
+  const x = box.x + box.w / 2, y0 = box.y + (fromBody ? 30 : 8)
+  const total = box.h * fractionOfHeight
+  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  await touch('touchStart', y0)
+  for (let i = 1; i <= steps; i++) { await touch('touchMove', y0 + (total * i) / steps); await page.waitForTimeout(stepMs) }
+  const mid = await page.evaluate(() => ({ t: document.querySelector('.sheet')?.style.transform, bg: document.querySelector('#sheet-layer').style.backgroundColor }))
+  await touch('touchEnd', 0)
+  await page.waitForTimeout(700)
+  return { mid, closed: await page.evaluate(() => document.querySelector('#sheet-layer').hidden), after: await page.evaluate(() => document.querySelector('.sheet')?.style.transform || '') }
+}
+for (const [name, frac, opts, closes] of [['60% slow drag', 0.6, {}, true], ['15% slow drag', 0.15, {}, false], ['fast 15% flick', 0.15, { steps: 4, stepMs: 8 }, true]]) {
+  const { ctx, page } = await open(browser, { width: 390, dark: false })
+  await page.click('[data-act="settings"]')
+  await page.waitForTimeout(200)
+  const r = await drag(page, frac, opts)
+  ok(r.closed === closes, `${name}: ${closes ? 'closes' : 'snaps back'} (mid-drag ${r.mid.t}, backdrop ${r.mid.bg}; after: ${r.closed ? 'closed' : `open, transform "${r.after}"`})`)
+  ok(!!r.mid.t, `${name}: the sheet followed the finger while dragging`)
+  await ctx.close()
+}
+{ // From the body: only when scrolled to the top; scrolled down, the drag scrolls instead.
+  const { ctx, page } = await open(browser, { width: 390, dark: false })
+  await page.click('[data-act="settings"]')
+  await page.evaluate(() => { const s = document.querySelector('.sheet'); s.scrollTop = 120 })
+  const scrolled = await page.evaluate(() => document.querySelector('.sheet').scrollTop)
+  const r = await drag(page, 0.5, { fromBody: true })
+  ok(scrolled === 0 || (!r.closed && !r.mid.t), `body scrolled down (${scrolled}px): a drag does not move the sheet`)
+  await ctx.close()
+}
+{ // A tap on a button is still a click.
+  const { ctx, page } = await open(browser, { width: 390, dark: false })
+  await page.click('[data-act="settings"]')
+  await page.tap('[data-act="zoom"][data-zoom="110"]')
+  await page.waitForTimeout(300)
+  ok(await page.evaluate(() => document.documentElement.style.fontSize === '17.6px'), 'a tap on a button inside the sheet still clicks')
+  await ctx.close()
+}
+await browser.close(); proxy.close()
+if (failed) { console.log(`${failed} check(s) failed`); process.exit(1) } else process.exit(0)

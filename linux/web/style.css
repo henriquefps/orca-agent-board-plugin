@@ -148,18 +148,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 /* Projects, Tree and Runs */
 .group { display: grid; gap: 8px; }
 .ghead {
-  display: flex; align-items: center; gap: 8px; padding: 8px 2px 2px; font-weight: 600; font-size: 0.9375rem; min-height: 2.5rem; cursor: pointer;
+  display: flex; align-items: center; gap: 8px; padding: 6px 2px 2px; min-height: 2.5rem; cursor: pointer; min-width: 0;
 }
 .ghead .caret { color: var(--muted-fg); }
-.ghead .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.ghead .meta { margin-left: auto; color: var(--muted-fg); font: 400 0.75rem var(--mono); white-space: nowrap; }
-.counts { display: inline-flex; gap: 8px; font-size: 0.75rem; font-weight: 500; flex-wrap: wrap; }
+.ghead .gtext { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.ghead .name { font-weight: 600; font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ghead .sub { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--muted-fg); font-size: 0.75rem; }
+.ghead .meta { font: 400 0.75rem var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.counts { display: inline-flex; gap: 8px; font-size: 0.75rem; font-weight: 500; flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.cnt { display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
 .gbody { display: grid; gap: 8px; }
 .ws { display: grid; gap: 6px; }
-.whead { display: flex; align-items: center; gap: 7px; font-size: 0.8125rem; color: var(--muted-fg); min-height: 2.25rem; padding: 0 2px; cursor: pointer; flex-wrap: wrap; }
-.whead .name { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 70%; }
+.whead { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: var(--muted-fg); min-height: 2.25rem; padding: 0 2px; cursor: pointer; min-width: 0; }
+.whead .wtext { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 3px 0; }
+.whead .name { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.whead .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; font-size: 0.75rem; }
+.whead .chip { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+.whead .pr { flex: none; }
 .whead.unread .name { color: var(--unread); }
-.whead .time { margin-left: auto; font: 0.75rem var(--mono); }
+.whead .time { font: 0.75rem var(--mono); flex: none; }
 .ws .wcards { display: grid; gap: 8px; }
 .run .task { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; cursor: pointer; }
 .run .task .t { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; }
@@ -173,8 +180,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .sheet {
   background: var(--card); width: 100%; max-width: 640px; max-height: 88dvh; overflow: auto; border-radius: 16px 16px 0 0;
   padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px); display: grid; gap: 4px; align-content: start;
+  overscroll-behavior: contain; will-change: transform;
 }
-.sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--accent); justify-self: center; margin: 2px 0 6px; }
+/* The grab handle (every sheet drags down to close, sheet.js); its box is a 44px target. */
+.sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--accent); justify-self: center; margin: 2px 0 6px; position: relative; touch-action: none; }
+.sheet .grab::before { content: ''; position: absolute; inset: -20px -40px; }
 .sheet h2 { font-size: 1rem; font-weight: 600; margin: 4px 0 6px; }
 .eyebrow { font-size: 0.75rem; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-fg); margin: 12px 0 4px; }
 .opt { display: flex; align-items: center; gap: 10px; min-height: 2.875rem; padding: 0 4px; border-radius: 10px; text-align: left; width: 100%; }

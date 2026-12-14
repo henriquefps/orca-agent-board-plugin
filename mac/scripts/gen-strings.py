@@ -359,7 +359,7 @@ PT.update({
 "Profiles are edited in Agent Board on the computer.": "Os perfis são editados no Agent Board do computador.",
 "Profiles, card elements and machines come from Agent Board on the computer.": "Perfis, elementos do cartão e máquinas vêm do Agent Board do computador.",
 "Saved": "Salvo", "Set the Orca mobile id of %@ in Settings to open its workspaces.": "Defina o id do Orca mobile de %@ em Ajustes para abrir os workspaces dela.",
-"Test": "Testar", "Text size": "Tamanho do texto", "That is not an Orca mobile id or link.": "Isso não é um id nem um link do Orca mobile.",
+"%d machines": "%d máquinas", "Test": "Testar", "Text size": "Tamanho do texto", "That is not an Orca mobile id or link.": "Isso não é um id nem um link do Orca mobile.",
 })
 used = set()
 # The Linux engine reads the same strings (linux/engine).

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { format, mobileOfWorkspace, orcaUrl, parseHostId } from './lib.js'
+import { format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, shortCount } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -37,4 +37,37 @@ test('orcaUrl', () => {
 test('mobileOfWorkspace', () => {
   assert.deepEqual(mobileOfWorkspace('Winboat|r::C:\\src|x'), { machine: 'Winboat', worktreeId: 'r::C:\\src|x' })
   assert.equal(mobileOfWorkspace('nobar'), null)
+})
+
+test('sheetRelease: distance or flick', () => {
+  assert.equal(sheetRelease({ offset: 240, velocity: 0.1, height: 400 }), 'dismiss')   // 60%
+  assert.equal(sheetRelease({ offset: 60, velocity: 0.1, height: 400 }), 'snap')       // 15%
+  assert.equal(sheetRelease({ offset: 60, velocity: 0.9, height: 400 }), 'dismiss')    // fast 15%
+  assert.equal(sheetRelease({ offset: 6, velocity: 2, height: 400 }), 'snap')          // a twitch is no flick
+  assert.equal(sheetRelease({ offset: -80, velocity: -2, height: 400 }), 'snap')       // never upward
+  assert.equal(sheetRelease({ offset: 160, velocity: 0, height: 400 }), 'dismiss')     // exactly 40%
+})
+
+test('sheetOffset and sheetProgress', () => {
+  assert.equal(sheetOffset(100), 100)
+  assert.equal(sheetOffset(-100), -20)
+  assert.equal(sheetProgress(200, 400), 0.5)
+  assert.equal(sheetProgress(-30, 400), 0)
+  assert.equal(sheetProgress(900, 400), 1)
+  assert.equal(sheetProgress(10, 0), 0)
+})
+
+test('releaseVelocity uses the last 100 ms', () => {
+  assert.equal(releaseVelocity([]), 0)
+  assert.equal(releaseVelocity([{ p: 0, t: 0 }, { p: 50, t: 50 }, { p: 150, t: 100 }]), 1.5)
+  assert.equal(releaseVelocity([{ p: 0, t: 0 }, { p: 200, t: 20 }, { p: 200, t: 400 }]), 0)  // rested before lifting
+})
+
+test('machinesLabel and shortCount', () => {
+  const c = (n) => `${n} machines`
+  assert.equal(machinesLabel(['Local'], c), 'Local')
+  assert.equal(machinesLabel(['A', 'B', 'C'], c), '3 machines')
+  assert.equal(machinesLabel([], c), '')
+  assert.equal(shortCount(9), '9')
+  assert.equal(shortCount(1200), '99+')
 })
