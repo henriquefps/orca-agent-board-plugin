@@ -20,7 +20,7 @@ PT = {
 "running": "em execução",
 "unread": "não lido",
 "done": "concluído",
-"List": "Lista", "Projects": "Projetos", "Tree": "Árvore",
+"Agent Board": "Agent Board", "List": "Lista", "Projects": "Projetos", "Tree": "Árvore",
 "Needs you": "Precisa de você", "Running": "Em execução", "Unread": "Não lidos",
 "Floating workspace": "Workspace flutuante",
 "%@ on %@": "%@ em %@",
@@ -365,7 +365,7 @@ for f in glob.glob("../linux/app/qml/*.qml") + glob.glob("../linux/app/src/*.cpp
 missing = sorted(k for k in used if k not in PT and not k.startswith("%") or (k.startswith("%") and k not in PT))
 missing = [k for k in missing if k not in ("", " · ") and "\\(" not in k]
 if missing:
-    print("missing pt-BR:", *missing, sep="\n  "); sys.exit(1)
+    print("missing pt-BR:", *missing, sep="\n  ", file=sys.stderr); sys.exit(1)
 def q(s): return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 for lang, table in (("en", {k: k for k in PT}), ("pt-BR", PT)):
     os.makedirs(f"resources/{lang}.lproj", exist_ok=True)
