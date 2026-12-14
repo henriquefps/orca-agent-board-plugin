@@ -18,7 +18,8 @@ import Testing
         #expect(KeychainRepin.teamId == nil)
     }
 
-    @Test func recreateKeepsTheCredential() throws {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ORCALINK_SKIP_KEYCHAIN_TESTS"] != "1"))
+    func recreateKeepsTheCredential() throws {
         let store = CredentialStore(service: "dev.hfps.agent-board.test.\(UUID().uuidString.prefix(8))")
         let c = HostCredential(name: "t", endpoint: "ws://127.0.0.1:9", hostPublicKeyB64: "AAAA", deviceToken: "not-a-real-token",
                                pairedDeviceId: "d", runtimeId: "r")
