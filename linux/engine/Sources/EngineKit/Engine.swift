@@ -175,6 +175,8 @@ public final class Engine {
 
     /// `--serve`: called instead of sending one `state` line, so each browser gets its own (`Server`).
     public var fanout: ((_ full: Bool) -> Void)?
+    /// `--serve`: each new snapshot, for the phones' notifications (`PushCenter`).
+    public var onSnapshot: ((BoardSnapshot) -> Void)?
 
     /// The `state` line now: `full` has every section; otherwise only those that changed (nil when none did).
     @discardableResult
@@ -331,6 +333,7 @@ public final class Engine {
             if let b = n.body { m["body"] = .string(b) }
             send(Wire.line(m))
         }
+        onSnapshot?(s)
         feed?.dropWorking(s.workspaces, readStartedAt: readStartedAt)
         syncSuggestions()
         changed()

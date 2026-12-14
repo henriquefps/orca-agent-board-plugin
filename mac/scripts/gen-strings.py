@@ -361,6 +361,24 @@ PT.update({
 "Saved": "Salvo", "Set the Orca mobile id of %@ in Settings to open its workspaces.": "Defina o id do Orca mobile de %@ em Ajustes para abrir os workspaces dela.",
 "%d machines": "%d máquinas", "Test": "Testar", "Text size": "Tamanho do texto", "That is not an Orca mobile id or link.": "Isso não é um id nem um link do Orca mobile.",
 })
+# The phone's notifications (linux/web/push.js, linux/engine Push.swift, Core's PushNotes).
+PT.update({
+"Notifications": "Notificações", "Notifications on this phone": "Notificações neste celular",
+"The computer sends them while Agent Board runs there.": "O computador as envia enquanto o Agent Board roda nele.",
+"Finished": "Terminou", "Failed": "Falhou", "finished": "terminou",
+"A permission or a question waits for you.": "Uma permissão ou uma pergunta espera por você.",
+"A chat finished with a message you have not read.": "Um chat terminou com uma mensagem que você não leu.",
+"A chat failed or was interrupted.": "Um chat falhou ou foi interrompido.",
+"Send test notification": "Enviar notificação de teste",
+"Sent. It shows in a few seconds.": "Enviada. Ela aparece em alguns segundos.",
+"The push service did not take it (%@).": "O serviço de push não a aceitou (%@).",
+"Notifications: %@": "Notificações: %@",
+"Notifications work on this phone.": "As notificações funcionam neste celular.",
+"Notifications are blocked for Agent Board. Allow them in Android Settings › Apps › Agent Board › Notifications, then turn them on here.":
+    "As notificações do Agent Board estão bloqueadas. Permita em Configurações do Android › Apps › Agent Board › Notificações e ligue-as aqui.",
+"This browser cannot show notifications from the board. Open it as the installed app in Chrome.":
+    "Este navegador não consegue mostrar notificações do quadro. Abra o app instalado no Chrome.",
+})
 used = set()
 # The Linux engine reads the same strings (linux/engine).
 for f in glob.glob("Sources/**/*.swift", recursive=True) + glob.glob("../linux/engine/Sources/**/*.swift", recursive=True):

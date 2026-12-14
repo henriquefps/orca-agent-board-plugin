@@ -37,6 +37,36 @@ board cannot read it, and Orca mobile does not show it today.
   workspaces are one tap away.
 - The ids stay in this browser (they are the phone's, not the computer's).
 
+### Notifications
+
+![Settings › Notifications](screenshots/phone-notifications-light.png)
+
+The phone gets a notification when an agent needs you, and a tap opens that chat in the app.
+
+- **Turn on:** Settings › Notifications › **Notifications on this phone**. Android asks for the permission once.
+- **What notifies** (per phone):
+  - **Needs you** (on): a permission or question prompt.
+  - **Finished** (off): a chat finished with a message you have not read.
+  - **Failed** (on): a chat failed or was interrupted.
+- **One per change:** a card notifies when it enters one of these states, never again for the same state. A newer
+  notification of the same card replaces the older one. Needs you arrives with high priority.
+- **Content:** the card's title; then the state, project and machine; then the question or last message, shortened.
+- **A tap** opens the app on `#chat=<card id>`, the card's chat. Until the app has its own chat view, the board
+  scrolls to that card and flashes it. No notification shows while the app is open on that chat.
+- **Send test notification** sends one through the push service now.
+- **Blocked:** when Android blocks the app's notifications, Settings says so. Allow them in Android Settings › Apps ›
+  Agent Board › Notifications, then turn them on again.
+- The computer sends them only while its `agent-board-serve` service runs. Turning the switch off removes this phone.
+
+**Trying it on the phone:**
+
+1. Open the installed app, Settings › Notifications, turn on **Notifications on this phone** and allow.
+2. **Send test notification**: "Agent Board · Notifications work on this phone." shows within seconds.
+3. In a throwaway chat on any machine, ask the agent for something that needs a permission prompt (or a question).
+   With the app in the background, the "needs you" notification shows; tap it and the app opens on that card.
+4. Turn on **Finished**, let a throwaway chat finish without opening it: a "finished" notification.
+5. Turn the switch off: the computer stops sending to this phone.
+
 ### What works
 
 - **Views:** List, Projects and Runs. Tree is left out on the phone (its indentation does not fit).
@@ -64,6 +94,7 @@ board cannot read it, and Orca mobile does not show it today.
   closes 20 s after the app leaves the screen and comes back when it returns.
 - **Per phone:** the view, pills, search, machine, profile and open groups, the theme (System, Light, Dark) and
   the text size. Profiles, card elements and the machines come from the Linux board's settings; edit them there.
+- **Notifications:** see above.
 - **Language:** the computer's (`LANG`), English or Portuguese.
 
 ## Maintaining it
@@ -90,6 +121,38 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
   unlocked.
 - **Logs:** the journal and `~/.local/state/agent-board/serve.log` (its own, as `engine.log` is the Linux app's).
   Never tokens, pairing codes, access links or the owner's login.
+
+### Notifications (Web Push)
+
+Standard Web Push: no Firebase project or other account. Chrome's push service delivers; the engine signs and
+encrypts each message itself.
+
+- **Protocol** (`mac/Sources/AgentBoardLink/WebPush.swift`, shared, CryptoKit on the Mac and swift-crypto on
+  Linux): VAPID (RFC 8292, an ES256 JWT, `sub` the project's page) and the `aes128gcm` payload encryption
+  (RFC 8291 over RFC 8188, one record). Tested with RFC 8291's own example.
+- **What notifies** (`mac/Sources/AgentBoardCore/PushNotes.swift`): `PushWatch` remembers each card's kind (needs you,
+  finished, failed or none) between snapshots and gives one note per card that enters a kind. The first snapshot
+  only sets the baseline, so starting the engine never notifies; a card missing from a read (a machine that did not
+  answer) keeps its kind.
+- **Engine** (`linux/engine/Sources/EngineKit/Push.swift`): each snapshot goes to `PushCenter`, which sends each
+  note to every subscription whose prefs want its kind: `TTL` 6 hours, `Urgency: high` for needs you, `Topic` per card.
+  Sends run in their own tasks through `URLSession` (10 s per request, 20 s in all) and never hold the board's loop.
+  A 404 or 410 from the push service drops that subscription.
+- **The key:** made once and kept in the Secret Service (service `dev.hfps.agent-board.push`, account `vapid`, label
+  "Agent Board phone notifications (Web Push key)"), never in a file. Without the Secret Service the board works and
+  the routes answer 503.
+- **Subscriptions:** `~/.config/agent-board/push-subscriptions.json` (mode 0600): each phone's endpoint, its public
+  key and auth secret, and its prefs. A file, because the subscriptions change from the phone and only grant sending
+  with the key above; the key is the secret.
+- **Routes** (same access as the files, and a POST only from the board's own page, as the WebSocket):
+  `GET /push/key` (the public key), `POST /push/subscribe` (`{subscription, prefs}`, again to change the prefs),
+  `POST /push/unsubscribe` and `POST /push/test` (`{endpoint}`).
+- **The PWA:** `push.js` (Settings › Notifications, subscribing, the `#chat=` fallback) and `push-sw.js` (loaded by
+  `sw.js`: `push` shows the notification with tag `card:<id>`, `notificationclick` focuses an open window and
+  sends it to `#chat=<id>`, or opens one). The app sends its subscription again at each start, so the engine's copy
+  stays current.
+- **Logs** name a subscription by a short hash of its endpoint. Never endpoints, keys or message text.
+- `--demo` uses a throwaway key and subscriptions file: never the Secret Service or the real phones.
 
 ### Why the host ids can't be found
 
@@ -140,6 +203,8 @@ then enables and starts the user service and runs `tailscale serve --bg --https=
 | Its config | `~/.config/agent-board/serve.env` |
 | The PWA | `~/.local/share/agent-board/web` |
 | Its log | `~/.local/state/agent-board/serve.log`, and `journalctl --user -u agent-board-serve` |
+| Phones' notification subscriptions | `~/.config/agent-board/push-subscriptions.json` |
+| The Web Push key | the Secret Service, `dev.hfps.agent-board.push` / `vapid` |
 
 ```sh
 systemctl --user status agent-board-serve       # is it running
@@ -154,14 +219,15 @@ Turn it off: `systemctl --user disable --now agent-board-serve` and `tailscale s
 ```sh
 cd linux/engine && swift build
 AGENT_BOARD_OWNER=me@example.com .build/debug/agent-board-engine --serve 8445 --demo   # invented data, nothing real
-node --test linux/web/lib.test.mjs                                                       # the PWA's pure parts
+node --test linux/web                                                                    # the PWA's pure parts
 ```
 
 - `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets), `lib.js` (strings,
   Orca mobile's link, the sheet drag's decisions), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
-  to close, reusable for any bottom sheet), `style.css`, `sw.js` (network first, the shell offline), `manifest.webmanifest`, `icons/`
-  (made from `mac/resources/glyph.svg` with the hfps icon builder), `phosphor.js` (generated by
-  `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac app's Inter).
+  to close, reusable for any bottom sheet), `push.js` and `push-sw.js` (notifications), `style.css`, `sw.js`
+  (network first, the shell offline), `manifest.webmanifest`, `icons/` (made from `mac/resources/glyph.svg` with the
+  hfps icon builder), `phosphor.js` (generated by `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac
+  app's Inter).
 - `linux/tools/check-phone.mjs` drives the served PWA in touch-emulated Chromium (Playwright): no horizontal overflow in
   List, Projects and Runs at 360 and 390 px, light and dark, on the demo board and with worst-case rows added on top,
   and the sheet drag (60% closes, 15% snaps back, a fast 15% flick closes). Run it against `--demo` engines started

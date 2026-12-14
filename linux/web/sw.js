@@ -1,8 +1,10 @@
 // Agent Board's service worker: makes the PWA installable and opens its shell offline. Network first for every
 // file, so a new engine's files show at once; the cache is only the fallback. Never the WebSocket, the strings or
 // bot pictures (the board's data).
-const CACHE = 'agent-board-shell-2'
-const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/sheet.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
+importScripts('/push-sw.js') // notifications
+
+const CACHE = 'agent-board-shell-3'
+const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/sheet.js', '/push.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
   '/fonts/Inter-Regular.ttf', '/fonts/Inter-Medium.ttf', '/fonts/Inter-SemiBold.ttf']
 const TYPES = { '.js': 'javascript', '.css': 'css', '.ttf': 'font', '.png': 'image', '.svg': 'image', '.webmanifest': 'manifest' }
 

@@ -219,3 +219,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 /* Grids never grow wider than the screen: long titles wrap or ellipsize inside. */
 #board, .card, .card .main, .group, .gbody, .ws, .wcards, .reply, .sheet, .run .task { grid-template-columns: minmax(0, 1fr); }
 .card .sugg { text-align: left; width: 100%; }
+
+/* Notifications (push.js): the card a notification opened flashes; a blocked permission reads as a warning. */
+.card { transition: box-shadow .3s; }
+.card.flash { box-shadow: 0 0 0 2px var(--unread); }
+.help.warn { color: var(--failed); }
+.push-test { padding: 6px 4px; }
