@@ -166,7 +166,7 @@ extension Engine {
             if ok { e.syncSuggestions() }
             return ["cancelled": .bool(ok)]
         },
-        "switcher.reply": { e, m in try e.switcherReply(key: try str(m, "key")) },
+        "switcher.copyPath": { e, m in try e.copyPathOfSwitcherRow(key: try str(m, "key")) },
         "close.dismiss": { e, _ in e.close.dismiss(); return [:] },
         "machines.list": { e, _ in
             e.inputs.links = e.opts.links?.all ?? []
@@ -304,25 +304,14 @@ extension Engine {
         return boardStops(content, view: i.view, f: f, closed: prefs.closedGroups, expandedBots: prefs.expandedBots, searching: i.searching)
     }
 
-    /// The switcher's reply key (Ctrl+R): the chat's reply field on its card, with its suggestion when the card shows
-    /// one. `{"stop"}` for the card to select, or `{"message"}` when it can't (a project, a terminal, hidden by filters).
-    func switcherReply(key: String) throws -> [String: WireValue] {
+    /// The switcher's copy-path key (Ctrl+Alt+C): `{"path","message"}`, the workspace path to copy and the footer line;
+    /// `path` is missing (and `danger` true) when the row has none.
+    func copyPathOfSwitcherRow(key: String) throws -> [String: WireValue] {
         let entries = switcherEntries(inputs.snapshot, inputs.family, host: prefs.host, floating: prefs.floatingChats, query: "", recent: prefs.recentOpened)
-        if !key.hasPrefix("agent:") { return ["message": .string(L("Projects and workspaces have no chat to reply to."))] }
         guard let e = entries.first(where: { $0.id == key }) else { throw IntentError.notFound("Nothing with this key on the board.") }
-        let plan = switcherReplyPlan(e, searching: inputs.searching) { [unowned self] cleared in self.boardStopsNow(searchCleared: cleared) }
-        switch plan {
-        case .message(let text, let clear):
-            if clear { inputs.search = ""; changed() }
-            return ["message": .string(text)]
-        case .reply(let stop, let clear):
-            if clear { inputs.search = "" }
-            guard let a = e.agent else { return [:] }
-            let s = suggestion(for: a)
-            reply.open(a, prefill: showsSuggestionLine(a, e.ws, suggestion: s, replyOpen: false) ? s : nil, current: s)
-            syncSuggestions()
-            changed()
-            return ["stop": .string(stop.id)]
-        }
+        let c = switcherCopyPath(e, inputs.snapshot)
+        var out: [String: WireValue] = ["message": .string(c.message), "danger": .bool(c.danger)]
+        if let p = c.copy { out["path"] = .string(p) }
+        return out
     }
 }

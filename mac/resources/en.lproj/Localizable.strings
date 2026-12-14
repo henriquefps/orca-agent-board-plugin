@@ -196,7 +196,6 @@
 "Agents" = "Agents";
 "project" = "project";
 "workspace" = "workspace";
-"Projects and workspaces have no chat to reply to." = "Projects and workspaces have no chat to reply to.";
 "Projects and workspaces have no Orca session id." = "Projects and workspaces have no Orca session id.";
 "Opening in Orca…" = "Opening in Orca…";
 "Orca could not open this agent." = "Orca could not open this agent.";
@@ -204,6 +203,10 @@
 "open" = "open";
 "open and show Orca" = "open and show Orca";
 "copy id" = "copy id";
+"copy path" = "copy path";
+"Copy the workspace path" = "Copy the workspace path";
+"This project has several workspaces: pick one to copy its path." = "This project has several workspaces: pick one to copy its path.";
+"The board doesn't know this workspace's path." = "The board doesn't know this workspace's path.";
 "close" = "close";
 "%d result" = "%d result";
 "%d results" = "%d results";
@@ -254,7 +257,6 @@
 "Checking again for uncommitted changes…" = "Checking again for uncommitted changes…";
 "Reply" = "Reply";
 "Reply…" = "Reply…";
-"reply" = "reply";
 "Answer in Orca" = "Answer in Orca";
 "Reply to this chat (Space)" = "Reply to this chat (Space)";
 "The chat waits on a prompt (a question or a permission): answer it in Orca. A typed reply would only queue." = "The chat waits on a prompt (a question or a permission): answer it in Orca. A typed reply would only queue.";
@@ -265,7 +267,6 @@
 "Orca's suggested reply: %@. Click to reply with it; you can edit it before sending." = "Orca's suggested reply: %@. Click to reply with it; you can edit it before sending.";
 "Suggested reply: %@" = "Suggested reply: %@";
 "Opens the reply field with this text, selected. Nothing is sent until you press Send." = "Opens the reply field with this text, selected. Nothing is sent until you press Send.";
-"Suggested reply: %@. ⌘R opens the reply field with it." = "Suggested reply: %@. ⌘R opens the reply field with it.";
 "Outdated: the chat moved on after this suggestion. Edit the text or clear it to reply." = "Outdated: the chat moved on after this suggestion. Edit the text or clear it to reply.";
 "⇥ accept · ↩ send · esc cancel" = "⇥ accept · ↩ send · esc cancel";
 "Reply to this chat…" = "Reply to this chat…";
@@ -287,8 +288,6 @@
 "Orca CLI error" = "Orca CLI error";
 "%@ The message may have been sent: Retry asks Orca again and never sends it twice." = "%@ The message may have been sent: Retry asks Orca again and never sends it twice.";
 "%@ Orca can't tell whether the message was sent: check the chat before sending it again." = "%@ Orca can't tell whether the message was sent: check the chat before sending it again.";
-"Only chats take a reply; this is a terminal agent." = "Only chats take a reply; this is a terminal agent.";
-"Reply: show the chat on the board with its reply field open" = "Reply: show the chat on the board with its reply field open";
 "Reply to the selected chat" = "Reply to the selected chat";
 "Space" = "Space";
 "In a reply" = "In a reply";
@@ -406,7 +405,6 @@
 "Recent: last %@" = "Recent: last %@";
 "Refresh now (⌘R)" = "Refresh now (⌘R)";
 "Right-click to change the period" = "Right-click to change the period";
-"The board's filters or profile hide this chat: turn them off or pick All to reply from its card." = "The board's filters or profile hide this chat: turn them off or pick All to reply from its card.";
 "this profile" = "this profile";
 "Named sets of projects and bots. The picker at the top of the board shows one profile, or All; the quick switcher and the menu bar count always cover everything." = "Named sets of projects and bots. The picker at the top of the board shows one profile, or All; the quick switcher and the menu bar count always cover everything.";
 "No profiles yet. Add one, pick its projects, then choose it from the picker at the top of the board (⌘1 to ⌘9)." = "No profiles yet. Add one, pick its projects, then choose it from the picker at the top of the board (⌘1 to ⌘9).";
@@ -449,7 +447,8 @@
 "Zoom in, out, actual size" = "Zoom in, out, actual size";
 "none" = "none";
 "Show in the switcher" = "Show in the switcher";
-"A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine's id or an orca://h/… link once. Without it, a card opens Orca mobile's home, and a bot's card opens that bot." = "A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine's id or an orca://h/… link once. Without it, a card opens Orca mobile's home, and a bot's card opens that bot.";
+"Orca mobile ids" = "Orca mobile ids";
+"Optional. Orca mobile names each computer with its own id (host-…), which the board cannot read. Paste each machine's id or an orca://h/… link once, and Open in Orca mobile lands on the right workspace. Empty, it opens Orca mobile's home; a bot's card opens its bot either way." = "Optional. Orca mobile names each computer with its own id (host-…), which the board cannot read. Paste each machine's id or an orca://h/… link once, and Open in Orca mobile lands on the right workspace. Empty, it opens Orca mobile's home; a bot's card opens its bot either way.";
 "Connecting…" = "Connecting…";
 "Install app" = "Install app";
 "Live" = "Live";

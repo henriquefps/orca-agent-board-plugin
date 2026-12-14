@@ -65,11 +65,12 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 
 ### Open chats in Orca mobile: one id per machine
 
-A card opens its chat in Orca mobile with a link to `orca://h/<host id>/session/<workspace>`. Orca mobile names
+**Open in Orca mobile** opens a chat with a link to `orca://h/<host id>/session/<workspace>`. Orca mobile names
 each computer it paired with by an id of its own (`host-` and a number), chosen on the phone at pairing time. The
 board cannot read it, and Orca mobile does not show it today.
 
-- **Settings › Orca mobile** has one field per machine. Paste the machine's id, or any `orca://h/<id>/…` link that
+- **Settings › Orca mobile ids** (collapsed by default; the ids are optional and only make **Open in Orca mobile**
+  land on the right workspace) has one field per machine. Paste the machine's id, or any `orca://h/<id>/…` link that
   names it, and **Test** opens that computer in Orca mobile.
 - A bot's cards need no id: they open `orca://bot/<bot id>`, and Orca mobile finds the bot's computer itself and
   opens the bot's Home chat (the id comes over OrcaLink, so a machine read through the CLI has none).

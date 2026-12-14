@@ -416,7 +416,7 @@ public struct SwitcherEntryVM: Encodable {
     var agentId: String?
     var workspaceId: String
     var sessionRef: String?
-    /// Orca's suggested reply for the chat (Ctrl+R opens the reply field with it).
+    /// Orca's suggested reply for the chat.
     var suggestion: String? = nil
 }
 public struct SwitcherVM: Encodable { var entries: [SwitcherEntryVM]; var empty: String? }

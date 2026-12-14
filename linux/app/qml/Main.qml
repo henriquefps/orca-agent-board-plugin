@@ -109,11 +109,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Switcher {
-        id: switcher
-        onReplied: (stop) => { win.showBoard(); replySelect.stop = stop; replySelect.restart() }
-    }
-    Timer { id: replySelect; property string stop; interval: 150; onTriggered: Ui.select(stop) }
+    Switcher { id: switcher }
     SettingsWindow { id: settingsWindow }
     CloseMergedDialog { id: closeDialog }
     Connections {

@@ -194,6 +194,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .opt .check { color: var(--fg); }
 .opt.danger { color: var(--failed); }
 .opt:disabled { opacity: .5; }
+.fold > summary { cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold[open] > summary .caret { transform: rotate(180deg); }
 .field { display: grid; gap: 4px; padding: 6px 4px; }
 .field label { font-weight: 500; }
 .field input { height: 2.5rem; border: 1px solid var(--input); border-radius: 10px; background: var(--bg); padding: 0 10px; font-size: 16px; font-family: var(--mono); }

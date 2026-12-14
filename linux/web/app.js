@@ -578,11 +578,13 @@ function settingsSheet() {
       <div class="eyebrow">${esc(t('Tapping a card opens'))}</div>
       ${option(t('Agent Board chat'), { act: 'tap-opens', data: { v: 'chat' }, checked: store.get('tapOpens', 'chat') === 'chat', sub: t('Structured chats open here; terminal agents open in Orca mobile.') })}
       ${option(t('Orca mobile'), { act: 'tap-opens', data: { v: 'orca' }, checked: store.get('tapOpens', 'chat') === 'orca' })}
-      <div class="eyebrow">${esc(t('Orca mobile'))}</div>
-      <p class="help">${esc(t('A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine\'s id or an orca://h/… link once. Without it, a card opens Orca mobile\'s home, and a bot\'s card opens that bot.'))}</p>
-      ${hosts.map((h) => `<div class="field"><label for="hid-${esc(h.key)}">${esc(h.label)}</label>
-        <div class="bar"><input class="grow" id="hid-${esc(h.key)}" data-machine="${esc(h.label)}" value="${esc(ids[h.label] || '')}" placeholder="host-…" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <button class="btn" data-act="host-test" data-machine="${esc(h.label)}">${esc(t('Test'))}</button></div></div>`).join('')}
+      <details class="fold">
+        <summary class="opt"><span class="grow">${esc(t('Orca mobile ids'))}</span>${icon('caret-down', 'caret')}</summary>
+        <p class="help">${esc(t('Optional. Orca mobile names each computer with its own id (host-…), which the board cannot read. Paste each machine\'s id or an orca://h/… link once, and Open in Orca mobile lands on the right workspace. Empty, it opens Orca mobile\'s home; a bot\'s card opens its bot either way.'))}</p>
+        ${hosts.map((h) => `<div class="field"><label for="hid-${esc(h.key)}">${esc(h.label)}</label>
+          <div class="bar"><input class="grow" id="hid-${esc(h.key)}" data-machine="${esc(h.label)}" value="${esc(ids[h.label] || '')}" placeholder="host-…" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button class="btn" data-act="host-test" data-machine="${esc(h.label)}">${esc(t('Test'))}</button></div></div>`).join('')}
+      </details>
       <div class="eyebrow">${esc(t('Appearance'))}</div>
       ${['system', 'light', 'dark'].map((x) => option(t(x[0].toUpperCase() + x.slice(1)), { act: 'theme', data: { theme: x }, checked: theme === x })).join('')}
       <div class="eyebrow">${esc(t('Text size'))}</div>

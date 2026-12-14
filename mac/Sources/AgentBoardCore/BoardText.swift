@@ -206,28 +206,19 @@ public func switcherEmptyText(loaded: Bool, query: String) -> String {
     !loaded ? L("loading…") : query.isEmpty ? L("Nothing to show yet.") : L("Nothing matches “%@”.", query)
 }
 
-/// Reply from the switcher (⌘R / Ctrl+R): the card to select and reply on, or why not. `clearSearch`: the board's
-/// search hid the card, so it is cleared (even when the filters still hide it).
-public enum SwitcherReplyPlan: Equatable, Sendable {
-    case reply(NavStop, clearSearch: Bool)
-    case message(String, clearSearch: Bool)
-}
-
-/// `stops(searchCleared)` gives the board's stops with the search as it is, or cleared.
-public func switcherReplyPlan(_ e: SwitcherEntry, searching: Bool, stops: (_ searchCleared: Bool) -> [NavStop]) -> SwitcherReplyPlan {
-    guard let a = e.agent else { return .message(L("Projects and workspaces have no chat to reply to."), clearSearch: false) }
-    guard canReply(a) else { return .message(L("Only chats take a reply; this is a terminal agent."), clearSearch: false) }
-    let stop = NavStop.card(agent: a.id, ws: e.ws.id)
-    let clear = searching && !stops(false).contains(stop)
-    guard stops(clear).contains(stop) else {
-        return .message(L("The board's filters or profile hide this chat: turn them off or pick All to reply from its card."), clearSearch: clear)
-    }
-    return .reply(stop, clearSearch: clear)
-}
-
 /// Copy from the switcher (⌘C / Ctrl+C): the Orca session id to copy, and the footer line.
 public func switcherCopy(_ e: SwitcherEntry) -> (copy: String?, message: String, danger: Bool) {
     guard let a = e.agent else { return (nil, L("Projects and workspaces have no Orca session id."), true) }
     guard let ref = orcaSessionRef(a) else { return (nil, NO_ORCA_SESSION, true) }
     return (ref, L("Copied %@", ref), false)
+}
+
+/// Copy path from the switcher (⌥⌘C / Ctrl+Alt+C): the workspace's local path and the footer line. A project row
+/// with several workspaces has no single path; a floating workspace or one with no known path has none either.
+public func switcherCopyPath(_ e: SwitcherEntry, _ snap: BoardSnapshot) -> (copy: String?, message: String, danger: Bool) {
+    if e.kind == .project, snap.workspaces.filter({ !$0.floating && $0.host == e.ws.host && $0.project == e.ws.project }).count > 1 {
+        return (nil, L("This project has several workspaces: pick one to copy its path."), true)
+    }
+    guard canCopyPath(e.ws) else { return (nil, L("The board doesn't know this workspace's path."), true) }
+    return (e.ws.path, L("Copied %@", e.ws.path), false)
 }

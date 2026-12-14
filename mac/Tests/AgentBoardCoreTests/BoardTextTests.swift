@@ -114,17 +114,18 @@ import Testing
         #expect(switcherEmptyText(loaded: true, query: "zz") == "Nothing matches “zz”.")
 
         let chatEntry = entries.first { $0.agent?.id == "a1" }!
-        // a1 has no Orca session id: no reply, no copy.
-        #expect(switcherReplyPlan(chatEntry, searching: false) { _ in [] } == .message("Only chats take a reply; this is a terminal agent.", clearSearch: false))
+        // a1 has no Orca session id: no copy.
         #expect(switcherCopy(chatEntry).copy == nil && switcherCopy(chatEntry).danger)
         var withId = chatEntry; withId.agent?.orcaSessionId = "s1"
-        let stop = NavStop.card(agent: "a1", ws: "w1")
-        #expect(switcherReplyPlan(withId, searching: false) { _ in [stop] } == .reply(stop, clearSearch: false))
-        #expect(switcherReplyPlan(withId, searching: true) { cleared in cleared ? [stop] : [] } == .reply(stop, clearSearch: true))
-        if case .message(_, let cleared) = switcherReplyPlan(withId, searching: true, stops: { _ in [] }) { #expect(cleared) } else { Issue.record("expected a message") }
         let copied = switcherCopy(withId)
         #expect(copied.copy == "orca_session_id:s1" && copied.message == "Copied orca_session_id:s1" && !copied.danger)
         let project = SwitcherEntry(kind: .project, agent: nil, ws: s.workspaces[0], project: "Shop", score: 0)
-        #expect(switcherReplyPlan(project, searching: false) { _ in [] } == .message("Projects and workspaces have no chat to reply to.", clearSearch: false))
+        // No path known yet: says so.
+        #expect(switcherCopyPath(chatEntry, s).copy == nil && switcherCopyPath(chatEntry, s).danger)
+        var withPath = chatEntry; withPath.ws.path = "/work/shop-feat"
+        let path = switcherCopyPath(withPath, s)
+        #expect(path.copy == "/work/shop-feat" && path.message == "Copied /work/shop-feat" && !path.danger)
+        // A project row of a project with several workspaces has no single path.
+        #expect(switcherCopyPath(project, s).copy == nil && switcherCopyPath(project, s).danger)
     }
 }
