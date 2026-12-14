@@ -146,7 +146,7 @@ public func trayTitle(_ count: Int) -> String { count > 0 ? " \(count)" : "" }
 
 /// The tray item's tooltip, with the stale note when an offline host's agents are left out.
 public func trayTooltip(_ count: Int, staleNote: String?) -> String {
-    (count > 0 ? "Agent Board: " + needsYouText(count) : "Agent Board") + (staleNote.map { "\n" + $0 } ?? "")
+    (count > 0 ? "Orca Agents: " + needsYouText(count) : "Orca Agents") + (staleNote.map { "\n" + $0 } ?? "")
 }
 
 /// The first line of the tray menu.

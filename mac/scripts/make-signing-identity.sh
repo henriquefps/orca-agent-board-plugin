@@ -37,7 +37,7 @@ x509_extensions = ext
 prompt = no
 [dn]
 CN = $NAME
-O = Agent Board (local build)
+O = Orca Agents (local build)
 [ext]
 basicConstraints = critical, CA:false
 keyUsage = critical, digitalSignature

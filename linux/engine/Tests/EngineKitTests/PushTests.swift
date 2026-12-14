@@ -182,7 +182,7 @@ final class RecordingTransport: PushTransport, @unchecked Sendable {
         #expect(test.0 == 200 && test.1["ok"] as? Bool == true)
         let body = try #require(t.requests.last?.httpBody)
         let payload = try JSONSerialization.jsonObject(with: phone.open(body)) as? [String: Any]
-        #expect(payload?["title"] as? String == "Agent Board" && payload?["id"] as? String == "")
+        #expect(payload?["title"] as? String == "Orca Agents" && payload?["id"] as? String == "")
         #expect(await call("POST", "/push/test", #"{"endpoint":"https://push.example.net/other"}"#).0 == 404)
 
         #expect(await call("POST", "/push/unsubscribe", #"{"endpoint":"https://push.example.net/x"}"#).0 == 200)

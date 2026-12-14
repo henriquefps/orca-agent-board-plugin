@@ -14,7 +14,7 @@ chats the spike launched itself (one local, two on Winboat), all closed afterwar
 
 - The suggestion is readable from outside the window, but **only over a streaming transport**, and Orca
   serves streams only to its own window (IPC) and to **paired clients** (an end-to-end-encrypted WebSocket).
-  The local unix socket that Agent Board already uses is **unary only**.
+  The local unix socket that Orca Agents already uses is **unary only**.
 - On Winboat it works: frames arrive and a suggestion shows up about **1–2 s after a turn ends**.
 - Reading it is not passive. Declaring interest **unpauses Claude Code's suggestion** while you are attached,
   and for **Codex it can start a `thread/sample` model call**.
@@ -262,7 +262,7 @@ Measured on Winboat (`probe-remote.cjs` summaries):
     credential used through Orca's modules (what the spike does) or a new pairing.
   - That credential has **full workspace permission** on the host: it can send to chats, launch agents, run
     terminals.
-  - Putting it inside a helper the board runs widens what a bug in Agent Board can do.
+  - Putting it inside a helper the board runs widens what a bug in Orca Agents can do.
 - **Self-pairing for local streams:** this would add a device grant on this Mac and expose the same
   power-level credential. Orca's pairing server also listens on `0.0.0.0:6768`.
 - **Model cost and behaviour:** subscribing with suggestion interest is a write-like effect. It unpauses

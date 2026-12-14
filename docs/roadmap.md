@@ -50,7 +50,7 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
 ## v0.1.4 (done)
 
 - Other machines' workspaces through the CLI's `terminal switch --environment <server>` (the agent's or
-  the workspace's terminal, or a temporary "Agent Board" terminal for a chat-only workspace). Tried on the
+  the workspace's terminal, or a temporary "Orca Agents" terminal for a chat-only workspace). Tried on the
   desktop: it moves the other machine's own window, not this one, so opening a paired server's agent in
   this window stays a known limit ([plugin README](../plugin/README.md#known-limits)). Same capabilities as v0.1.3.
 

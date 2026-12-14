@@ -1,8 +1,8 @@
 {
   "manifestVersion": 2,
   "id": "agent-board",
-  "name": "Agent Board",
-  "version": "0.1.7",
+  "name": "Orca Agents",
+  "version": "0.1.8",
   "description": "Your coding agents across every machine Orca reaches, in one sidebar list: what needs you first, parents and their children, one project per Git remote.",
   "author": {
     "name": "Henrique Silva",
@@ -34,7 +34,7 @@
     "panels": [
       {
         "id": "agent-board",
-        "title": "Agent Board",
+        "title": "Orca Agents",
         "icon": "agent",
         "entry": "plugin/src/panel.tsx",
         "ui": "components"
@@ -43,7 +43,7 @@
     "commands": [
       {
         "id": "show",
-        "title": "Agent Board: Show"
+        "title": "Orca Agents: Show"
       }
     ],
     "statusBarItems": [
@@ -52,7 +52,7 @@
         "text": "0 need you",
         "icon": "bell",
         "tone": "warning",
-        "tooltip": "Agent Board: agents that need you",
+        "tooltip": "Orca Agents: agents that need you",
         "command": "show"
       }
     ],
@@ -74,7 +74,7 @@
       {
         "key": "defaultView",
         "title": "Default view",
-        "description": "The view a new Agent Board panel opens with.",
+        "description": "The view a new Orca Agents panel opens with.",
         "type": "string",
         "default": "list",
         "enum": [

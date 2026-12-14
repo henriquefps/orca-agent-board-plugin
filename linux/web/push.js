@@ -100,8 +100,8 @@ export function pushSection(box, ui) {
     ]
     sec.innerHTML = `<div class="eyebrow">${esc(t('Notifications'))}</div>` + (
       state === 'unsupported' ? `<p class="help">${esc(t('This browser cannot show notifications from the board. Open it as the installed app in Chrome.'))}</p>`
-      : (state === 'blocked' ? `<p class="help warn">${esc(t('Notifications are blocked for Agent Board. Allow them in Android Settings › Apps › Agent Board › Notifications, then turn them on here.'))}</p>` : '') +
-        opt(t('Notifications on this phone'), t('The computer sends them while Agent Board runs there.'), 'data-push="on"', on, state === 'blocked') +
+      : (state === 'blocked' ? `<p class="help warn">${esc(t('Notifications are blocked for Orca Agents. Allow them in Android Settings › Apps › Orca Agents › Notifications, then turn them on here.'))}</p>` : '') +
+        opt(t('Notifications on this phone'), t('The computer sends them while Orca Agents runs there.'), 'data-push="on"', on, state === 'blocked') +
         (on ? kinds.map(([k, label, sub]) => opt(label, sub, `data-push-kind="${k}"`, p[k])).join('') +
           `<div class="bar push-test"><button class="btn" data-push="test">${esc(t('Send test notification'))}</button></div>` : ''))
   }
@@ -120,7 +120,7 @@ export function pushSection(box, ui) {
       } else if (b.dataset.push === 'on') {
         const { sub } = await current()
         if (sub && Notification.permission === 'granted') await unsubscribe()
-        else if (!await subscribe()) toast(t('Notifications are blocked for Agent Board. Allow them in Android Settings › Apps › Agent Board › Notifications, then turn them on here.'), 'danger', 6)
+        else if (!await subscribe()) toast(t('Notifications are blocked for Orca Agents. Allow them in Android Settings › Apps › Orca Agents › Notifications, then turn them on here.'), 'danger', 6)
       } else if (b.dataset.push === 'test') {
         const { sub } = await current()
         const r = sub && await post('/push/test', { endpoint: sub.endpoint })

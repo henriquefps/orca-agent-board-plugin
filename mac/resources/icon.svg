@@ -1,5 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512"><rect width="128" height="128" rx="28" fill="#2063b0"/><g transform="translate(12.8 12.8) scale(0.8)"><g>
-  <rect x="36" y="16" width="56" height="26" rx="9" fill="#fff" opacity="0.45"/>
-  <rect x="26" y="42" width="76" height="30" rx="10" fill="#fff" opacity="0.7"/>
-  <rect x="16" y="72" width="96" height="40" rx="12" fill="#fff"/>
-</g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512"><rect width="128" height="128" rx="28" fill="#0b0b0b"/><g transform="translate(-0.042 -0.042) scale(1.00065)"><path d="M41.645 41.986L41.645 34.181C41.645 30.202 44.871 26.976 48.85 26.976L79.15 26.976C83.129 26.976 86.355 30.202 86.355 34.181L86.355 41.986Z" fill="#fff" opacity="0.45"/>
+<path d="M33.66 61.999L33.66 52.993C33.66 48.572 37.244 44.988 41.665 44.988L86.335 44.988C90.756 44.988 94.34 48.572 94.34 52.993L94.34 61.999Z" fill="#fff" opacity="0.7"/>
+<rect x="25.675" y="65.001" width="76.65" height="36.023" rx="9.606" fill="#fff"/></g></svg>

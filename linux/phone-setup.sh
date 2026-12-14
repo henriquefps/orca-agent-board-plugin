@@ -24,4 +24,4 @@ systemctl --user enable agent-board-serve.service
 systemctl --user restart agent-board-serve.service
 tailscale serve --bg --https="$port" "http://127.0.0.1:$port" >/dev/null
 name=$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
-echo "Agent Board for the phone: https://$name:$port (only your Tailscale login gets in)"
+echo "Orca Agents for the phone: https://$name:$port (only your Tailscale login gets in)"

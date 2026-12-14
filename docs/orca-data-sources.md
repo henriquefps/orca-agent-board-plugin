@@ -1,6 +1,6 @@
 # Orca data sources
 
-What Agent Board needs, and where Orca exposes it. Checked against Orca 1.4.278 (plugin host API 1.10).
+What Orca Agents needs, and where Orca exposes it. Checked against Orca 1.4.278 (plugin host API 1.10).
 
 ## What the board shows
 
@@ -45,7 +45,7 @@ through the local runtime's `terminal.reveal`, with the CLI notes below as the f
   `worktree ps` is its handle (`term_…`), and `terminal list --environment <env> --worktree <selector>`
   lists a workspace's terminals (`handle`, `connected`, `agentIdentity`). Chats are not terminals.
 - CLI, a workspace with only chats on a paired server: `terminal create --environment <env> --worktree
-  <selector> --title "Agent Board"` (no `--focus`) gives `result.terminal.handle`; `terminal switch` to
+  <selector> --title "Orca Agents"` (no `--focus`) gives `result.terminal.handle`; `terminal switch` to
   it moves that server's window there, not this one; `terminal close --environment <env> --terminal <handle>` removes it
   again (`result.close.ptyKilled: true`). Checked by hand against a paired server's chat-only workspace.
 - CLI: `worktree activate --worktree <selector> --environment <env>` opens the workspace in **that host's

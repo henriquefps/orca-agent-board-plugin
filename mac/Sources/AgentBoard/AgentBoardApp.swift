@@ -116,7 +116,7 @@ struct AgentBoardApp: App {
     init() { Theme.Fonts.register() }
 
     var body: some Scene {
-        Window("Agent Board", id: "main") {
+        Window("Orca Agents", id: "main") {
             ContentView().environmentObject(store).environmentObject(prefs)
         }
         .defaultSize(width: 470, height: 760)

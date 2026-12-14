@@ -3,8 +3,8 @@ import AppKit
 import AgentBoardCore
 
 /// The quick switcher's window: a borderless, non-activating `NSPanel` at the floating level. It takes the keyboard
-/// without activating Agent Board (the app you were in stays in front), shows on every Space and over full-screen
-/// apps, and is not a standard window, so AeroSpace neither tiles it nor moves it to Agent Board's workspace.
+/// without activating Orca Agents (the app you were in stays in front), shows on every Space and over full-screen
+/// apps, and is not a standard window, so AeroSpace neither tiles it nor moves it to Orca Agents' workspace.
 final class SwitcherPanel: NSPanel {
     var onKey: ((NSEvent) -> Bool)?
     var onResign: (() -> Void)?
@@ -86,7 +86,7 @@ final class SwitcherController: ObservableObject {
     func close() {
         guard let p = panel, p.isVisible else { return }
         p.orderOut(nil)
-        // When Agent Board was the app in front, give the keyboard back to the board window.
+        // When Orca Agents was the app in front, give the keyboard back to the board window.
         if NSApp.isActive, let w = WindowHub.shared.window, w.isVisible { w.makeKey() }
     }
 

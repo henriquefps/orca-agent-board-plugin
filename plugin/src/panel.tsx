@@ -1,4 +1,4 @@
-// Agent Board panel: drawn with Orca's components, so it follows Orca's theme. The worker
+// Orca Agents panel: drawn with Orca's components, so it follows Orca's theme. The worker
 // (src/worker.ts) builds the board; this file filters and lays it out.
 import {
   atom,
@@ -633,7 +633,7 @@ export default function Panel(): OrcaNode {
     <Stack gap="sm">
       <Row justify="between" align="center">
         <Row gap="xs" align="center">
-          <Heading level={3}>Agent Board</Heading>
+          <Heading level={3}>Orca Agents</Heading>
           {read(loading) ? <Spinner label="Updating" labelHidden /> : snap ? <Text size="xs" muted>updated <RelativeTime at={snap.at} format="short" muted /></Text> : null}
         </Row>
         <Row gap="xs" align="center">

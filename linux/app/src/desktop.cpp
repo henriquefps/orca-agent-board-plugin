@@ -102,11 +102,11 @@ Desktop::Desktop(Bridge *bridge, Strings *strings, QObject *parent)
     , m_bridge(bridge)
     , m_s(strings)
 {
-    // The global shortcut. On Plasma, KGlobalAccel lists it under the app (System Settings › Shortcuts › Agent Board),
+    // The global shortcut. On Plasma, KGlobalAccel lists it under the app (System Settings › Shortcuts › Orca Agents),
     // where the person can change it. Other desktops get it from the GlobalShortcuts portal when they have one.
     m_switcher = new QAction(m_s->t(QStringLiteral("Quick switcher")), this);
     m_switcher->setObjectName(QStringLiteral("quick-switcher"));
-    m_switcher->setProperty("componentDisplayName", QStringLiteral("Agent Board"));
+    m_switcher->setProperty("componentDisplayName", QStringLiteral("Orca Agents"));
     connect(m_switcher, &QAction::triggered, this, [this] {
         if (m_switcherOn)
             Q_EMIT switcherRequested(QString());
@@ -132,18 +132,18 @@ Desktop::Desktop(Bridge *bridge, Strings *strings, QObject *parent)
     m_tray = new KStatusNotifierItem(QStringLiteral("agent-board"), this);
     m_tray->setCategory(KStatusNotifierItem::ApplicationStatus);
     m_tray->setStatus(KStatusNotifierItem::Active);
-    m_tray->setTitle(QStringLiteral("Agent Board"));
+    m_tray->setTitle(QStringLiteral("Orca Agents"));
     m_tray->setStandardActionsEnabled(false);
     m_menu = new QMenu();
     m_header = m_menu->addAction(QString());
     m_header->setEnabled(false);
     m_menu->addSeparator();
-    m_menu->addAction(QIcon::fromTheme(QStringLiteral("window")), m_s->t(QStringLiteral("Show Agent Board")), this, &Desktop::showBoardRequested);
+    m_menu->addAction(QIcon::fromTheme(QStringLiteral("window")), m_s->t(QStringLiteral("Show Orca Agents")), this, &Desktop::showBoardRequested);
     m_switcherMenu = m_menu->addAction(QIcon::fromTheme(QStringLiteral("search")), m_s->t(QStringLiteral("Quick switcher")) + QLatin1Char('\t') + switcherShortcut(),
                                        this, [this] { Q_EMIT switcherRequested(QString()); });
     m_menu->addAction(QIcon::fromTheme(QStringLiteral("configure")), m_s->t(QStringLiteral("Settings…")), this, &Desktop::settingsRequested);
     m_menu->addSeparator();
-    m_menu->addAction(QIcon::fromTheme(QStringLiteral("application-exit")), m_s->t(QStringLiteral("Quit Agent Board")), this, &Desktop::quit);
+    m_menu->addAction(QIcon::fromTheme(QStringLiteral("application-exit")), m_s->t(QStringLiteral("Quit Orca Agents")), this, &Desktop::quit);
     m_tray->setContextMenu(m_menu);
     connect(m_tray, &KStatusNotifierItem::activateRequested, this, [this](bool, const QPoint &) {
         const QVariantMap first = m_bridge->tray().value(QStringLiteral("first")).toMap();
@@ -238,7 +238,7 @@ void Desktop::ensureAutostart()
         if (QProcess::execute(QStringLiteral("flatpak-spawn"), {QStringLiteral("--host"), QStringLiteral("test"), QStringLiteral("-e"),
                                                                 host + QStringLiteral("/autostart/dev.hfps.agent-board.desktop")}) == 0)
             return;
-        const QVariantMap opts{{QStringLiteral("reason"), m_s->t(QStringLiteral("Agent Board"))},
+        const QVariantMap opts{{QStringLiteral("reason"), m_s->t(QStringLiteral("Orca Agents"))},
                                {QStringLiteral("autostart"), true},
                                {QStringLiteral("commandline"), QStringList{QStringLiteral("agent-board"), QStringLiteral("--hidden")}}};
         PortalRequest::call(this, QStringLiteral("org.freedesktop.portal.Background"), QStringLiteral("RequestBackground"), {QString(), opts}, nullptr);
@@ -260,7 +260,7 @@ void Desktop::ensureAutostart()
     } else {
         if (st.value(key).toBool())
             return;
-        text = QStringLiteral("[Desktop Entry]\nType=Application\nName=Agent Board\n") + exec
+        text = QStringLiteral("[Desktop Entry]\nType=Application\nName=Orca Agents\n") + exec
             + QStringLiteral("\nIcon=dev.hfps.agent-board\nX-KDE-autostart-phase=2\nX-AgentBoard-AppImage=true\n");
     }
     st.setValue(key, true);
@@ -325,6 +325,7 @@ QIcon Desktop::trayIcon(int count) const
     QByteArray data = svg.readAll();
     data.replace("currentColor", QApplication::palette().color(QPalette::WindowText).name().toLatin1());
     QSvgRenderer glyph(data);
+    glyph.setViewBox(QRectF(22, 22, 84, 84)); // the glyph's ink (0.6 of its 128 box), filling the tray icon like the Mac menu bar's
     for (int size : {16, 22, 24, 32, 48, 64}) {
         QPixmap pm(size, size);
         pm.fill(Qt::transparent);
@@ -360,10 +361,10 @@ void Desktop::updateTray()
         m_count = count;
         m_tray->setIconByPixmap(trayIcon(count));
     }
-    const QString tip = t.value(QStringLiteral("tooltip"), QStringLiteral("Agent Board")).toString();
-    m_tray->setToolTip(QStringLiteral("dev.hfps.agent-board"), QStringLiteral("Agent Board"), tip);
+    const QString tip = t.value(QStringLiteral("tooltip"), QStringLiteral("Orca Agents")).toString();
+    m_tray->setToolTip(QStringLiteral("dev.hfps.agent-board"), QStringLiteral("Orca Agents"), tip);
     const QString header = t.value(QStringLiteral("header")).toString();
-    m_header->setText(header.isEmpty() ? QStringLiteral("Agent Board") : header);
+    m_header->setText(header.isEmpty() ? QStringLiteral("Orca Agents") : header);
 }
 
 bool Desktop::eventFilter(QObject *o, QEvent *e)

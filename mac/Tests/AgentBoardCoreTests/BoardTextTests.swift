@@ -70,8 +70,8 @@ import Testing
 
     @Test func tray() {
         #expect(trayTitle(0) == "" && trayTitle(3) == " 3")
-        #expect(trayTooltip(0, staleNote: nil) == "Agent Board")
-        #expect(trayTooltip(1, staleNote: "Not counted") == "Agent Board: 1 needs you\nNot counted")
+        #expect(trayTooltip(0, staleNote: nil) == "Orca Agents")
+        #expect(trayTooltip(1, staleNote: "Not counted") == "Orca Agents: 1 needs you\nNot counted")
         #expect(trayMenuHeader(0) == "Nothing needs you" && trayMenuHeader(2) == "2 need you")
     }
 

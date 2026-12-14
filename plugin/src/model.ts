@@ -91,7 +91,7 @@ export const noticeCliFailed = (error: string): string => `Orca CLI failed (${er
 // in front). The board shows them with `terminal switch --environment <server>`.
 
 /** The title of the temporary terminal the board opens (and closes) to show a chat-only workspace. */
-export const TEMP_TERMINAL_TITLE = 'Agent Board'
+export const TEMP_TERMINAL_TITLE = 'Orca Agents'
 export const noticeRemoteNeedsCli = (host: string): string =>
   `${host} is another Orca server; showing its workspaces in this window needs the Orca CLI.`
 export const noticeRemoteNoAddress = (host: string): string =>

@@ -1,7 +1,7 @@
 [Global]
 IconName=dev.hfps.agent-board
-Name=Agent Board
-Comment=Agent Board
+Name=Orca Agents
+Comment=Orca Agents
 DesktopEntry=dev.hfps.agent-board
 
 [Event/needsYou]

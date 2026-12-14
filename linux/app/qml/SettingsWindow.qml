@@ -9,7 +9,7 @@ import AgentBoard.Native
 // goes to the engine (`settings.set`, `profiles.save`, `machines.*`) and saves at once.
 Kirigami.ApplicationWindow {
     id: settings
-    title: S.t("Settings") + " — Agent Board"
+    title: S.t("Settings") + " — Orca Agents"
     width: 880
     height: 640
     minimumWidth: 640
@@ -21,7 +21,7 @@ Kirigami.ApplicationWindow {
     readonly property var v: Board.settings.values || ({})
     readonly property var screens: [
         {id: "appearance", title: S.t("Appearance"), icon: "circle-half", group: S.t("Preferences"),
-         blurb: S.t("How Agent Board looks: light, dark, or the same as Plasma.")},
+         blurb: S.t("How Orca Agents looks: light, dark, or the same as Plasma.")},
         {id: "board", title: S.t("Board"), icon: "kanban", group: S.t("Preferences"), blurb: S.t("What the board reads and shows.")},
         {id: "profiles", title: S.t("Profiles"), icon: "folder", group: S.t("Preferences"),
          blurb: S.t("Named sets of projects and bots. The picker at the top of the board shows one profile, or All; the quick switcher and the tray count always cover everything.")},
@@ -31,7 +31,7 @@ Kirigami.ApplicationWindow {
          blurb: S.t("How the board reaches each machine: OrcaLink, Orca's pairing protocol, or the Orca CLI.")},
         {id: "window", title: S.t("Window"), icon: "desktop", group: S.t("App"), blurb: S.t("The window's width and the board's zoom.")},
         {id: "orca", title: "Orca", icon: "git-branch", group: S.t("App"),
-         blurb: S.t("Where Agent Board finds Orca's command line, which it reads the agents from.")}
+         blurb: S.t("Where Orca Agents finds Orca's command line, which it reads the agents from.")}
     ]
     readonly property var current: screens.find(s => s.id === screen) || screens[0]
 
@@ -246,7 +246,7 @@ Kirigami.ApplicationWindow {
                 FormCard.FormDelegateSeparator {}
                 FormCard.FormButtonDelegate {
                     text: S.t("Shortcut: %@", [Desktop.switcherShortcut])
-                    description: S.t("Change it in System Settings › Keyboard › Shortcuts › Agent Board › Quick switcher. The default is Meta+Space, or Alt+Space when Meta+Space is taken.")
+                    description: S.t("Change it in System Settings › Keyboard › Shortcuts › Orca Agents › Quick switcher. The default is Meta+Space, or Alt+Space when Meta+Space is taken.")
                     enabled: settings.v.switcherEnabled !== false
                     onClicked: Desktop.openShortcutSettings()
                 }

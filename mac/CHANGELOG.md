@@ -1,6 +1,17 @@
-# Agent Board for macOS: changelog
+# Orca Agents for macOS: changelog
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
+
+## 0.12.0
+
+- **Agent Board is now Orca Agents, with a new icon.** The app, its menus, Settings, notifications, the Linux app, the
+  phone's web app and the Orca plugin all say Orca Agents. The icon is three stacked cards on a black tile, and the
+  menu bar shows the same glyph. The app is now `Orca Agents.app`: after installing it, delete the old
+  `/Applications/Agent Board.app`. Settings, pairings and logs carry over (same bundle id, `dev.hfps.agent-board`).
+- **Mark as read clears the chats too.** "Mark workspace as read" also clears each chat's read mark on the host that
+  runs it (this Mac over its runtime socket, a paired server over OrcaLink), so the cards stop showing unread.
+- **Quick switcher: ⌥⌘C copies the workspace path.** It replaces ⌘R (reply from the board); reply from the card with
+  **Reply…** or Space instead.
 
 ## 0.11.1
 

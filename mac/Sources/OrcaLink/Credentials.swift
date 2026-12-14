@@ -69,7 +69,7 @@ public struct CredentialStore: Sendable {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .millisecondsSince1970
         let data = try enc.encode(c)
-        let update: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: "Agent Board link: \(c.name)"]
+        let update: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: "Orca Agents link: \(c.name)"]
         var status = SecItemUpdate(base(c.name) as CFDictionary, update as CFDictionary)
         if status == errSecItemNotFound {
             var add = base(c.name).merging(update) { $1 }

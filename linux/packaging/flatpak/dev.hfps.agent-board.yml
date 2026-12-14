@@ -1,4 +1,4 @@
-# The Agent Board as a Flatpak. linux/packaging/release.sh builds it: it puts the source tarball
+# Orca Agents as a Flatpak. linux/packaging/release.sh builds it: it puts the source tarball
 # (agent-board-src.tar.gz) and the engine it built from that tarball (agent-board-engine, Swift with a static
 # runtime) next to a copy of this file, then runs flatpak-builder on the copy.
 id: dev.hfps.agent-board

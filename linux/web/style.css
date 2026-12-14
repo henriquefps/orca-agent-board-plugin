@@ -1,4 +1,4 @@
-/* Agent Board on the phone: the board's design (Orca's colours, Inter, one card per agent, nothing under 12px),
+/* Orca Agents on the phone: the board's design (Orca's colours, Inter, one card per agent, nothing under 12px),
    light or dark from the system unless Settings forces one. Zoom is the root font size. */
 @font-face { font-family: Inter; src: url(/fonts/Inter-Regular.ttf) format('truetype'); font-weight: 400; font-display: swap; }
 @font-face { font-family: Inter; src: url(/fonts/Inter-Medium.ttf) format('truetype'); font-weight: 500; font-display: swap; }

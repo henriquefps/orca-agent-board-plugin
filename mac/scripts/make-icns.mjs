@@ -1,4 +1,4 @@
-// Builds resources/AppIcon.icns from resources/icon.svg (the hfps tile + glyph made by hfps-kit's build-icons.mjs).
+// Builds resources/AppIcon.icns from resources/icon.svg (the black #0b0b0b tile + glyph, made by `designer icons resources/icon.designer.json`: its site/icon.svg).
 // macOS icon grid: the tile is 824 of 1024 px, centred, with a soft shadow. Needs sharp:
 //   SHARP_PATH=/tmp/hfps-sharp/node_modules/sharp node scripts/make-icns.mjs   (then iconutil, run by this script)
 import { createRequire } from "node:module"; const sharp = createRequire(import.meta.url)(process.env.SHARP_PATH || "sharp"); import fs from "node:fs"; import { execFileSync } from "node:child_process";

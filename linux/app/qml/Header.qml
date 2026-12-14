@@ -60,7 +60,7 @@ Item {
                     QQC2.MenuItem { text: S.t("Actual Size") + "\tCtrl+0"; icon.name: "zoom-original"; onTriggered: Board.send("settings.zoom", {action: "actual"}) }
                     QQC2.MenuSeparator {}
                     QQC2.MenuItem { text: S.t("Quick switcher") + "\t" + Desktop.switcherShortcut; icon.name: "search"; onTriggered: Desktop.switcherRequested("") }
-                    QQC2.MenuItem { text: S.t("Quit Agent Board") + "\tCtrl+Q"; icon.name: "application-exit"; onTriggered: Desktop.quit() }
+                    QQC2.MenuItem { text: S.t("Quit Orca Agents") + "\tCtrl+Q"; icon.name: "application-exit"; onTriggered: Desktop.quit() }
                 }
             }
         }

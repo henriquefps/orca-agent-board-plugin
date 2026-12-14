@@ -1,8 +1,8 @@
 // Prints the CGWindowID of the largest on-screen window of the app named by the argument
-// (default "Agent Board"), for `screencapture -l<id>`. A second argument keeps only that process id's windows.
+// (default "Orca Agents"), for `screencapture -l<id>`. A second argument keeps only that process id's windows.
 import CoreGraphics
 import Foundation
-let name = CommandLine.arguments.dropFirst().first ?? "Agent Board"
+let name = CommandLine.arguments.dropFirst().first ?? "Orca Agents"
 let pid = CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2]) : nil
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
 var best: (id: Int, area: Double)?

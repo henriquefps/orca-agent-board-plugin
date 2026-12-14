@@ -1,4 +1,4 @@
-// Agent Board on the phone. The engine (`agent-board-engine --serve`) computes the whole board; this page draws what
+// Orca Agents on the phone. The engine (`agent-board-engine --serve`) computes the whole board; this page draws what
 // it sends over /ws and sends back what the person does (linux/docs/engine-protocol.md, docs/phone.md). It holds no
 // board rules. Kept here, per device: the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id.
@@ -555,7 +555,7 @@ function profilesSheet() {
     const p = S.profiles || {}
     box.insertAdjacentHTML('beforeend', option(t('All'), { act: 'profile', data: { id: '' }, checked: !p.active }) +
       (p.list || []).map((x) => option(x.name, { act: 'profile', data: { id: x.id }, checked: p.active === x.id })).join('') +
-      `<p class="help">${esc(t('Profiles are edited in Agent Board on the computer.'))}</p>`)
+      `<p class="help">${esc(t('Profiles are edited in Orca Agents on the computer.'))}</p>`)
   })
 }
 
@@ -576,7 +576,7 @@ function settingsSheet() {
     pushSection(box, { t, esc, icon, toast })
     box.insertAdjacentHTML('beforeend', `
       <div class="eyebrow">${esc(t('Tapping a card opens'))}</div>
-      ${option(t('Agent Board chat'), { act: 'tap-opens', data: { v: 'chat' }, checked: store.get('tapOpens', 'chat') === 'chat', sub: t('Structured chats open here; terminal agents open in Orca mobile.') })}
+      ${option(t('Orca Agents chat'), { act: 'tap-opens', data: { v: 'chat' }, checked: store.get('tapOpens', 'chat') === 'chat', sub: t('Structured chats open here; terminal agents open in Orca mobile.') })}
       ${option(t('Orca mobile'), { act: 'tap-opens', data: { v: 'orca' }, checked: store.get('tapOpens', 'chat') === 'orca' })}
       <details class="fold">
         <summary class="opt"><span class="grow">${esc(t('Orca mobile ids'))}</span>${icon('caret-down', 'caret')}</summary>
@@ -593,7 +593,7 @@ function settingsSheet() {
       ${hosts.map((h) => `<div class="opt"><span class="dot ${h.state}"></span><span class="grow">${esc(h.display || h.label)}<span class="sub">${esc([h.line, h.statusText].filter(Boolean).join(' · '))}</span></span></div>`).join('')}
       ${S.machines?.suggestions ? `<p class="help">${esc(S.machines.suggestions)}</p>` : ''}
       ${installEvent ? option(t('Install app'), { act: 'install' }) : ''}
-      <p class="help">${esc(t('Profiles, card elements and machines come from Agent Board on the computer.'))}</p>`)
+      <p class="help">${esc(t('Profiles, card elements and machines come from Orca Agents on the computer.'))}</p>`)
     box.addEventListener('change', (e) => {
       const input = e.target.closest('input[data-machine]')
       if (!input) return

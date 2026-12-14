@@ -18,7 +18,7 @@ public enum CredentialStoreError: Error, CustomStringConvertible {
 
 /// Linux: one Secret Service item per host (gnome-keyring or KWallet, whichever owns `org.freedesktop.secrets` on the
 /// session bus), in the default collection. Schema `dev.hfps.agent-board.link`, attributes `service` (the store's
-/// service, `dev.hfps.agent-board.link`) and `account` (host name), label `Agent Board link: <name>`, secret = the
+/// service, `dev.hfps.agent-board.link`) and `account` (host name), label `Orca Agents link: <name>`, secret = the
 /// credential as JSON. Only the Secret Service over D-Bus is used: without a session bus it fails, never falling
 /// back to a file (libsecret's file backend is never reached because `SecretService` is called directly).
 public struct CredentialStore: Sendable {
@@ -72,7 +72,7 @@ public struct CredentialStore: Sendable {
             defer { secret_value_unref(UnsafeMutableRawPointer(value)) }
             var err: UnsafeMutablePointer<GError>?
             // Replaces an item with the same attributes.
-            guard secret_service_store_sync(svc, UnsafePointer(Self.schema), attrs, "default", "Agent Board link: \(c.name)", value, nil, &err) != 0 else {
+            guard secret_service_store_sync(svc, UnsafePointer(Self.schema), attrs, "default", "Orca Agents link: \(c.name)", value, nil, &err) != 0 else {
                 throw CredentialStoreError.secretService("save", Self.message(err))
             }
         }

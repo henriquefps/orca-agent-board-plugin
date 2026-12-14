@@ -1,17 +1,17 @@
-# Agent Board for Linux
+# Orca Agents for Linux
 
-The Agent Board as a native KDE Plasma app (Wayland first, on CachyOS): the board window, a tray item with the
+Orca Agents as a native KDE Plasma app (Wayland first, on CachyOS): the board window, a tray item with the
 needs-you count, a global quick switcher and notifications, with the Mac board's features: replies and suggested replies
 from the cards, Close merged worktrees, profiles, rename. The user guide, the build and the design notes are in
 [`docs/linux.md`](../docs/linux.md).
 
 ## Install
 
-From the GitHub release (`agent-board-v0.11.0`), on any distro:
+From the GitHub release (`agent-board-v0.12.0`), on any distro:
 
 ```sh
-flatpak install --user Agent-Board-0.11.0-x86_64.flatpak && flatpak run dev.hfps.agent-board   # Flatpak
-chmod +x Agent-Board-0.11.0-x86_64.AppImage && ./Agent-Board-0.11.0-x86_64.AppImage             # AppImage
+flatpak install --user Orca-Agents-0.12.0-x86_64.flatpak && flatpak run dev.hfps.agent-board   # Flatpak
+chmod +x Orca-Agents-0.12.0-x86_64.AppImage && ./Orca-Agents-0.12.0-x86_64.AppImage             # AppImage
 makepkg -si                                                  # Arch: in a folder with the release's PKGBUILD
 ```
 

@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// Agent Board for macOS. `AgentBoardCore` holds everything that can be tested without a window
+// Orca Agents for macOS. `AgentBoardCore` holds everything that can be tested without a window
 // (the board rules, the Orca CLI and runtime-socket clients); `AgentBoard` is the SwiftUI app.
 // `OrcaLink` is a native client of Orca's pairing protocol (E2EE WebSocket); `agentboard-link` is its probe CLI
 // (see docs/orcalink.md). `AgentBoardLink` is the board's connection layer on top of it: one long-lived OrcaLink per

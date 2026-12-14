@@ -1,0 +1,218 @@
+{
+  "$schema": "https://designer.hfps.dev/schema/designer-project.schema.json",
+  "format": "designer",
+  "schemaVersion": 1,
+  "id": "dmxnm133r49bksh8",
+  "name": "Orca Agents · B2 folga",
+  "createdAt": 1797273151479,
+  "updatedAt": 1797273151479,
+  "artboard": {
+    "width": 128,
+    "height": 128,
+    "background": {
+      "kind": "none"
+    }
+  },
+  "children": [
+    {
+      "id": "nmxnm133q1g0uzf6",
+      "name": "Path",
+      "visible": true,
+      "locked": false,
+      "opacity": 0.45,
+      "transform": {
+        "x": -0.041694,
+        "y": -1.042345,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "type": "path",
+      "subpaths": [
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 41.68712066,
+              "y": 43.027992999999995,
+              "type": "corner"
+            },
+            {
+              "x": 41.68712066,
+              "y": 35.2229152,
+              "type": "corner",
+              "out": {
+                "x": 41.68712066,
+                "y": 31.243876332138882
+              }
+            },
+            {
+              "x": 48.89180786,
+              "y": 28.018228,
+              "type": "corner",
+              "in": {
+                "x": 44.912768992138886,
+                "y": 28.018228
+              }
+            },
+            {
+              "x": 79.19152014,
+              "y": 28.018228,
+              "type": "corner",
+              "out": {
+                "x": 83.17055900786113,
+                "y": 28.018228
+              }
+            },
+            {
+              "x": 86.39620734,
+              "y": 35.2229152,
+              "type": "corner",
+              "in": {
+                "x": 86.39620734000002,
+                "y": 31.243876332138882
+              }
+            },
+            {
+              "x": 86.39620734,
+              "y": 43.027992999999995,
+              "type": "corner"
+            }
+          ]
+        }
+      ],
+      "fill": {
+        "kind": "solid",
+        "color": "#000000"
+      },
+      "stroke": {
+        "paint": {
+          "kind": "none"
+        },
+        "width": 1.0006514657980456,
+        "cap": "butt",
+        "join": "miter",
+        "dash": []
+      },
+      "fillRule": "nonzero"
+    },
+    {
+      "id": "nmxnm133q2qef2ek",
+      "name": "Path",
+      "visible": true,
+      "locked": false,
+      "opacity": 0.7,
+      "transform": {
+        "x": -0.041694,
+        "y": -1.042345,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "type": "path",
+      "subpaths": [
+        {
+          "closed": true,
+          "points": [
+            {
+              "x": 33.701925679999995,
+              "y": 63.041013,
+              "type": "corner"
+            },
+            {
+              "x": 33.701925679999995,
+              "y": 54.035154,
+              "type": "corner",
+              "out": {
+                "x": 33.701925679999995,
+                "y": 49.61399970237653
+              }
+            },
+            {
+              "x": 41.70713368,
+              "y": 46.029945999999995,
+              "type": "corner",
+              "in": {
+                "x": 37.285979382376524,
+                "y": 46.029945999999995
+              }
+            },
+            {
+              "x": 86.37619432,
+              "y": 46.029945999999995,
+              "type": "corner",
+              "out": {
+                "x": 90.79734861762346,
+                "y": 46.029945999999995
+              }
+            },
+            {
+              "x": 94.38140231999999,
+              "y": 54.035154,
+              "type": "corner",
+              "in": {
+                "x": 94.38140231999999,
+                "y": 49.61399970237653
+              }
+            },
+            {
+              "x": 94.38140231999999,
+              "y": 63.041013,
+              "type": "corner"
+            }
+          ]
+        }
+      ],
+      "fill": {
+        "kind": "solid",
+        "color": "#000000"
+      },
+      "stroke": {
+        "paint": {
+          "kind": "none"
+        },
+        "width": 1.0006514657980456,
+        "cap": "butt",
+        "join": "miter",
+        "dash": []
+      },
+      "fillRule": "nonzero"
+    },
+    {
+      "id": "nmxnm133r390vuzn",
+      "name": "Rectangle",
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "transform": {
+        "x": 64,
+        "y": 83.012378,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "type": "rect",
+      "width": 76.6498666,
+      "height": 36.023436,
+      "radius": 9.6062496,
+      "fill": {
+        "kind": "solid",
+        "color": "#000000"
+      },
+      "stroke": {
+        "paint": {
+          "kind": "none"
+        },
+        "width": 1.0006514657980456,
+        "cap": "butt",
+        "join": "miter",
+        "dash": []
+      }
+    }
+  ],
+  "icon": {
+    "preset": "app-icon",
+    "shape": "auto",
+    "tile": "#0b0b0b"
+  }
+}
