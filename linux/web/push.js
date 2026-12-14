@@ -79,14 +79,19 @@ async function unsubscribe() {
   await sub.unsubscribe()
 }
 
-/** Settings › Notifications, added to the settings sheet `box`. `ui` is the page's `t`, `esc`, `icon` and `toast`. */
-export function pushSection(box, ui) {
-  const { t, esc, icon, toast } = ui
+/** Notifications on this phone now: true, false, or null where the browser cannot have them (Settings' list value). */
+export async function pushIsOn() {
+  if (pushState(env()) !== 'ok') return pushState(env()) === 'blocked' ? false : null
+  const { sub } = await current().catch(() => ({}))
+  return !!sub && Notification.permission === 'granted'
+}
+
+/** Settings › Notifications, added to the screen's `box`. `ui` is the page's `t`, `toast`, `row`, `group` and `note`. */
+export function pushScreen(box, ui) {
+  const { t, toast, row, group, note } = ui
   const sec = document.createElement('div')
   sec.className = 'push-settings'
   box.append(sec)
-  const opt = (label, sub, data, checked, disabled) =>
-    `<button class="opt" ${data} ${disabled ? 'disabled' : ''}><span class="grow">${esc(label)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span>${checked ? icon('check', 'check') : ''}</button>`
 
   async function draw() {
     const state = pushState(env())
@@ -98,12 +103,12 @@ export function pushSection(box, ui) {
       ['finished', t('Finished'), t('A chat finished with a message you have not read.')],
       ['failed', t('Failed'), t('A chat failed or was interrupted.')],
     ]
-    sec.innerHTML = `<div class="eyebrow">${esc(t('Notifications'))}</div>` + (
-      state === 'unsupported' ? `<p class="help">${esc(t('This browser cannot show notifications from the board. Open it as the installed app in Chrome.'))}</p>`
-      : (state === 'blocked' ? `<p class="help warn">${esc(t('Notifications are blocked for Orca Agents. Allow them in Android Settings › Apps › Orca Agents › Notifications, then turn them on here.'))}</p>` : '') +
-        opt(t('Notifications on this phone'), t('The computer sends them while Orca Agents runs there.'), 'data-push="on"', on, state === 'blocked') +
-        (on ? kinds.map(([k, label, sub]) => opt(label, sub, `data-push-kind="${k}"`, p[k])).join('') +
-          `<div class="bar push-test"><button class="btn" data-push="test">${esc(t('Send test notification'))}</button></div>` : ''))
+    if (state === 'unsupported') { sec.innerHTML = note(t('This browser cannot show notifications from the board. Open it as the installed app in Chrome.'), true); return }
+    sec.innerHTML = group(row(t('Notifications on this phone'), { on, sub: t('The computer sends them while Orca Agents runs there.'), data: { push: 'on' }, disabled: state === 'blocked' }),
+      state === 'blocked' ? { note: t('Notifications are blocked for Orca Agents. Allow them in Android Settings › Apps › Orca Agents › Notifications, then turn them on here.'), warn: true }
+        : { note: on ? '' : t('Turning it on asks Android for the permission once. Off, the computer stops sending to this phone.') }) +
+      (on ? group(kinds.map(([k, label, s]) => row(label, { on: p[k], sub: s, data: { 'push-kind': k } })), { title: t('Notify me when'), note: t('A card notifies once when it enters one of these states; a tap opens its chat.') }) +
+        group(row(t('Send test notification'), { sub: t('Sends one through the push service now.'), data: { push: 'test' }, act: 'push-test', link: true })) : '')
   }
 
   sec.addEventListener('click', async (e) => {

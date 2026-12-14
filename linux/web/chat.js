@@ -477,67 +477,66 @@ function filesSheet(rowId) {
   const r = chatRows([...C.items.values()]).find((x) => x.id === rowId)
   if (!r) return
   ui.openSheet(t(r.files.length === 1 ? '%d file changed' : '%d files changed', r.files.length), (box) => {
-    box.insertAdjacentHTML('beforeend', r.files.map((f) => `<details class="file"><summary><span class="grow mono">${esc(f.path)}</span><span class="add">+${f.added}</span><span class="del">−${f.removed}</span></summary>
+    box.insertAdjacentHTML('beforeend', ui.group(r.files.map((f) => `<details class="file"><summary><span class="grow mono">${esc(f.path)}</span><span class="add">+${f.added}</span><span class="del">−${f.removed}</span></summary>
       <pre class="diff" data-no-drag>${f.patches.join('\n').split('\n').map((l) => `<span class="${l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${esc(l) || ' '}</span>`).join('\n')}</pre>
-      ${f.truncated ? `<p class="help">${esc(t('The change is cut here; Orca on the computer has it whole.'))}</p>` : ''}</details>`).join(''))
-  })
+      ${f.truncated ? `<p class="note">${esc(t('The change is cut here; Orca on the computer has it whole.'))}</p>` : ''}</details>`)))
+  }, null, C.header?.workspace)
 }
 
 function attachSheet() {
   const o = C.options
+  const caps = C.header?.caps?.includes('agent-session.attachments.phone.v1')
   ui.openSheet(t('Attach'), (box) => {
-    box.insertAdjacentHTML('beforeend', [
-      ui.option(t('Photos'), { act: 'chat-photos' }),
-      ui.option(t('Files'), { act: 'chat-files' }),
-      ui.option(t('Commands and skills'), { act: 'chat-commands' }),
-      o?.plan != null ? ui.option(t('Plan first'), { act: 'chat-plan', checked: o.plan, sub: t('The agent proposes a plan and waits for you before it changes anything.') }) : '',
-    ].join(''))
-    if (!C.header?.caps?.includes('agent-session.attachments.phone.v1')) box.insertAdjacentHTML('beforeend', `<p class="help">${esc(t('This computer\'s Orca takes no attachments from paired devices.'))}</p>`)
+    box.insertAdjacentHTML('beforeend', ui.group([
+      ui.row(t('Photos'), { icon: 'image', act: 'chat-photos' }),
+      ui.row(t('Files'), { icon: 'paperclip', act: 'chat-files' }),
+      ui.row(t('Commands and skills'), { icon: 'terminal-window', act: 'chat-commands' }),
+    ], { note: caps ? '' : t('This computer\'s Orca takes no attachments from paired devices.') }) +
+      (o?.plan != null ? ui.group(ui.row(t('Plan first'), { act: 'chat-plan', on: o.plan, sub: t('The agent proposes a plan and waits for you before it changes anything.') })) : ''))
   })
 }
 
 async function commandsSheet() {
   const key = C.key
-  const s = ui.openSheet(t('Commands and skills'), (box) => box.insertAdjacentHTML('beforeend', `<div class="empty">${icon('circle-notch', 'spin')}</div>`))
+  const s = ui.openSheet(t('Commands and skills'), (box) => box.insertAdjacentHTML('beforeend', `<div class="empty">${icon('circle-notch', 'spin')}</div>`), null, t('A tap puts it in the message field.'))
   const r = await ui.send('chat.commands', { key })
   if (C?.key !== key || ui.currentSheet() !== s) return
   const list = r.ok ? r.result : []
   s.box.querySelector('.empty')?.remove()
-  s.box.insertAdjacentHTML('beforeend', list.length ? list.map((c) => ui.option(`/${c.name}${c.hint ? ` ${c.hint}` : ''}`, { act: 'chat-command', data: { name: c.name }, sub: [c.kind === 'skill' ? t('Skill') : '', c.description].filter(Boolean).join(' · ') })).join('')
-    : `<p class="help">${esc(r.ok ? t('This chat has no commands.') : r.error?.message || '')}</p>`)
+  s.box.insertAdjacentHTML('beforeend', list.length ? ui.group(list.map((c) => ui.row(`/${c.name}${c.hint ? ` ${c.hint}` : ''}`, { act: 'chat-command', data: { name: c.name }, sub: [c.kind === 'skill' ? t('Skill') : '', c.description].filter(Boolean).join(' · ') })))
+    : ui.note(r.ok ? t('This chat has no commands.') : r.error?.message || ''))
 }
 
 function modelSheet() {
   const o = C.options
   if (!o) return
   ui.openSheet(t('Model and mode'), (box) => {
-    box.insertAdjacentHTML('beforeend', `<div class="eyebrow">${esc(t('Model'))}</div>` +
-      o.models.map((m) => ui.option(m.label, { act: 'chat-set', data: { k: 'model', v: m.value }, checked: m.value === o.model })).join('') +
-      (o.efforts?.length ? `<div class="eyebrow">${esc(t('Reasoning effort'))}</div>` + o.efforts.map((e) => ui.option(e.label, { act: 'chat-set', data: { k: 'effort', v: e.value }, checked: e.value === o.effort })).join('') : '') +
-      (o.permissionModes?.length ? `<div class="eyebrow">${esc(t('Permissions'))}</div>` + o.permissionModes.map((m) => ui.option(modeLabel(m), { act: 'chat-set', data: { k: 'permissionMode', v: m }, checked: m === o.permissionMode })).join('') : '') +
-      (o.plan != null ? `<div class="eyebrow">${esc(t('Plan first'))}</div>` + ui.option(t('Plan first'), { act: 'chat-plan', checked: o.plan }) : ''))
-  })
+    box.insertAdjacentHTML('beforeend', ui.group(o.models.map((m) => ui.row(m.label, { act: 'chat-set', data: { k: 'model', v: m.value }, checked: m.value === o.model })), { title: t('Model') }) +
+      (o.efforts?.length ? ui.group(o.efforts.map((e) => ui.row(e.label, { act: 'chat-set', data: { k: 'effort', v: e.value }, checked: e.value === o.effort })), { title: t('Reasoning effort') }) : '') +
+      (o.permissionModes?.length ? ui.group(o.permissionModes.map((m) => ui.row(modeLabel(m), { act: 'chat-set', data: { k: 'permissionMode', v: m }, checked: m === o.permissionMode })), { title: t('Permissions') }) : '') +
+      (o.plan != null ? ui.group(ui.row(t('Plan first'), { act: 'chat-plan', on: o.plan, sub: t('The agent proposes a plan and waits for you before it changes anything.') })) : ''))
+  }, null, C.header?.title)
 }
 
 export function othersSheet() {
   const h = C?.header
   if (!h) return
   ui.openSheet(t('Chats in %@', h.workspace), (box) => {
-    box.insertAdjacentHTML('beforeend', (h.others || []).map((o) => `<button class="opt" data-act="chat-switch" data-key="${esc(o.key)}" ${o.structured ? '' : 'disabled'}>
-      <span class="c-${o.status}">${icon(STATUS_ICON[o.status] || 'check-circle', o.status === 'working' ? 'spin' : '')}</span><span class="grow">${esc(o.title)}${o.structured ? '' : `<span class="sub">${esc(t('In a terminal'))}</span>`}</span>${o.key === C.key ? icon('check', 'check') : ''}</button>`).join('') +
-      ui.option(t('New chat'), { act: 'chat-new', data: { ws: h.workspaceId } }))
-  })
+    box.insertAdjacentHTML('beforeend', ui.group((h.others || []).map((o) => ui.row(o.title, { act: 'chat-switch', data: { key: o.key }, disabled: !o.structured, checked: o.key === C.key,
+      lead: `<span class="lead c-${o.status}">${icon(STATUS_ICON[o.status] || 'check-circle', o.status === 'working' ? 'spin' : '')}</span>`, sub: o.structured ? '' : t('In a terminal') }))) +
+      ui.group(ui.row(t('New chat'), { icon: 'plus', act: 'chat-new', data: { ws: h.workspaceId } })))
+  }, null, h.machine)
 }
 
 function menuSheet() {
   const h = C.header
   ui.openSheet(h?.title || t('Chat'), (box) => {
-    box.insertAdjacentHTML('beforeend', [
-      (h?.mobile || ui.cardOf(C.key)?.mobile) ? ui.option(t('Open in Orca mobile'), { act: 'chat-orca' }) : '',
-      h?.sessionRef ? ui.option(t('Copy Orca session id'), { act: 'copy', data: { text: h.sessionRef } }) : '',
-      h ? ui.option(t('New chat'), { act: 'chat-new', data: { ws: h.workspaceId } }) : '',
-    ].join(''))
-  })
+    box.insertAdjacentHTML('beforeend', ui.group([
+      (h?.mobile || ui.cardOf(C.key)?.mobile) ? ui.row(t('Open in Orca mobile'), { icon: 'arrow-square-out', act: 'chat-orca' }) : '',
+      h?.sessionRef ? ui.row(t('Copy Orca session id'), { icon: 'copy', act: 'copy', data: { text: h.sessionRef } }) : '',
+      h ? ui.row(t('New chat'), { icon: 'plus', act: 'chat-new', data: { ws: h.workspaceId } }) : '',
+    ]))
+  }, null, h ? [h.workspace, h.machine].filter(Boolean).join(' · ') : '')
 }
 
 /** A sheet option of the chat's (app.js routes `chat-*` acts here). Returns true when it handled it. */

@@ -72,7 +72,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   question takes one; **Send answer** sends them. Nothing is sent without a tap.
 - **Visuals and images:** a reply's `::orca-visual` page shows inline in a sandboxed frame (its own scripts run, it
   never reaches the board), sized to its content; photos you attached show in your message.
-- **Settings › Tapping a card opens:** Orca Agents chat (the default) or Orca mobile. A card's **⋯** always has
+- **Settings › Tapping a card opens:** Chat (Orca Agents' chat, the default) or Orca mobile. A card's **⋯** always has
   both. Terminal agents, chats on a machine not connected over OrcaLink, and hosts whose Orca offers no chats to
   paired devices open in Orca mobile.
 
@@ -82,8 +82,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 each computer it paired with by an id of its own (`host-` and a number), chosen on the phone at pairing time. The
 board cannot read it, and Orca mobile does not show it today.
 
-- **Settings › Orca mobile ids** (collapsed by default; the ids are optional and only make **Open in Orca mobile**
-  land on the right workspace) has one field per machine. Paste the machine's id, or any `orca://h/<id>/…` link that
+- **Settings › Orca mobile ids** (optional; the ids only make **Open in Orca mobile** land on the right workspace;
+  the list shows how many are set, "1 of 2") has one field per machine, saved when you leave the field. Paste the machine's id, or any `orca://h/<id>/…` link that
   names it, and **Test** opens that computer in Orca mobile.
 - A bot's cards need no id: they open `orca://bot/<bot id>`, and Orca mobile finds the bot's computer itself and
   opens the bot's Home chat (the id comes over OrcaLink, so a machine read through the CLI has none).
@@ -91,13 +91,33 @@ board cannot read it, and Orca mobile does not show it today.
   workspaces are one tap away.
 - The ids stay in this browser (they are the phone's, not the computer's).
 
-### Notifications
+### Settings
 
-![Settings › Notifications](screenshots/phone-notifications-light.png)
+| The list (light) | (dark) | Notifications (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-settings-light.png) | ![](screenshots/phone-settings-dark.png) | ![](screenshots/phone-notifications-light.png) | ![](screenshots/phone-notifications-dark.png) |
+
+The gear in the header opens Settings, a full-screen page at `#settings`: grouped rows, each with its icon, its name,
+the current value and a chevron, opening its own screen at `#settings/<screen>`.
+
+- **Preferences:** Appearance (System, Light, Dark) and Text size (90 to 125%).
+- **Board:** Notifications (On or Off; see below) and Tapping a card opens (Chat or Orca mobile).
+- **Devices and apps:** Machines (each machine's state, read-only), Orca mobile ids (see above) and, when Chrome
+  offers it, Install app.
+- **Help:** About: the version, the engine's protocol and the computer's language.
+
+Each screen has a back arrow and its title, one sentence saying what it covers, then its controls in groups, each
+saying what changes: a switch for on and off, a check for one choice out of a few, longer help as a note under its
+group. Changes save at once; there is no Save button. The back arrow and Android's back go screen → list → board,
+the list where it was scrolled. A link to a screen (`#settings/notifications`) opens it with the list and the board
+under it; an unknown screen opens the list. Everything here is kept on this phone.
+
+### Notifications
 
 The phone gets a notification when an agent needs you, and a tap opens that chat in the app.
 
-- **Turn on:** Settings › Notifications › **Notifications on this phone**. Android asks for the permission once.
+- **Turn on:** Settings › Notifications › the **Notifications on this phone** switch. Android asks for the
+  permission once.
 - **What notifies** (per phone):
   - **Needs you** (on): a permission or question prompt.
   - **Finished** (off): a chat finished with a message you have not read.
@@ -114,7 +134,7 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
 
 **Trying it on the phone:**
 
-1. Open the installed app, Settings › Notifications, turn on **Notifications on this phone** and allow.
+1. Open the installed app, Settings › Notifications, switch on **Notifications on this phone** and allow.
 2. **Send test notification**: "Orca Agents · Notifications work on this phone." shows within seconds.
 3. In a throwaway chat on any machine, ask the agent for something that needs a permission prompt (or a question).
    With the app in the background, the "needs you" notification shows; tap it and the app opens on that card.
@@ -131,8 +151,16 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
   number, 99+ above that; a screen reader reads the full phrase) and one short meta line: the machine's
   name, or "3 machines" when a project spans several, then the workspace count and time. Nothing in the PWA scrolls
   sideways: long names, branches and pull-request lists wrap or end in an ellipsis.
-- **Sheets:** Settings, the ⋯ menus, the machines and profiles pickers and the close-merged confirmation drag down to
-  close, from the grab handle at the top or from the body when it is scrolled to the top (fields, range inputs and
+- **Sheets:** the ⋯ menus, the machines and profiles pickers, the close-merged confirmation and the chat's sheets
+  share one look: the sheet's title (and, where it helps, a muted line with the workspace or machine), then its
+  content in groups that stand out from the sheet's body. Pickers are one group of rows with a check on the current
+  one; menus are rows with an icon each, a destructive action (Close worktree…) alone in a last red group.
+
+  | A card's ⋯ (light) | (dark) | Profiles (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-card-menu-light.png) | ![](screenshots/phone-card-menu-dark.png) | ![](screenshots/phone-profiles-light.png) | ![](screenshots/phone-profiles-dark.png) |
+
+  They drag down to close, from the grab handle at the top or from the body when it is scrolled to the top (fields, range inputs and
   horizontal scrollers never start a drag). Past 40% of its height, or with a fast flick, the sheet leaves; otherwise
   it snaps back. The backdrop tap, Escape and Android's back gesture close them as well.
 - **Cards:** as on the board: status, title, time, the last message, Orca's suggested reply (↳), project and
@@ -321,7 +349,8 @@ AGENT_BOARD_OWNER=me@example.com .build/debug/agent-board-engine --serve 8445 --
 node --test linux/web                                                                    # the PWA's pure parts
 ```
 
-- `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets, the `#chat=` route),
+- `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets and their grouped rows
+  `row()`/`group()`, the `#chat=` and `#settings` routes), `settings.js` (the Settings list and screens),
   `chat.js` (the chat view), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `style.css`, `sw.js`
@@ -330,10 +359,16 @@ node --test linux/web                                                           
   app's Inter).
 - `linux/tools/check-phone.mjs` drives the served PWA in touch-emulated Chromium (Playwright): no horizontal overflow in
   List, Projects and Runs at 360 and 390 px, light and dark, on the demo board and with worst-case rows added on top,
-  the sheet drag (60% closes, 15% snaps back, a fast 15% flick closes), and the chat (no sideways scroll at 360 and
-  390 px, light and dark; Back closes a sheet, then the chat). Run it against `--demo` engines started with
+  the grouped sheets and Settings (no sideways scroll on the list and every screen, the group's colour differs from
+  the body's, light and dark; the routes: a screen opens focused on its title, Back goes screen → list → board and
+  the list keeps its scroll, a link to a screen, an unknown screen), the sheet drag (60% closes, 15% snaps back, a
+  fast 15% flick closes), and the chat (no sideways scroll at 360 and 390 px, light and dark; Back closes a sheet,
+  then the chat). Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.
+- `linux/tools/check-contrast.mjs` prints the WCAG contrast of the grouped surfaces' colours (`--group-back`, the
+  sheet's body and Settings' page; `--group`; `--hairline`) and of the text on them, light and dark, from `style.css`;
+  it fails when text is under AA.
 - `agentboard-link chat <host> create|send|cancel|approve|answer|option|upload|capture …` (`mac/`) drives one structured
   chat from a terminal the way the phone does, and `capture` prints its stream's frames whole: for a throwaway chat
   only, as it prints chat text.

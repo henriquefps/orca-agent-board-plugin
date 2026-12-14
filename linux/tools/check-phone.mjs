@@ -1,7 +1,8 @@
 // Checks the phone PWA in a touch-emulated Chromium against a running `agent-board-engine --serve <port> --demo`:
 // no horizontal overflow in List, Projects and Runs (360 and 390 px, light and dark, with worst-case data added on top
-// of the demo board), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the toast under the
-// header and its swipe; with a shots dir, its screenshots). Needs Playwright (`npm i playwright` somewhere, then
+// of the demo board), Settings (its list and screens: overflow, Back order, the list's scroll), the grouped sheets (group
+// and body colours differ), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the
+// toast under the header and its swipe; with a shots dir, its screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -54,8 +55,8 @@ function worstCase(state) {
   return { ...state, board: { ...b, items: hasRuns ? [run, ...items] : [group, open, ...items], pinned: b.pinned } }
 }
 
-async function open(browser, { width, dark, worst }) {
-  const ctx = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2,
+async function open(browser, { width, height = 800, dark, worst }) {
+  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2,
     colorScheme: dark ? 'dark' : 'light', permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await ctx.newPage()
   if (worst) await page.routeWebSocket(/\/ws$/, (ws) => {
@@ -99,14 +100,123 @@ for (const worst of [false, true]) for (const dark of [false, true]) for (const 
       await page.click('[data-act="toggle-all"]'); await page.waitForTimeout(300)
     }
   }
-  // Settings and the card menu are sheets too: no overflow inside them either.
-  await page.click('[data-act="settings"]')
-  const so = await page.evaluate(() => { const s = document.querySelector('.sheet'); return s.scrollWidth <= s.clientWidth })
-  ok(so, `${worst ? 'worst-case ' : ''}settings sheet ${width}px ${dark ? 'dark' : 'light'}: no overflow`)
+  const tag = `${worst ? 'worst-case ' : ''}${width}px ${dark ? 'dark' : 'light'}`
+  // The card menu and the profiles picker are grouped sheets: no overflow, and the group is not the sheet's colour.
+  for (const [what, open] of [['card menu', '.card [data-act="card-menu"]'], ['profiles', '[data-act="profiles"]']]) {
+    await page.click('[data-act="view"][data-view="list"]'); await page.waitForTimeout(300)
+    await page.click(open); await page.waitForTimeout(300)
+    const r = await page.evaluate(() => { const s = document.querySelector('.sheet'), g = s.querySelector('.list'); const bg = (e) => getComputedStyle(e).backgroundColor
+      return { fits: s.scrollWidth <= s.clientWidth, body: bg(s), group: g && bg(g) } })
+    ok(r.fits, `${what} sheet ${tag}: no overflow`)
+    ok(r.group && r.group !== r.body, `${what} sheet ${tag}: the group (${r.group}) differs from the body (${r.body})`)
+    await page.goBack(); await page.waitForTimeout(300)
+  }
+  // Settings: the list and every screen, no sideways scroll; the groups differ from the page.
+  await page.click('[data-act="settings"]'); await page.waitForTimeout(300)
+  const screens = await page.$$eval('#settings [data-act="set-go"]', (b) => b.map((x) => x.dataset.screen))
+  for (const id of [null, ...screens]) {
+    if (id) { await page.click(`#settings [data-screen="${id}"]`); await page.waitForTimeout(250) }
+    const r = await page.evaluate(() => { const p = document.querySelector('#settings .pane:not([hidden])'), sc = p.querySelector('.set-scroll'), g = p.querySelector('.list')
+      return { fits: sc.scrollWidth <= sc.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth, page: getComputedStyle(document.querySelector('#settings')).backgroundColor, group: g && getComputedStyle(g).backgroundColor } })
+    ok(r.fits, `settings ${id || 'list'} ${tag}: no sideways scroll`)
+    if (r.group) ok(r.group !== r.page, `settings ${id || 'list'} ${tag}: the group (${r.group}) differs from the page (${r.page})`)
+    if (id) { await page.click('#settings .pane:not([hidden]) [data-act="set-back"]'); await page.waitForTimeout(250) }
+  }
+  ok(screens.length >= 6, `settings ${tag}: the list has its screens (${screens.join(', ')})`)
   await ctx.close()
 }
 
-// The drag: a scripted touch drag on the Settings sheet.
+// Settings' routes: the gear opens #settings; a row opens #settings/<screen>, focused on its title; the back arrow and
+// Android's back go screen → list (where it was scrolled) → board; a link to a screen opens it with the list and the
+// board under it; an unknown screen shows the list.
+{
+  const { ctx, page } = await open(browser, { width: 390, dark: false })
+  await page.setViewportSize({ width: 390, height: 420 })
+  const state = () => page.evaluate(() => {
+    const v = document.querySelector('#settings'), pane = v && !v.hidden ? v.querySelector('.pane:not([hidden])') : null
+    return { hash: location.hash, pane: pane?.dataset.pane || null, title: pane?.querySelector('h1').textContent, focus: document.activeElement?.tagName,
+      scroll: v?.querySelector('[data-pane="list"] .set-scroll').scrollTop, board: !!document.querySelector('#items .card') && getComputedStyle(document.querySelector('#board')).display !== 'none' }
+  })
+  await page.click('[data-act="settings"]'); await page.waitForTimeout(300)
+  let s = await state()
+  ok(s.hash === '#settings' && s.pane === 'list', `settings: the gear opens the list at #settings (${s.hash})`)
+  const max = await page.evaluate(() => { const sc = document.querySelector('#settings [data-pane="list"] .set-scroll'); sc.scrollTop = 120; return sc.scrollTop })
+  const tapRow = (id) => page.evaluate((id) => document.querySelector(`#settings [data-screen="${id}"]`).click(), id)
+  await tapRow('notifications'); await page.waitForTimeout(300)
+  s = await state()
+  ok(s.hash === '#settings/notifications' && s.pane === 'screen' && s.focus === 'H1', `settings: a row opens its screen, focus on the title (${s.hash}, ${s.title})`)
+  await page.click('#settings [data-pane="screen"] [data-act="set-back"]'); await page.waitForTimeout(300)
+  s = await state()
+  ok(s.hash === '#settings' && s.pane === 'list' && s.scroll === max, `settings: the back arrow returns to the list where it was scrolled (${s.scroll} = ${max})`)
+  await tapRow('appearance'); await page.waitForTimeout(300)
+  await page.goBack(); await page.waitForTimeout(300)
+  s = await state()
+  ok(s.hash === '#settings' && s.pane === 'list' && s.scroll === max, `settings: Back from a screen returns to the list where it was scrolled (${s.scroll})`)
+  await page.goBack(); await page.waitForTimeout(300)
+  s = await state()
+  ok(!s.hash && !s.pane && s.board, 'settings: Back again returns to the board')
+  await page.click('[data-act="settings"]'); await page.waitForTimeout(300)
+  await page.click('#settings [data-pane="list"] [data-act="set-back"]'); await page.waitForTimeout(300)
+  s = await state()
+  ok(!s.hash && !s.pane && s.board, 'settings: the list\'s back arrow returns to the board')
+  // A setting saves on change and shows on the list.
+  await page.click('[data-act="settings"]'); await page.waitForTimeout(300)
+  await page.click('#settings [data-screen="text-size"]'); await page.waitForTimeout(300)
+  await page.tap('#settings [data-act="zoom"][data-zoom="110"]'); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => document.documentElement.style.fontSize === '17.6px' && document.querySelector('[data-zoom="110"]').getAttribute('aria-pressed') === 'true'), 'settings: a tap on Text size › 110% applies at once')
+  await page.goBack(); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => document.querySelector('#settings [data-value="text-size"]').textContent === '110%'), 'settings: the list shows the new value')
+  await ctx.close()
+  for (const [hash, want] of [['#settings/text-size', 'screen'], ['#settings/nope', 'list']]) {
+    const c2 = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true })
+    const p2 = await c2.newPage()
+    await p2.goto(base + '/' + hash, { waitUntil: 'networkidle' }); await p2.waitForTimeout(500)
+    const pane = () => p2.evaluate(() => { const v = document.querySelector('#settings'); return v && !v.hidden ? v.querySelector('.pane:not([hidden])').dataset.pane : null })
+    ok(await pane() === want, `settings: ${hash} opens the ${want}`)
+    if (want === 'screen') {
+      await p2.goBack(); await p2.waitForTimeout(300)
+      const a = await pane()
+      await p2.goBack(); await p2.waitForTimeout(300)
+      ok(a === 'list' && await pane() === null && await p2.evaluate(() => !location.hash), `settings: opened at a screen, Back goes to the list (${a}), then the board`)
+    }
+    await c2.close()
+  }
+}
+
+// Screenshots (with a shots dir): the settings list, the Notifications screen (as on a phone where they are on), a
+// card's ⋯ menu and the profiles picker, light and dark.
+if (shots) for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark })
+  const m = dark ? 'dark' : 'light'
+  await page.click('.card [data-act="card-menu"]'); await page.waitForTimeout(400)
+  await page.screenshot({ path: `${shots}/phone-card-menu-${m}.png` })
+  await page.goBack(); await page.waitForTimeout(300)
+  await page.click('[data-act="profiles"]'); await page.waitForTimeout(400)
+  await page.screenshot({ path: `${shots}/phone-profiles-${m}.png` })
+  await page.goBack(); await page.waitForTimeout(300)
+  await ctx.close()
+  const c2 = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: m })
+  await c2.addInitScript(() => { // a phone with notifications on: the permission granted and a subscription
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted' })
+    const sub = { endpoint: 'https://push.example.com/demo', options: {}, toJSON() { return { endpoint: this.endpoint, keys: {} } }, unsubscribe: async () => true }
+    PushManager.prototype.getSubscription = async () => sub
+  })
+  const p2 = await c2.newPage()
+  await p2.goto(base, { waitUntil: 'networkidle' }); await p2.waitForSelector('#items > *')
+  await p2.click('[data-act="settings"]'); await p2.waitForTimeout(800)
+  await p2.screenshot({ path: `${shots}/phone-settings-${m}.png` })
+  await p2.click('#settings [data-screen="notifications"]'); await p2.waitForTimeout(800)
+  ok(await p2.evaluate(() => document.querySelectorAll('#settings [role="switch"]').length === 4), `notifications screen ${m}: the main switch and one per kind`)
+  await p2.screenshot({ path: `${shots}/phone-notifications-${m}.png` })
+  await c2.close()
+}
+
+// The drag: a scripted touch drag on a tall sheet (the chat's model sheet).
+async function tallSheet(page) {
+  await openChat(page)
+  await page.click('#chat .chips [data-c="model"]')
+  await page.waitForTimeout(300)
+}
 async function drag(page, fractionOfHeight, { steps = 12, stepMs = 30, fromBody = false } = {}) {
   const box = await page.evaluate(() => { const r = document.querySelector('.sheet').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })
   const cdp = await page.context().newCDPSession(page)
@@ -122,8 +232,7 @@ async function drag(page, fractionOfHeight, { steps = 12, stepMs = 30, fromBody 
 }
 for (const [name, frac, opts, closes] of [['60% slow drag', 0.6, {}, true], ['15% slow drag', 0.15, {}, false], ['fast 15% flick', 0.15, { steps: 4, stepMs: 8 }, true]]) {
   const { ctx, page } = await open(browser, { width: 390, dark: false })
-  await page.click('[data-act="settings"]')
-  await page.waitForTimeout(200)
+  await tallSheet(page)
   const r = await drag(page, frac, opts)
   ok(r.closed === closes, `${name}: ${closes ? 'closes' : 'snaps back'} (mid-drag ${r.mid.t}, backdrop ${r.mid.bg}; after: ${r.closed ? 'closed' : `open, transform "${r.after}"`})`)
   ok(!!r.mid.t, `${name}: the sheet followed the finger while dragging`)
@@ -131,7 +240,7 @@ for (const [name, frac, opts, closes] of [['60% slow drag', 0.6, {}, true], ['15
 }
 { // From the body: only when scrolled to the top; scrolled down, the drag scrolls instead.
   const { ctx, page } = await open(browser, { width: 390, dark: false })
-  await page.click('[data-act="settings"]')
+  await tallSheet(page)
   await page.evaluate(() => { const s = document.querySelector('.sheet'); s.scrollTop = 120 })
   const scrolled = await page.evaluate(() => document.querySelector('.sheet').scrollTop)
   const r = await drag(page, 0.5, { fromBody: true })
@@ -140,10 +249,14 @@ for (const [name, frac, opts, closes] of [['60% slow drag', 0.6, {}, true], ['15
 }
 { // A tap on a button is still a click.
   const { ctx, page } = await open(browser, { width: 390, dark: false })
-  await page.click('[data-act="settings"]')
-  await page.tap('[data-act="zoom"][data-zoom="110"]')
-  await page.waitForTimeout(300)
-  ok(await page.evaluate(() => document.documentElement.style.fontSize === '17.6px'), 'a tap on a button inside the sheet still clicks')
+  await page.click('[data-act="profiles"]')
+  await page.waitForTimeout(200)
+  const name = await page.evaluate(() => document.querySelectorAll('.sheet [data-act="profile"]')[1]?.textContent.trim())
+  await page.tap('.sheet [data-act="profile"]:nth-child(2)')
+  await page.waitForTimeout(600)
+  ok(!!name && await page.evaluate((n) => document.querySelector('#sheet-layer').hidden && document.querySelector('#profile-name').textContent === n, name), `a tap on a row inside the sheet still clicks (picked ${name})`)
+  await page.evaluate(() => { document.querySelector('[data-act="profiles"]').click() }); await page.waitForTimeout(200)
+  await page.tap('.sheet [data-act="profile"]:nth-child(1)'); await page.waitForTimeout(400)
   await ctx.close()
 }
 // The chat (chat.js): a card opens it; nothing overflows sideways (tables scroll in their own box); Back closes a sheet

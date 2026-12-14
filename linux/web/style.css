@@ -9,12 +9,15 @@
   --fg: #0a0a0a; --muted-fg: #606060; --border: #e5e5e5; --input: #d4d4d4; --primary: #171717; --primary-fg: #fafafa;
   --working: #8a5300; --waiting: #b23a0a; --unread: #1d4ed8; --failed: #b91c1c; --merged: #8200da; --passing: #006045;
   --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+  /* Grouped rows (sheets, Settings): behind the groups, the group, the hairline around and between rows; the switch. */
+  --group-back: #f0f0f0; --group: #ffffff; --hairline: #d9d9d9; --switch-off: #c8c8c8; --thumb: #ffffff;
   color-scheme: light;
 }
 :root.dark {
   --bg: #0a0a0a; --card: #171717; --card-hover: #1f1f1f; --muted: #262626; --accent: #404040;
   --fg: #f0f0f0; --muted-fg: #acacac; --border: rgba(255,255,255,.07); --input: rgba(255,255,255,.15); --primary: #e5e5e5; --primary-fg: #171717;
   --working: #facc15; --waiting: #fdba74; --unread: #60a5fa; --failed: #f87171; --merged: #c07eff; --passing: #00d294;
+  --group-back: #0a0a0a; --group: #1e1e1e; --hairline: #333333; --switch-off: #4a4a4a; --thumb: #f0f0f0;
   color-scheme: dark;
 }
 
@@ -181,34 +184,83 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 /* Sheets */
 #sheet-layer { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; }
+/* A sheet's body is the colour behind the groups; its content sits in groups (hfps kit, "Surfaces and contrast"). */
 .sheet {
-  background: var(--card); width: 100%; max-width: 640px; max-height: 88dvh; overflow: auto; border-radius: 16px 16px 0 0;
-  padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px); display: grid; gap: 4px; align-content: start;
+  background: var(--group-back); width: 100%; max-width: 640px; max-height: 88dvh; overflow: auto; border-radius: 16px 16px 0 0;
+  padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px); display: grid; gap: 0; align-content: start;
   overscroll-behavior: contain; will-change: transform;
 }
 /* The grab handle (every sheet drags down to close, sheet.js); its box is a 44px target. */
-.sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--accent); justify-self: center; margin: 2px 0 6px; position: relative; touch-action: none; }
+.sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--switch-off); justify-self: center; margin: 2px 0 8px; position: relative; touch-action: none; }
 .sheet .grab::before { content: ''; position: absolute; inset: -20px -40px; }
-.sheet h2 { font-size: 1rem; font-weight: 600; margin: 4px 0 6px; }
+.sheet h2 { font-size: 1.0625rem; font-weight: 600; margin: 4px 2px 0; overflow-wrap: anywhere; }
+.sheet .subtitle { font-size: 0.8125rem; color: var(--muted-fg); margin: 2px 2px 0; overflow-wrap: anywhere; }
+.sheet > .list:first-of-type, .sheet .push-settings > .list:first-child { margin-top: 12px; }
 .eyebrow { font-size: 0.75rem; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-fg); margin: 12px 0 4px; }
-.opt { display: flex; align-items: center; gap: 10px; min-height: 2.875rem; padding: 0 4px; border-radius: 10px; text-align: left; width: 100%; }
-.opt:active { background: var(--muted); }
-.opt .grow { flex: 1; min-width: 0; }
-.opt .sub { display: block; font-size: 0.75rem; color: var(--muted-fg); }
-.opt .check { color: var(--fg); }
-.opt.danger { color: var(--failed); }
+
+/* Grouped rows: a card of rows with a hairline border and inset dividers; eyebrows and notes sit outside it. */
+.list { background: var(--group); border: 1px solid var(--hairline); border-radius: 12px; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
+.eyebrow + .list { margin-top: 0; }
+.sheet .eyebrow, .set-body .eyebrow { margin: 20px 15px 6px; }
+.list > * { position: relative; }
+.list > * + *::before { content: ''; position: absolute; top: 0; right: 0; left: 15px; border-top: 1px solid var(--hairline); pointer-events: none; }
+.list > * + .has-icon::before { left: 47px; }
+.note { font-size: 0.8125rem; color: var(--muted-fg); margin: 6px 15px 0; overflow-wrap: anywhere; }
+.note.warn { color: var(--failed); }
+.opt {
+  display: flex; align-items: center; gap: 12px; min-height: 3rem; padding: 8px 14px; text-align: left; width: 100%;
+  font-size: 0.9375rem; color: var(--fg); background: none;
+}
+button.opt:active, label.opt:active, .file summary:active { background: var(--muted); }
+@media (hover: hover) and (pointer: fine) { button.opt:hover { background: var(--card-hover); } }
+.opt .grow { flex: 1 1 auto; min-width: 0; }
+/* With a value, the label keeps its width and the value gives way first (the label truncates last). */
+.opt:has(> .val) .grow { flex: 0 1 auto; }
+.opt .label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt .sub { display: block; font-size: 0.8125rem; color: var(--muted-fg); margin-top: 1px; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.opt > .lead { width: 1.25rem; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.opt > .i.lead, .opt > .lead .i { font-size: 1.25rem; color: var(--muted-fg); }
+.opt > .lead[class*="c-"] .i { color: inherit; }
+.opt .val { flex: 1 1 0; text-align: right; min-width: 0; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opt .mark { color: var(--muted-fg); font-size: 1rem; }
+.opt .check { width: 1.15rem; height: 1.15rem; color: var(--fg); flex: none; }
+.opt.link { color: var(--unread); }
+.opt.danger, .opt.danger .i.lead { color: var(--failed); }
 .opt:disabled { opacity: .5; }
-.fold > summary { cursor: pointer; list-style: none; }
-.fold > summary::-webkit-details-marker { display: none; }
-.fold[open] > summary .caret { transform: rotate(180deg); }
-.field { display: grid; gap: 4px; padding: 6px 4px; }
-.field label { font-weight: 500; }
-.field input { height: 2.5rem; border: 1px solid var(--input); border-radius: 10px; background: var(--bg); padding: 0 10px; font-size: 16px; font-family: var(--mono); }
-.help { font-size: 0.75rem; color: var(--muted-fg); padding: 0 4px; }
-.sheet .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
-.close-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px; }
-.close-row input { width: 1.15rem; height: 1.15rem; margin-top: 2px; accent-color: var(--primary); }
-.close-row .sub { font-size: 0.75rem; color: var(--muted-fg); display: block; }
+.opt.stack { display: grid; gap: 10px; }
+.opt.stack .grow { min-width: 0; }
+/* A switch for on/off (the whole row toggles it); a check marks one choice. */
+.switch { position: relative; flex: none; width: 2.75rem; height: 1.625rem; border-radius: 999px; background: var(--switch-off); transition: background .15s; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: calc(1.625rem - 6px); height: calc(1.625rem - 6px); border-radius: 50%; background: var(--thumb); box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+[aria-checked="true"] > .switch { background: var(--primary); }
+[aria-checked="true"] > .switch::after { transform: translateX(1.125rem); background: var(--primary-fg); }
+.field { display: grid; gap: 6px; padding: 10px 14px; }
+.field label { font-weight: 500; overflow-wrap: anywhere; }
+.field input { height: 2.75rem; border: 1px solid var(--input); border-radius: 10px; background: var(--group-back); padding: 0 10px; font-size: 16px; font-family: var(--mono); min-width: 0; }
+.field .btn { height: 2.75rem; }
+.sheet .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.sheet .acts .btn { min-height: 2.75rem; }
+.close-row { align-items: flex-start; cursor: pointer; }
+.close-row input { width: 1.15rem; height: 1.15rem; margin: 2px 0 0; accent-color: var(--primary); flex: none; }
+.close-row .label { white-space: normal; overflow-wrap: anywhere; }
+
+/* Settings (settings.js): full-screen pages over the board; the list and each screen scroll on their own. */
+html.in-settings, html.in-settings body { overflow: hidden; }
+html.in-settings #top, html.in-settings #board, html.in-settings #pull { display: none; }
+#settings { position: fixed; inset: 0; z-index: 9; background: var(--group-back); }
+#settings .pane { position: absolute; inset: 0; padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
+#settings .pane[hidden] { display: none; }
+.set-head { display: flex; align-items: center; gap: 6px; min-height: 3.5rem; padding: 6px 10px; flex: none; }
+.set-head .icon-btn { width: 2.75rem; height: 2.75rem; color: var(--fg); }
+.set-head h1 { margin: 0; flex: 1; min-width: 0; font-size: 1.125rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline: none; }
+.set-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(env(safe-area-inset-bottom) + 32px); }
+.set-body { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
+.set-body > section { display: grid; grid-template-columns: minmax(0, 1fr); }
+.set-body > section:first-child > .eyebrow { margin-top: 4px; }
+.set-body .intro { margin: 0 2px; color: var(--muted-fg); font-size: 0.875rem; }
+.set-body .seg { background: var(--muted); }
+.set-body .seg button { height: 2.5rem; }
 
 /* Toast and pull to refresh */
 #toast {
@@ -224,12 +276,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 /* Grids never grow wider than the screen: long titles wrap or ellipsize inside. */
-#board, .card, .card .main, .group, .gbody, .ws, .wcards, .reply, .sheet, .run .task { grid-template-columns: minmax(0, 1fr); }
+#board, .card, .card .main, .group, .gbody, .ws, .wcards, .reply, .sheet, .run .task, .push-settings { grid-template-columns: minmax(0, 1fr); }
 .card .sugg { text-align: left; width: 100%; }
 
 /* Notifications (push.js): a blocked permission reads as a warning. */
-.help.warn { color: var(--failed); }
-.push-test { padding: 6px 4px; }
 /* The chat (chat.js): full screen over the board, the transcript scrolls between the header and the composer. */
 html.in-chat, html.in-chat body { overflow: hidden; }
 html.in-chat #top, html.in-chat #board, html.in-chat #pull { display: none; }
@@ -374,7 +424,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .editor .chat-head .icon-btn { width: 2.75rem; height: 2.75rem; }
 
 /* The files sheet */
-.file { border: 1px solid var(--border); border-radius: 10px; margin: 4px 0; overflow: hidden; }
+.file { overflow: hidden; }
 .file summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; min-width: 0; list-style: none; }
 .file summary .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
 pre.diff { margin: 0; padding: 8px 0; overflow-x: auto; font: 0.75rem/1.5 var(--mono); background: var(--bg); border-top: 1px solid var(--border); }

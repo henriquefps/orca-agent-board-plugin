@@ -361,3 +361,9 @@ export const wantsExpand = (contentHeight, lineHeight, padding = 0, lines = 3) =
 
 /** The editor's box over the visual viewport (what the on-screen keyboard leaves), in whole px. */
 export const editorBox = (vv) => ({ top: Math.round(vv?.offsetTop || 0), height: Math.round(vv?.height || 0) })
+
+/** `#settings` → `{ screen: null }`, `#settings/<screen>` → `{ screen }`, anything else null. */
+export function settingsOfHash(hash) {
+  const m = String(hash || '').match(/^#settings(?:\/([\w-]+))?\/?$/)
+  return m ? { screen: m[1] || null } : null
+}

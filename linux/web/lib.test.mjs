@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DRAFT_MAX, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { DRAFT_MAX, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -240,4 +240,13 @@ test('the expand button shows past 3 lines of text', () => {
 test('the editor box follows the visual viewport', () => {
   assert.deepEqual(editorBox({ offsetTop: 0.4, height: 412.6 }), { top: 0, height: 413 })
   assert.deepEqual(editorBox(null), { top: 0, height: 0 })
+})
+
+test('settingsOfHash', () => {
+  assert.deepEqual(settingsOfHash('#settings'), { screen: null })
+  assert.deepEqual(settingsOfHash('#settings/'), { screen: null })
+  assert.deepEqual(settingsOfHash('#settings/text-size'), { screen: 'text-size' })
+  assert.equal(settingsOfHash('#chat=x'), null)
+  assert.equal(settingsOfHash('#settingsx'), null)
+  assert.equal(settingsOfHash(''), null)
 })
