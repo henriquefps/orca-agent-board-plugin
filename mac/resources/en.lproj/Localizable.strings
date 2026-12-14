@@ -499,6 +499,9 @@
 "Files" = "Files";
 "Full access" = "Full access";
 "In a terminal" = "In a terminal";
+"Expand message" = "Expand message";
+"Collapse message" = "Collapse message";
+"Attachments: %d" = "Attachments: %d";
 "Jump to latest" = "Jump to latest";
 "Message" = "Message";
 "Model" = "Model";

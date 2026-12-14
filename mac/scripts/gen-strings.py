@@ -390,7 +390,7 @@ PT.update({
 "Ask before edits": "Perguntar antes de editar", "Attach": "Anexar", "Auto": "Automático", "Back": "Voltar", "Chat": "Chat",
 "Chats in %@": "Chats em %@", "Chats in this workspace": "Chats deste workspace", "Commands and skills": "Comandos e skills",
 "Could not upload %@: %@": "Não foi possível enviar %@: %@", "Delete": "Apagar", "Files": "Arquivos", "Full access": "Acesso total",
-"In a terminal": "Em um terminal", "Jump to latest": "Ir para o mais recente", "Message": "Mensagem",
+"In a terminal": "Em um terminal", "Expand message": "Expandir mensagem", "Collapse message": "Recolher mensagem", "Attachments: %d": "Anexos: %d", "Jump to latest": "Ir para o mais recente", "Message": "Mensagem",
 "Model": "Modelo", "Model and mode": "Modelo e modo", "Reasoning effort": "Esforço de raciocínio",
 "New chat": "Novo chat", "No longer asked": "Não é mais perguntado", "No output.": "Sem saída.",
 "No workspace with this id on the board.": "Nenhum workspace com esse id no quadro.", "Nothing to send.": "Nada para enviar.",
