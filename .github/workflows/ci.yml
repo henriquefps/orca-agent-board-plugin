@@ -65,7 +65,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git diff --exit-code -- mac/resources
       - name: PWA tests
-        run: node --test linux/web/*.test.mjs
+        run: node --test linux/web/*.test.mjs && node linux/tools/check-contrast.mjs
       - name: Shared package (AgentBoardCore, OrcaLink, AgentBoardLink)
         working-directory: mac
         run: swift build && swift test
