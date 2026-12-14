@@ -541,10 +541,14 @@ public struct ChatChoice: Codable, Equatable, Sendable {
     public var label: String
 }
 
-/// What the composer's chips switch (`agentSession.setOption` keys `model`, `permissionMode`, `interactionMode`).
+/// What the composer's chips switch (`agentSession.setOption` keys `model`, `effort`, `permissionMode`, `interactionMode`).
 public struct ChatOptions: Codable, Equatable, Sendable {
     public var model: String?
     public var models: [ChatChoice]
+    /// The reasoning effort the next turn uses: the chat's pick, else what the agent reports, else the model's default.
+    public var effort: String?
+    /// The current model's effort levels, weakest first; empty when the host or the model offers none.
+    public var efforts: [ChatChoice]
     /// nil when the host offers no permission modes.
     public var permissionMode: String?
     public var permissionModes: [String]
@@ -553,11 +557,30 @@ public struct ChatOptions: Codable, Equatable, Sendable {
 
     public init(_ j: LinkJSON, permissionModes offered: Bool) {
         let cur = j["current"]
-        model = cur["model"].optString
+        let id = cur["model"].optString
+        model = id
         models = j["models"].array.compactMap { m in m["id"].optString.map { ChatChoice(value: $0, label: m["label"].optString ?? $0) } }
+        let current = j["models"].array.first { $0["id"].optString == id }
+        let levels = ((current?["efforts"].array ?? []) + (current?["chatEfforts"].array ?? [])).compactMap { e in
+            e["value"].optString.map { ChatChoice(value: $0, label: e["label"].optString ?? $0) }
+        }
+        efforts = Self.ordered(levels)
+        effort = efforts.isEmpty ? nil : cur["effort"].optString ?? cur["reportedEffort"].optString ?? current?["defaultEffort"].optString
         permissionMode = offered ? cur["permissionMode"].optString : nil
         permissionModes = permissionMode == nil ? [] : ["ask", "accept-edits", "auto", "full-access"]
         plan = cur["interactionMode"].optString.map { $0 == "plan" }
+    }
+
+    static let effortRank = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+
+    /// Agents may list levels strongest first: known names go weakest first, others keep their place, `default` last.
+    static func ordered(_ levels: [ChatChoice]) -> [ChatChoice] {
+        var seen = Set<String>()
+        let unique = levels.filter { seen.insert($0.value).inserted }
+        let rank = { (c: ChatChoice) in effortRank.firstIndex(of: c.value.lowercased()) }
+        let body = unique.filter { $0.value.lowercased() != "default" }
+        var known = body.filter { rank($0) != nil }.sorted { rank($0)! < rank($1)! }.makeIterator()
+        return body.map { rank($0) == nil ? $0 : known.next()! } + unique.filter { $0.value.lowercased() == "default" }
     }
 }
 

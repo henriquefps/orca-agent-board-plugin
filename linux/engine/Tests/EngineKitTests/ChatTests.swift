@@ -87,6 +87,8 @@ import Testing
         #expect(reply(more, "3")?["ok"] == .bool(true) && reply(more, "4")?["ok"] == .bool(true))
         #expect(reply(more, "5")?["result"]?["output"]?.string?.contains("3 tests passed") == true)
         #expect(reply(more, "6")?["result"]?["models"]?.array?.count == 3)
+        #expect(reply(more, "6")?["result"]?["effort"]?.string == "high")
+        #expect(reply(more, "6")?["result"]?["efforts"]?.array?.compactMap { $0["value"]?.string } == ["low", "medium", "high", "xhigh", "max"])
         #expect(reply(more, "7")?["ok"] == .bool(false))
 
         // Leaving ends its chats on the host.

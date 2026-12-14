@@ -205,7 +205,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 /* Toast and pull to refresh */
 #toast {
-  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 18px); z-index: 30;
+  position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 8px); z-index: 30; width: max-content;
   background: var(--primary); color: var(--primary-fg); padding: 10px 16px; border-radius: 12px; max-width: calc(100% - 32px);
   box-shadow: 0 4px 14px rgba(0,0,0,.18); font-weight: 500;
 }

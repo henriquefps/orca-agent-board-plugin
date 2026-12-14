@@ -94,4 +94,17 @@ import Testing
         guard case .accepted(let v) = ChatWrite(LinkJSON(["ok": true, "value": ["cancelled": true]])) else { Issue.record("not accepted"); return }
         #expect(v["cancelled"].isTrue)
     }
+
+    @Test func effortFollowsTheCurrentModel() {
+        let levels: [[String: Any]] = [["value": "max", "label": "Max"], ["value": "default", "label": "Default"], ["value": "turbo", "label": "Turbo"],
+                                       ["value": "low", "label": "Low"], ["value": "high", "label": "High"]]
+        let o = ChatOptions(LinkJSON(["current": ["model": "a", "reportedEffort": "high"],
+                                      "models": [["id": "a", "label": "A", "efforts": levels], ["id": "b", "label": "B", "efforts": []]]]), permissionModes: false)
+        #expect(o.efforts.map(\.value) == ["low", "turbo", "high", "max", "default"] && o.effort == "high")
+        let picked = ChatOptions(LinkJSON(["current": ["model": "a", "effort": "max"], "models": [["id": "a", "efforts": [], "chatEfforts": levels]]]), permissionModes: false)
+        #expect(picked.effort == "max" && picked.efforts.count == 5)
+        let none = ChatOptions(LinkJSON(["current": ["model": "b", "effort": "high"], "models": [["id": "b", "label": "B", "efforts": []]]]), permissionModes: false)
+        #expect(none.efforts.isEmpty && none.effort == nil)
+        #expect(ChatOptions(LinkJSON(["current": ["model": "a"], "models": [["id": "a", "efforts": levels, "defaultEffort": "low"]]]), permissionModes: false).effort == "low")
+    }
 }

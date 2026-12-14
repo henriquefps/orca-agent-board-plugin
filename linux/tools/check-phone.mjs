@@ -1,6 +1,7 @@
 // Checks the phone PWA in a touch-emulated Chromium against a running `agent-board-engine --serve <port> --demo`:
 // no horizontal overflow in List, Projects and Runs (360 and 390 px, light and dark, with worst-case data added on top
-// of the demo board), the bottom sheet's drag to close, and the chat (overflow, Back; with a shots dir, its screenshots). Needs Playwright (`npm i playwright` somewhere, then
+// of the demo board), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the toast under the
+// header and its swipe; with a shots dir, its screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -55,7 +56,7 @@ function worstCase(state) {
 
 async function open(browser, { width, dark, worst }) {
   const ctx = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2,
-    colorScheme: dark ? 'dark' : 'light', })
+    colorScheme: dark ? 'dark' : 'light', permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await ctx.newPage()
   if (worst) await page.routeWebSocket(/\/ws$/, (ws) => {
     const server = ws.connectToServer()
@@ -163,6 +164,30 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   const o = await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); return { sw: s.scrollWidth, cw: s.clientWidth, doc: document.documentElement.scrollWidth <= document.documentElement.clientWidth } })
   ok(o.sw <= o.cw && o.doc, `chat ${width}px ${dark ? 'dark' : 'light'}: no sideways scroll (${o.sw} <= ${o.cw})`)
   ok(await page.evaluate(() => [...document.querySelectorAll('#chat .table')].every((t) => t.clientWidth <= document.querySelector('#chat .rows').clientWidth)), `chat ${width}px: tables stay inside their box`)
+  const tag = `chat ${width}px ${dark ? 'dark' : 'light'}`
+  ok(await page.evaluate(() => document.querySelector('#toast').hidden), `${tag}: opening a chat shows no toast`)
+  // The demo's model has five effort levels, strongest first from the host; the chip and the sheet show them weakest first.
+  ok(await page.evaluate(() => document.querySelector('#chat [data-c="model"]')?.textContent.trim() === 'Opus 5.5 · High'), `${tag}: the model chip shows the effort`)
+  await page.click('#chat .chips [data-c="model"]'); await page.waitForTimeout(400)
+  const eff = await page.evaluate(() => [...document.querySelectorAll('.sheet [data-act="chat-set"]')].filter((b) => b.dataset.k === 'effort').map((b) => b.textContent.trim()))
+  ok(eff.join(',') === 'Low,Medium,High,Extra high,Max', `${tag}: the sheet lists the model's effort levels (${eff.join(', ')})`)
+  if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-chat-effort-${dark ? 'dark' : 'light'}.png` })
+  await page.goBack(); await page.waitForTimeout(400)
+  // A result the screen does not show (Copied) shows under the header, clear of the composer; a swipe up dismisses it.
+  await page.click('#chat [data-c="menu"]'); await page.waitForTimeout(300)
+  await page.click('.sheet [data-act="copy"]'); await page.waitForTimeout(500)
+  const tb = await page.evaluate(() => {
+    const r = (s) => document.querySelector(s).getBoundingClientRect()
+    return { shown: !document.querySelector('#toast').hidden, top: r('#toast').top, bottom: r('#toast').bottom, head: r('#chat .chat-head').bottom, composer: r('#chat .composer').top, x: r('#toast').x + 20, y: r('#toast').y + 10 }
+  })
+  ok(tb.shown && tb.top >= tb.head && tb.bottom < tb.composer, `${tag}: the toast sits under the header, clear of the composer (${Math.round(tb.top)} >= ${Math.round(tb.head)})`)
+  if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-toast-${dark ? 'dark' : 'light'}.png` })
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: tb.x, y }] })
+  await touch('touchStart', tb.y)
+  for (let i = 1; i <= 8; i++) { await touch('touchMove', tb.y - i * 10); await page.waitForTimeout(30) }
+  await touch('touchEnd', 0); await page.waitForTimeout(450)
+  ok(await page.evaluate(() => document.querySelector('#toast').hidden), `${tag}: a swipe up dismisses the toast`)
   if (shots && width === 390) {
     await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); s.scrollTop = 0 })
     await page.waitForTimeout(300)
