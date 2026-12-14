@@ -677,11 +677,10 @@ final class BoardStore: ObservableObject {
         say(L("Copied %@", what), .success)
     }
 
+    /// The workspace flag and every chat's read mark (`markWorkspaceRead`).
     func markRead(_ w: BoardWorkspace) async {
-        guard let sel = w.selector, let run = runner else { return }
-        let r = await run.run(["worktree", "set", "--environment", w.env, "--worktree", sel, "--read"])
-        if let e = r.error { say(L("Could not mark %@ read: %@", "\(w.repo)/\(w.name)", e), .danger); return }
-        say(L("Marked %@ read", "\(w.repo)/\(w.name)"), .success)
+        let r = await markWorkspaceRead(w, cli: runner, via: MacOpener(client: reveal, links: links, runner: runner))
+        say(r.toast)
         await refresh()
     }
 

@@ -495,7 +495,7 @@ Clicking the notification opens the switcher on `key`.
 |---|---|---|
 | `agent.open` | `workspaceId`, optional `agentId`, optional `bringToFront` | opens the agent on its chat tab in this computer's Orca window (without `agentId`: a bot's Home Chat, else the workspace's newest agent). `{"opened":bool,"activate":bool,"reply":"…"}` plus a `toast`. `activate`: raise Orca's window (Settings › Bring Orca to front). |
 | `agent.rename` | `agentId`, `title` | renames a chat over its machine's OrcaLink; the card shows the new title at once. `{"sent":true}`, or `{"sent":false}` for no change. An empty title is refused with a `toast`. |
-| `agent.markRead` | `workspaceId` | marks the workspace read |
+| `agent.markRead` | `workspaceId`, `quiet`? | marks the workspace read: its flag (`orca worktree set --read`) and every chat's and agent's read mark (`agentActivity.setRead` on the host that runs them); `quiet: true` sends no toast |
 
 ### Replies
 

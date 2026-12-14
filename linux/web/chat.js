@@ -57,7 +57,7 @@ async function open() {
   if (!r.ok) { C.error = r.error?.message || t('Not connected'); render(); return }
   C.header = r.result
   C.error = null
-  if (C.header.canMarkRead) ui.send('agent.markRead', { workspaceId: C.header.workspaceId }, { quietly: true }) // the board shows it read
+  if (C.header.canMarkRead) ui.send('agent.markRead', { workspaceId: C.header.workspaceId, quiet: true }, { quietly: true }) // the board shows it read
   render()
   loadOptions()
 }

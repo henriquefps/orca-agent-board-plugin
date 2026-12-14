@@ -277,7 +277,10 @@ The ⋯ at the right of each card title, or a right-click anywhere on the card, 
 - **Reply…**, on chat cards: opens the [reply field](#reply-from-the-card).
 - **Rename…**, on chat cards: [renames the chat](#rename-a-chat) in Orca.
 - **Copy Orca session id:** `orca_session_id:…`, the address other agents and the `orca` CLI take.
-- **Mark workspace as read**, when the card or its workspace is unread.
+- **Mark workspace as read**, when the card or its workspace is unread: clears the workspace's unread flag
+  (`orca worktree set --read`) and the read mark of every chat and agent in it (`agentActivity.setRead` on the machine
+  that runs them: this Mac's Orca over its runtime socket, a paired server over OrcaLink). Without OrcaLink to that
+  server its chats stay unread, and the toast says so.
 - **Copy workspace path:** the folder on its machine.
 
 A right-click on a workspace header offers the last two, and "Close worktree…" when the worktree can be closed.

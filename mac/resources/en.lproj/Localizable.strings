@@ -125,6 +125,9 @@
 "Copied %@" = "Copied %@";
 "Could not mark %@ read: %@" = "Could not mark %@ read: %@";
 "Marked %@ read" = "Marked %@ read";
+"Marked %@ read, but its chats stay unread: %@" = "Marked %@ read, but its chats stay unread: %@";
+"no connection to Orca" = "no connection to Orca";
+"%@ is not connected over OrcaLink" = "%@ is not connected over OrcaLink";
 "Refresh" = "Refresh";
 "1 day" = "1 day";
 "%d days" = "%d days";

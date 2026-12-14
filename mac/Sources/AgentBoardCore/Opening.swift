@@ -26,6 +26,9 @@ public protocol OrcaOpening: Sendable {
     func selectTab(_ request: ChatTabRequest, in w: BoardWorkspace) async -> TabSelectOutcome
     /// `orca worktree activate` for one of this computer's workspaces; true when it worked.
     func activateWorktree(env: String, selector: String) async -> Bool
+    /// `agentActivity.setRead` on the host that runs the agents: this computer's over its runtime socket, a paired
+    /// server's over its OrcaLink. Nil when applied, else why not.
+    func readChats(_ request: ChatReadRequest, in w: BoardWorkspace) async -> String?
 }
 
 /// What opening did: whether Orca opened it, the toast, the reply for Settings' About line (nil: unchanged), and

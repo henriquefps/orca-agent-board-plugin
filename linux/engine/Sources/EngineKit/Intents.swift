@@ -206,7 +206,7 @@ extension Engine {
             let sent = try await e.rename(agentId: try str(m, "agentId"), title: try str(m, "title"))
             return ["sent": .bool(sent)]
         },
-        "agent.markRead": { e, m in try await e.markRead(workspaceId: try str(m, "workspaceId")); return [:] },
+        "agent.markRead": { e, m in try await e.markRead(workspaceId: try str(m, "workspaceId"), quiet: m["quiet"]?.bool ?? false); return [:] },
         "reply.send": { e, m in
             let (a, w) = try e.chat(m)
             switch await e.reply.send(a, in: w) {
