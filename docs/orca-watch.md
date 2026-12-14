@@ -84,8 +84,10 @@ Follow the repository's style; keep each change as small as the feature allows. 
    English and Portuguese (its header has the command). Use `nice` and `-j 6` at most: this computer is in use.
 2. **Live, on a throwaway chat in a throwaway workspace** on this computer's Orca: create a workspace for the test
    (`orca worktree create --repo <this repository> --name orca-watch-probe --no-parent`), create a chat in it
-   (`mac/.build/debug/agentboard-link chat local create <worktree id> claude`), exercise what changed with
-   `agentboard-link chat local send|option|capture …` and the PWA on a local `--serve` of your build, then delete the
+   (`mac/.build/debug/agentboard-link chat <host> create <worktree id> claude`, `<host>` this computer's name in
+   `agentboard-link hosts`; pair it with `agentboard-link pair --name <host>` from `orca pair --json` on stdin if it
+   is missing), exercise what changed with
+   `agentboard-link chat <host> send|option|capture …` and the PWA on a local `--serve` of your build, then delete the
    chat and the workspace (`orca worktree rm --force`). Never open, send to, rename or close the user's own chats or
    workspaces. `capture` prints chat text: only on the throwaway chat.
 
