@@ -30,11 +30,13 @@ jobs:
       - uses: actions/checkout@v5
       - name: Toolchain
         run: xcodebuild -version && swift --version
+      - id: pins
+        run: echo "hash=$(cat Package.resolved Package.swift | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v5
         with:
           path: mac/.build
-          key: spm-macos-${{ runner.os }}-${{ hashFiles('mac/Package.resolved', 'mac/Package.swift') }}-${{ github.sha }}
-          restore-keys: spm-macos-${{ runner.os }}-${{ hashFiles('mac/Package.resolved', 'mac/Package.swift') }}-
+          key: spm-macos-${{ steps.pins.outputs.hash }}-${{ github.sha }}
+          restore-keys: spm-macos-${{ steps.pins.outputs.hash }}-
       - run: swift build
       - run: swift test
 
@@ -52,13 +54,16 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      # The key is computed here: hashFiles in the cache's post step fails inside a container job.
+      - id: pins
+        run: echo "hash=$(cat mac/Package.resolved mac/Package.swift linux/engine/Package.resolved linux/engine/Package.swift | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v5
         with:
           path: |
             mac/.build
             linux/engine/.build
-          key: spm-linux-6.4.3-${{ hashFiles('mac/Package.resolved', 'linux/engine/Package.resolved', '**/Package.swift') }}-${{ github.sha }}
-          restore-keys: spm-linux-6.4.3-${{ hashFiles('mac/Package.resolved', 'linux/engine/Package.resolved', '**/Package.swift') }}-
+          key: spm-linux-6.4.3-${{ steps.pins.outputs.hash }}-${{ github.sha }}
+          restore-keys: spm-linux-6.4.3-${{ steps.pins.outputs.hash }}-
       - name: Strings (missing pt-BR, generated files up to date)
         run: |
           python3 mac/scripts/gen-strings.py
