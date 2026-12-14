@@ -57,3 +57,18 @@ test('service worker: tag per card, the chat address, skipped on an open chat', 
   assert.equal(ctx.onChat([win('')], id), false)
   assert.equal(ctx.onChat([win('#chat=x')], ''), false)
 })
+
+test('service worker: a notice opens its https url, nothing else', async () => {
+  const { ctx, listeners } = sw()
+  assert.equal(ctx.safeUrl('https://github.com/o/r/pull/1'), 'https://github.com/o/r/pull/1')
+  for (const bad of ['http://example.com/', 'javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', '/relative', '', null, 42, 'https://' + 'a'.repeat(2050)])
+    assert.equal(ctx.safeUrl(bad), '', String(bad))
+  assert.equal(ctx.notificationOf({ title: 'Orca watch', body: 'shipped', url: 'https://github.com/o/r/pull/1' })[1].data.url, 'https://github.com/o/r/pull/1')
+  assert.equal(ctx.notificationOf({ title: 'Orca watch', url: 'javascript:alert(1)' })[1].data.url, '')
+  const opened = []
+  ctx.self.clients = { openWindow: async (u) => { opened.push(u) }, matchAll: async () => [] }
+  const click = (data) => { let p; listeners.notificationclick({ notification: { data, close() {} }, waitUntil: (x) => { p = x } }); return p }
+  await click({ id: '', url: 'https://github.com/o/r/pull/1' })
+  await click({ id: '', url: 'javascript:alert(1)' })
+  assert.deepEqual(opened, ['https://github.com/o/r/pull/1', '/'])
+})

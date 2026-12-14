@@ -1,0 +1,88 @@
+# The gate for every merge: the Mac package on macOS, the engine, the shared package, the PWA and the strings on
+# Linux, and the phone check in headless Chromium against a --demo engine. No secrets.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # No Keychain or Secret Service on the runners: those tests run on the developers' machines.
+  ORCALINK_SKIP_KEYCHAIN_TESTS: "1"
+
+jobs:
+  macos:
+    name: macOS (swift build, swift test)
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: xcodebuild -version && swift --version
+      - uses: actions/cache@v4
+        with:
+          path: mac/.build
+          key: spm-macos-${{ runner.os }}-${{ hashFiles('mac/Package.resolved', 'mac/Package.swift') }}-${{ github.sha }}
+          restore-keys: spm-macos-${{ runner.os }}-${{ hashFiles('mac/Package.resolved', 'mac/Package.swift') }}-
+      - run: swift build
+      - run: swift test
+
+  linux:
+    name: Linux (engine, shared package, PWA, strings, phone check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: swift:6.4.3-noble
+    steps:
+      - name: System packages
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends libsodium-dev libsecret-1-dev zlib1g-dev pkg-config python3 git ca-certificates
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: |
+            mac/.build
+            linux/engine/.build
+          key: spm-linux-6.4.3-${{ hashFiles('mac/Package.resolved', 'linux/engine/Package.resolved', '**/Package.swift') }}-${{ github.sha }}
+          restore-keys: spm-linux-6.4.3-${{ hashFiles('mac/Package.resolved', 'linux/engine/Package.resolved', '**/Package.swift') }}-
+      - name: Strings (missing pt-BR, generated files up to date)
+        run: |
+          python3 mac/scripts/gen-strings.py
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git diff --exit-code -- mac/resources
+      - name: PWA tests
+        run: node --test linux/web/*.test.mjs
+      - name: Shared package (AgentBoardCore, OrcaLink, AgentBoardLink)
+        working-directory: mac
+        run: swift build && swift test
+      - name: Engine
+        working-directory: linux/engine
+        run: swift build && swift test
+      - name: Phone check (headless Chromium, --demo engine, English and Portuguese)
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --silent playwright
+          npx playwright install --with-deps chromium
+          cd "$GITHUB_WORKSPACE"
+          export NODE_PATH=/tmp/pw/node_modules AGENT_BOARD_OWNER=me@example.com
+          AGENT_BOARD_STRINGS=mac/resources
+          for lang in en_US.UTF-8:8445 pt_BR.UTF-8:8446; do
+            LANG=${lang%%:*} AGENT_BOARD_STRINGS=$AGENT_BOARD_STRINGS linux/engine/.build/debug/agent-board-engine --serve ${lang##*:} --demo --web linux/web &
+          done
+          for p in 8445 8446; do
+            for i in $(seq 60); do curl -fsS -o /dev/null -H 'Tailscale-User-Login: me@example.com' http://127.0.0.1:$p/ && break; sleep 1; done
+            node linux/tools/check-phone.mjs http://127.0.0.1:$p
+          done

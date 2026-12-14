@@ -1,5 +1,6 @@
 // The service worker's notifications (loaded by sw.js with importScripts; push.js subscribes). A push from the
-// engine (linux/engine `Push.swift`) is `{title, body, id, kind}`, `id` the card's id; the test push has no id.
+// engine (linux/engine `Push.swift`) is `{title, body, id, kind}`, `id` the card's id; the test push has no id. A
+// notice (`agent-board-engine --push-notice`) is `{title, body, kind: 'notice', url?}`: a tap opens `url` (https only).
 
 /** The app's address for a card's chat. */
 function chatPath(id) { return id ? '/#chat=' + encodeURIComponent(id) : '/' }
@@ -9,11 +10,17 @@ function onChat(windows, id) {
   return !!id && windows.some((c) => c.visibilityState === 'visible' && new URL(c.url).hash === '#chat=' + encodeURIComponent(id))
 }
 
+/** The link a tap opens: only an https URL, else none. */
+function safeUrl(u) {
+  if (typeof u !== 'string' || u.length > 2048) return ''
+  try { const x = new URL(u); return x.protocol === 'https:' && x.hostname ? x.href : '' } catch { return '' }
+}
+
 /** What `showNotification` gets: one tag per card, so a newer push replaces the older one. */
 function notificationOf(d) {
   return [d.title || 'Orca Agents', {
     body: d.body || '', tag: d.id ? 'card:' + d.id : 'agent-board', renotify: true, icon: '/icons/icon-192.png',
-    data: { id: d.id || '' },
+    data: { id: d.id || '', url: safeUrl(d.url) },
   }]
 }
 
@@ -30,6 +37,8 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
   const id = e.notification.data?.id || ''
+  const url = safeUrl(e.notification.data?.url)
+  if (url) { e.waitUntil(self.clients.openWindow(url)); return }
   e.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     const w = windows.find((c) => new URL(c.url).origin === self.location.origin)
