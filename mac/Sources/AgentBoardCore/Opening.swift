@@ -21,7 +21,8 @@ public func toastSeconds(_ tone: ToastTone) -> Int { tone == .danger ? 6 : 3 }
 public protocol OrcaOpening: Sendable {
     /// `terminal.reveal` over this computer's runtime socket (an agent's pane, or a workspace focus).
     func reveal(_ target: RevealTarget) async -> RevealOutcome
-    /// `session.tabs.activate`: this computer's chats over its runtime socket, a paired server's over its OrcaLink.
+    /// `session.tabs.activate`: this computer's chats over its runtime socket, a paired server's over its OrcaLink
+    /// (`.windowPicksTab`, not sent, when that server advertises `ChatTabRequest.serverLayoutCapability`).
     func selectTab(_ request: ChatTabRequest, in w: BoardWorkspace) async -> TabSelectOutcome
     /// `orca worktree activate` for one of this computer's workspaces; true when it worked.
     func activateWorktree(env: String, selector: String) async -> Bool
@@ -78,7 +79,8 @@ public func openAgent(_ a: BoardAgent?, in w: BoardWorkspace, via o: OrcaOpening
 /// A chat: selects its tab (`session.tabs.activate`) and switches the window to its workspace. A paired server's chat
 /// is selected first (the window keeps that selection until it shows the workspace, so there is no flash of another
 /// tab); this computer's own chat after the switch (its window only follows while on the workspace). "Opened" only
-/// when the tab was selected.
+/// when the tab was selected. A paired server whose desktops pick their own tab gets the workspace switch only, and the
+/// toast asks the user to pick the tab.
 public func openChat(_ req: ChatTabRequest, in w: BoardWorkspace, via o: OrcaOpening) async -> OpenResult {
     var tab: TabSelectOutcome?
     if req.selectsBeforeSwitch { tab = await o.selectTab(req, in: w) }
@@ -97,6 +99,7 @@ public func openChat(_ req: ChatTabRequest, in w: BoardWorkspace, via o: OrcaOpe
     let toast: BoardToast
     switch (shown, tab?.ok == true) {
     case (true, true): toast = BoardToast(L("Opened in Orca: %@", name), .success)
+    case (true, false) where tab == .windowPicksTab: toast = BoardToast(L("Showed %@; select the chat tab in Orca", name), .warning)
     case (true, false): toast = BoardToast(L("Showed %@; Orca could not select the chat tab", name), .warning)
     case (false, true): toast = BoardToast(L("Selected the chat tab, but Orca could not show %@ in this window", name), .warning)
     case (false, false):

@@ -78,7 +78,11 @@ through the local runtime's `terminal.reveal`, with the CLI notes below as the f
     "Opened on <host>'s own screen, not in this window": that fallback moves the server's own window.
     Never `worktree activate`.
   - **No CLI** (host API snapshot): only this computer's workspaces are listed, opened as above.
-- Focusing a chat tab: `terminal.reveal` does it, for this computer's chats and a paired server's.
+- Focusing a chat tab: `terminal.reveal` only switches the window to the workspace. This computer's chats are
+  selected with `session.tabs.activate` (`navigation: "host"`) over the local socket; a paired server's with
+  `navigation: "clients"` over its OrcaLink. A server that advertises `layout.remoteClient.v1` draws its paired
+  desktops from its own layout: their windows pick their own tab and ignore `clients`, and nothing outside Orca can
+  pick it, so the board only switches the workspace ([mac/README.md](../mac/README.md)).
 - Nothing in the host API shows a plugin's own panel: the status bar command uses `orca plugin open`.
 
 ## Opening from outside Orca: `terminal.reveal` (macOS app)

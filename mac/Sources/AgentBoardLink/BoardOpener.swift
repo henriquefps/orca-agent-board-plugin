@@ -16,6 +16,7 @@ public struct BoardOpener: OrcaOpening {
 
     public func selectTab(_ req: ChatTabRequest, in w: BoardWorkspace) async -> TabSelectOutcome {
         if w.env == "local" { return await client.selectTab(req) }
+        if let st = links.status(label: w.host), st.phase == .connected, st.serverLayout { return .windowPicksTab }
         do {
             _ = try await links.call(label: w.host, ChatTabRequest.method, params: req.params)
             return .selected

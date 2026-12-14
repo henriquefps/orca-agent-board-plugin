@@ -2,6 +2,15 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## 0.11.1
+
+- **No false "Opened" for a paired server's chat.** Orca now draws a paired server's workspaces from that server's
+  own layout (with multiple windows), and its window picks its own tab there: the tab selection the board sent to
+  the server no longer moves it, so a chat's card switched to the workspace and kept the old tab while the toast
+  said "Opened". Orca has no call that picks that tab from outside, so for a server that advertises
+  `layout.remoteClient.v1` the board switches to the workspace and says "Showed <workspace>; select the chat tab in
+  Orca". Servers without it still get the tab selected, and this Mac's own chats still open on their tab.
+
 ## 0.11.0
 
 - **A notarized download.** Agent Board is now on GitHub's Releases page as a signed and notarized DMG, built with

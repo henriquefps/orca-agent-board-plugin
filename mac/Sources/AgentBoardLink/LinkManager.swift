@@ -17,6 +17,9 @@ public struct LinkStatus: Equatable, Sendable {
     public var suggestions = false
     /// The live connection's host lets paired devices rename chats (`agent-session.rename.phone.v1`, 0.10.0).
     public var rename = false
+    /// The live connection's host draws its paired desktops from its own layout (`layout.remoteClient.v1`): their
+    /// windows pick their own tab and ignore `session.tabs.activate` with `navigation: clients`.
+    public var serverLayout = false
     public init(key: String, label: String, address: String? = nil, phase: LinkPhase = .unpaired, push: Bool = true, unsupported: Bool = false) {
         self.key = key; self.label = label; self.address = address; self.phase = phase; self.push = push; self.unsupported = unsupported
     }
@@ -114,9 +117,10 @@ public final class LinkManager: LinkReading, @unchecked Sendable {
         let unsupported = await l.source == .cli(.unsupported)
         let suggestions = await l.hostStatus?.supports(HostCapability.promptSuggestions) ?? false
         let rename = await l.hostStatus?.supports(ChatRename.capability) ?? false
+        let serverLayout = await l.hostStatus?.supports(ChatTabRequest.serverLayoutCapability) ?? false
         lock.withLock {
             statuses[key]?.push = push; statuses[key]?.unsupported = unsupported; statuses[key]?.suggestions = suggestions
-            statuses[key]?.rename = rename
+            statuses[key]?.rename = rename; statuses[key]?.serverLayout = serverLayout
         }
     }
 
