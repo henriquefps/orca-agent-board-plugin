@@ -70,3 +70,4 @@ download-simple
 hand-tap
 translate
 identification-badge
+robot

@@ -406,6 +406,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var images: [String]?
     /// `running` while the text still streams.
     public var state: String?
+    /// A message another agent sent through Orca (mail, a Dispatch's task) or an automation's run: who sent it and
+    /// what. nil for what the person typed, and on hosts that don't say.
+    public var from: ChatFrom?
     // tool-call
     public var name: String?
     /// One line about the call: its command, file, pattern or URL.
@@ -447,6 +450,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
             // Only reasoning rows say `running`; a reply still being written has no `completedAt` yet.
             state = b["state"].optString
             truncated = cut ? true : nil
+            if role == "user" { from = ChatFrom(b, text: text ?? "", shortened: cut) }
         case "tool-call":
             name = b["name"].optString
             summary = Self.summary(b["input"])
@@ -520,6 +524,142 @@ public struct ChatItem: Codable, Equatable, Sendable {
     static func oneLine(_ s: String) -> String {
         let line = s.split(whereSeparator: \.isNewline).first.map(String.init) ?? s
         return line.count > 200 ? String(line.prefix(200)) + "…" : line
+    }
+}
+
+/// Who sent a message that isn't the person's, from the message's `from` (Orca's agent message source) or its
+/// `automationRun`. Orca writes these on the host; a newer kind this build can't read still marks the message as an
+/// agent's (`kind` `agent`).
+public struct ChatFrom: Codable, Equatable, Sendable {
+    /// `mail` (orchestration mail: a report, a question, a status, a handoff), `task` (a Dispatch's task), `automation`
+    /// (an automation's run), or `agent` (another kind).
+    public var kind: String
+    public var senders: [ChatSender]
+    /// Each mail the message carries (several when they arrived together), in order.
+    public var mail: [ChatMail]?
+    /// An automation's name.
+    public var name: String?
+
+    public init(kind: String, senders: [ChatSender], mail: [ChatMail]? = nil, name: String? = nil) {
+        self.kind = kind; self.senders = senders; self.mail = mail; self.name = name
+    }
+
+    /// nil when the message body has neither `from` nor an automation's run: the person's.
+    public init?(_ body: LinkJSON, text: String, shortened: Bool) {
+        if body["origin"].string == "automation-run", !body["automationRun"].isNull {
+            let run = body["automationRun"]
+            self.init(kind: "automation", senders: [], name: run["automation"]["name"].optString)
+            return
+        }
+        let f = body["from"]
+        guard f["kind"].string == "agent" else { return nil }
+        let senders = f["senders"].array.compactMap(ChatSender.init)
+        let o = f["orchestration"]
+        switch o["message"].string {
+        case "mail-notice":
+            let mail = o["messages"].array.map { ChatMail($0, text: text, shortened: shortened) }
+            self.init(kind: "mail", senders: senders, mail: mail.isEmpty ? nil : mail)
+        case "task": self.init(kind: "task", senders: senders)
+        default: self.init(kind: "agent", senders: senders)
+        }
+    }
+}
+
+/// One sender of an agent message.
+public struct ChatSender: Codable, Equatable, Sendable {
+    /// Its mail address (`orca_session_id:…`, `term_…`, `run:…`, `dispatch:…`, a script's own name).
+    public var address: String
+    /// What Orca called it when it wrote (a chat's title, a bot's name).
+    public var name: String?
+    /// Its agent (`claude`, `codex`, …), when Orca knew.
+    public var agent: String?
+    /// A bot, and its avatar as Orca stores it (an emoji, or a mascot or upload this board doesn't draw).
+    public var bot: Bool?
+    public var avatar: String?
+    /// The paired computer it wrote from, by the name it gave.
+    public var host: String?
+
+    public init?(_ j: LinkJSON) {
+        guard let a = j["party"]["address"].optString else { return nil }
+        address = a
+        name = j["name"].optString
+        agent = j["agent"].optString.flatMap { $0 == "unknown" ? nil : $0 }
+        bot = j["bot"].isTrue ? true : nil
+        avatar = j["botAvatar"].optString
+        host = j["host"].optString
+    }
+
+    public init(address: String, name: String? = nil, agent: String? = nil) { self.address = address; self.name = name; self.agent = agent }
+}
+
+/// One orchestration mail inside an agent message: the fields Orca's ranges (UTF-16 offsets into the message's text)
+/// cut out, and its type from the header line above `Subject:`.
+public struct ChatMail: Codable, Equatable, Sendable {
+    /// The sender's address.
+    public var from: String
+    /// `worker_done`, `question`, `status`, `handoff`, `escalation`, … nil when the header doesn't say.
+    public var type: String?
+    public var subject: String
+    /// The body, then the payload as a code block (Orca's own instructions to a bot are left out).
+    public var body: String
+
+    public init(from: String, type: String?, subject: String, body: String) { self.from = from; self.type = type; self.subject = subject; self.body = body }
+
+    init(_ m: LinkJSON, text: String, shortened: Bool) {
+        from = m["from"].string
+        let u = Array(text.utf16)
+        let limit = shortened && text.hasSuffix("…") ? u.count - 1 : u.count
+        func cut(_ r: LinkJSON) -> (start: Int, text: String)? {
+            let pair = r.array
+            guard pair.count == 2, !pair[0].isNull, !pair[1].isNull else { return nil }
+            let a = Int(pair[0].int), b = Int(pair[1].int)
+            guard a >= 0, b >= a, shortened || b <= limit else { return nil }
+            guard a < limit else { return (a, "") }
+            return (a, String(decoding: u[a..<min(b, limit)], as: UTF16.self))
+        }
+        let c = m["content"]
+        let s = cut(c["subject"])
+        subject = Self.collapseReplies(s?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+        type = s.flatMap { Self.type(u, before: $0.start) }
+        var parts: [String] = []
+        if let b = cut(c["body"])?.text, !b.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(b) }
+        if let p = cut(c["payload"])?.text, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !p.hasPrefix("{\"botRequest\":") {
+            let fence = String(repeating: "`", count: max(3, Self.longestRun(p) + 1))
+            parts.append("\(fence)\n\(p)\n\(fence)")
+        }
+        body = parts.joined(separator: "\n\n")
+    }
+
+    /// The `(type) ────` the header line ends with, the line just above `Subject: `.
+    static func type(_ u: [UTF16.CodeUnit], before start: Int) -> String? {
+        let prefix = Array("Subject: ".utf16)
+        let p = start - prefix.count
+        guard p >= 1, Array(u[p..<start]) == prefix, u[p - 1] == 10 else { return nil }
+        var i = p - 2
+        while i >= 0, u[i] != 10 { i -= 1 }
+        let line = String(decoding: u[(i + 1)..<(p - 1)], as: UTF16.self)
+        guard line.hasSuffix(") ────"), let open = line.dropLast(") ────".count).lastIndex(of: "(") else { return nil }
+        let t = String(line[line.index(after: open)..<line.index(line.endIndex, offsetBy: -") ────".count)])
+        return !t.isEmpty && t.allSatisfy { $0.isLowercase || $0 == "_" } ? t : nil
+    }
+
+    /// "Re: Re: Re: x" as "Re: x".
+    static func collapseReplies(_ s: String) -> String {
+        var rest = Substring(s), n = 0
+        while true {
+            let t = rest.drop { $0 == " " || $0 == "\t" }
+            guard t.lowercased().hasPrefix("re:") else { break }
+            let after = t.dropFirst(3)
+            guard after.isEmpty || after.first!.isWhitespace else { break }
+            rest = after; n += 1
+        }
+        return n < 2 ? s : "Re: " + rest.drop { $0 == " " || $0 == "\t" }
+    }
+
+    static func longestRun(_ s: String) -> Int {
+        var best = 0, cur = 0
+        for c in s { if c == "`" { cur += 1; best = max(best, cur) } else { cur = 0 } }
+        return best
     }
 }
 

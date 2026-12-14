@@ -2,7 +2,7 @@
 // no horizontal overflow in List, Projects and Runs (360 and 390 px, light and dark, with worst-case data added on top
 // of the demo board), Settings (its list and screens: overflow, Back order, the list's scroll), the grouped sheets (group
 // and body colours differ), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the
-// toast under the header and its swipe; with a shots dir, its screenshots). Needs Playwright (`npm i playwright` somewhere, then
+// toast under the header and its swipe, other agents' messages as rows that open; with a shots dir, its screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -313,6 +313,33 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     await page.waitForTimeout(300)
     await page.screenshot({ path: `${shots}/phone-chat-prompts-${dark ? 'dark' : 'light'}.png` })
   }
+  // Other agents' messages: one row each (mark, one-line title, type and sender, time, chevron), not the person's
+  // bubble; a tap opens the whole message as Markdown and another closes it; no text under 12 px.
+  const agents = () => page.evaluate(() => [...document.querySelectorAll('#chat .row.r-agent')].map((r) => {
+    const t = r.querySelector('.title'), lh = parseFloat(getComputedStyle(t).lineHeight) || 20
+    return { title: t.textContent, oneLine: t.getBoundingClientRect().height <= lh * 1.3, type: r.querySelector('.type')?.textContent || '',
+      mark: !!r.querySelector('.amark'), time: !!r.querySelector('.time')?.textContent, open: !!r.querySelector('.agent-body .md'),
+      small: [...r.querySelectorAll('*')].filter((e) => e.childElementCount === 0 && e.textContent.trim() && parseFloat(getComputedStyle(e).fontSize) < 12).length,
+      bubble: !!r.querySelector('.bubble') }
+  }))
+  let ag = await agents()
+  ok(ag.length === 2 && ag.every((a) => a.mark && a.time && a.oneLine && !a.bubble && !a.open && !a.small) && ag[0].title === 'Tests: empty and removed profiles covered' && ag[0].type,
+    `${tag}: other agents' messages are closed one-line rows with a mark, a type and the time (${JSON.stringify(ag.map((a) => [a.title, a.type]))})`)
+  await page.evaluate(() => document.querySelector('#chat .row.r-agent').scrollIntoView({ block: 'center' }))
+  await page.waitForTimeout(200)
+  if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-chat-agents-${dark ? 'dark' : 'light'}.png` })
+  await page.tap('#chat .row.r-agent [data-c="agent"]'); await page.waitForTimeout(300)
+  ag = await agents()
+  const wide = await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); return s.scrollWidth <= s.clientWidth })
+  ok(ag[0].open && !ag[1].open && !ag[0].small && wide && await page.evaluate(() => document.querySelector('#chat .row.r-agent .agent-body li') !== null),
+    `${tag}: a tap opens the message in place as Markdown, nothing under 12 px, no sideways scroll`)
+  if (shots && width === 390) {
+    await page.evaluate(() => document.querySelector('#chat .row.r-agent').scrollIntoView({ block: 'start' }))
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: `${shots}/phone-chat-agent-open-${dark ? 'dark' : 'light'}.png` })
+  }
+  await page.tap('#chat .row.r-agent [data-c="agent"]'); await page.waitForTimeout(300)
+  ok(!(await agents())[0].open, `${tag}: another tap closes it`)
   // The full-screen editor: the expand button shows once the text passes 3 lines; the editor opens with the same text and
   // caret; Back closes it and keeps the text; Send from it clears the draft.
   const expand = () => page.evaluate(() => { const b = document.querySelector('#chat [data-c="expand"]'); const r = b.getBoundingClientRect(); return { shown: !b.hidden && r.width > 0, w: r.width, h: r.height } })

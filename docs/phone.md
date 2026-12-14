@@ -36,6 +36,10 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 |---|---|---|---|
 | ![](screenshots/phone-chat-effort-light.png) | ![](screenshots/phone-chat-effort-dark.png) | ![](screenshots/phone-toast-light.png) | ![](screenshots/phone-toast-dark.png) |
 
+| Other agents' messages (light) | (dark) | One opened (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-chat-agents-light.png) | ![](screenshots/phone-chat-agents-dark.png) | ![](screenshots/phone-chat-agent-open-light.png) | ![](screenshots/phone-chat-agent-open-dark.png) |
+
 A card of one of Orca's structured chats opens the chat full screen at `#chat=<card id>`. Back (the arrow or
 Android's back gesture) returns to the board where it was; with a sheet open, Back closes the sheet first.
 
@@ -44,6 +48,11 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   session id and New chat. Opening a chat marks its workspace read.
 - **Transcript:** your messages on the right, the agent's replies as Markdown (code blocks, lists, links, quotes, and
   tables that scroll sideways in their own box). The newest messages show first; older ones load as you scroll up.
+- **Messages from other agents:** what another agent sent the chat through Orca (a worker's report, a question, a
+  status, a handoff, a Dispatch's task, an automation's run) is one row, not your bubble: the sender's mark (a bot's
+  avatar or initial, the agent's initial, else a generic agent), the subject or first line as the title, the type
+  (done, question, status, handoff, task…) and the sender under it, the time and a chevron. A tap opens the whole
+  message below the row as Markdown; another closes it. Several mails delivered together are one row ("+1 message").
 - **Steps:** each turn's tool calls, thinking and intermediate replies fold into one row, "Worked for 31m 1s · 6
   steps" (or "Working for 2m 3s" with a spinner). A tap lists each call with one line (its command, file or pattern);
   a call's tap shows its output, and **Show full output** fetches it whole.
@@ -256,7 +265,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `agentSession.subscribe`/`unsubscribe`, `history`, `send`, `cancel`, `queuedMessageDelete`, `respondToApproval`,
   `respondToQuestion`, `item`, `commands`, `options`, `setOption`, `create`, `agents`, `readVisual`,
   `readVisualImage` and `agentSessionAttachment.upload*`/`read`, and the models a chat view draws (`ChatItem`,
-  `ChatPage`, `ChatFrame`, `ChatEdit`, `ChatOptions`). `ChatOptions` carries the current model's effort levels (its
+  `ChatPage`, `ChatFrame`, `ChatEdit`, `ChatOptions`, and `ChatFrom` for a message another agent sent). `ChatOptions` carries the current model's effort levels (its
   `efforts` and `chatEfforts`, weakest first) and the effort in use (the chat's pick, else what the agent reports,
   else the model's default); `chat.setOption {optionKey: "effort"}` changes it. Writes carry Orca's mutation envelope: an operation id
   (`<ms>-<32 hex>`), the fence the stream last gave, and the payload's fingerprint (sha256 of `{method, sessionId,
@@ -291,12 +300,21 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
   HTML for an `<iframe sandbox="allow-scripts">`, with `sandbox` in its own CSP too; its local images inlined, and
   then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=` (an attached image).
+- **Other agents' messages:** Orca sends them as `role: user` messages; the host marks them with the message body's
+  `from` (`kind: agent`, its `senders` with their saved name, agent kind and bot avatar, and `orchestration`: a
+  `mail-notice` whose mails carry UTF-16 ranges of their subject, body and payload in the text, or a `task`) or
+  `origin: automation-run` with `automationRun`. `ChatFrom` reads them (the mail's type from the header line above
+  `Subject:`, the payload as a code block, Orca's own instructions to a bot left out) and the item carries it as
+  `from`; `agentMessage()` in `lib.js` draws the row from it. A host that doesn't send `from`, or mail whose ranges
+  can't be read, still gets the row when the text starts with Orca's mail header (`──── From: … (address) (type)
+  ────`, `Subject: …`, the body up to `[Reply: …]` or the rule): `parseMail()` reads it. Anything else stays your
+  bubble.
 - **Untrusted text:** agent text goes through `markdown()` in `lib.js`, which escapes everything and writes only its
   own tags; links are http(s) or mailto. Its tests feed it `<script>`, `onerror=`, `javascript:` links and more, and
   check every tag and attribute in the output.
 - **Logs** say when a chat opens or closes and a failed call's error code; never message text.
 - `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps, a reply with code and a table, a
-  permission, a question and a queued message. Writes are accepted and go nowhere.
+  worker's report and a script's status (other agents' mail), a permission, a question and a queued message. Writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 
@@ -380,7 +398,8 @@ node --test linux/web                                                           
   the body's, light and dark; the routes: a screen opens focused on its title, Back goes screen → list → board and
   the list keeps its scroll, a link to a screen, an unknown screen), the sheet drag (60% closes, 15% snaps back, a
   fast 15% flick closes), and the chat (no sideways scroll at 360 and 390 px, light and dark; Back closes a sheet,
-  then the chat). Run it against `--demo` engines started with
+  then the chat; other agents' messages are closed one-line rows that open and close on a tap, nothing under 12 px).
+  Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.
 - `linux/tools/check-contrast.mjs` prints the WCAG contrast of the grouped surfaces' colours (`--group-back`, the

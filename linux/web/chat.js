@@ -2,7 +2,7 @@
 // The engine holds the host's stream (`chat.open` … `chat.close`) and sends `chat.frame` lines; this page keeps the
 // items, draws them (lib.js turns them into rows and Markdown) and sends what the person does. Nothing is sent to the
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete.
-import { addOlder, applyFrame, chatRows, chatStatus, draftOf, duration, editorBox, escapeHtml as esc, markdown, pruneDrafts, saveDraft, splitVisuals, wantsExpand } from './lib.js'
+import { addOlder, agentRow, applyFrame, chatRows, chatStatus, draftOf, duration, editorBox, escapeHtml as esc, markdown, pruneDrafts, saveDraft, splitVisuals, wantsExpand } from './lib.js'
 
 /** What app.js lends: the connection, strings, icons, toasts, sheets, the board's cards and Orca mobile. */
 let ui = null
@@ -210,6 +210,7 @@ function syncRows(box, rows) {
 function rowHtml(r) {
   switch (r.kind) {
     case 'user': return userHtml(r.item)
+    case 'agent': return agentHtml(r)
     case 'reply': return replyHtml(r.item, r.live)
     case 'steps': return stepsHtml(r)
     case 'approval': return approvalHtml(r.item)
@@ -224,6 +225,39 @@ function rowHtml(r) {
 function userHtml(it) {
   const imgs = (it.images || []).map((p) => /^https?:/i.test(p) ? '' : `<img alt="" loading="lazy" src="/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(p)}">`).join('')
   return `<div class="bubble">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${it.text ? `<div class="md">${markdown(it.text)}</div>` : ''}</div>`
+}
+
+// What a mail's type, a task or an automation's run is called on its row.
+const AGENT_TYPE = { worker_done: () => t('done'), question: () => t('question'), status: () => t('status'), handoff: () => t('handoff'),
+  escalation: () => t('escalation'), decision_gate: () => t('decision'), merge_ready: () => t('merge ready'), dispatch: () => t('dispatch'),
+  task: () => t('task'), automation: () => t('automation') }
+const AGENT_KIND = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', amp: 'Amp' }
+
+/** The sender's mark: a bot's emoji avatar or initial, an agent's initial in its tile, else a generic agent. */
+function senderMark(a) {
+  const s = a.senders?.[0]
+  if (a.kind === 'automation') return `<span class="amark">${icon('clock')}</span>`
+  if (s?.bot) {
+    const emoji = s.avatar && !/^(mascot|upload):/.test(s.avatar) ? s.avatar : null
+    return `<span class="amark bot">${esc(emoji || [...(s.name || '?').trim()][0]?.toUpperCase() || '?')}</span>`
+  }
+  if (s?.agent) return `<span class="amark kind k-${esc(s.agent)}" title="${esc(AGENT_KIND[s.agent] || s.agent)}">${esc(s.agent[0].toUpperCase())}</span>`
+  return `<span class="amark">${icon('robot')}</span>`
+}
+
+const clock = (ms) => ms ? new Date(ms).toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' }) : ''
+
+/** A message another agent sent, as one row: its sender's mark, its title, its type and sender, the time and a
+ *  chevron; tapping opens the whole message below it. */
+function agentHtml(r) {
+  const a = r.agent, m = agentRow(r.item, a), open = C.open.has(r.id)
+  const type = m.type ? AGENT_TYPE[m.type]?.() || m.type.replace(/_/g, ' ') : ''
+  const meta = [type, m.who, m.more ? t(m.more === 1 ? '+%d message' : '+%d messages', m.more) : ''].filter(Boolean)
+  let h = `<button class="agent-head" data-c="agent" data-row="${esc(r.id)}" aria-expanded="${open}">${senderMark(a)}
+    <span class="at"><span class="title">${esc(m.title)}</span><span class="meta">${meta.map((x, i) => `<span${i === 0 && type ? ' class="type"' : ''}>${esc(x)}</span>`).join('')}</span></span>
+    <span class="time">${esc(clock(r.item.at))}</span>${icon(open ? 'caret-down' : 'caret-right', 'dim')}</button>`
+  if (open) h += `<div class="agent-body">${m.body.trim() ? `<div class="md">${markdown(m.body)}</div>` : `<div class="dim small">${esc(t('No text.'))}</div>`}</div>`
+  return h
 }
 
 function replyHtml(it, live) {
@@ -583,7 +617,7 @@ async function onClick(e) {
     case 'jump': { const s = $('#chat .chat-scroll'); s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' }); return }
     case 'retry': C.error = null; C.ended = false; render(); return open()
     case 'orca': return ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile)
-    case 'steps': if (C.open.has(d.row)) C.open.delete(d.row); else C.open.add(d.row); return render('keep')
+    case 'steps': case 'agent': if (C.open.has(d.row)) C.open.delete(d.row); else C.open.add(d.row); return render('keep')
     case 'tool': if (C.tools.has(d.item)) C.tools.delete(d.item); else C.tools.add(d.item); return render('keep')
     case 'full': {
       const r = await ui.send('chat.item', { key: C.key, itemId: d.item })

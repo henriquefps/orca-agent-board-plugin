@@ -384,6 +384,9 @@ PT.update({
 })
 # The phone's chat (linux/web/chat.js and the engine's chat messages).
 PT.update({
+"question": "pergunta", "status": "status", "handoff": "repasse", "escalation": "escalonamento", "decision": "decisão",
+"merge ready": "pronto para merge", "dispatch": "tarefa enviada", "task": "tarefa", "automation": "automação",
+"+%d message": "+%d mensagem", "+%d messages": "+%d mensagens", "No text.": "Sem texto.",
 "%@ is larger than 20 MB.": "%@ tem mais de 20 MB.",
 "%@ is not connected over OrcaLink: open the chat in Orca mobile.": "%@ não está conectada pelo OrcaLink: abra o chat no Orca mobile.",
 "Accept edits": "Aceitar edições", "Orca Agents chat": "Chat do Orca Agents", "Answered: %@": "Respondido: %@",

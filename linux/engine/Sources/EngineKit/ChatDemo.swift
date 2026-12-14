@@ -23,6 +23,23 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         ["kind": "tool-call", "name": name, "input": input, "state": "completed", "output": ["head": out, "byteLength": out.utf8.count, "truncated": false]]
     }
 
+    /// Orca's orchestration mail as a chat receives it: the header, subject and body in the text, and `from` with the
+    /// sender and the subject's and body's UTF-16 ranges.
+    static func mail(from sender: [String: Any], type: String, subject: String, body: String) -> [String: Any] {
+        let addr = sender["address"] as? String ?? ""
+        let head = "──── From: \(addr.uppercased()) (\(addr)) (\(type)) ────\nSubject: "
+        let reply = "\n[Reply: orca orchestration reply --id msg_demo --body \"...\"]\n" + String(repeating: "─", count: 60)
+        let text = head + subject + "\n" + body + reply
+        let s0 = head.utf16.count, s1 = s0 + subject.utf16.count, b0 = s1 + 1, b1 = b0 + body.utf16.count
+        var who = sender
+        who["party"] = ["address": addr, "terminalHandle": NSNull(), "orcaSessionId": NSNull()]
+        return ["kind": "message", "role": "user", "blocks": [["type": "text", "text": text]],
+                "from": ["kind": "agent", "senders": [who],
+                         "orchestration": ["message": "mail-notice", "mailbox": "demo", "dispatchId": NSNull(),
+                                           "messages": [["messageId": "msg_\(type)", "runId": "run_demo", "from": addr,
+                                                         "content": ["subject": [s0, s1], "body": [b0, b1]]]]]]]
+    }
+
     static let reply = """
     Fixed. `ProfileList` read `profiles[0]` before it checked the list, so an empty list crashed the page.
 
@@ -55,16 +72,21 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                                                            "content": (1...38).map { "// test line \($0)" }.joined(separator: "\n") + "\n"], "File created.")),
             Self.item("t5", 8, 29 * m, turn: Self.turn1, Self.tool("Bash", ["command": "swift test --filter ProfileListTests"], "✔ Test emptyListShowsEmptyState() passed\n✔ Test oneProfileIsSelected() passed\n✔ Test removedSelectionFallsBack() passed\n✔ 3 tests passed")),
             Self.item("a1", 9, 31 * m, turn: Self.turn1, Self.text("assistant", Self.reply)),
-            Self.item("u2", 10, 40 * m, turn: nil, Self.text("user", "Yes, open a pull request with a short description.")),
-            Self.item(Self.turn2, 11, 40 * m, turn: nil, ["kind": "turn", "state": "running", "startedAt": Self.t0 + 40 * m]),
-            Self.item("t6", 12, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
-            Self.item("p1", 13, 42 * m, turn: Self.turn2, [
+            Self.item("m1", 10, 34 * m, turn: nil, Self.mail(from: ["address": "orca_session_id:demo-worker", "name": "Profile tests", "agent": "codex", "relation": "worker"],
+                                                          type: "worker_done", subject: "Tests: empty and removed profiles covered",
+                                                          body: "Added three cases to `ProfileListTests`:\n\n- an empty list shows the empty state\n- one profile is selected\n- a removed selection falls back to the first\n\nAll pass on macOS and Linux.")),
+            Self.item("m2", 11, 36 * m, turn: nil, Self.mail(from: ["address": "ci-gate"], type: "status", subject: "CI: build and tests green on fix/empty-profiles",
+                                                          body: "macOS 2 min 10 s, Linux 3 min 4 s.")),
+            Self.item("u2", 12, 40 * m, turn: nil, Self.text("user", "Yes, open a pull request with a short description.")),
+            Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "state": "running", "startedAt": Self.t0 + 40 * m]),
+            Self.item("t6", 14, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
+            Self.item("p1", 15, 42 * m, turn: Self.turn2, [
                 "kind": "approval", "title": "Allow Bash?", "toolName": "Bash", "description": "Open the pull request",
                 "detail": "{\n  \"command\": \"gh pr create --fill --base main\"\n}",
                 "options": [["id": "allow", "label": "Allow", "intent": "allow_once"], ["id": "allowForSession", "label": "Allow for this session", "intent": "allow_always"],
                             ["id": "deny", "label": "Deny", "intent": "reject_once"]],
                 "resolution": ["state": "pending", "selectedOptionId": NSNull()]]),
-            Self.item("q1", 14, 42 * m, turn: Self.turn2, [
+            Self.item("q1", 16, 42 * m, turn: Self.turn2, [
                 "kind": "question", "question": "Which branch should the pull request target?",
                 "questions": [["id": "q1", "question": "Which branch should the pull request target?", "header": "Base", "multiSelect": false, "freeTextQuestionId": "q1",
                                "options": [["id": "q1:main", "label": "main", "description": "The default branch"],

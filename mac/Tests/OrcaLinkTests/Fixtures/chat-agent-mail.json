@@ -1,0 +1,261 @@
+{
+ "fence": 1,
+ "hostNow": 1797287626584,
+ "backgroundTasks": {
+  "state": "monitoring",
+  "workerDock": {
+   "open": true,
+   "revision": "00000001-0000-4000-8000-000000000001:9"
+  },
+  "supportsTaskStop": true
+ },
+ "page": {
+  "direction": "tail",
+  "submissions": [
+   {
+    "origin": "host",
+    "options": {
+     "fastMode": "false"
+    },
+    "handedOverAt": 1797287621845,
+    "dispatchState": "accepted",
+    "resolvedAt": 1797287622878,
+    "acceptedSequence": 1,
+    "handoverRecorded": true,
+    "submittedAt": 1797287621818,
+    "submittedSequence": 1,
+    "payloadFingerprint": "acb4169a187a2c339b0e4b7c5c857f5e7e8d3a190bae3bf84dfbfbb36429dbdc",
+    "reason": null,
+    "providerItemId": "claude:00000002-0000-4000-8000-000000000002:00000003-0000-4000-8000-000000000003",
+    "clientMessageId": "1797287621814-607697ee1a064515889ec91ec9ceb200",
+    "source": {
+     "kind": "agent"
+    },
+    "fence": 1
+   },
+   {
+    "origin": "host",
+    "options": {
+     "fastMode": "false",
+     "model": "claude-opus-5-5",
+     "effort": "medium"
+    },
+    "handedOverAt": 1797287623715,
+    "dispatchState": "pending",
+    "queuedMessageId": "1797287623666-e55a1fed3126ecf069ee87307cfa7f00",
+    "resolvedAt": null,
+    "acceptedSequence": 6,
+    "submittedSequence": 6,
+    "handoverRecorded": true,
+    "reason": null,
+    "submittedAt": 1797287623680,
+    "payloadFingerprint": "29ce8eeb03a55776341033f9bd01294c4a36da1c7ceb2661b17c3281fa4c3686",
+    "providerItemId": null,
+    "clientMessageId": "1797287623674-eb9f168e886c481f9599dcd049c4da0e",
+    "source": {
+     "kind": "agent"
+    },
+    "fence": 1
+   }
+  ],
+  "hasOlder": false,
+  "working": true,
+  "liveCursor": {
+   "epoch": "00000004-0000-4000-8000-000000000004",
+   "sequence": 8
+  },
+  "window": {
+   "oldest": {
+    "epoch": "00000004-0000-4000-8000-000000000004",
+    "sequence": 2
+   },
+   "nextCursor": {
+    "sequence": 2,
+    "epoch": "00000004-0000-4000-8000-000000000004"
+   },
+   "newest": {
+    "sequence": 8,
+    "epoch": "00000004-0000-4000-8000-000000000004"
+   }
+  },
+  "hasNewer": false,
+  "items": [
+   {
+    "body": {
+     "blocks": [
+      {
+       "text": "──── From: ORCA_SESSION_ID:00000005-0000-4000-8000-000000000005 (orca_session_id:00000005-0000-4000-8000-000000000005) [HIGH] (worker_done) ────\nSubject: Rejected worker_done: Probe: the stream ends when the phone sleeps\nOrca rejected this worker_done: worker_done requires --task-id. The sender can resend with its Orca CLI's `orchestration send --from orca_session_id:00000005-0000-4000-8000-000000000005 --type worker_done --subject \"<short status>\" --body \"<summary>\" --task-id <task id> --dispatch-id <dispatch id> --outcome <succeeded|failed>`, using the ids from its Dispatch prompt.\n\nOriginal body:\nDid the probe.\n\n- **one**: fine\n- two: `code`\n\nNothing left.\n[Payload: {\"outcome\":\"succeeded\",\"_orcaLifecycleRejection\":{\"code\":\"missing_task_id\",\"reason\":\"worker_done requires --task-id. The sender can resend with its Orca CLI's `orchestration send --from orca_session_id:00000005-0000-4000-8000-000000000005 --type worker_done --subject \\\"<short status>\\\" --body \\\"<summary>\\\" --task-id <task id> --dispatch-id <dispatch id> --outcome <succeeded|failed>`, using the ids from its Dispatch prompt.\"}}]\n[Reply: orca-ide orchestration reply --id msg_6ee4dba4b785 --from orca_session_id:00000006-0000-4000-8000-000000000006 --body '...']\n────────────────────────────────────────────────────────────\n\n[Agent mail. Status never wakes: put where your work stands on your item (bot) or task (worker), and read theirs there. To answer an agent waiting on you, whether accepting or reporting the result, reply to its message (orca orchestration reply --id <msg>); to make one act, or to pass on your owner's decision or an instruction, send a question or handoff (--item <n> only for the recipient's item it is about). When you answer agent mail, answer only what it asks (you can reply to the same message id again with a later result); never send acknowledgements or thanks; write plain sentences with normal spacing.]",
+       "type": "text"
+      }
+     ],
+     "kind": "message",
+     "from": {
+      "kind": "agent",
+      "senders": [
+       {
+        "party": {
+         "terminalHandle": null,
+         "orcaSessionId": "00000005-0000-4000-8000-000000000005",
+         "address": "orca_session_id:00000005-0000-4000-8000-000000000005"
+        },
+        "name": "This is a throwaway test chat. Run exactly…",
+        "agent": "claude"
+       }
+      ],
+      "orchestration": {
+       "message": "mail-notice",
+       "messages": [
+        {
+         "runId": "run_unbound",
+         "from": "orca_session_id:00000005-0000-4000-8000-000000000005",
+         "messageId": "msg_6ee4dba4b785",
+         "content": {
+          "body": [
+           221,
+           667
+          ],
+          "subject": [
+           154,
+           220
+          ],
+          "payload": [
+           678,
+           1107
+          ]
+         }
+        }
+       ],
+       "mailbox": "orca_session_id:00000006-0000-4000-8000-000000000006",
+       "dispatchId": null
+      }
+     },
+     "role": "user"
+    },
+    "revision": 0,
+    "observedAt": 1797287621845,
+    "turnScope": {
+     "kind": "thread"
+    },
+    "itemId": "orca:1797287621814-607697ee1a064515889ec91ec9ceb200",
+    "sequence": 2
+   },
+   {
+    "body": {
+     "turnId": "00000003-0000-4000-8000-000000000003",
+     "requestedAt": 1797287621845,
+     "userItemId": "claude:00000002-0000-4000-8000-000000000002:00000003-0000-4000-8000-000000000003",
+     "kind": "turn",
+     "startedAt": 1797287622869,
+     "state": "running"
+    },
+    "revision": 1,
+    "observedAt": 1797287622869,
+    "sequence": 3,
+    "itemId": "legacy:claude:00000002-0000-4000-8000-000000000002:turn-lifecycle%3A00000003-0000-4000-8000-000000000003",
+    "turnScope": {
+     "kind": "thread"
+    }
+   },
+   {
+    "body": {
+     "blocks": [
+      {
+       "text": "──── From: ORCA_SESSION_ID:00000005-0000-4000-8000-000000000005 (orca_session_id:00000005-0000-4000-8000-000000000005) (question) ────\nSubject: Which colour for the agent row?\nBlue or olive?\n[Reply: orca-ide orchestration reply --id msg_93115efb1ffc --from orca_session_id:00000006-0000-4000-8000-000000000006 --body '...']\n────────────────────────────────────────────────────────────\n\n[Agent mail. Status never wakes: put where your work stands on your item (bot) or task (worker), and read theirs there. To answer an agent waiting on you, whether accepting or reporting the result, reply to its message (orca orchestration reply --id <msg>); to make one act, or to pass on your owner's decision or an instruction, send a question or handoff (--item <n> only for the recipient's item it is about). When you answer agent mail, answer only what it asks (you can reply to the same message id again with a later result); never send acknowledgements or thanks; write plain sentences with normal spacing.]",
+       "type": "text"
+      }
+     ],
+     "kind": "message",
+     "from": {
+      "kind": "agent",
+      "senders": [
+       {
+        "party": {
+         "terminalHandle": null,
+         "orcaSessionId": "00000005-0000-4000-8000-000000000005",
+         "address": "orca_session_id:00000005-0000-4000-8000-000000000005"
+        },
+        "name": "This is a throwaway test chat. Run exactly…",
+        "agent": "claude"
+       }
+      ],
+      "orchestration": {
+       "message": "mail-notice",
+       "messages": [
+        {
+         "runId": "run_unbound",
+         "from": "orca_session_id:00000005-0000-4000-8000-000000000005",
+         "messageId": "msg_93115efb1ffc",
+         "content": {
+          "body": [
+           176,
+           190
+          ],
+          "subject": [
+           144,
+           175
+          ]
+         }
+        }
+       ],
+       "mailbox": "orca_session_id:00000006-0000-4000-8000-000000000006",
+       "dispatchId": null
+      }
+     },
+     "role": "user"
+    },
+    "revision": 0,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "legacy:claude:00000002-0000-4000-8000-000000000002:turn-lifecycle%3A00000003-0000-4000-8000-000000000003"
+    },
+    "sequence": 7,
+    "itemId": "orca:1797287623674-eb9f168e886c481f9599dcd049c4da0e",
+    "observedAt": 1797287623715
+   },
+   {
+    "body": {
+     "state": "running",
+     "blocks": [
+      {
+       "type": "text",
+       "text": "This message is agent mail from a throwaway chat."
+      }
+     ],
+     "kind": "message",
+     "role": "reasoning"
+    },
+    "revision": 1,
+    "itemId": "claude:00000002-0000-4000-8000-000000000002:block%3Amsg_011Ci2Qy8oaRoUuQrXPdjSnL%3A0",
+    "sequence": 8,
+    "observedAt": 1797287622869,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "legacy:claude:00000002-0000-4000-8000-000000000002:turn-lifecycle%3A00000003-0000-4000-8000-000000000003"
+    }
+   }
+  ],
+  "latestTurn": {
+   "turn": {
+    "requestedAt": 1797287621845,
+    "turnId": "00000003-0000-4000-8000-000000000003",
+    "state": "running",
+    "userItemId": "claude:00000002-0000-4000-8000-000000000002:00000003-0000-4000-8000-000000000003",
+    "startedAt": 1797287622869
+   },
+   "observedAt": 1797287622869,
+   "itemId": "legacy:claude:00000002-0000-4000-8000-000000000002:turn-lifecycle%3A00000003-0000-4000-8000-000000000003"
+  },
+  "sessionId": "00000006-0000-4000-8000-000000000006",
+  "epoch": "00000004-0000-4000-8000-000000000004",
+  "removedItemIds": [],
+  "fence": 1,
+  "actionablePromptIds": []
+ },
+ "commands": [],
+ "queuedMessages": [],
+ "nextQueuedMessageId": null,
+ "activity": null,
+ "sessionId": "00000006-0000-4000-8000-000000000006",
+ "type": "snapshot",
+ "queuePause": null
+}

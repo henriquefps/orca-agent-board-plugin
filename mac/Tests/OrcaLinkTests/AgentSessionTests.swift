@@ -61,6 +61,62 @@ import Testing
         #expect(reasoning.state == "completed")
     }
 
+    /// Two mails another chat sent this one with `orca orchestration send` (a `worker_done` Orca rejected for its
+    /// missing task id, and a question): `role` `user`, told apart by the body's `from`.
+    @Test func agentMailCarriesItsSenderAndFields() throws {
+        guard case .page(let p) = ChatFrame(Self.fixture("chat-agent-mail")) else { Issue.record("not a page"); return }
+        let mails = p.items.filter { $0.from != nil }
+        #expect(mails.count == 2 && mails.allSatisfy { $0.role == "user" && $0.from?.kind == "mail" })
+        let sender = try #require(mails.first?.from?.senders.first)
+        #expect(sender.address == "orca_session_id:00000005-0000-4000-8000-000000000005" && sender.agent == "claude")
+        #expect(sender.name == "This is a throwaway test chat. Run exactly…" && sender.bot == nil)
+
+        let done = try #require(mails.first { $0.from?.mail?.first?.type == "worker_done" }?.from?.mail?.first)
+        #expect(done.subject == "Rejected worker_done: Probe: the stream ends when the phone sleeps")
+        #expect(done.body.hasPrefix("Orca rejected this worker_done") && done.body.contains("```\n{"))
+        #expect(done.from == sender.address)
+
+        let question = try #require(mails.first { $0.from?.mail?.first?.type == "question" }?.from?.mail?.first)
+        #expect(question.subject == "Which colour for the agent row?" && question.body == "Blue or olive?")
+        // What the person typed has no `from`.
+        #expect(p.items.filter { $0.role == "reasoning" }.allSatisfy { $0.from == nil })
+    }
+
+    /// Shapes the fixtures don't hold, as Orca writes them: a Dispatch's task, a bot's mail, an automation's run, a
+    /// kind this build can't read, a cut message, and the person's own message.
+    @Test func agentMessageKinds() throws {
+        func item(_ body: [String: Any], shortened: Bool = false) -> ChatItem {
+            ChatItem(LinkJSON(["itemId": "i", "revision": 0, "sequence": 1, "observedAt": 1, "shortened": shortened,
+                               "body": body.merging(["kind": "message", "role": "user"]) { a, _ in a }]))
+        }
+        let party: [String: Any] = ["address": "dispatch:d1", "terminalHandle": NSNull(), "orcaSessionId": NSNull()]
+        let task = item(["blocks": [["type": "text", "text": "Fix it"]],
+                         "from": ["kind": "agent", "senders": [["party": party, "name": NSNull(), "agent": "unknown"]],
+                                  "orchestration": ["message": "task", "runId": "r", "taskId": "t", "dispatchId": "d"]]])
+        #expect(task.from == ChatFrom(kind: "task", senders: [ChatSender(address: "dispatch:d1")]))
+
+        let bot = item(["blocks": [["type": "text", "text": "hi"]],
+                        "from": ["kind": "agent", "senders": [["party": party, "name": "Owl", "bot": true, "botAvatar": "mascot:A1"]],
+                                 "orchestration": ["message": "something-newer"]]])
+        #expect(bot.from?.kind == "agent" && bot.from?.senders.first?.bot == true && bot.from?.senders.first?.avatar == "mascot:A1")
+
+        let run = item(["blocks": [["type": "text", "text": "Check the build\n\nEvent"]], "origin": "automation-run",
+                        "automationRun": ["runId": "run_1", "automation": ["id": "a", "name": "Nightly check"], "instructionsLength": 15]])
+        #expect(run.from == ChatFrom(kind: "automation", senders: [], name: "Nightly check"))
+
+        // A cut copy: the ranges reach past its end; what is there is kept.
+        let text = "──── From: X (x) (status) ────\nSubject: Re: Re: Hello\nA long bo…"
+        let u = Array(text.utf16).count
+        let cut = item(["blocks": [["type": "text", "text": text]],
+                        "from": ["kind": "agent", "senders": [["party": party, "name": "W"]],
+                                 "orchestration": ["message": "mail-notice", "mailbox": "m", "dispatchId": NSNull(),
+                                                   "messages": [["messageId": "m1", "runId": "r", "from": "x",
+                                                                 "content": ["subject": [40, 53], "body": [54, u + 40]]]]]]], shortened: true)
+        #expect(cut.from?.mail == [ChatMail(from: "x", type: "status", subject: "Re: Hello", body: "A long bo")])
+
+        #expect(item(["blocks": [["type": "text", "text": "mine"]]]).from == nil)
+    }
+
     @Test func liveBatchCarriesGrowingText() throws {
         guard case .batch(let items, let removed, let fence, let queued, let working) = ChatFrame(Self.fixture("chat-batch-live")) else {
             Issue.record("not a batch"); return

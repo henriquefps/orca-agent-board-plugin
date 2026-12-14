@@ -294,7 +294,10 @@ export function chatRows(itemsIn, now = Date.now()) {
   for (const it of items) {
     if (it.kind === 'turn') { turnOf(it.id).turn = it; continue }
     if (it.turn) { turnOf(it.turn).items.push(it); continue }
-    if (it.kind === 'message' && it.role === 'user') rows.push({ kind: 'user', id: it.id, item: it })
+    if (it.kind === 'message' && it.role === 'user') {
+      const a = agentMessage(it)
+      rows.push(a ? { kind: 'agent', id: it.id, item: it, agent: a } : { kind: 'user', id: it.id, item: it })
+    }
     else if (it.kind === 'message' && it.role === 'assistant') rows.push({ kind: 'reply', id: it.id, item: it })
     else if (it.kind === 'approval' || it.kind === 'question') rows.push({ kind: it.kind, id: it.id, item: it })
     else if (it.kind === 'status' && it.text) rows.push({ kind: 'note', id: it.id, item: it })
@@ -319,6 +322,71 @@ function turnRows(t, now) {
   const files = changedFiles(t.items)
   if (files.length) out.push({ kind: 'files', id: `${t.id}:files`, files, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) })
   return out
+}
+
+const MAIL_HEAD = /^──── From: .*\((\S+)\)(?: \[(?:URGENT|HIGH)\])? \(([a-z_]+)\) ────$/
+
+/** Orca's mail as the agent reads it (`──── From: NAME (address) (type) ────`, `Subject: …`, the body, `[Reply: …]`
+ *  and a rule, then Orca's note to the agent): each mail it holds, or null when the text doesn't start with that
+ *  header. Hosts older than the message's `from` send agent mail only like this. */
+export function parseMail(text) {
+  const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n')
+  if (!MAIL_HEAD.test(lines[0])) return null
+  const mail = []
+  let cur = null, open = false
+  for (const line of lines) {
+    const h = MAIL_HEAD.exec(line)
+    if (h) { cur = { from: h[1], type: h[2], subject: '', body: [] }; mail.push(cur); open = true; continue }
+    if (!open) continue
+    if (!cur.subject && !cur.body.length && line.startsWith('Subject: ')) { cur.subject = line.slice(9).trim(); continue }
+    if (line.startsWith('[Reply: ') || /^─{20,}$/.test(line)) { open = false; continue }
+    cur.body.push(line)
+  }
+  return mail.map((m) => ({ ...m, body: m.body.join('\n').trim() }))
+}
+
+/** What another agent sent (mail, a Dispatch's task, an automation's run): the host's `from`, else the mail header an
+ *  older host leaves in the text. null for what the person typed. */
+export function agentMessage(it) {
+  if (it.kind !== 'message' || it.role !== 'user') return null
+  const mail = it.from?.kind === 'mail' && it.from.mail?.length ? null : parseMail(it.text)
+  if (it.from) return mail ? { ...it.from, kind: 'mail', mail } : it.from
+  if (!mail) return null
+  return { kind: 'mail', senders: [...new Set(mail.map((m) => m.from))].map((address) => ({ address })), mail }
+}
+
+/** A sender as a row names it: the name Orca saved, else its address (a chat's id cut to 8 characters). */
+export function senderName(s) {
+  if (!s) return ''
+  if (s.name) return s.name
+  const a = s.address || ''
+  return a.startsWith('orca_session_id:') ? a.slice(16, 24) : a
+}
+
+/** A message's first line with words, Markdown marks dropped, for a one-line title. */
+export function firstLine(text) {
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '').replace(/[*_`~]/g, '').trim()
+    if (/[\p{L}\p{N}]/u.test(line) && !/^─+$/.test(line)) return line.length > 200 ? `${line.slice(0, 200)}…` : line
+  }
+  return ''
+}
+
+/** An agent row's parts: its title (the first mail's subject, else the first line), its type (a mail's
+ *  `worker_done`, `question`…, or `task`, `automation`), who sent it, how many more mails it carries, and its
+ *  Markdown when opened. */
+export function agentRow(it, a) {
+  const mail = a.mail || []
+  const first = mail[0]
+  const several = mail.length > 1
+  const body = several ? mail.map((m) => `**${m.subject.replace(/[*_`]/g, '')}**\n\n${m.body}`).join('\n\n---\n\n')
+    : first ? first.body : (it.text || '')
+  const who = a.kind === 'automation' ? (a.name || '') : `${senderName(a.senders?.[0])}${a.senders?.length > 1 ? ` +${a.senders.length - 1}` : ''}`
+  return {
+    title: (first && (first.subject || firstLine(first.body))) || firstLine(it.text) || who,
+    type: first ? first.type || null : a.kind === 'agent' ? null : a.kind,
+    who, more: Math.max(0, mail.length - 1), body,
+  }
 }
 
 /** The files a turn changed, one row per path, in the order first changed. */
