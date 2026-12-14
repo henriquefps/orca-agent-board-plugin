@@ -70,6 +70,12 @@ import Testing
         #expect(items.contains { $0["kind"]?.string == "question" })
         #expect(items.contains { $0["edits"]?.array?.first?["added"]?.int == 4 })
         #expect(page["queued"]?.array?.count == 1 && page["working"] == .bool(true))
+        // Another agent's mail reaches the browser with its sender and fields; the person's messages have none.
+        let mail = try #require(items.first { $0["id"]?.string == "m1" }?["from"])
+        #expect(mail["kind"]?.string == "mail" && mail["senders"]?.array?.first?["agent"]?.string == "codex")
+        #expect(mail["mail"]?.array?.first?["type"]?.string == "worker_done" && mail["mail"]?.array?.first?["subject"]?.string == "Tests: empty and removed profiles covered")
+        #expect(mail["mail"]?.array?.first?["body"]?.string?.hasPrefix("Added three cases") == true)
+        #expect(items.first { $0["id"]?.string == "u1" }?["from"] == nil)
         #expect(s.chats.subscriptions == 1)
 
         s.receive(id, #"{"id":"2","type":"chat.send","key":"\#(key)","text":"Ship it","files":["/tmp/a b.txt"]}"#)

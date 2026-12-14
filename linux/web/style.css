@@ -351,6 +351,20 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .files > span:first-of-type { flex: 1; text-align: left; }
 .add { color: var(--passing); font-family: var(--mono); font-size: 0.8125rem; }
 .del { color: var(--failed); font-family: var(--mono); font-size: 0.8125rem; }
+/* Another agent's message: one row (its sender's mark, title, type and sender, time, chevron) that opens below. */
+.row.r-agent { border: 1px solid var(--border); border-radius: 12px; background: var(--card); min-width: 0; }
+.agent-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 3rem; padding: 6px 12px; text-align: left; min-width: 0; }
+.amark { width: 24px; height: 24px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--muted); color: var(--muted-fg); font-size: 0.8125rem; font-weight: 600; }
+.amark .i { font-size: 0.9375rem; }
+.agent-head .at { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.agent-head .title { font-weight: 500; font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-head .meta { display: flex; gap: 6px; font-size: 0.75rem; color: var(--muted-fg); min-width: 0; white-space: nowrap; overflow: hidden; }
+.agent-head .meta > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.agent-head .meta > span + span::before { content: "·"; margin-right: 6px; }
+.agent-head .meta .type { flex: none; font-weight: 500; }
+.agent-head .time { font: 0.75rem var(--mono); color: var(--muted-fg); flex: none; }
+.agent-body { padding: 2px 12px 12px 46px; min-width: 0; }
 .prompt { border: 1px solid var(--border); background: var(--card); border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .prompt.pending { border-color: color-mix(in srgb, var(--waiting) 55%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--waiting) 12%, transparent); }
 .prompt .ph { display: flex; align-items: center; gap: 8px; font-size: 0.9375rem; }

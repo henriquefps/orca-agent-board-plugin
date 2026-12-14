@@ -265,3 +265,67 @@ test('settingsOfHash', () => {
   assert.equal(settingsOfHash('#settingsx'), null)
   assert.equal(settingsOfHash(''), null)
 })
+
+// MARK: Messages from other agents
+
+import { readFileSync } from 'node:fs'
+import { agentMessage, agentRow, firstLine, parseMail, senderName } from './lib.js'
+
+// The mail texts a real host sent a throwaway chat (OrcaLink's fixture): what an older host, without `from`, sends.
+const captured = JSON.parse(readFileSync(new URL('../../mac/Tests/OrcaLinkTests/Fixtures/chat-agent-mail.json', import.meta.url)))
+  .page.items.filter((i) => i.body.from).map((i) => i.body.blocks.map((b) => b.text).join(''))
+
+test('parseMail reads Orca\'s mail header', () => {
+  const [done, question] = captured.map(parseMail)
+  assert.equal(done.length, 1)
+  assert.equal(done[0].type, 'worker_done')
+  assert.equal(done[0].from, 'orca_session_id:00000005-0000-4000-8000-000000000005')
+  assert.equal(done[0].subject, 'Rejected worker_done: Probe: the stream ends when the phone sleeps')
+  assert.match(done[0].body, /^Orca rejected this worker_done/)
+  assert.ok(!done[0].body.includes('[Reply:') && !done[0].body.includes('Agent mail.'))
+  assert.deepEqual(question, [{ from: 'orca_session_id:00000005-0000-4000-8000-000000000005', type: 'question', subject: 'Which colour for the agent row?', body: 'Blue or olive?' }])
+  // Two mails delivered together, a priority, and text that only looks like mail.
+  const two = '──── From: A (term_a) [URGENT] (status) ────\nSubject: One\nfirst\n[Reply: x]\n' + '─'.repeat(60) +
+    '\n──── From: B (run:r) (handoff) ────\nSubject: Re: Two\n\nsecond\n' + '─'.repeat(60) + '\n\n[Agent mail. …]'
+  assert.deepEqual(parseMail(two).map((m) => [m.from, m.type, m.subject, m.body]), [['term_a', 'status', 'One', 'first'], ['run:r', 'handoff', 'Re: Two', 'second']])
+  assert.equal(parseMail('From: me\nSubject: hi'), null)
+  assert.equal(parseMail('Look: ──── From: A (a) (status) ────'), null)
+  assert.equal(parseMail(undefined), null)
+})
+
+test('agentMessage tells agents\' messages from the person\'s', () => {
+  const from = { kind: 'mail', senders: [{ address: 'orca_session_id:abcdef12-3456', name: 'Tests', agent: 'codex' }], mail: [{ from: 'x', type: 'worker_done', subject: 'Done', body: '**ok**' }] }
+  assert.equal(agentMessage({ kind: 'message', role: 'user', text: 'mine' }), null)
+  assert.equal(agentMessage({ kind: 'message', role: 'assistant', text: captured[0] }), null)
+  assert.equal(agentMessage({ kind: 'message', role: 'user', text: captured[0], from }), from)
+  // An older host: the header alone.
+  const old = agentMessage({ kind: 'message', role: 'user', text: captured[1] })
+  assert.equal(old.kind, 'mail')
+  assert.deepEqual(old.senders, [{ address: 'orca_session_id:00000005-0000-4000-8000-000000000005' }])
+  // `from` without fields (ranges this build couldn't read): the header fills them in.
+  const bare = agentMessage({ kind: 'message', role: 'user', text: captured[1], from: { kind: 'mail', senders: from.senders } })
+  assert.equal(bare.mail[0].subject, 'Which colour for the agent row?')
+  assert.equal(bare.senders, from.senders)
+  // A task is the text itself.
+  const task = { kind: 'message', role: 'user', text: '## Fix the crash\n\nDetails', from: { kind: 'task', senders: [{ address: 'dispatch:d1' }] } }
+  assert.deepEqual(agentRow(task, agentMessage(task)), { title: 'Fix the crash', type: 'task', who: 'dispatch:d1', more: 0, body: task.text })
+  const rows = chatRows([{ id: 'm', seq: 1, kind: 'message', role: 'user', text: captured[0] }, { id: 'u', seq: 2, kind: 'message', role: 'user', text: 'hi' }])
+  assert.deepEqual(rows.map((r) => r.kind), ['agent', 'user'])
+})
+
+test('agentRow titles, types and senders', () => {
+  const it = { kind: 'message', role: 'user', text: captured[0] }
+  const m = agentRow(it, agentMessage(it))
+  assert.equal(m.title, 'Rejected worker_done: Probe: the stream ends when the phone sleeps')
+  assert.equal(m.type, 'worker_done')
+  assert.equal(m.who, '00000005')
+  const several = { kind: 'mail', senders: [{ address: 'a', name: 'A' }, { address: 'b' }],
+    mail: [{ from: 'a', type: 'status', subject: '', body: '# Heading\nrest' }, { from: 'b', type: null, subject: 'Two', body: 'y' }] }
+  const s = agentRow({ text: '' }, several)
+  assert.deepEqual([s.title, s.type, s.who, s.more], ['Heading', 'status', 'A +1', 1])
+  assert.match(s.body, /\*\*Two\*\*\n\ny/)
+  assert.deepEqual(agentRow({ text: 'Check the build' }, { kind: 'automation', senders: [], name: 'Nightly' }), { title: 'Check the build', type: 'automation', who: 'Nightly', more: 0, body: 'Check the build' })
+  assert.equal(agentRow({ text: 'x' }, { kind: 'agent', senders: [{ address: 'qa-gate' }] }).type, null)
+  assert.equal(senderName({ address: 'peer:peerconv_1' }), 'peer:peerconv_1')
+  assert.equal(firstLine('```\n\n- **bold** item\nmore'), 'bold item')
+})
