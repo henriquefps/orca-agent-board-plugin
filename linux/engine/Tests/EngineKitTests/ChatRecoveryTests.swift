@@ -1,0 +1,170 @@
+import Foundation
+import NIOEmbedded
+import OrcaLink
+import Testing
+@testable import EngineKit
+
+/// A chat's host the test drives: each subscription's first page, history pages by cursor, and streams it ends.
+final class FakeChatHost: ChatPort, @unchecked Sendable {
+    private let lock = NSLock()
+    private var conts: [AsyncThrowingStream<ChatFrame, Error>.Continuation] = []
+    private var _stops = 0, _cancels = 0, _history = 0
+    /// The first page of the next subscriptions (the last one repeats).
+    var snapshots: [ChatPage] = []
+    /// Older pages, by the cursor they end before (`sequence`).
+    var older: [Int64: ChatPage] = [:]
+    /// New subscriptions fail at once.
+    var refuse = false
+
+    var subscribed: Int { lock.withLock { conts.count } }
+    var stops: Int { lock.withLock { _stops } }
+    var cancels: Int { lock.withLock { _cancels } }
+    var historyReads: Int { lock.withLock { _history } }
+
+    static func page(_ ids: [String], hasOlder: Bool = false, oldest: Int64? = nil, working: Bool = false) -> ChatPage {
+        var p: [String: Any] = ["items": ids.enumerated().map { DemoChat.item($1, $0, Int64($0) * 1000, turn: nil, DemoChat.text("assistant", "x")) },
+                                "hasOlder": hasOlder, "working": working, "fence": 1]
+        if let oldest { p["window"] = ["oldest": ["epoch": "e", "sequence": oldest]] }
+        return ChatPage(LinkJSON(p))
+    }
+
+    /// Ends subscription `i` as a host does: its `end` frame, then the stream's end.
+    func end(_ i: Int) { let c = lock.withLock { conts[i] }; c.yield(.end); c.finish() }
+    func emit(_ i: Int, _ f: ChatFrame) { _ = lock.withLock { conts[i] }.yield(f) }
+
+    func supports(_ capability: String) -> Bool { true }
+    func chatStream(_ sessionId: String) -> ChatStream {
+        var cont: AsyncThrowingStream<ChatFrame, Error>.Continuation!
+        let frames = AsyncThrowingStream<ChatFrame, Error> { cont = $0 }
+        let first: ChatPage? = lock.withLock {
+            conts.append(cont)
+            return refuse ? nil : (conts.count <= snapshots.count ? snapshots[conts.count - 1] : snapshots.last)
+        }
+        if let first { cont.yield(.page(first)) } else { cont.finish(throwing: RPCError(code: "unavailable", message: "refused")) }
+        return ChatStream(frames: frames, stop: { [weak self] in self?.lock.withLock { self?._stops += 1 } })
+    }
+    func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage {
+        lock.withLock { _history += 1; return older[cursor.sequence] ?? Self.page([]) }
+    }
+    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { lock.withLock { _cancels += 1 }; return .accepted(LinkJSON([:])) }
+    func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem { throw RPCError(code: "not_found", message: "") }
+    func chatCommands(_ sessionId: String) async throws -> [ChatCommand] { [] }
+    func chatOptions(_ sessionId: String) async throws -> ChatOptions { throw RPCError(code: "not_found", message: "") }
+    func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String { "" }
+    func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
+    func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
+    func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
+    func chatCreate(worktree: String, agent: String) async throws -> String { "" }
+    func chatAgents() async throws -> [String] { [] }
+}
+
+/// A chat's stream the host ends (another reader's unsubscribe, a reconnect, a refused frame) opens again by itself.
+extension ChatTests {
+    /// The demo board with every chat on `host`, a browser, and its first chat open (its first page read).
+    func openOnFake(_ host: FakeChatHost) async throws -> (Server, EmbeddedChannel, Int, String) {
+        let (e, s) = await served()
+        e.chatPortOverride = host
+        s.chats.retryDelays = [0.05, 0.05, 0.05]
+        let ch = EmbeddedChannel()
+        let id = s.open(ch)
+        s.receive(id, #"{"type":"client.hello"}"#)
+        let first = try await lines(ch) { ls in ls.contains { $0["board"] != nil } }
+        let cards = first.first { $0["board"] != nil }?["board"]?["items"]?.array ?? []
+        let key = try #require(cards.first { $0["chat"] == .bool(true) }?["id"]?.string)
+        s.receive(id, #"{"id":"o","type":"chat.open","key":"\#(key)"}"#)
+        let opened = try await lines(ch) { ls in self.reply(ls, "o") != nil && ls.contains { $0["page"] != nil } }
+        #expect(reply(opened, "o")?["ok"] == .bool(true))
+        return (s, ch, id, key)
+    }
+
+    func frames(_ ls: [WireValue]) -> [WireValue] { ls.filter { $0["type"]?.string == "chat.frame" } }
+
+    @Test func aStreamTheHostEndsOpensAgainAndSendsOnlyTheMergedGap() async throws {
+        let host = FakeChatHost()
+        // The browser has m1, m2; meanwhile m3…m6 came, and the new stream's page holds only m5, m6.
+        host.snapshots = [FakeChatHost.page(["m1", "m2"]), FakeChatHost.page(["m5", "m6"], hasOlder: true, oldest: 5)]
+        host.older[5] = FakeChatHost.page(["m2", "m3", "m4"], hasOlder: true, oldest: 2)
+        let (s, ch, id, key) = try await openOnFake(host)
+
+        host.end(0)
+        let after = try await lines(ch) { ls in self.frames(ls).contains { $0["items"] != nil } }
+        let fs = frames(after)
+        #expect(fs.first?["reconnecting"] == .bool(true), "the browser hears it is reconnecting first")
+        #expect(!fs.contains { $0["ended"] != nil }, "no end while a try is left")
+        let batch = try #require(fs.first { $0["items"] != nil })
+        #expect(batch["items"]?.array?.compactMap { $0["id"]?.string } == ["m2", "m3", "m4", "m5", "m6"], "the gap, in order, merged by id")
+        #expect(batch["page"] == nil, "a merge, not a page that would replace the browser's items")
+        #expect(host.subscribed == 2 && host.historyReads == 1)
+        #expect(host.stops >= 1, "the ended stream is unsubscribed by its own id")
+        #expect(s.chats.subscriptions == 1)
+
+        // The chat keeps working on the new stream.
+        s.receive(id, #"{"id":"w","type":"chat.send","key":"\#(key)","text":"hi"}"#)
+        let sent = try await lines(ch) { ls in self.reply(ls, "w") != nil }
+        #expect(reply(sent, "w")?["ok"] == .bool(true))
+        s.closed(id)
+    }
+
+    @Test func aChatTooFarBehindStartsOverFromTheLatestPage() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"]), FakeChatHost.page(["m9"], hasOlder: false)]
+        let (s, ch, id, _) = try await openOnFake(host)
+        host.end(0)
+        let after = try await lines(ch) { ls in self.frames(ls).contains { $0["page"] != nil } }
+        let page = try #require(frames(after).first { $0["page"] != nil }?["page"])
+        #expect(page["items"]?.array?.compactMap { $0["id"]?.string } == ["m9"])
+        s.closed(id)
+    }
+
+    @Test func aStreamThatCannotOpenAgainEndsAfterItsTries() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        let (s, ch, id, key) = try await openOnFake(host)
+        host.refuse = true
+        host.end(0)
+        let after = try await lines(ch) { ls in self.frames(ls).contains { $0["ended"] != nil } }
+        let fs = frames(after)
+        #expect(fs.filter { $0["reconnecting"] != nil }.count == 3, "one quiet line per try")
+        #expect(fs.last?["ended"] == .bool(true))
+        #expect(host.subscribed == 4 && s.chats.subscriptions == 0)
+        // Try again: opening it again works once the host takes subscriptions.
+        host.refuse = false
+        s.receive(id, #"{"id":"t","type":"chat.open","key":"\#(key)"}"#)
+        let again = try await lines(ch) { ls in self.reply(ls, "t") != nil && ls.contains { $0["page"] != nil } }
+        #expect(reply(again, "t")?["ok"] == .bool(true))
+        s.closed(id)
+    }
+
+    @Test func closingWhileWaitingStopsTheTries() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        let (s, ch, id, key) = try await openOnFake(host)
+        s.chats.retryDelays = [0.3]
+        host.end(0)
+        _ = try await lines(ch) { ls in self.frames(ls).contains { $0["reconnecting"] != nil } }
+        s.receive(id, #"{"id":"c","type":"chat.close","key":"\#(key)"}"#)
+        _ = try await lines(ch, wait: 600_000_000)
+        #expect(host.subscribed == 1 && s.chats.subscriptions == 0)
+        s.closed(id)
+    }
+
+    @Test func stopKeepsTheChatOpenAndWorking() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"], working: true)]
+        let (s, ch, id, key) = try await openOnFake(host)
+        s.receive(id, #"{"id":"x","type":"chat.cancel","key":"\#(key)"}"#)
+        _ = try await lines(ch) { ls in self.reply(ls, "x") != nil }
+        host.emit(0, .batch(items: [], removed: [], fence: 2, queued: [], working: false))
+        let after = try await lines(ch) { ls in self.frames(ls).contains { $0["working"] == .bool(false) } }
+        #expect(!frames(after).contains { $0["ended"] != nil || $0["reconnecting"] != nil })
+        s.receive(id, #"{"id":"y","type":"chat.send","key":"\#(key)","text":"again"}"#)
+        let sent = try await lines(ch) { ls in self.reply(ls, "y") != nil }
+        #expect(reply(sent, "y")?["ok"] == .bool(true) && host.cancels == 1 && s.chats.subscriptions == 1)
+        s.closed(id)
+    }
+}

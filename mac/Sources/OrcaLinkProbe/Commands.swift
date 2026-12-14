@@ -215,7 +215,7 @@ enum Commands {
             Out.line("stream ended: \(error)")
         }
         sub.cancel()
-        await c.unsubscribeSession(sessionId)
+        await c.unsubscribeChat(sessionId, subscriptionId: sub.id)
         Out.line(found ? "done after \(frames) frames" : "no suggestion within \(Int(seconds)) s (\(frames) frames)")
     }
 

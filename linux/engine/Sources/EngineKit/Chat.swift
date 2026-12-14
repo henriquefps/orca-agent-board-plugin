@@ -5,8 +5,10 @@ import OrcaLink
 
 // `--serve`: the phone's own chat view (docs/phone.md, "The chat"). A browser opens a card's structured chat with
 // `chat.open {key}` (the card id); the engine subscribes on the chat's host over OrcaLink and forwards every frame as
-// `chat.frame` until `chat.close`, the browser leaving, or the host's stream ending. Writes (`chat.send`, `chat.cancel`,
-// …) go out with the mutation envelope OrcaLink builds. Files, visuals and images travel over HTTP (`Server`).
+// `chat.frame` until `chat.close` or the browser leaving. A stream the host ends meanwhile is opened again (a few tries,
+// with the items it missed read from history); the browser hears `reconnecting`, and `ended` only when every try failed.
+// Writes (`chat.send`, `chat.cancel`, …) go out with the mutation envelope OrcaLink builds. Files, visuals and images
+// travel over HTTP (`Server`).
 
 /// One chat stream: parsed frames, and how to end it on the host.
 public struct ChatStream: Sendable {
@@ -123,6 +125,7 @@ extension Engine {
 
     /// The live chat port of the machine labelled `host`, or nil when its OrcaLink is not up.
     func chatPort(host: String) async -> ChatPort? {
+        if let p = chatPortOverride { return p }
         if opts.demo { return DemoChat.shared }
         guard let links = opts.links, let st = links.status(label: host), st.phase == .connected, let l = links.link(st.key),
               let h = await l.handle, h.connection.isOpen else { return nil }
@@ -136,8 +139,15 @@ public final class ChatHub {
     struct Open {
         var target: ChatTarget
         var stream: ChatStream
+        /// The stream's reader, or the wait before opening an ended stream again.
         var task: Task<Void, Never>
         var fence: Int64?
+        /// Which stream this is: frames and ends of an older one are ignored.
+        var gen: Int
+        /// The item ids the browser has, so a stream opened again sends what it missed and nothing twice.
+        var known: Set<String> = []
+        /// Tries to open it again since the last stream that lived.
+        var tries = 0
     }
 
     let engine: Engine
@@ -145,6 +155,13 @@ public final class ChatHub {
     let deliver: (Int, String) -> Void
     var open: [Int: [String: Open]] = [:]
     static let maxOpen = 4
+    /// The wait before each try to open an ended stream again; after the last, the browser hears `ended`.
+    var retryDelays: [Double] = [1, 2, 4, 8]
+    /// A stream that lived this long starts the tries over when it ends.
+    var livedSeconds: Double = 30
+    /// History pages read to join a stream opened again to what the browser has; past that it gets a fresh page.
+    static let gapPages = 5
+    var gens = 0
 
     public init(engine: Engine, deliver: @escaping (Int, String) -> Void) { self.engine = engine; self.deliver = deliver }
 
@@ -224,39 +241,120 @@ public final class ChatHub {
         let target = try await engine.chatTarget(key)
         await close(client, key)
         if let extra = open[client], extra.count >= Self.maxOpen, let oldest = extra.keys.sorted().first { await close(client, oldest) }
-        let stream = target.port.chatStream(target.sessionId)
-        let task = Task { @MainActor [weak self] in
-            do {
-                for try await f in stream.frames { self?.forward(client, key, f) }
-                self?.ended(client, key, nil)
-            } catch {
-                self?.ended(client, key, error)
-            }
-        }
-        open[client, default: [:]][key] = Open(target: target, stream: stream, task: task, fence: nil)
+        open[client, default: [:]][key] = attach(client, key, target, resumed: false)
         log("chat: browser \(client) opened a chat (\(subscriptions) open)")
         return wire(target.header)
     }
 
-    func forward(_ client: Int, _ key: String, _ f: ChatFrame) {
-        guard open[client]?[key] != nil else { return }
+    /// Subscribes and reads the stream into the browser. `resumed`: its first page joins what the browser has.
+    func attach(_ client: Int, _ key: String, _ target: ChatTarget, resumed: Bool) -> Open {
+        gens += 1
+        let gen = gens
+        let stream = target.port.chatStream(target.sessionId)
+        let lived = livedSeconds
+        let task = Task { @MainActor [weak self] in
+            let start = Date()
+            var cause = "the host closed it"
+            var first = resumed
+            do {
+                for try await f in stream.frames {
+                    if case .end = f { cause = "the host's end frame"; continue }
+                    if first, case .page(let p) = f { first = false; await self?.resume(client, key, gen, p); continue }
+                    self?.forward(client, key, gen, f)
+                }
+            } catch {
+                cause = Self.describe(error)
+            }
+            if Task.isCancelled { return }
+            self?.ended(client, key, gen, cause, lived: Date().timeIntervalSince(start) >= lived)
+        }
+        return Open(target: target, stream: stream, task: task, fence: nil, gen: gen)
+    }
+
+    func forward(_ client: Int, _ key: String, _ gen: Int, _ f: ChatFrame) {
+        guard open[client]?[key]?.gen == gen else { return }
         switch f {
         case .page(let p):
             if let fence = p.fence { open[client]?[key]?.fence = fence }
+            open[client]?[key]?.known = Set(p.items.map(\.id))
             deliver(client, Wire.line(FrameOut(key: key, page: p)))
         case .batch(let items, let removed, let fence, let queued, let working):
             if let fence { open[client]?[key]?.fence = fence }
+            open[client]?[key]?.known.formUnion(items.map(\.id))
+            open[client]?[key]?.known.subtract(removed)
             deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working)))
         case .end: break
         case .other: break
         }
     }
 
-    func ended(_ client: Int, _ key: String, _ error: Error?) {
-        guard open[client]?[key] != nil else { return }
-        open[client]?[key] = nil
-        deliver(client, Wire.line(FrameOut(key: key, ended: true)))
-        log("chat: a chat's stream ended\(error.map { " (\(String(describing: $0).prefix(80)))" } ?? "")")
+    /// A stream opened again: its first page, plus the history between it and the newest item the browser has, goes
+    /// out as one batch (the browser merges items by id, so none shows twice). When history doesn't reach what the
+    /// browser has within `gapPages`, the page goes out whole and the browser starts over from it.
+    func resume(_ client: Int, _ key: String, _ gen: Int, _ page: ChatPage) async {
+        guard let o = open[client]?[key], o.gen == gen else { return }
+        var items = page.items, cursor = page.oldest, more = page.hasOlder, pages = 0
+        var joined = o.known.isEmpty || items.contains { o.known.contains($0.id) }
+        while !joined, more, let c = cursor, pages < Self.gapPages {
+            guard let older = try? await o.target.port.chatHistory(o.target.sessionId, before: c, limit: 40) else { break }
+            pages += 1
+            items = older.items + items
+            cursor = older.oldest
+            more = older.hasOlder
+            joined = older.items.contains { o.known.contains($0.id) }
+        }
+        guard open[client]?[key]?.gen == gen else { return }
+        let sid = o.target.sessionId.prefix(8)
+        if joined {
+            let missed = items.filter { !o.known.contains($0.id) }.count
+            forward(client, key, gen, .batch(items: items, removed: [], fence: page.fence, queued: page.queued, working: page.working))
+            log("chat: \(sid)'s stream is open again; \(missed) missed item(s)\(pages > 0 ? " from \(pages) history page(s)" : "")")
+        } else {
+            forward(client, key, gen, .page(page))
+            log("chat: \(sid)'s stream is open again; too far behind, the browser starts from the latest page")
+        }
+    }
+
+    /// The stream ended without the browser closing it: open it again after `retryDelays`, or tell the browser.
+    func ended(_ client: Int, _ key: String, _ gen: Int, _ cause: String, lived: Bool) {
+        guard var o = open[client]?[key], o.gen == gen else { return }
+        let sid = o.target.sessionId.prefix(8)
+        if lived { o.tries = 0 }
+        guard o.tries < retryDelays.count else {
+            open[client]?[key] = nil
+            deliver(client, Wire.line(FrameOut(key: key, ended: true)))
+            log("chat: a chat's stream ended (\(cause), \(sid)); gave up after \(o.tries) tries")
+            return
+        }
+        let delay = retryDelays[o.tries]
+        o.tries += 1
+        log("chat: a chat's stream ended (\(cause), \(sid)); opening it again in \(delay) s (try \(o.tries) of \(retryDelays.count))")
+        deliver(client, Wire.line(FrameOut(key: key, reconnecting: true)))
+        let old = o.stream
+        o.task = Task { @MainActor [weak self] in
+            await old.stop() // only this stream: another reader of the chat keeps its own
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
+            guard let self, !Task.isCancelled, self.open[client]?[key]?.gen == gen else { return }
+            do {
+                let target = try await self.engine.chatTarget(key)
+                guard let cur = self.open[client]?[key], cur.gen == gen else { return }
+                var n = self.attach(client, key, target, resumed: true)
+                n.fence = cur.fence
+                n.known = cur.known
+                n.tries = cur.tries
+                self.open[client]?[key] = n
+            } catch {
+                self.ended(client, key, gen, "can't open it again: \(Self.describe(error))", lived: false)
+            }
+        }
+        open[client]?[key] = o
+    }
+
+    /// Why a stream ended, for the log: an error's code, never its text's details.
+    static func describe(_ e: Error) -> String {
+        if let r = e as? RPCError { return "error \(r.code)" }
+        if let i = e as? IntentError { return "error \(i.code)" }
+        return String(String(describing: e).prefix(80))
     }
 
     public func close(_ client: Int, _ key: String) async {
@@ -293,7 +391,8 @@ func fileReference(_ path: String) -> String {
     return path.contains("\"") ? "@'\(path)'" : "@\"\(path)\""
 }
 
-/// One `chat.frame` line: a whole page (`page`), or a batch (items, removals, the queue, working), or the end.
+/// One `chat.frame` line: a whole page (`page`), or a batch (items, removals, the queue, working), `reconnecting`, or
+/// the end.
 struct FrameOut: Encodable {
     var type = "chat.frame"
     var key: String
@@ -302,6 +401,8 @@ struct FrameOut: Encodable {
     var removed: [String]?
     var queued: [ChatQueued]?
     var working: Bool?
+    /// The stream ended and is being opened again.
+    var reconnecting: Bool?
     var ended: Bool?
 }
 

@@ -532,6 +532,8 @@
 "The agent proposes a plan and waits for you before it changes anything." = "O agente propõe um plano e espera por você antes de mudar qualquer coisa.";
 "The change is cut here; Orca on the computer has it whole." = "A mudança está cortada aqui; o Orca no computador tem ela inteira.";
 "The chat's stream ended." = "A transmissão do chat terminou.";
+"Reconnecting…" = "Reconectando…";
+"Try again" = "Tentar de novo";
 "Thinking" = "Pensando";
 "This chat has no commands." = "Este chat não tem comandos.";
 "This chat is no longer on the board." = "Este chat não está mais no quadro.";

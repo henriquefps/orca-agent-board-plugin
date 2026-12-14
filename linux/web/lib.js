@@ -242,8 +242,13 @@ export function duration(ms) {
 
 const order = (a, b) => (a.seq - b.seq) || ((a.idx || 0) - (b.idx || 0))
 
-/** Applies a `chat.frame` to the chat's items (a Map by item id): a page replaces them, a batch updates. */
+/** Applies a `chat.frame` to the chat's items (a Map by item id): a page replaces them, a batch updates (a stream
+ *  opened again sends what it missed as a batch, so items merge by id). `reconnecting`: the engine is opening an ended
+ *  stream again (the items stay); `ended`: every try failed. Any other frame means the stream is live. */
 export function applyFrame(chat, f) {
+  chat.reconnecting = !!f.reconnecting
+  chat.ended = !!f.ended
+  if (f.reconnecting || f.ended) return chat
   if (f.page) {
     chat.items = new Map(f.page.items.map((it) => [it.id, it]))
     chat.hasOlder = !!f.page.hasOlder

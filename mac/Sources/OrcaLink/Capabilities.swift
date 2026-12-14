@@ -82,8 +82,4 @@ extension OrcaLinkConnection {
         if declare { params["capabilities"] = ["promptSuggestions": 1] }
         return (subscribe(LinkMethod.subscribe, params: params), declare)
     }
-
-    public func unsubscribeSession(_ sessionId: String) async {
-        _ = try? await call(LinkMethod.unsubscribe, params: ["sessionId": sessionId], timeout: 5)
-    }
 }
