@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, shortCount } from './lib.js'
+import { format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -184,4 +184,26 @@ test('applyFrame and addOlder', () => {
   addOlder(chat, { items: demo.slice(0, 5), hasOlder: false })
   assert.equal(chat.items.size, 10)
   assert.equal(chat.hasOlder, false)
+})
+
+test('toastRelease: up or sideways, by distance or flick; never down', () => {
+  assert.equal(toastRelease({ axis: 'y', offset: -50, velocity: -0.1, size: 48 }), 'dismiss')   // past 48 px up
+  assert.equal(toastRelease({ axis: 'y', offset: -20, velocity: -0.1, size: 48 }), 'snap')
+  assert.equal(toastRelease({ axis: 'y', offset: -20, velocity: -0.9, size: 48 }), 'dismiss')   // a fast flick up
+  assert.equal(toastRelease({ axis: 'y', offset: 80, velocity: 2, size: 48 }), 'snap')          // down never dismisses
+  assert.equal(toastRelease({ axis: 'x', offset: 150, velocity: 0, size: 320 }), 'dismiss')     // 40% sideways
+  assert.equal(toastRelease({ axis: 'x', offset: -150, velocity: 0, size: 320 }), 'dismiss')
+  assert.equal(toastRelease({ axis: 'x', offset: 60, velocity: 0.1, size: 320 }), 'snap')
+  assert.equal(toastRelease({ axis: 'x', offset: -14, velocity: -1, size: 320 }), 'dismiss')    // a flick left
+  assert.equal(toastRelease({ axis: 'y', offset: -6, velocity: -2, size: 48 }), 'snap')         // a twitch is no flick
+  assert.equal(toastRelease({ axis: null, offset: -100, velocity: -2, size: 48 }), 'snap')      // a tap
+})
+
+test('toastAxis and toastOffset', () => {
+  assert.equal(toastAxis({ dx: 3, dy: -4 }), null)
+  assert.equal(toastAxis({ dx: 3, dy: -10 }), 'y')
+  assert.equal(toastAxis({ dx: -12, dy: 5 }), 'x')
+  assert.equal(toastOffset('y', -30), -30)
+  assert.equal(toastOffset('y', 30), 6)
+  assert.equal(toastOffset('x', 30), 30)
 })

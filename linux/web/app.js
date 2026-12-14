@@ -5,6 +5,7 @@
 import { paths } from './phosphor.js'
 import { format, machinesLabel, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, shortCount } from './lib.js'
 import { initSheetDrag } from './sheet.js'
+import { initToastSwipe } from './toast.js'
 import { chatOfHash, listenForOpen, pushSection, refreshPush } from './push.js'
 import { chatAct, chatKey, chatLine, chatReconnected, hideChat, initChat, showChat } from './chat.js'
 
@@ -119,11 +120,16 @@ document.addEventListener('visibilitychange', () => {
   else connect()
 })
 
-/** Sends an intent; resolves with the engine's `reply` (`{ok, result}` or `{ok: false, error}`). */
-function send(type, params = {}) {
+/** Requests whose success needs no toast (the engine says it to every browser before it replies). */
+const quiet = new Set()
+
+/** Sends an intent; resolves with the engine's `reply` (`{ok, result}` or `{ok: false, error}`). `quietly`: the
+ *  engine's success toasts while it runs are dropped (the screen already shows the result); errors still show. */
+function send(type, params = {}, { quietly = false } = {}) {
   if (!ws || ws.readyState !== 1) { toast(t('Not connected'), 'danger'); connect(); return Promise.resolve({ ok: false }) }
   const id = String(nextId++)
   ws.send(JSON.stringify({ id, type, ...params }))
+  if (quietly) quiet.add(id)
   return new Promise((done) => pending.set(id, done))
 }
 
@@ -144,8 +150,8 @@ function onLine(text) {
       live = 'live'
       schedule()
       break
-    case 'reply': pending.get(m.id)?.(m); pending.delete(m.id); break
-    case 'toast': toast(m.text, m.tone, m.seconds); break
+    case 'reply': quiet.delete(m.id); pending.get(m.id)?.(m); pending.delete(m.id); break
+    case 'toast': if (m.tone === 'danger' || !quiet.size) toast(m.text, m.tone, m.seconds); break
     case 'client.view': store.set('view', m.view); break
   }
 }
@@ -667,14 +673,19 @@ document.addEventListener('change', (e) => {
 
 // MARK: Toast
 
-let toastTimer
+// Under the header, never over the composer or a sheet's buttons; swiped up or sideways it leaves (toast.js).
+let toastTimer, toastSwipe = false
 function toast(text, tone = 'info', seconds = 3) {
   const tEl = $('#toast')
+  const hide = () => { tEl.hidden = true }
+  const wait = () => { clearTimeout(toastTimer); toastTimer = setTimeout(hide, Math.max(2, seconds) * 1000) }
+  if (!toastSwipe) { toastSwipe = true; initToastSwipe(tEl, { onDismiss: () => { clearTimeout(toastTimer); hide() }, onHold: () => clearTimeout(toastTimer), onResume: () => wait() }) }
   tEl.textContent = text
   tEl.className = tone === 'danger' ? 'danger' : ''
+  const head = document.querySelector('#chat:not([hidden]) .chat-head') || $('#top')
+  tEl.style.top = `${Math.max(0, head?.getBoundingClientRect().bottom ?? 0) + 8}px`
   tEl.hidden = false
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => { tEl.hidden = true }, Math.max(2, seconds) * 1000)
+  wait()
 }
 
 // MARK: What the person does

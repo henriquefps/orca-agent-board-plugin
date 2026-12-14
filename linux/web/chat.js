@@ -57,7 +57,7 @@ async function open() {
   if (!r.ok) { C.error = r.error?.message || t('Not connected'); render(); return }
   C.header = r.result
   C.error = null
-  if (C.header.canMarkRead) ui.send('agent.markRead', { workspaceId: C.header.workspaceId })
+  if (C.header.canMarkRead) ui.send('agent.markRead', { workspaceId: C.header.workspaceId }, { quietly: true }) // the board shows it read
   render()
   loadOptions()
 }
@@ -285,7 +285,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const o = C.options
   const mode = o?.permissionMode
   $('.chips', v).innerHTML = o ? [
-    o.models?.length ? `<button class="chip-btn" data-c="model">${esc(o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'))}${icon('caret-down')}</button>` : '',
+    o.models?.length ? `<button class="chip-btn" data-c="model">${esc([o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'), effortLabel(o)].filter(Boolean).join(' · '))}${icon('caret-down')}</button>` : '',
     mode ? `<button class="chip-btn" data-c="model">${icon('shield-check')}${esc(modeLabel(mode))}</button>` : '',
     o.plan === true ? `<button class="chip-btn on" data-c="plan">${icon('lightbulb')}${esc(t('Plan first'))}</button>` : '',
   ].join('') : ''
@@ -293,6 +293,9 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const uploading = C.attach.some((a) => a.state === 'uploading')
   $('[data-c="send"]', v).disabled = C.sending || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
 }
+
+/** The current effort's label, or '' when the host or the model offers no levels. */
+const effortLabel = (o) => (o.efforts?.length && o.effort && (o.efforts.find((e) => e.value === o.effort)?.label || o.effort)) || ''
 
 const modeLabel = (m) => ({ ask: t('Ask before edits'), 'accept-edits': t('Accept edits'), auto: t('Auto'), 'full-access': t('Full access') }[m] || m)
 
@@ -402,6 +405,7 @@ function modelSheet() {
   ui.openSheet(t('Model and mode'), (box) => {
     box.insertAdjacentHTML('beforeend', `<div class="eyebrow">${esc(t('Model'))}</div>` +
       o.models.map((m) => ui.option(m.label, { act: 'chat-set', data: { k: 'model', v: m.value }, checked: m.value === o.model })).join('') +
+      (o.efforts?.length ? `<div class="eyebrow">${esc(t('Reasoning effort'))}</div>` + o.efforts.map((e) => ui.option(e.label, { act: 'chat-set', data: { k: 'effort', v: e.value }, checked: e.value === o.effort })).join('') : '') +
       (o.permissionModes?.length ? `<div class="eyebrow">${esc(t('Permissions'))}</div>` + o.permissionModes.map((m) => ui.option(modeLabel(m), { act: 'chat-set', data: { k: 'permissionMode', v: m }, checked: m === o.permissionMode })).join('') : '') +
       (o.plan != null ? `<div class="eyebrow">${esc(t('Plan first'))}</div>` + ui.option(t('Plan first'), { act: 'chat-plan', checked: o.plan }) : ''))
   })

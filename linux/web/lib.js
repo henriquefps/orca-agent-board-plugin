@@ -64,6 +64,30 @@ export function releaseVelocity(samples, windowMs = 100) {
   return dt > 0 ? (recent[recent.length - 1].p - recent[0].p) / dt : 0
 }
 
+// The toast under the header (toast.js): a swipe up (the way it came in) or sideways dismisses it. The sheets' rules,
+// mirrored for something that hangs from the top.
+export const TOAST_MIN_DISTANCE = 48  // px: the toast is short, so 40% of its height alone would be a twitch
+export const TOAST_SLOP = 6           // px before a touch becomes a drag
+
+/** The drag's axis once the finger has moved past the slop: 'x', 'y', or null (still a tap). */
+export function toastAxis({ dx, dy }) {
+  if (Math.abs(dx) < TOAST_SLOP && Math.abs(dy) < TOAST_SLOP) return null
+  return Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+}
+
+/** Where the toast sits for a finger that moved `delta` px on `axis`: 1:1 up and sideways, rubber band down. */
+export const toastOffset = (axis, delta) => (axis === 'y' && delta > 0 ? delta * SHEET_ELASTIC : delta)
+
+/** On release: 'dismiss' by distance or a fast flick, up or sideways (never down), else 'snap'. offset and velocity
+ *  are signed (px, px/ms) on the drag's axis; size is the toast's size on that axis. */
+export function toastRelease({ axis, offset, velocity, size }) {
+  if ((axis !== 'x' && axis !== 'y') || (axis === 'y' && offset >= 0)) return 'snap'
+  const sign = axis === 'y' ? -1 : Math.sign(offset) || 1
+  const o = offset * sign, v = velocity * sign
+  if (o >= Math.max(TOAST_MIN_DISTANCE, size * SHEET_DISMISS)) return 'dismiss'
+  return v >= SHEET_FLICK && o >= SHEET_MIN_FLICK ? 'dismiss' : 'snap'
+}
+
 /** The machines part of a project row: the name for one machine, a count for several, nothing for none. */
 export function machinesLabel(hosts, countText) {
   const h = hosts || []
