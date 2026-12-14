@@ -41,7 +41,7 @@ Item {
             text: S.t("All")
             checkable: true
             checked: !Board.profiles.active
-            onTriggered: Board.send("profiles.set", {id: ""})
+            onTriggered: Board.send("profiles.set", {profile: ""})
         }
         Repeater {
             model: Board.profiles.list || []
@@ -51,7 +51,7 @@ Item {
                 text: modelData.name + (index < 9 ? "\t" + "Ctrl+" + (index + 1) : "")
                 checkable: true
                 checked: Board.profiles.active === modelData.id
-                onTriggered: Board.send("profiles.set", {id: modelData.id})
+                onTriggered: Board.send("profiles.set", {profile: modelData.id})
             }
         }
         QQC2.MenuSeparator {}

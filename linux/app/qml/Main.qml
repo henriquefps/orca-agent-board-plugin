@@ -56,7 +56,7 @@ Kirigami.ApplicationWindow {
     Shortcut { sequence: StandardKey.Preferences; onActivated: win.openSettings("") }
     Shortcut { sequence: StandardKey.Quit; onActivated: Desktop.quit() }
     Shortcut { sequence: StandardKey.Close; onActivated: win.hide() }
-    Shortcut { sequence: "Ctrl+Alt+0"; onActivated: Board.send("profiles.set", {id: ""}) }
+    Shortcut { sequence: "Ctrl+Alt+0"; onActivated: Board.send("profiles.set", {profile: ""}) }
     Repeater {
         model: 9
         delegate: Item {
@@ -65,7 +65,7 @@ Kirigami.ApplicationWindow {
                 sequence: "Ctrl+" + (index + 1)
                 onActivated: {
                     const list = Board.profiles.list || []
-                    if (index < list.length) Board.send("profiles.set", {id: list[index].id})
+                    if (index < list.length) Board.send("profiles.set", {profile: list[index].id})
                 }
             }
         }

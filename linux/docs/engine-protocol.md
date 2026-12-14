@@ -537,7 +537,7 @@ Nothing is ever sent without `reply.send`.
 
 | Intent | Parameters | Effect |
 |---|---|---|
-| `profiles.set` | `id` (`""` = All) | the active profile |
+| `profiles.set` | `profile` (`""` = All) | the active profile |
 | `profiles.save` | `profiles`: `[{"id"?, "name", "members"}]` | replaces the whole list (create, rename, delete, reorder, members); a missing `id` gets one. Deleting the active profile picks All. |
 | `profiles.toggleMember` | `profile`, `key` | adds or removes one project or bot (context menu) |
 

@@ -120,7 +120,7 @@ extension Engine {
             return (WireValue.parse(data)?.object) ?? [:]
         },
         "profiles.set": { e, m in
-            let id = try str(m, "id")
+            let id = try str(m, "profile")
             guard id.isEmpty || e.prefs.profiles.contains(where: { $0.id == id }) else { throw IntentError.notFound("No profile with this id.") }
             e.updatePrefs { $0.activeProfile = id }; return [:]
         },
