@@ -35,9 +35,12 @@ public final class FilePrefsStorage: PrefsStorage, @unchecked Sendable {
     public let path: String
     private let lock = NSLock()
     private var values: [String: WireValue]
+    /// Changes stay in memory and the file is never written (`--serve`: the Linux app's engine is its only writer).
+    public let readOnly: Bool
 
-    public init(path: String) {
+    public init(path: String, readOnly: Bool = false) {
         self.path = path
+        self.readOnly = readOnly
         let data = FileManager.default.contents(atPath: path) ?? Data()
         values = WireValue.parse(data)?.object ?? [:]
     }
@@ -65,7 +68,7 @@ public final class FilePrefsStorage: PrefsStorage, @unchecked Sendable {
         lock.withLock {
             if let value { values[key] = Self.wire(value) } else { values[key] = nil }
         }
-        save()
+        if !readOnly { save() }
     }
 
     static func wire(_ v: PrefValue) -> WireValue {

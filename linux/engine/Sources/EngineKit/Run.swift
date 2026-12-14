@@ -1,7 +1,11 @@
 import AgentBoardCore
 import AgentBoardLink
 import Foundation
+import NIOCore
 import OrcaLink
+
+/// The `Server` the engine's `send` routes to, set once it exists.
+final class ServerBox: @unchecked Sendable { @MainActor var server: Server? }
 
 /// The process: `--version`, `--once` (one snapshot from the real machines), or the protocol on stdio.
 public enum EngineMain {
@@ -19,6 +23,9 @@ public enum EngineMain {
         let writer = LineWriter()
         // The demo keeps its settings in a file of its own, so it never changes the real ones.
         let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile)
+        if let i = args.firstIndex(of: "--serve") {
+            return await serve(args: args, portArg: i + 1 < args.count ? args[i + 1] : "", opts: opts, paths: paths)
+        }
         if args.contains("--once") {
             // Only the final snapshot goes to stdout.
             opts.poll = false
@@ -41,6 +48,58 @@ public enum EngineMain {
         log("agent-board-engine stopped")
         return 0
     }
+
+    /// `--serve <port>`: the board for a phone on 127.0.0.1 (docs/phone.md). The owner's Tailscale login comes from
+    /// `$AGENT_BOARD_OWNER`; the settings file is only read.
+    static func serve(args: [String], portArg: String, opts: Engine.Options, paths: XDGPaths) async -> Int32 {
+        let env = ProcessInfo.processInfo.environment
+        func fail(_ s: String) -> Int32 { FileHandle.standardError.write(Data("agent-board-engine: \(s)\n".utf8)); return 2 }
+        guard let port = Int(portArg), (1...65535).contains(port) else { return fail("--serve needs a port") }
+        let owner = (env["AGENT_BOARD_OWNER"] ?? "").trimmingCharacters(in: .whitespaces)
+        guard !owner.isEmpty else { return fail("set AGENT_BOARD_OWNER to your Tailscale login (tailscale status --json, User)") }
+        let webArg = args.firstIndex(of: "--web").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        guard let web = webArg ?? Site.webDirectory() else { return fail("the PWA's folder (linux/web) was not found; pass --web <dir>") }
+        // Its own log: the Linux app's engine rotates engine.log.
+        EngineLog.shared.open("\(paths.state)/agent-board/serve.log")
+        let lang = StringsFile.language()
+        let strings = (try? JSONSerialization.data(withJSONObject: ["locale": lang, "strings": StringsFile.table(language: lang, directory: StringsFile.directory())],
+                                                   options: [.sortedKeys])) ?? Data("{}".utf8)
+        let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile, readOnly: true)
+        let box = ServerBox()
+        let engine = await Engine(storage: storage, send: { line in Task { @MainActor in box.server?.route(line) } }, options: opts)
+        let site = Site(owner: owner, webDir: web, avatarDir: paths.avatarDir, strings: strings)
+        let server = await MainActor.run { () -> Server in
+            let s = Server(engine: engine)
+            box.server = s
+            engine.inputs.mobileLinks = true
+            engine.fanout = { [unowned s] full in s.fanout(full: full) }
+            engine.start()
+            return s
+        }
+        let channel: Channel
+        do { channel = try await server.listen(host: "127.0.0.1", port: port, site: site) } catch {
+            return fail("can't listen on 127.0.0.1:\(port): \(error)")
+        }
+        log("agent-board-engine \(ENGINE_VERSION) serving on 127.0.0.1:\(port) (web \(web), settings read-only)")
+        // The Linux app saves the shared settings (profiles, card elements, machines): read them again when they change.
+        let settings = paths.settingsFile
+        Task { @MainActor in
+            var stamp = modified(settings)
+            while true {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                let now = modified(settings)
+                if now != stamp, !opts.demo {
+                    stamp = now
+                    engine.reloadShared(BoardPrefs.load(FilePrefsStorage(path: settings, readOnly: true)))
+                    log("serve: settings reloaded")
+                }
+            }
+        }
+        try? await channel.closeFuture.get()
+        return 0
+    }
+
+    static func modified(_ path: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
 
     /// Lines from stdin, read on their own thread with read(2) (not stdio: `exit` flushes stdio and would wait for a
     /// `readLine` blocked on stdin's lock); the stream ends when stdin closes.

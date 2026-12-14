@@ -173,10 +173,21 @@ public final class Engine {
         }
     }
 
+    /// `--serve`: called instead of sending one `state` line, so each browser gets its own (`Server`).
+    public var fanout: ((_ full: Bool) -> Void)?
+
     /// The `state` line now: `full` has every section; otherwise only those that changed (nil when none did).
     @discardableResult
     public func emit(full: Bool = false) -> String? {
         emitPending = false
+        prepareInputs()
+        if let fanout { fanout(full); return nil }
+        guard let line = stateLine(full: full, last: &lastSections, seq: &seq) else { return nil }
+        send(line)
+        return line
+    }
+
+    func prepareInputs() {
         inputs.prefs = prefs
         inputs.links = opts.demo ? Demo.links : (opts.links?.all ?? [])
         inputs.cliResolved = OrcaCLI.resolve(override: prefs.cliPath)
@@ -189,6 +200,10 @@ public final class Engine {
         inputs.closeDirty = close.dirty
         inputs.closeSheet = close.sheet
         inputs.closeRun = close.run
+    }
+
+    /// One `state` line from `inputs` as they are, with the sections that differ from `last` (every one when `full`).
+    public func stateLine(full: Bool, last: inout [String: Data], seq: inout Int) -> String? {
         let enc = Wire.encoder
         func data<T: Encodable>(_ v: T) -> Data { (try? enc.encode(v)) ?? Data() }
         let header = ViewModels.header(inputs), board = ViewModels.board(inputs), machines = ViewModels.machines(inputs)
@@ -196,9 +211,9 @@ public final class Engine {
         let close = ViewModels.close(inputs)
         let now: [String: Data] = ["header": data(header), "board": data(board), "machines": data(machines),
                                    "profiles": data(profiles), "settings": data(settings), "tray": data(tray), "close": data(close)]
-        let changedKeys = Set(now.keys.filter { full || lastSections[$0] != now[$0] })
+        let changedKeys = Set(now.keys.filter { full || last[$0] != now[$0] })
         if changedKeys.isEmpty { return nil }
-        lastSections = now
+        last = now
         seq += 1
         let msg = StateMessage(
             full: full, seq: seq,
@@ -206,9 +221,7 @@ public final class Engine {
             machines: changedKeys.contains("machines") ? machines : nil, profiles: changedKeys.contains("profiles") ? profiles : nil,
             settings: changedKeys.contains("settings") ? settings : nil, tray: changedKeys.contains("tray") ? tray : nil,
             close: changedKeys.contains("close") ? close : nil)
-        let line = Wire.line(msg)
-        send(line)
-        return line
+        return Wire.line(msg)
     }
 
     func say(_ text: String, _ tone: ToastTone = .info) {

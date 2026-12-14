@@ -14,6 +14,7 @@
 agent-board-engine                          # the protocol on stdio
 agent-board-engine --once [--view projects]  # one board snapshot from the real machines, printed as one `state` line, then exit
 agent-board-engine --demo                   # the protocol on stdio with invented data (screenshots, checks)
+agent-board-engine --serve <port> [--web <dir>] [--demo]  # the board for a phone over HTTP and a WebSocket (below)
 agent-board-engine --version
 ```
 
@@ -35,6 +36,30 @@ Environment:
 `--once` reads every machine, waits up to 10 s (`--wait <s>`) for the paired links to connect, reads again with `gh`'s pull request states, prints the full `state` for the view (`--view`, else Settings' default view) and a summary on stderr: counts, needs you, each machine's health and path, the size.
 
 The engine exits when stdin closes or on the `quit` intent.
+
+## `--serve`: the board for a phone
+
+`--serve <port>` speaks this protocol over a WebSocket at `/ws` on `127.0.0.1:<port>`, next to the PWA's files
+(`--web`, `$AGENT_BOARD_WEB`, `<prefix>/share/agent-board/web` or the repo's `linux/web`). Setup and access:
+[`docs/phone.md`](../../docs/phone.md).
+
+- **Access:** every request needs `Tailscale-User-Login` equal to `$AGENT_BOARD_OWNER` (set by `tailscale serve`);
+  a WebSocket also needs `Origin` equal to `https://<Host>`. Anything else gets 403.
+- **Settings:** `settings.json` is read, never written, and read again when it changes.
+- **Each WebSocket frame is one line.** The browser's first line is `{"type":"client.hello","view":ClientView|null}`;
+  the engine answers `hello` (`protocol`, `engine`, `locale` only) and a full `state` computed with that view (a new
+  browser gets the settings' view). After every change in the browser's view it sends
+  `{"type":"client.view","view":ClientView}`, which the browser keeps and sends back on its next `client.hello`.
+- **ClientView:** `{"view","search","host","filters","profile","closedGroups","expandedBots","expandedRuns","showOlderRuns"}`
+  (`filters` as in `settings.json`). Each browser's `state` lines follow its own view; reply fields, marks and the
+  `close` dialog are shared.
+- **Intents allowed:** `board.*`, `runs.toggleTasks`, `runs.showOlder`, `profiles.set`, `agent.markRead`,
+  `reply.*`, `close.*`. Any other answers `unknown_intent`. A `reply` goes only to the browser that asked, with its
+  own `id`; `toast` and `notify` go to every browser.
+- **`mobile`** on cards and `workspace` items: `{"machine","worktreeId","paneKey"}` (`paneKey` only on cards), for
+  Orca mobile's `orca://h/<host id>/session/<worktreeId>?paneKey=…`. Absent on stdio and for the floating workspace.
+- **Other paths:** `/strings.json` (`{"locale","strings"}`, the translation table for the engine's language) and
+  `/avatars/<16 hex>.png` (bot pictures; an `Avatar`'s `path` file name).
 
 ## Messages (engine → interface)
 

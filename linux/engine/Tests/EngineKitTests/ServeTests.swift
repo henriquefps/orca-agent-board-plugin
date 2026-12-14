@@ -1,0 +1,139 @@
+import AgentBoardCore
+import Foundation
+import NIOCore
+import NIOEmbedded
+import NIOHTTP1
+import NIOWebSocket
+import Testing
+@testable import EngineKit
+
+/// `--serve`: who gets in, which files, read-only settings, and each browser's own view.
+@MainActor
+@Suite struct ServeTests {
+    static let owner = "owner@example.com"
+
+    func headers(_ pairs: [(String, String)]) -> HTTPHeaders { HTTPHeaders(pairs) }
+
+    @Test func onlyTheOwnersTailscaleLoginGetsIn() {
+        let ok = headers([("Tailscale-User-Login", Self.owner), ("Host", "box.ts.net:8445")])
+        #expect(ServeAccess.refusal(ok, owner: Self.owner, websocket: false) == nil)
+        #expect(ServeAccess.refusal(headers([]), owner: Self.owner, websocket: false) != nil)
+        #expect(ServeAccess.refusal(headers([("Tailscale-User-Login", "other@example.com")]), owner: Self.owner, websocket: false) != nil)
+        #expect(ServeAccess.refusal(headers([("tailscale-user-login", Self.owner), ("Tailscale-User-Login", Self.owner)]), owner: Self.owner, websocket: false) != nil)
+        #expect(ServeAccess.refusal(ok, owner: "", websocket: false) != nil)
+        // A WebSocket must come from this site's own page.
+        #expect(ServeAccess.refusal(ok, owner: Self.owner, websocket: true) != nil)
+        var same = ok; same.add(name: "Origin", value: "https://box.ts.net:8445")
+        #expect(ServeAccess.refusal(same, owner: Self.owner, websocket: true) == nil)
+        var other = ok; other.add(name: "Origin", value: "https://evil.example")
+        #expect(ServeAccess.refusal(other, owner: Self.owner, websocket: true) != nil)
+    }
+
+    @Test func servesOnlyThePwasFiles() throws {
+        let dir = tempDir()
+        try FileManager.default.createDirectory(atPath: "\(dir)/web/icons", withIntermediateDirectories: true)
+        try Data("<h1>board</h1>".utf8).write(to: URL(fileURLWithPath: "\(dir)/web/index.html"))
+        try Data("svg".utf8).write(to: URL(fileURLWithPath: "\(dir)/web/icons/icon.svg"))
+        try Data("secret".utf8).write(to: URL(fileURLWithPath: "\(dir)/secret.txt"))
+        try FileManager.default.createDirectory(atPath: "\(dir)/avatars", withIntermediateDirectories: true)
+        try Data("png".utf8).write(to: URL(fileURLWithPath: "\(dir)/avatars/0123456789abcdef.png"))
+        let web = "\(dir)/web"
+        #expect(Site.file("/", in: web) == "\(web)/index.html")
+        #expect(Site.file("/icons/icon.svg", in: web) == "\(web)/icons/icon.svg")
+        for bad in ["/../secret.txt", "/icons/../../secret.txt", "/%2e%2e/secret.txt", "/icons", "//etc/passwd", "/.hidden", "/a/b/c.js", "index.html"] {
+            #expect(Site.file(bad, in: web) == nil, "\(bad)")
+        }
+        let site = Site(owner: Self.owner, webDir: web, avatarDir: "\(dir)/avatars", strings: Data("{}".utf8))
+        let me = headers([("Tailscale-User-Login", Self.owner)])
+        #expect(site.respond(method: .GET, uri: "/", headers: headers([])).status == .forbidden)
+        #expect(site.respond(method: .GET, uri: "/?x=1", headers: me).status == .ok)
+        #expect(site.respond(method: .POST, uri: "/", headers: me).status == .methodNotAllowed)
+        #expect(site.respond(method: .GET, uri: "/ws", headers: me).status == .forbidden)
+        #expect(site.respond(method: .GET, uri: "/avatars/0123456789abcdef.png", headers: me).type == "image/png")
+        #expect(site.respond(method: .GET, uri: "/avatars/../secret.txt", headers: me).status == .notFound)
+        #expect(site.respond(method: .GET, uri: "/strings.json", headers: me).body == Data("{}".utf8))
+    }
+
+    @Test func readOnlySettingsNeverTouchTheFile() throws {
+        let path = tempDir() + "/settings.json"
+        try Data(#"{"host":"Local","refreshSeconds":5}"#.utf8).write(to: URL(fileURLWithPath: path))
+        let before = try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
+        let s = FilePrefsStorage(path: path, readOnly: true)
+        var p = BoardPrefs.load(s)  // drops a gone key: in memory only
+        let old = p
+        p.host = "Mac Mini"
+        p.save(changedFrom: old, to: s)
+        #expect(s.string("host") == "Mac Mini")
+        #expect(try String(contentsOfFile: path, encoding: .utf8) == #"{"host":"Local","refreshSeconds":5}"#)
+        #expect(try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date == before)
+    }
+
+    @Test func aSavedViewWithMissingOrBadKeysTakesDefaults() throws {
+        let v = try JSONDecoder().decode(ClientView.self, from: Data(#"{"view":"nope","search":3,"filters":{"running":true},"closedGroups":["a"]}"#.utf8))
+        #expect(v.view == .list)
+        #expect(v.search == "")
+        #expect(v.filters.running && v.filters.hideIdle)
+        #expect(v.closedGroups == ["a"])
+    }
+
+    // MARK: Browsers
+
+    func served() async -> (Engine, Server) {
+        _ = testSetup
+        var o = Engine.Options()
+        o.paths = testPaths(tempDir())
+        o.demo = true
+        o.poll = false
+        let box = ServerBox()
+        let e = Engine(storage: MemoryPrefsStorage([:]), send: { line in Task { @MainActor in box.server?.route(line) } }, options: o)
+        let s = Server(engine: e)
+        box.server = s
+        e.inputs.mobileLinks = true
+        e.fanout = { full in s.fanout(full: full) }
+        await e.refresh()
+        return (e, s)
+    }
+
+    /// The lines a browser got since the last call.
+    func lines(_ ch: EmbeddedChannel) async throws -> [WireValue] {
+        try await Task.sleep(nanoseconds: 600_000_000)
+        var out: [WireValue] = []
+        while let f = try ch.readOutbound(as: WebSocketFrame.self) {
+            if let v = WireValue.parse(Data(String(buffer: f.data).utf8)) { out.append(v) }
+        }
+        return out
+    }
+
+    @Test func eachBrowserKeepsItsOwnViewAndGetsItsOwnReplies() async throws {
+        let (_, s) = await served()
+        let a = EmbeddedChannel(), b = EmbeddedChannel()
+        let ia = s.open(a), ib = s.open(b)
+        s.receive(ia, #"{"type":"client.hello"}"#)
+        s.receive(ib, #"{"type":"client.hello","view":{"view":"projects"}}"#)
+        let firstA = try await lines(a), firstB = try await lines(b)
+        #expect(firstA.first?["type"]?.string == "hello")
+        #expect(firstA.contains { $0["type"]?.string == "state" && $0["header"]?["view"]?.string == "list" })
+        #expect(firstB.contains { $0["type"]?.string == "state" && $0["header"]?["view"]?.string == "projects" })
+        // Cards carry what Orca mobile's link needs.
+        let card = firstA.first { $0["board"] != nil }?["board"]?["items"]?.array?.first
+        #expect(card?["mobile"]?["machine"]?.string != nil && card?["mobile"]?["worktreeId"]?.string != nil)
+
+        // A's search empties A's board only; the reply goes to A with A's own id.
+        s.receive(ia, #"{"id":"7","type":"board.search","text":"zzzz-nothing-matches"}"#)
+        let afterA = try await lines(a), afterB = try await lines(b)
+        #expect(afterA.contains { $0["type"]?.string == "reply" && $0["id"]?.string == "7" && $0["ok"] == .bool(true) })
+        #expect(afterA.contains { $0["board"]?["empty"] != nil })
+        #expect(afterA.contains { $0["type"]?.string == "client.view" && $0["view"]?["search"]?.string == "zzzz-nothing-matches" })
+        #expect(!afterB.contains { $0["type"]?.string == "reply" })
+        #expect(!afterB.contains { $0["board"]?["empty"] != nil })
+
+        // What a browser may not do.
+        for t in ["quit", "machines.pair", "settings.set", "profiles.save", "agent.open", "agent.rename"] {
+            s.receive(ib, #"{"id":"x","type":"\#(t)","key":"local"}"#)
+            let r = try await lines(b).first { $0["type"]?.string == "reply" }
+            #expect(r?["error"]?["code"]?.string == "unknown_intent", "\(t)")
+        }
+        s.closed(ia); s.closed(ib)
+        #expect(s.count == 0)
+    }
+}
