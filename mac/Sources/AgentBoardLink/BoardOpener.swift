@@ -27,6 +27,18 @@ public struct BoardOpener: OrcaOpening {
         }
     }
 
+    public func readChats(_ req: ChatReadRequest, in w: BoardWorkspace) async -> String? {
+        if w.env == "local" { return await client.call(ChatReadRequest.method, params: req.params) }
+        do {
+            let j = try await links.call(label: w.host, ChatReadRequest.method, params: req.params)
+            return j["applied"].raw as? Bool == false ? "\(w.host) did not apply it" : nil
+        } catch LinkManager.RenameError.notConnected {
+            return L("%@ is not connected over OrcaLink", w.host)
+        } catch {
+            return HostLink.short(error)
+        }
+    }
+
     public func activateWorktree(env: String, selector: String) async -> Bool {
         guard let run = runner else { return false }
         return await run.run(["worktree", "activate", "--environment", env, "--worktree", selector]).error == nil

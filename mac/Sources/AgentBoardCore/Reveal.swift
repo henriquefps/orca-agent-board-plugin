@@ -127,7 +127,7 @@ public enum RevealCodec {
     }
 
     /// Any method, one line.
-    public static func encode(id: String, authToken: String, method: String, params: [String: String]) throws -> Data {
+    public static func encode(id: String, authToken: String, method: String, params: [String: Any]) throws -> Data {
         let msg: [String: Any] = ["id": id, "authToken": authToken, "method": method, "params": params]
         var d = try JSONSerialization.data(withJSONObject: msg, options: [.withoutEscapingSlashes])
         d.append(0x0A)
@@ -299,10 +299,20 @@ public final class RevealClient: @unchecked Sendable {
         }
     }
 
+    /// Any request on this computer's Orca: nil when it answered `ok`, else its error.
+    public func call(_ method: String, params: [String: Any]) async -> String? {
+        switch await roundTrip(method: method, params: params) {
+        case .failure(let e): return e.message
+        case .success(let (frame, id)):
+            if case .failed(_, let message) = RevealCodec.decodeTabSelect(frame, expectedId: id) { return message }
+            return nil
+        }
+    }
+
     struct CallError: Error { let code: String; let message: String }
 
     /// One request; the reply frame and the request id it must carry.
-    private func roundTrip(method: String, params: [String: String]) async -> Result<(Data, String), CallError> {
+    private func roundTrip(method: String, params: [String: Any]) async -> Result<(Data, String), CallError> {
         let metadata = self.metadata, transport = self.transport, id = makeId(), timeout = self.timeout
         return await Task.detached {
             guard let meta = metadata() else {

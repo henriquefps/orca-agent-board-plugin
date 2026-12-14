@@ -121,12 +121,34 @@ import Testing
         #expect(await awaitReply(sink, "r2")?["error"]?["code"] == .string("not_found"))
     }
 
-    @Test func markReadRunsTheCliAndToasts() async throws {
-        let (e, sink, _) = await loaded()
+    @Test func markReadClearsTheFlagAndTheChatsAndToasts() async throws {
+        let opener = FakeOpener()
+        let (e, sink, _) = await loaded(opener: opener)
         let w = try #require(e.inputs.snapshot.workspaces.first { $0.name == "main" })
         e.handle(#"{"id":"m","type":"agent.markRead","workspaceId":"\#(w.id)"}"#)
         #expect(await awaitReply(sink, "m")?["ok"] == .bool(true))
+        #expect(opener.calls == ["read structured-agent-session-s1:leaf-s1"])
         #expect(sink.of("toast").last?["text"] == .string("Marked shop/main read"))
+    }
+
+    @Test func quietMarkReadRepliesWithoutAToast() async throws {
+        let opener = FakeOpener()
+        let (e, sink, _) = await loaded(opener: opener)
+        let w = try #require(e.inputs.snapshot.workspaces.first { $0.name == "main" })
+        e.handle(#"{"id":"m","type":"agent.markRead","workspaceId":"\#(w.id)","quiet":true}"#)
+        #expect(await awaitReply(sink, "m")?["ok"] == .bool(true))
+        #expect(opener.calls.count == 1 && sink.of("toast").isEmpty)
+    }
+
+    @Test func markReadWarnsWhenTheChatsStayUnread() async throws {
+        let opener = FakeOpener()
+        opener.readError = "Local is not connected over OrcaLink"
+        let (e, sink, _) = await loaded(opener: opener)
+        let w = try #require(e.inputs.snapshot.workspaces.first { $0.name == "main" })
+        e.handle(#"{"id":"m","type":"agent.markRead","workspaceId":"\#(w.id)"}"#)
+        #expect(await awaitReply(sink, "m")?["ok"] == .bool(true))
+        #expect(sink.of("toast").last?["text"] == .string("Marked shop/main read, but its chats stay unread: Local is not connected over OrcaLink"))
+        #expect(sink.of("toast").last?["tone"] == .string("warning"))
     }
 
     @Test func theSwitcherListsAndOpens() async throws {

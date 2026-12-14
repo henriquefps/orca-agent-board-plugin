@@ -25,6 +25,10 @@ import Testing
             return tabOutcome ?? (tabOK ? .selected : .failed(code: "not_connected", message: "down"))
         }
         func activateWorktree(env: String, selector: String) async -> Bool { note("activate:\(selector)"); return activateOK }
+        var readError: String?
+        func readChats(_ r: ChatReadRequest, in w: BoardWorkspace) async -> String? {
+            note("read:\(w.env):\(r.paneKeys.joined(separator: ","))"); return readError
+        }
     }
 
     let chat = BoardAgent(id: "a", orcaSessionId: "sess-a", paneKey: "structured-agent-session-sess-a:leaf-1", kind: .chat)

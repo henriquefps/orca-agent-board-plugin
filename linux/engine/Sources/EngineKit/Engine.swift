@@ -506,14 +506,15 @@ public final class Engine {
         }
     }
 
-    public func markRead(workspaceId: String) async throws {
+    /// `quiet`: no toast (the phone's chat marks itself read on open; toasts go to every browser). The reply stays.
+    public func markRead(workspaceId: String, quiet: Bool = false) async throws {
         guard let w = inputs.snapshot.workspaces.first(where: { $0.id == workspaceId }) else { throw IntentError.notFound("No workspace with this id on the board.") }
-        if opts.demo { say(L("Marked %@ read", "\(w.repo)/\(w.name)"), .success); return }
-        guard let sel = w.selector, let run = cli() else { throw IntentError("unavailable", L("Orca CLI not found")) }
-        let r = await run.run(["worktree", "set", "--environment", w.env, "--worktree", sel, "--read"])
-        if let e = r.error { say(L("Could not mark %@ read: %@", "\(w.repo)/\(w.name)", e), .danger); throw IntentError("failed", e) }
-        say(L("Marked %@ read", "\(w.repo)/\(w.name)"), .success)
+        if opts.demo { if !quiet { say(L("Marked %@ read", "\(w.repo)/\(w.name)"), .success) }; return }
+        guard w.selector != nil, let run = cli() else { throw IntentError("unavailable", L("Orca CLI not found")) }
+        let r = await markWorkspaceRead(w, cli: run, via: opener())
+        if !quiet { say(r.toast) }
         await refresh()
+        if r.toast.tone == .danger { throw IntentError("failed", r.toast.text) }
     }
 
     /// A switcher row's agent and workspace, by its key.

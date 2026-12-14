@@ -89,6 +89,10 @@ final class FakeOpener: OrcaOpening, @unchecked Sendable {
         lock.withLock { calls.append("tab \(request.tabId)") }; return tab
     }
     func activateWorktree(env: String, selector: String) async -> Bool { lock.withLock { calls.append("activate \(selector)") }; return activate }
+    var readError: String?
+    func readChats(_ request: ChatReadRequest, in w: BoardWorkspace) async -> String? {
+        lock.withLock { calls.append("read \(request.paneKeys.joined(separator: ","))") }; return readError
+    }
 }
 
 /// Collects what the engine sends.
