@@ -29,8 +29,9 @@ public enum ClientCapabilities {
     ]
 }
 
-/// The RPC methods OrcaLink uses, all read-only except the one-time pairing exchange and (0.10.0) renaming a chat,
-/// which the board sends through `HostLink.call` (see `ChatRename`).
+/// The board's RPC methods, all read-only except the one-time pairing exchange and (0.10.0) renaming a chat, which the
+/// board sends through `HostLink.call` (see `ChatRename`). The phone's chat view has its own, writes included
+/// (`ChatMethod`, AgentSession.swift).
 public enum LinkMethod {
     public static let status = "status.get"
     public static let exchangeTicket = "pairing.exchangeTicket"

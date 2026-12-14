@@ -1,13 +1,13 @@
 # Agent Board for the phone
 
 The board on an Android phone, as an installed web app (PWA). A Linux computer that runs Agent Board's engine
-serves it over Tailscale; it shows every machine the Linux board reads. Tapping a card opens that chat in Orca
-mobile. Replies, Orca's suggested replies and closing merged worktrees work from the cards, as on the Mac and Linux
-apps.
+serves it over Tailscale; it shows every machine the Linux board reads. Tapping a card opens its chat in the app
+itself (Orca's structured chats) or in Orca mobile (agents in a terminal). Replies, Orca's suggested replies and
+closing merged worktrees work from the cards, as on the Mac and Linux apps.
 
-| List (light) | Projects (dark) |
-|---|---|
-| ![](screenshots/phone-list-light.png) | ![](screenshots/phone-projects-dark.png) |
+| List (light) | Projects (dark) | A chat (light) | A chat's prompts (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-list-light.png) | ![](screenshots/phone-projects-dark.png) | ![](screenshots/phone-chat-light.png) | ![](screenshots/phone-chat-prompts-dark.png) |
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
@@ -22,6 +22,40 @@ Demo data (`agent-board-engine --serve <port> --demo`).
    among the apps and opens without Chrome's address bar.
 
 Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidden".
+
+### The chat
+
+| Transcript (dark) | Steps open (light) | Prompts and queue (light) |
+|---|---|---|
+| ![](screenshots/phone-chat-dark.png) | ![](screenshots/phone-chat-steps-light.png) | ![](screenshots/phone-chat-prompts-light.png) |
+
+A card of one of Orca's structured chats opens the chat full screen at `#chat=<card id>`. Back (the arrow or
+Android's back gesture) returns to the board where it was; with a sheet open, Back closes the sheet first.
+
+- **Header:** the chat's title; its state (working, waiting for you, finished), workspace, branch and machine; the
+  workspace's other chats (and **New chat**) behind the chats button; **⋯** with Open in Orca mobile, Copy Orca
+  session id and New chat. Opening a chat marks its workspace read.
+- **Transcript:** your messages on the right, the agent's replies as Markdown (code blocks, lists, links, quotes, and
+  tables that scroll sideways in their own box). The newest messages show first; older ones load as you scroll up.
+- **Steps:** each turn's tool calls, thinking and intermediate replies fold into one row, "Worked for 31m 1s · 6
+  steps" (or "Working for 2m 3s" with a spinner). A tap lists each call with one line (its command, file or pattern);
+  a call's tap shows its output, and **Show full output** fetches it whole.
+- **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
+- **Live:** the reply's text grows while the agent writes it; **Stop** under the transcript ends the turn. The ↓
+  button jumps to the latest when you have scrolled up.
+- **Composer:** the field and Send. A message sent while the agent waits on a prompt is queued: queued messages show
+  above the field, each with a delete button. Orca's suggested reply (the card's ↳ line) shows as a line that fills
+  the field. Chips under the field switch the model and the permission mode; **Plan first** shows there while it is on.
+- **+:** Photos and Files (the phone's picker; photos show a preview while they upload to the chat's computer),
+  Commands and skills (the chat's `/` list; a tap puts `/<name>` in the field) and Plan first.
+- **Permissions and questions:** a permission card shows what the agent asks to run, with its options (Allow, Allow
+  for this session, Deny). A question card shows each question with its options, and a free-text field when the
+  question takes one; **Send answer** sends them. Nothing is sent without a tap.
+- **Visuals and images:** a reply's `::orca-visual` page shows inline in a sandboxed frame (its own scripts run, it
+  never reaches the board), sized to its content; photos you attached show in your message.
+- **Settings › Tapping a card opens:** Agent Board chat (the default) or Orca mobile. A card's **⋯** always has
+  both. Terminal agents, chats on a machine not connected over OrcaLink, and hosts whose Orca offers no chats to
+  paired devices open in Orca mobile.
 
 ### Open chats in Orca mobile: one id per machine
 
@@ -51,8 +85,8 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
 - **One per change:** a card notifies when it enters one of these states, never again for the same state. A newer
   notification of the same card replaces the older one. Needs you arrives with high priority.
 - **Content:** the card's title; then the state, project and machine; then the question or last message, shortened.
-- **A tap** opens the app on `#chat=<card id>`, the card's chat. Until the app has its own chat view, the board
-  scrolls to that card and flashes it. No notification shows while the app is open on that chat.
+- **A tap** opens the app on `#chat=<card id>`, the card's chat (see The chat). No notification shows while the
+  app is open on that chat.
 - **Send test notification** sends one through the push service now.
 - **Blocked:** when Android blocks the app's notifications, Settings says so. Allow them in Android Settings › Apps ›
   Agent Board › Notifications, then turn them on again.
@@ -80,11 +114,11 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
 - **Sheets:** Settings, the ⋯ menus, the machines and profiles pickers and the close-merged confirmation drag down to
   close, from the grab handle at the top or from the body when it is scrolled to the top (fields, range inputs and
   horizontal scrollers never start a drag). Past 40% of its height, or with a fast flick, the sheet leaves; otherwise
-  it snaps back. The backdrop tap and Escape close them as well.
+  it snaps back. The backdrop tap, Escape and Android's back gesture close them as well.
 - **Cards:** as on the board: status, title, time, the last message, Orca's suggested reply (↳), project and
   workspace, the machine, pull requests with checks and review, the state, children, parent and fork lines.
-  A tap opens the chat in Orca mobile; **⋯** has Open in Orca mobile, Reply…, Mark workspace as read and Copy Orca
-  session id.
+  A tap opens the chat (see The chat); **⋯** has Open chat, Open in Orca mobile, Reply…, Mark workspace as read
+  and Copy Orca session id. A workspace's **⋯** has New chat when its machine is connected over OrcaLink.
 - **Replies:** Reply (or the ↳ line, which fills the field with the suggestion, selected) opens the field inside
   the card. Send sends it with `orca agent send` on the computer; the card then shows "Sent 14:32", or
   "Queued 14:32" while the chat is busy. A failed send keeps the text with the error. Nothing is sent without Send.
@@ -113,7 +147,8 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
   the board for each browser and sends its view back as `client.view` after every change, which the browser keeps.
   Reply fields and the close dialog are the engine's, shared by every browser.
 - **Cards carry `mobile`** (`machine`, `worktreeId`, `paneKey`, and `botId` for a bot's chats) in this mode, what
-  Orca mobile's links need.
+  Orca mobile's links need, and `chat: true` when the chat view can open them (a structured chat, its pane key
+  `structured-agent-session-<session>:…`, on a machine connected over OrcaLink). Workspaces carry `newChat`.
 - **One writer of the settings:** this engine reads `~/.config/agent-board/settings.json` and never writes it (the
   Linux app's engine does). It reads it again within a few seconds after the Linux app saves.
 - **The pairings** are the Linux board's, from the Secret Service; both engines hold their own OrcaLink connections
@@ -147,12 +182,52 @@ encrypts each message itself.
 - **Routes** (same access as the files, and a POST only from the board's own page, as the WebSocket):
   `GET /push/key` (the public key), `POST /push/subscribe` (`{subscription, prefs}`, again to change the prefs),
   `POST /push/unsubscribe` and `POST /push/test` (`{endpoint}`).
-- **The PWA:** `push.js` (Settings › Notifications, subscribing, the `#chat=` fallback) and `push-sw.js` (loaded by
+- **The PWA:** `push.js` (Settings › Notifications, subscribing) and `push-sw.js` (loaded by
   `sw.js`: `push` shows the notification with tag `card:<id>`, `notificationclick` focuses an open window and
   sends it to `#chat=<id>`, or opens one). The app sends its subscription again at each start, so the engine's copy
   stays current.
 - **Logs** name a subscription by a short hash of its endpoint. Never endpoints, keys or message text.
 - `--demo` uses a throwaway key and subscriptions file: never the Secret Service or the real phones.
+
+### The chat
+
+The engine holds each open chat's stream on the chat's host, over the OrcaLink connection it already has (the same
+paired-device channel Orca's own phone app uses), and forwards it to the browser that opened it.
+
+- **Protocol** (`mac/Sources/OrcaLink/AgentSession.swift`, shared with the Mac): typed calls for
+  `agentSession.subscribe`/`unsubscribe`, `history`, `send`, `cancel`, `queuedMessageDelete`, `respondToApproval`,
+  `respondToQuestion`, `item`, `commands`, `options`, `setOption`, `create`, `agents`, `readVisual`,
+  `readVisualImage` and `agentSessionAttachment.upload*`/`read`, and the models a chat view draws (`ChatItem`,
+  `ChatPage`, `ChatFrame`, `ChatEdit`, `ChatOptions`). Writes carry Orca's mutation envelope: an operation id
+  (`<ms>-<32 hex>`), the fence the stream last gave, and the payload's fingerprint (sha256 of `{method, sessionId,
+  fields}` with sorted keys, as JavaScript's `JSON.stringify` writes it). Tests run on frames captured from a real
+  host (`mac/Tests/OrcaLinkTests/Fixtures`).
+- **Capabilities, never versions:** the chat opens only where the host advertises `agent-session.structured.v1`.
+  Queueing (`agent-session.queued-messages.v2`), attachments (`agent-session.attachments.phone.v1`), full items,
+  commands, permission modes and structured answers (`agent-session.question-answers.v1`) each follow their own
+  capability; the reply's live text needs `agent-session.live-text-viewer.v1` (the stream says it is a shown viewer),
+  else a reply appears when it is saved. Visuals have no capability: a host without them answers an error and the
+  frame stays empty. A missing chat opens Orca mobile.
+- **One stream per open chat:** `chat.open` subscribes, `chat.close`, the browser leaving (20 s after the app is
+  hidden) or the host's stream ending unsubscribes that stream only (its own subscription id, never the board's
+  suggestion reader on the same chat). Back on screen, the app opens it again.
+- **WebSocket messages** (each with an `id`, answered by a `reply`): `chat.open {key}` (the card id; the header and
+  its capabilities), `chat.close`, `chat.older {key, cursor}`, `chat.send {key, text, images, files}`, `chat.cancel`,
+  `chat.queue.delete {messageId}`, `chat.approve {itemId, rev, optionId}`, `chat.answer {itemId, rev, answers}`,
+  `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}` and
+  `chat.create {workspaceId}`. Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
+  working}` (update), and `{key, ended}`.
+- **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
+  `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
+  goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
+  HTML for an `<iframe sandbox="allow-scripts">`, with `sandbox` in its own CSP too; its local images inlined, and
+  then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=` (an attached image).
+- **Untrusted text:** agent text goes through `markdown()` in `lib.js`, which escapes everything and writes only its
+  own tags; links are http(s) or mailto. Its tests feed it `<script>`, `onerror=`, `javascript:` links and more, and
+  check every tag and attribute in the output.
+- **Logs** say when a chat opens or closes and a failed call's error code; never message text.
+- `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps, a reply with code and a table, a
+  permission, a question and a queued message. Writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 
@@ -222,16 +297,22 @@ AGENT_BOARD_OWNER=me@example.com .build/debug/agent-board-engine --serve 8445 --
 node --test linux/web                                                                    # the PWA's pure parts
 ```
 
-- `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets), `lib.js` (strings,
-  Orca mobile's link, the sheet drag's decisions), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
+- `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets, the `#chat=` route),
+  `chat.js` (the chat view), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
+  and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `push.js` and `push-sw.js` (notifications), `style.css`, `sw.js`
   (network first, the shell offline), `manifest.webmanifest`, `icons/` (made from `mac/resources/glyph.svg` with the
   hfps icon builder), `phosphor.js` (generated by `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac
   app's Inter).
 - `linux/tools/check-phone.mjs` drives the served PWA in touch-emulated Chromium (Playwright): no horizontal overflow in
   List, Projects and Runs at 360 and 390 px, light and dark, on the demo board and with worst-case rows added on top,
-  and the sheet drag (60% closes, 15% snaps back, a fast 15% flick closes). Run it against `--demo` engines started
-  with `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command.
+  the sheet drag (60% closes, 15% snaps back, a fast 15% flick closes), and the chat (no sideways scroll at 360 and
+  390 px, light and dark; Back closes a sheet, then the chat). Run it against `--demo` engines started with
+  `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
+  argument it also writes the screenshots in `docs/screenshots`.
+- `agentboard-link chat <host> create|send|cancel|approve|answer|option|upload|capture …` (`mac/`) drives one structured
+  chat from a terminal the way the phone does, and `capture` prints its stream's frames whole: for a throwaway chat
+  only, as it prints chat text.
 - The PWA's own words go through `t("…")` and are checked by `mac/scripts/gen-strings.py` like the apps' strings.
 - `tailscale serve` must sit in front for any request to pass: without `Tailscale-User-Login`, even a local `curl`
   gets 403. To try it locally, add the header: `curl -H 'Tailscale-User-Login: me@example.com' http://127.0.0.1:8445/`.

@@ -1,0 +1,132 @@
+import AgentBoardCore
+import Foundation
+import NIOHTTP1
+import OrcaLink
+
+// The chat's HTTP routes, behind the same Tailscale-login check as every file:
+// - `POST /chat/upload?key=<card>&name=<file>`: a file for a message (at most `maxUpload`), stored on the chat's host;
+//   the Origin must be the board's own page.
+// - `GET /chat/visual?key=<card>&file=<name.html>&dark=1`: a `::orca-visual` page, its local images inlined, for a
+//   sandboxed iframe (`sandbox` in its own CSP too, so it never runs with the board's origin).
+// - `GET /chat/image?key=<card>&path=<host path>`: an image attached to a message.
+// The GETs refuse requests another site starts (`Sec-Fetch-Site`), so a page elsewhere can't make the owner's browser
+// fetch them.
+
+enum ChatRoutes {
+    static let maxUpload = 20 * 1024 * 1024
+    /// A visual's images, inlined, in all.
+    static let maxVisualImages = 8 * 1024 * 1024
+
+    static func handles(_ uri: String) -> Bool { uri.hasPrefix("/chat/") }
+
+    static func query(_ uri: String) -> (path: String, items: [String: String]) {
+        let c = URLComponents(string: uri)
+        var items: [String: String] = [:]
+        for q in c?.queryItems ?? [] { if let v = q.value { items[q.name] = v } }
+        return (c?.path ?? "", items)
+    }
+
+    /// Why a chat route is refused, or nil.
+    static func refusal(method: HTTPMethod, headers: HTTPHeaders, owner: String) -> String? {
+        if let why = ServeAccess.refusal(headers, owner: owner, websocket: method == .POST) { return why }
+        if let site = headers.first(name: "Sec-Fetch-Site"), site != "same-origin" { return "cross-site request" }
+        return nil
+    }
+
+    /// A file name the host may store: its last path part, without control characters, at most 200 bytes.
+    static func fileName(_ s: String) -> String {
+        let last = s.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        var name = String(last.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F }.map(Character.init))
+        while name.utf8.count > 200 { name.removeFirst() }
+        return name.isEmpty || name == "." || name == ".." ? "file" : name
+    }
+
+    static let cdnOrigins = "https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh https://fonts.googleapis.com https://fonts.gstatic.com"
+
+    /// The `src` of each `<img>` that names a file on the host (not a URL or inline data), in order, once each.
+    static func localImageSources(_ html: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: #"<img\b[^>]*?\bsrc\s*=\s*(["'])(.*?)\1"#, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return [] }
+        var seen: [String] = []
+        for m in re.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let r = Range(m.range(at: 2), in: html) else { continue }
+            let src = String(html[r])
+            let lower = src.lowercased()
+            if lower.hasPrefix("http:") || lower.hasPrefix("https:") || lower.hasPrefix("data:") || lower.hasPrefix("blob:") || src.isEmpty { continue }
+            if !seen.contains(src) { seen.append(src) }
+        }
+        return seen
+    }
+
+    /// The page the iframe loads: the board's theme colours and a size reporter first, then the visual. A page whose
+    /// local images were inlined gets no outside origins and only the reporter's script (as Orca's own visuals:
+    /// otherwise a script could send the images' bytes away).
+    static func visualDocument(_ html: String, images: [String: String], dark: Bool) -> (body: String, csp: String) {
+        var page = html
+        for (src, uri) in images {
+            page = page.replacingOccurrences(of: "\"\(src)\"", with: "\"\(uri)\"").replacingOccurrences(of: "'\(src)'", with: "'\(uri)'")
+        }
+        let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        let theme = dark
+            ? "--background:#0a0a0a;--foreground:#fafafa;--muted:#262626;--muted-foreground:#a3a3a3;--border:#2e2e2e;--card:#171717;--primary:#60a5fa"
+            : "--background:#ffffff;--foreground:#0a0a0a;--muted:#f5f5f5;--muted-foreground:#737373;--border:#e5e5e5;--card:#ffffff;--primary:#2563eb"
+        let head = """
+        <style>:root{\(theme);--font-sans:Inter,system-ui,sans-serif;--font-mono:ui-monospace,monospace;color-scheme:\(dark ? "dark" : "light")}\
+        html{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5}body{margin:0}</style>\
+        <script nonce="\(nonce)">addEventListener('load',function(){var b=document.body,r=document.createRange(),s=function(){r.selectNodeContents(b);parent.postMessage({type:'orca-visual-size',height:Math.ceil(r.getBoundingClientRect().bottom+scrollY)+12},'*')};s();new ResizeObserver(s).observe(b)})</script>
+        """
+        let isolated = !images.isEmpty
+        let scripts = isolated ? "'nonce-\(nonce)'" : "'unsafe-inline' data: blob: \(cdnOrigins)"
+        let assets = isolated ? "'unsafe-inline' data: blob:" : "'unsafe-inline' data: blob: \(cdnOrigins)"
+        let media = isolated ? "data: blob:" : "data: blob: \(cdnOrigins)"
+        let csp = "sandbox allow-scripts; default-src 'none'; script-src \(scripts); style-src \(assets); font-src \(media); img-src \(media); "
+            + "connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; media-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+        return (head + page, csp)
+    }
+}
+
+extension Server {
+    /// One request to a chat route (its access already checked here).
+    func chatHTTP(method: HTTPMethod, uri: String, headers: HTTPHeaders, body: Data, owner: String) async -> Site.Response {
+        func text(_ status: HTTPResponseStatus, _ s: String) -> Site.Response { Site.Response(status: status, type: "text/plain; charset=utf-8", body: Data((s + "\n").utf8)) }
+        if let why = ChatRoutes.refusal(method: method, headers: headers, owner: owner) {
+            log("serve: 403 chat route (\(why))")
+            return Site.forbidden()
+        }
+        let (path, q) = ChatRoutes.query(uri)
+        guard let key = q["key"] else { return text(.badRequest, "key is missing") }
+        let target: ChatTarget
+        do { target = try await engine.chatTarget(key) } catch let e as IntentError { return text(.notFound, e.message) } catch { return text(.notFound, "\(error)") }
+        let port = target.port, sid = target.sessionId
+        do {
+            switch (method, path) {
+            case (.POST, "/chat/upload"):
+                guard port.supports(ChatCapability.attachments) else { return text(.notImplemented, L("This computer's Orca takes no attachments from paired devices.")) }
+                let name = ChatRoutes.fileName(q["name"] ?? "file")
+                let stored = try await port.chatUpload(sid, name: name, bytes: body)
+                let o: [String: Any] = ["path": stored, "name": name, "bytes": body.count]
+                return Site.Response(status: .ok, type: "application/json", body: (try? JSONSerialization.data(withJSONObject: o)) ?? Data())
+            case (.GET, "/chat/visual"), (.HEAD, "/chat/visual"):
+                guard let file = q["file"], file.hasSuffix(".html"), !file.contains("/"), !file.contains("..") else { return text(.badRequest, "bad file") }
+                guard let html = try await port.chatVisual(sid, file: file) else { return text(.notFound, "Not found") }
+                var images: [String: String] = [:], budget = ChatRoutes.maxVisualImages
+                for src in ChatRoutes.localImageSources(html).prefix(32) {
+                    guard budget > 0, let img = try? await port.chatVisualImage(sid, src: src, maxBytes: budget) else { continue }
+                    budget -= img.data.count
+                    images[src] = "data:\(img.mime);base64,\(img.data.base64EncodedString())"
+                }
+                let doc = ChatRoutes.visualDocument(html, images: images, dark: q["dark"] == "1")
+                return Site.Response(status: .ok, type: "text/html; charset=utf-8", body: Data(doc.body.utf8), csp: doc.csp)
+            case (.GET, "/chat/image"), (.HEAD, "/chat/image"):
+                guard let p = q["path"], let img = try await port.chatAttachment(path: p), img.mime.hasPrefix("image/") else { return text(.notFound, "Not found") }
+                return Site.Response(status: .ok, type: img.mime, body: img.data)
+            default:
+                return Site.Response(status: .methodNotAllowed, type: "text/plain; charset=utf-8", body: Data())
+            }
+        } catch let e as RPCError {
+            log("serve: chat route failed (\(e.code))")
+            return text(.badGateway, e.message)
+        } catch {
+            return text(.badGateway, "\(error)")
+        }
+    }
+}

@@ -1,0 +1,308 @@
+import AgentBoardCore
+import AgentBoardLink
+import Foundation
+import OrcaLink
+
+// `--serve`: the phone's own chat view (docs/phone.md, "The chat"). A browser opens a card's structured chat with
+// `chat.open {key}` (the card id); the engine subscribes on the chat's host over OrcaLink and forwards every frame as
+// `chat.frame` until `chat.close`, the browser leaving, or the host's stream ending. Writes (`chat.send`, `chat.cancel`,
+// …) go out with the mutation envelope OrcaLink builds. Files, visuals and images travel over HTTP (`Server`).
+
+/// One chat stream: parsed frames, and how to end it on the host.
+public struct ChatStream: Sendable {
+    public var frames: AsyncThrowingStream<ChatFrame, Error>
+    public var stop: @Sendable () async -> Void
+    public init(frames: AsyncThrowingStream<ChatFrame, Error>, stop: @escaping @Sendable () async -> Void) { self.frames = frames; self.stop = stop }
+}
+
+/// What the chat needs from a chat's host: OrcaLink's calls on a live connection, or the demo's invented chat.
+public protocol ChatPort: AnyObject, Sendable {
+    func supports(_ capability: String) -> Bool
+    func chatStream(_ sessionId: String) -> ChatStream
+    func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage
+    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite
+    func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite
+    func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
+    func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite
+    func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite
+    func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite
+    func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem
+    func chatCommands(_ sessionId: String) async throws -> [ChatCommand]
+    func chatOptions(_ sessionId: String) async throws -> ChatOptions
+    func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String
+    func chatVisual(_ sessionId: String, file: String) async throws -> String?
+    func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)?
+    func chatAttachment(path: String) async throws -> (data: Data, mime: String)?
+    func chatCreate(worktree: String, agent: String) async throws -> String
+    func chatAgents() async throws -> [String]
+}
+
+extension OrcaLinkConnection: ChatPort {
+    public func chatStream(_ sessionId: String) -> ChatStream {
+        let sub = subscribeChat(sessionId)
+        let frames = AsyncThrowingStream<ChatFrame, Error> { cont in
+            let t = Task {
+                do { for try await f in sub.events { cont.yield(ChatFrame(f)) }; cont.finish() } catch { cont.finish(throwing: error) }
+            }
+            cont.onTermination = { _ in t.cancel() }
+        }
+        return ChatStream(frames: frames, stop: { [weak self] in
+            sub.cancel()
+            if let self, self.isOpen { await self.unsubscribeChat(sessionId, subscriptionId: sub.id) }
+        })
+    }
+}
+
+/// The structured session a card's chat runs: its pane key is `structured-agent-session-<id>:<tab>`. nil for a
+/// terminal or a chat Orca did not start as structured.
+public func structuredSessionId(_ a: BoardAgent) -> String? {
+    guard a.kind == .chat, let pane = a.paneKey, pane.hasPrefix("structured-agent-session-") else { return nil }
+    let rest = pane.dropFirst("structured-agent-session-".count)
+    let id = String(rest.prefix { $0 != ":" })
+    return id.isEmpty ? nil : id
+}
+
+/// The chat's header and its workspace's other chats.
+public struct ChatHeader: Encodable, Equatable {
+    var key: String
+    var title: String
+    var workspace: String
+    var workspaceId: String
+    var branch: String
+    var machine: String
+    var agent: String?
+    var sessionRef: String?
+    var mobile: MobileVM?
+    var canMarkRead: Bool
+    var others: [ChatSibling]
+    /// What the host offers: queued messages, attachments, full items, commands, options.
+    var caps: [String]
+}
+
+public struct ChatSibling: Encodable, Equatable { var key: String; var title: String; var status: String; var structured: Bool }
+
+/// A chat to open: where it runs and how the board names it.
+public struct ChatTarget {
+    public var port: ChatPort
+    public var sessionId: String
+    public var header: ChatHeader
+    public var worktree: String
+}
+
+extension Engine {
+    /// The chat behind `key`: a card id (`<workspace id>|<session>`) on the board, or a workspace id and a new chat's
+    /// session id joined the same way (a chat created a moment ago, before the board read it).
+    func chatTarget(_ key: String) async throws -> ChatTarget {
+        let snap = inputs.snapshot
+        var agent: BoardAgent?, ws: BoardWorkspace?, sid: String?
+        if let (a, w) = findAgent(id: key, in: snap) {
+            agent = a; ws = w
+            sid = structuredSessionId(a)
+            guard sid != nil else { throw IntentError("not_structured", L("This chat runs in a terminal: open it in Orca mobile.")) }
+        } else if let bar = key.lastIndex(of: "|"), let w = snap.workspaces.first(where: { $0.id == key[..<bar] }) {
+            ws = w; sid = String(key[key.index(after: bar)...])
+        }
+        guard let w = ws, let sessionId = sid, !sessionId.isEmpty else { throw IntentError.notFound(L("This chat is no longer on the board.")) }
+        guard let port = await chatPort(host: w.host) else {
+            throw IntentError("unavailable", L("%@ is not connected over OrcaLink: open the chat in Orca mobile.", w.host))
+        }
+        guard port.supports(ChatCapability.structured) else { throw IntentError("unsupported", L("This computer's Orca has no chats for paired devices.")) }
+        let caps = [ChatCapability.queued, ChatCapability.attachments, ChatCapability.item, ChatCapability.commands,
+                    ChatCapability.modelCatalog, ChatCapability.permissionModes].filter(port.supports)
+        let others = w.agents.filter { $0.kind == .chat }.sorted { $0.updatedAt > $1.updatedAt }.map {
+            ChatSibling(key: $0.id, title: $0.title ?? L("Chat"), status: cardModel($0, w, snap, inputs.family, hidden: [], grouped: false,
+                                                                                      title: $0.title, now: inputs.now).status.rawValue,
+                        structured: structuredSessionId($0) != nil)
+        }
+        let header = ChatHeader(
+            key: key, title: agent?.title ?? L("New chat"), workspace: w.isMain ? w.repo : "\(w.repo)/\(w.name)", workspaceId: w.id,
+            branch: w.branch, machine: w.host, agent: agent?.agent, sessionRef: agent.flatMap(orcaSessionRef) ?? "\(ORCA_SESSION_PREFIX)\(sessionId)",
+            mobile: ViewModels.mobile(w, agent, inputs), canMarkRead: agent.map { canMarkRead($0, w) } ?? false, others: others, caps: caps)
+        return ChatTarget(port: port, sessionId: sessionId, header: header, worktree: "id:\(w.worktreeId)")
+    }
+
+    /// The live chat port of the machine labelled `host`, or nil when its OrcaLink is not up.
+    func chatPort(host: String) async -> ChatPort? {
+        if opts.demo { return DemoChat.shared }
+        guard let links = opts.links, let st = links.status(label: host), st.phase == .connected, let l = links.link(st.key),
+              let h = await l.handle, h.connection.isOpen else { return nil }
+        return h.connection
+    }
+}
+
+/// The browsers' open chats. A browser holds at most a few (the one on screen); each is one host subscription.
+@MainActor
+public final class ChatHub {
+    struct Open {
+        var target: ChatTarget
+        var stream: ChatStream
+        var task: Task<Void, Never>
+        var fence: Int64?
+    }
+
+    let engine: Engine
+    /// Sends one line to browser `id`.
+    let deliver: (Int, String) -> Void
+    var open: [Int: [String: Open]] = [:]
+    static let maxOpen = 4
+
+    public init(engine: Engine, deliver: @escaping (Int, String) -> Void) { self.engine = engine; self.deliver = deliver }
+
+    public var subscriptions: Int { open.values.reduce(0) { $0 + $1.count } }
+
+    /// One `chat.*` message from browser `client`; the reply goes back with the message's id.
+    public func handle(_ client: Int, _ msg: WireValue) {
+        guard let type = msg["type"]?.string else { return }
+        let rid = msg["id"].flatMap { $0.string ?? $0.int.map(String.init) }
+        Task { @MainActor in
+            do { reply(client, rid, .success(try await run(client, type, msg))) } catch let e as IntentError { reply(client, rid, .failure(e)) } catch let e as RPCError {
+                reply(client, rid, .failure(IntentError(e.code, e.message)))
+            } catch {
+                reply(client, rid, .failure(IntentError("failed", String(describing: error))))
+            }
+        }
+    }
+
+    func reply(_ client: Int, _ id: String?, _ r: Result<WireValue, IntentError>) {
+        guard let id else { return }
+        switch r {
+        case .success(let v): deliver(client, Wire.line(["type": WireValue.string("reply"), "id": .string(id), "ok": .bool(true), "result": v]))
+        case .failure(let e):
+            log("chat: \(e.code)")
+            deliver(client, Wire.line(["type": WireValue.string("reply"), "id": .string(id), "ok": .bool(false),
+                                       "error": .object(["code": .string(e.code), "message": .string(e.message)])]))
+        }
+    }
+
+    func run(_ client: Int, _ type: String, _ m: WireValue) async throws -> WireValue {
+        if type == "chat.create" { return try await create(m) }
+        let key = try Engine.str(m, "key")
+        if type == "chat.open" { return try await openChat(client, key) }
+        if type == "chat.close" { await close(client, key); return .object([:]) }
+        // Every other message needs the chat open: its port and the fence it last saw.
+        guard let o = open[client]?[key] else { throw IntentError.notFound(L("This chat is not open.")) }
+        let port = o.target.port, sid = o.target.sessionId, fence = o.fence
+        func write(_ w: ChatWrite) throws -> WireValue {
+            switch w {
+            case .accepted: return .object([:])
+            case .refused(let code, let message): throw IntentError(code, message)
+            }
+        }
+        switch type {
+        case "chat.older":
+            guard let c = m["cursor"], let epoch = c["epoch"]?.string, let seq = c["sequence"]?.int else { throw IntentError.bad("cursor is missing.") }
+            return wire(try await port.chatHistory(sid, before: ChatCursor(epoch: epoch, sequence: Int64(seq)), limit: 40))
+        case "chat.send":
+            var text = m["text"]?.string ?? ""
+            let files = m["files"]?.strings ?? []
+            if !files.isEmpty { text = (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text + "\n") + files.map(fileReference).joined(separator: " ") }
+            let images = m["images"]?.strings ?? []
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { throw IntentError.bad(L("Nothing to send.")) }
+            return try write(try await port.chatSend(sid, fence: fence, text: text, imagePaths: images, queue: port.supports(ChatCapability.queued)))
+        case "chat.cancel": return try write(try await port.chatCancel(sid, fence: fence))
+        case "chat.queue.delete": return try write(try await port.chatDeleteQueued(sid, fence: fence, messageId: try Engine.str(m, "messageId")))
+        case "chat.approve":
+            return try write(try await port.chatApprove(sid, fence: fence, itemId: try Engine.str(m, "itemId"), revision: Int64(m["rev"]?.int ?? 1),
+                                                         optionId: try Engine.str(m, "optionId")))
+        case "chat.answer":
+            let answers = (m["answers"]?.array ?? []).compactMap { a -> ChatAnswer? in
+                guard let q = a["questionId"]?.string else { return nil }
+                return ChatAnswer(questionId: q, optionIds: a["optionIds"]?.strings ?? [], other: a["other"]?.string)
+            }
+            guard !answers.isEmpty else { throw IntentError.bad(L("Pick an answer first.")) }
+            return try write(try await port.chatAnswer(sid, fence: fence, itemId: try Engine.str(m, "itemId"), revision: Int64(m["rev"]?.int ?? 1), answers: answers))
+        case "chat.setOption":
+            return try write(try await port.chatSetOption(sid, fence: fence, key: try Engine.str(m, "optionKey"), value: try Engine.str(m, "value")))
+        case "chat.item": return wire(try await port.chatItem(sid, itemId: try Engine.str(m, "itemId")))
+        case "chat.commands": return wire(try await port.chatCommands(sid))
+        case "chat.options": return wire(try await port.chatOptions(sid))
+        default: throw IntentError("unknown_intent", "Unknown chat message \(type).")
+        }
+    }
+
+    func openChat(_ client: Int, _ key: String) async throws -> WireValue {
+        let target = try await engine.chatTarget(key)
+        await close(client, key)
+        if let extra = open[client], extra.count >= Self.maxOpen, let oldest = extra.keys.sorted().first { await close(client, oldest) }
+        let stream = target.port.chatStream(target.sessionId)
+        let task = Task { @MainActor [weak self] in
+            do {
+                for try await f in stream.frames { self?.forward(client, key, f) }
+                self?.ended(client, key, nil)
+            } catch {
+                self?.ended(client, key, error)
+            }
+        }
+        open[client, default: [:]][key] = Open(target: target, stream: stream, task: task, fence: nil)
+        log("chat: browser \(client) opened a chat (\(subscriptions) open)")
+        return wire(target.header)
+    }
+
+    func forward(_ client: Int, _ key: String, _ f: ChatFrame) {
+        guard open[client]?[key] != nil else { return }
+        switch f {
+        case .page(let p):
+            if let fence = p.fence { open[client]?[key]?.fence = fence }
+            deliver(client, Wire.line(FrameOut(key: key, page: p)))
+        case .batch(let items, let removed, let fence, let queued, let working):
+            if let fence { open[client]?[key]?.fence = fence }
+            deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working)))
+        case .end: break
+        case .other: break
+        }
+    }
+
+    func ended(_ client: Int, _ key: String, _ error: Error?) {
+        guard open[client]?[key] != nil else { return }
+        open[client]?[key] = nil
+        deliver(client, Wire.line(FrameOut(key: key, ended: true)))
+        log("chat: a chat's stream ended\(error.map { " (\(String(describing: $0).prefix(80)))" } ?? "")")
+    }
+
+    public func close(_ client: Int, _ key: String) async {
+        guard let o = open[client]?.removeValue(forKey: key) else { return }
+        o.task.cancel()
+        await o.stream.stop()
+    }
+
+    /// The browser left: every chat it held ends on its host.
+    public func closeAll(_ client: Int) {
+        guard let chats = open.removeValue(forKey: client), !chats.isEmpty else { return }
+        for o in chats.values { o.task.cancel(); Task { await o.stream.stop() } }
+        log("chat: browser \(client) left; \(chats.count) chat(s) closed")
+    }
+
+    /// A new chat in a workspace (`agent` defaults to the host's first, usually Claude). Returns its key.
+    func create(_ m: WireValue) async throws -> WireValue {
+        let wid = try Engine.str(m, "workspaceId")
+        guard let w = engine.inputs.snapshot.workspaces.first(where: { $0.id == wid }) else { throw IntentError.notFound(L("No workspace with this id on the board.")) }
+        guard let port = await engine.chatPort(host: w.host), port.supports(ChatCapability.structured) else {
+            throw IntentError("unavailable", L("%@ is not connected over OrcaLink: open the chat in Orca mobile.", w.host))
+        }
+        var agent = m["agent"]?.string ?? ""
+        if agent.isEmpty { agent = (try? await port.chatAgents())?.first { $0 == "claude" } ?? "claude" }
+        let sid = try await port.chatCreate(worktree: "id:\(w.worktreeId)", agent: agent)
+        Task { await engine.refresh() }
+        return .object(["key": .string("\(w.id)|\(sid)")])
+    }
+}
+
+/// A file the agent reads by path, as Orca's composer writes it (`@path`, quoted when it has spaces).
+func fileReference(_ path: String) -> String {
+    if path.rangeOfCharacter(from: .whitespaces) == nil, !path.contains("@"), !path.hasPrefix("\""), !path.hasPrefix("'") { return "@\(path)" }
+    return path.contains("\"") ? "@'\(path)'" : "@\"\(path)\""
+}
+
+/// One `chat.frame` line: a whole page (`page`), or a batch (items, removals, the queue, working), or the end.
+struct FrameOut: Encodable {
+    var type = "chat.frame"
+    var key: String
+    var page: ChatPage?
+    var items: [ChatItem]?
+    var removed: [String]?
+    var queued: [ChatQueued]?
+    var working: Bool?
+    var ended: Bool?
+}
+
+func wire<T: Encodable>(_ v: T) -> WireValue { (try? Wire.encoder.encode(v)).flatMap(WireValue.parse) ?? .null }

@@ -1,0 +1,629 @@
+import Foundation
+
+// A paired device's structured chat (Orca's native chats): the `agentSession.*` methods Orca serves its phone, the
+// mutation envelope they need, and the stream's frames. The models below are what a board draws; every field is read
+// tolerantly from the host's JSON, as `LinkJSON` does, since chats' shapes grow between Orca releases.
+
+/// The chat methods. Each one is used only when the host advertises its capability, or until it answers
+/// `method_not_found` (visuals have no capability of their own).
+public enum ChatMethod {
+    public static let history = "agentSession.history"
+    public static let send = "agentSession.send"
+    public static let cancel = "agentSession.cancel"
+    public static let queuedDelete = "agentSession.queuedMessageDelete"
+    public static let respondToApproval = "agentSession.respondToApproval"
+    public static let respondToQuestion = "agentSession.respondToQuestion"
+    public static let item = "agentSession.item"
+    public static let readVisual = "agentSession.readVisual"
+    public static let readVisualImage = "agentSession.readVisualImage"
+    public static let commands = "agentSession.commands"
+    public static let options = "agentSession.options"
+    public static let setOption = "agentSession.setOption"
+    public static let modelCatalog = "agentSession.modelCatalog"
+    public static let create = "agentSession.create"
+    public static let agents = "agentSession.agents"
+    public static let uploadStart = "agentSessionAttachment.uploadStart"
+    public static let uploadAppend = "agentSessionAttachment.uploadAppend"
+    public static let uploadCommit = "agentSessionAttachment.uploadCommit"
+    public static let uploadAbort = "agentSessionAttachment.uploadAbort"
+    public static let attachmentRead = "agentSessionAttachment.read"
+}
+
+/// What the host advertises for each chat feature.
+public enum ChatCapability {
+    public static let structured = "agent-session.structured.v1"
+    /// `delivery: queue-if-active` on send, and the queued-message methods.
+    public static let queued = "agent-session.queued-messages.v2"
+    public static let attachments = "agent-session.attachments.phone.v1"
+    /// `agentSession.item`: one item whole ("Show full output").
+    public static let item = "agent-session.item-detail.v1"
+    public static let commands = "agent-session.commands-on-request.v1"
+    public static let permissionModes = "agent-session.permission-modes.v1"
+    public static let modelCatalog = "agent-session.coherent-model-catalog.v1"
+    /// `questions[].answers` on respondToQuestion (else one packed option id).
+    public static let questionAnswers = "agent-session.question-answers.v1"
+    /// `capabilities.liveTextViewer` on subscribe: a shown viewer gets a reply's text as it grows.
+    public static let liveText = "agent-session.live-text-viewer.v1"
+}
+
+// MARK: The mutation envelope
+
+/// Orca's payload fingerprint: sha256 of `{method, sessionId, fields}` with keys sorted and undefined dropped,
+/// serialized as JavaScript's `JSON.stringify` does (`computeAgentSessionPayloadFingerprint`). The host recomputes it
+/// and refuses a call whose fingerprint differs.
+public enum ChatFingerprint {
+    public static func of(method: String, sessionId: String, fields: [String: Any]) -> String {
+        let text = canonical(["method": method, "sessionId": sessionId, "fields": fields])
+        return E2EECrypto.sha256(Array(text.utf8)).map { String(format: "%02x", Int($0)) }.joined()
+    }
+
+    /// Canonical JSON: sorted keys (UTF-16 order, as `<` on JS strings), no spaces, `NSNull` for null.
+    public static func canonical(_ v: Any?) -> String {
+        switch v {
+        case nil, is NSNull: return "null"
+        case let s as String: return quote(s)
+        case let n as NSNumber:
+            if JSONText.isBoolean(n) { return n.boolValue ? "true" : "false" }
+            return number(n.doubleValue)
+        case let b as Bool: return b ? "true" : "false"
+        case let i as Int: return String(i)
+        case let d as Double: return number(d)
+        case let a as [Any]: return "[" + a.map { canonical($0) }.joined(separator: ",") + "]"
+        case let a as [Any?]: return "[" + a.map { canonical($0) }.joined(separator: ",") + "]"
+        case let o as [String: Any]:
+            let keys = o.keys.sorted { Array($0.utf16).lexicographicallyPrecedes(Array($1.utf16)) }
+            return "{" + keys.map { "\(quote($0)):\(canonical(o[$0]))" }.joined(separator: ",") + "}"
+        default: return "null"
+        }
+    }
+
+    static func number(_ d: Double) -> String {
+        if d.isFinite, d == d.rounded(), abs(d) < 9_007_199_254_740_992 { return String(Int64(d)) }
+        return d.isFinite ? String(d) : "null"
+    }
+
+    /// `JSON.stringify` for a string: `"`, `\` and control characters escaped, lone surrogates as `\uXXXX`.
+    static func quote(_ s: String) -> String {
+        var out = "\""
+        let units = Array(s.utf16)
+        var i = 0
+        while i < units.count {
+            let u = units[i]
+            switch u {
+            case 0x22: out += "\\\""
+            case 0x5C: out += "\\\\"
+            case 0x08: out += "\\b"
+            case 0x0C: out += "\\f"
+            case 0x0A: out += "\\n"
+            case 0x0D: out += "\\r"
+            case 0x09: out += "\\t"
+            case 0..<0x20: out += String(format: "\\u%04x", Int(u))
+            case 0xD800...0xDBFF where i + 1 < units.count && (0xDC00...0xDFFF).contains(units[i + 1]):
+                out += String(utf16CodeUnits: [u, units[i + 1]], count: 2)
+                i += 1
+            case 0xD800...0xDFFF: out += String(format: "\\u%04x", Int(u))
+            default: out += String(utf16CodeUnits: [u], count: 1)
+            }
+            i += 1
+        }
+        return out + "\""
+    }
+
+    /// An operation id the way Orca's clients make one: `<13-digit ms>-<32 hex>`.
+    public static func operationId(now: Date = Date()) -> String {
+        let ms = String(Int64(now.timeIntervalSince1970 * 1000))
+        return "\(ms)-\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())"
+    }
+}
+
+/// A write's outcome: accepted (with its value), refused by the host (its reason), or unknown (the reply was lost).
+public enum ChatWrite: @unchecked Sendable {
+    case accepted(LinkJSON)
+    case refused(code: String, message: String)
+
+    /// `{ok: true, value}` or `{ok: false, refusal: {code, message}}`.
+    public init(_ r: LinkJSON) {
+        if r["ok"].isTrue { self = .accepted(r["value"]) } else {
+            let ref = r["refusal"]
+            self = .refused(code: ref["code"].optString ?? "refused", message: ref["message"].optString ?? "The computer refused it.")
+        }
+    }
+}
+
+extension OrcaLinkConnection {
+    /// A structured chat's write: the envelope (operation id, the fence the client saw, the payload's fingerprint)
+    /// plus `fields`. `fingerprintMethod` differs from `method` for prompt answers (`agentSession.respondTo:approval`).
+    public func chatWrite(_ method: String, fingerprintMethod: String? = nil, sessionId: String, fence: Int64?,
+                          fields: [String: Any], operationId: String = ChatFingerprint.operationId(),
+                          timeout: TimeInterval = 15) async throws -> ChatWrite {
+        var params = fields
+        params["envelope"] = [
+            "sessionId": sessionId, "clientOperationId": operationId,
+            "expectedRuntimeFence": fence.map { NSNumber(value: $0) } ?? NSNull(),
+            "payloadFingerprint": ChatFingerprint.of(method: fingerprintMethod ?? method, sessionId: sessionId, fields: fields),
+        ] as [String: Any]
+        return ChatWrite(try await call(method, params: params, timeout: timeout))
+    }
+
+    /// One chat's live stream: `snapshot`, then `batch`/`reset` frames (`ChatFrame`), items whole (each batch carries
+    /// an item's current state). Where the host advertises live-text viewers, this stream is one that says it is shown,
+    /// so a reply's text grows while the agent writes it; elsewhere a reply arrives when it is saved.
+    public func subscribeChat(_ sessionId: String) -> LinkSubscription {
+        var params: [String: Any] = ["sessionId": sessionId]
+        if supports(ChatCapability.liveText) {
+            params["capabilities"] = ["liveTextViewer": ["id": UUID().uuidString.lowercased(), "shown": true, "seq": 0]]
+        }
+        return subscribe(LinkMethod.subscribe, params: params)
+    }
+
+    /// Ends only this stream on the host (its request id), never another reader of the same chat on this connection
+    /// (the board's suggestion reader may hold one).
+    public func unsubscribeChat(_ sessionId: String, subscriptionId: String) async {
+        _ = try? await call(LinkMethod.unsubscribe, params: ["sessionId": sessionId, "subscriptionId": subscriptionId], timeout: 5)
+    }
+
+    /// A page of older history, ending before `cursor`.
+    public func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int = 40) async throws -> ChatPage {
+        let r = try await call(ChatMethod.history, params: ["sessionId": sessionId, "direction": "before", "cursor": cursor.json, "limit": limit])
+        return ChatPage(r["page"])
+    }
+
+    /// A message (text, then images by their host path), queued when the chat is busy and the host can queue.
+    public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String] = [], queue: Bool) async throws -> ChatWrite {
+        var blocks: [[String: Any]] = []
+        let stored = text.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
+        if !stored.isEmpty { blocks.append(["type": "text", "text": stored]) }
+        for p in imagePaths { blocks.append(["type": "image-ref", "path": p]) }
+        var fields: [String: Any] = ["body": ["kind": "message", "role": "user", "blocks": blocks]]
+        if queue { fields["delivery"] = "queue-if-active" }
+        return try await chatWrite(ChatMethod.send, sessionId: sessionId, fence: fence, fields: fields)
+    }
+
+    /// Stop: whatever the chat has in flight.
+    public func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite {
+        try await chatWrite(ChatMethod.cancel, sessionId: sessionId, fence: fence, fields: [:])
+    }
+
+    public func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite {
+        try await chatWrite(ChatMethod.queuedDelete, sessionId: sessionId, fence: fence, fields: ["messageId": messageId])
+    }
+
+    /// An approval's answer: one of its options.
+    public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite {
+        try await chatWrite(ChatMethod.respondToApproval, fingerprintMethod: "agentSession.respondTo:approval", sessionId: sessionId, fence: fence,
+                            fields: ["itemId": itemId, "expectedRevision": revision, "optionId": optionId])
+    }
+
+    /// A question's answers. Without `agent-session.question-answers.v1` one option id is sent (the first answer's).
+    public func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite {
+        var fields: [String: Any] = ["itemId": itemId, "expectedRevision": revision]
+        if supports(ChatCapability.questionAnswers) {
+            fields["answers"] = answers.map(\.json)
+        } else {
+            guard let id = answers.first?.optionIds.first else { throw RPCError(code: "unsupported", message: "This computer takes one option only.") }
+            fields["optionId"] = id
+        }
+        return try await chatWrite(ChatMethod.respondToQuestion, fingerprintMethod: "agentSession.respondTo:question", sessionId: sessionId,
+                                   fence: fence, fields: fields)
+    }
+
+    public func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite {
+        try await chatWrite(ChatMethod.setOption, sessionId: sessionId, fence: fence, fields: ["key": key, "value": value])
+    }
+
+    /// A new chat in a workspace (`worktree`: `id:<worktree id>`). Returns its session id.
+    public func chatCreate(worktree: String, agent: String) async throws -> String {
+        let sessionId = UUID().uuidString.lowercased()
+        let fields: [String: Any] = ["worktree": worktree, "agent": agent]
+        let w = try await chatWrite(ChatMethod.create, sessionId: sessionId, fence: nil, fields: fields, timeout: 60)
+        switch w {
+        case .accepted(let v): return v["sessionId"].optString ?? sessionId
+        case .refused(_, let message): throw RPCError(code: "refused", message: message)
+        }
+    }
+
+    /// Stores a file on the host for a message; returns its host path. 384 KiB per part, as Orca's phone sends.
+    public func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String {
+        let start = try await call(ChatMethod.uploadStart, params: ["sessionId": sessionId, "name": name, "byteLength": bytes.count])
+        guard let uploadId = start["uploadId"].optString else { throw RPCError(code: "invalid_runtime_response", message: "No upload id.") }
+        do {
+            var offset = 0
+            repeat {
+                let part = bytes.subdata(in: offset..<min(bytes.count, offset + 384 * 1024))
+                _ = try await call(ChatMethod.uploadAppend, params: ["uploadId": uploadId, "offset": offset, "contentBase64": part.base64EncodedString()], timeout: 60)
+                offset += part.count
+            } while offset < bytes.count
+            let done = try await call(ChatMethod.uploadCommit, params: ["uploadId": uploadId], timeout: 60)
+            guard let path = done["path"].optString else { throw RPCError(code: "invalid_runtime_response", message: "No stored path.") }
+            return path
+        } catch {
+            _ = try? await call(ChatMethod.uploadAbort, params: ["uploadId": uploadId], timeout: 5)
+            throw error
+        }
+    }
+}
+
+extension OrcaLinkConnection {
+    /// One item whole ("Show full output").
+    public func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem {
+        ChatItem(try await call(ChatMethod.item, params: ["sessionId": sessionId, "itemId": itemId], timeout: 30)["item"])
+    }
+
+    /// The chat's `/` commands and skills.
+    public func chatCommands(_ sessionId: String) async throws -> [ChatCommand] {
+        try await call(ChatMethod.commands, params: ["sessionId": sessionId])["commands"].array.map(ChatCommand.init)
+    }
+
+    /// The model and modes the next turn uses, and the models it may switch to.
+    public func chatOptions(_ sessionId: String) async throws -> ChatOptions {
+        ChatOptions(try await call(ChatMethod.options, params: ["sessionId": sessionId]), permissionModes: supports(ChatCapability.permissionModes))
+    }
+
+    /// A `::orca-visual` page's HTML (at most 512 KiB on the host). nil when the host has none by that name.
+    public func chatVisual(_ sessionId: String, file: String) async throws -> String? {
+        let r = try await call(ChatMethod.readVisual, params: ["sessionId": sessionId, "file": file], timeout: 30)
+        return r["ok"].isTrue ? r["html"].optString : nil
+    }
+
+    /// An image a visual names (`src` as the page wrote it), read in parts. nil when refused (not found, too large).
+    public func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int = 4 * 1024 * 1024) async throws -> (data: Data, mime: String)? {
+        var data = Data(), mime = "image/png", offset = 0
+        repeat {
+            var params: [String: Any] = ["sessionId": sessionId, "src": src, "maxBytes": maxBytes]
+            if offset > 0 { params["offset"] = offset }
+            let r = try await call(ChatMethod.readVisualImage, params: params, timeout: 30)
+            guard r["ok"].isTrue, let part = Data(base64Encoded: r["base64"].string), !part.isEmpty else { return nil }
+            data.append(part)
+            mime = r["mimeType"].optString ?? mime
+            offset += part.count
+            if offset >= r["sizeBytes"].int { break }
+        } while data.count < maxBytes
+        return (data, mime)
+    }
+
+    /// A file stored with a message (an attached image), for its preview. nil when it is not an image.
+    public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? {
+        let r = try await call(ChatMethod.attachmentRead, params: ["path": path], timeout: 30)
+        guard r["isImage"].isTrue || r["mimeType"].string.hasPrefix("image/"), let d = Data(base64Encoded: r["content"].string) else { return nil }
+        return (d, r["mimeType"].optString ?? "image/png")
+    }
+
+    /// The host's chat agents (for a new chat), in its order.
+    public func chatAgents() async throws -> [String] {
+        try await call(ChatMethod.agents, params: [String: Any]())["agents"].array.compactMap { $0["agent"].optString }
+    }
+}
+
+// MARK: Models
+
+public struct ChatCursor: Codable, Equatable, Sendable {
+    public var epoch: String
+    public var sequence: Int64
+    public init(epoch: String, sequence: Int64) { self.epoch = epoch; self.sequence = sequence }
+    public init?(_ j: LinkJSON) {
+        guard let e = j["epoch"].optString, !j["sequence"].isNull else { return nil }
+        epoch = e; sequence = j["sequence"].int
+    }
+    public var json: [String: Any] { ["epoch": epoch, "sequence": sequence] }
+}
+
+/// One answer to one question of a question card.
+public struct ChatAnswer: Codable, Equatable, Sendable {
+    public var questionId: String
+    public var optionIds: [String]
+    public var other: String?
+    public init(questionId: String, optionIds: [String], other: String? = nil) { self.questionId = questionId; self.optionIds = optionIds; self.other = other }
+    var json: [String: Any] {
+        var o: [String: Any] = ["questionId": questionId, "optionIds": optionIds]
+        if let other, !other.isEmpty { o["other"] = other }
+        return o
+    }
+}
+
+public struct ChatOption: Codable, Equatable, Sendable {
+    public var id: String
+    public var label: String
+    public var description: String?
+    /// `allow_once`, `allow_always`, `reject_once`, `reject_always`, or nil.
+    public var intent: String?
+    public init(_ j: LinkJSON) {
+        id = j["id"].string; label = j["label"].string; description = j["description"].optString; intent = j["intent"].optString
+    }
+}
+
+public struct ChatQuestion: Codable, Equatable, Sendable {
+    public var id: String
+    public var question: String
+    public var header: String?
+    public var multiSelect: Bool
+    public var options: [ChatOption]
+    /// Set when the question takes free text (its own id for the answer's `other`).
+    public var freeText: Bool
+    public init(_ j: LinkJSON) {
+        id = j["id"].string; question = j["question"].string; header = j["header"].optString
+        multiSelect = j["multiSelect"].isTrue; options = j["options"].array.map(ChatOption.init)
+        freeText = j["freeTextQuestionId"].optString != nil
+    }
+}
+
+/// A file a step changed: from a `diff` item, or from an Edit/Write/MultiEdit tool call's input.
+public struct ChatEdit: Codable, Equatable, Sendable {
+    public var path: String
+    public var added: Int
+    public var removed: Int
+    /// Unified-diff lines (`+…`, `-…`, ` …`), possibly cut.
+    public var patch: String
+
+    /// Counts a patch's added and removed lines (not its `+++`/`---` headers).
+    public init(path: String, patch: String) {
+        self.path = path; self.patch = patch
+        var a = 0, r = 0
+        for line in patch.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("+++") || line.hasPrefix("---") { continue }
+            if line.hasPrefix("+") { a += 1 } else if line.hasPrefix("-") { r += 1 }
+        }
+        added = a; removed = r
+    }
+
+    /// What a Claude edit tool changed, from its input; nil for other tools.
+    static func of(tool: String, input: LinkJSON) -> ChatEdit? {
+        let o = input.object
+        guard let path = (o["file_path"] as? String) ?? (o["notebook_path"] as? String) else { return nil }
+        func lines(_ s: String?, _ mark: String) -> [String] {
+            guard let s, !s.isEmpty else { return [] }
+            return s.split(separator: "\n", omittingEmptySubsequences: false).dropLast(s.hasSuffix("\n") ? 1 : 0).map { mark + $0 }
+        }
+        switch tool {
+        case "Write": return ChatEdit(path: path, patch: lines(o["content"] as? String, "+").joined(separator: "\n"))
+        case "Edit": return ChatEdit(path: path, patch: (lines(o["old_string"] as? String, "-") + lines(o["new_string"] as? String, "+")).joined(separator: "\n"))
+        case "MultiEdit":
+            let edits = (o["edits"] as? [[String: Any]]) ?? []
+            return ChatEdit(path: path, patch: edits.flatMap { lines($0["old_string"] as? String, "-") + lines($0["new_string"] as? String, "+") }.joined(separator: "\n"))
+        default: return nil
+        }
+    }
+}
+
+/// One journal item, flattened to what a chat view draws. `kind` is the body's kind (`message`, `tool-call`,
+/// `diff`, `approval`, `question`, `status`, `turn`, or another the board shows as nothing).
+public struct ChatItem: Codable, Equatable, Sendable {
+    public var id: String
+    public var rev: Int64
+    public var seq: Int64
+    public var idx: Int64
+    /// Host clock, ms.
+    public var at: Int64
+    public var kind: String
+    /// A subagent's row (the board folds it into the steps).
+    public var sub: Bool
+    /// The turn this row belongs to (its turn item's id), or nil for the thread's own rows (a person's message).
+    public var turn: String?
+    // message
+    /// `user`, `assistant` or `reasoning`.
+    public var role: String?
+    public var text: String?
+    /// Image paths on the host (`image-ref` blocks with a path) and URLs.
+    public var images: [String]?
+    /// `running` while the text still streams.
+    public var state: String?
+    // tool-call
+    public var name: String?
+    /// One line about the call: its command, file, pattern or URL.
+    public var summary: String?
+    public var output: String?
+    /// The output or patch was cut for this copy (`agentSession.item` has it whole).
+    public var truncated: Bool?
+    /// The files a step changed (a diff item, or an edit tool's call).
+    public var edits: [ChatEdit]?
+    // approval / question
+    public var title: String?
+    public var detail: String?
+    /// What an approval asks to run, as the host shows it (often JSON).
+    public var code: String?
+    public var options: [ChatOption]?
+    public var questions: [ChatQuestion]?
+    /// `pending`, `resolved` or `cancelled`.
+    public var resolution: String?
+    /// The option ids picked (an approval's one; a question's answers).
+    public var picked: [String]?
+    // turn
+    public var startedAt: Int64?
+    public var endedAt: Int64?
+
+    public init(_ j: LinkJSON) {
+        id = j["itemId"].string; rev = j["revision"].int; seq = j["sequence"].int; idx = j["sequenceIndex"].int
+        at = j["observedAt"].int; sub = j["agentId"].optString != nil
+        turn = j["turnScope"]["turnItemId"].optString
+        let b = j["body"]
+        kind = b["kind"].string
+        let cut = j["shortened"].isTrue
+        switch kind {
+        case "message":
+            role = b["role"].optString
+            let blocks = b["blocks"].array
+            text = blocks.filter { $0["type"].string == "text" }.map { $0["text"].string }.joined(separator: "\n\n")
+            let imgs = blocks.filter { $0["type"].string == "image-ref" }.compactMap { $0["path"].optString ?? $0["url"].optString }
+            images = imgs.isEmpty ? nil : imgs
+            // Only reasoning rows say `running`; a reply still being written has no `completedAt` yet.
+            state = b["state"].optString
+            truncated = cut ? true : nil
+        case "tool-call":
+            name = b["name"].optString
+            summary = Self.summary(b["input"])
+            state = b["state"].optString
+            output = b["output"]["head"].optString
+            truncated = b["output"]["truncated"].isTrue || cut ? true : nil
+            edits = ChatEdit.of(tool: name ?? "", input: b["input"]).map { [$0] }
+        case "diff":
+            let patch = b["patch"]["head"].string
+            let paths = b["paths"].array.compactMap(\.optString)
+            edits = paths.count > 1 ? Self.split(patch, paths) : [ChatEdit(path: b["path"].string, patch: patch)]
+            truncated = b["patch"]["truncated"].isTrue || cut ? true : nil
+        case "approval":
+            title = b["title"].optString ?? b["displayName"].optString
+            name = b["toolName"].optString
+            detail = b["description"].optString ?? b["decisionReason"].optString
+            code = b["detail"].optString
+            options = b["options"].array.map(ChatOption.init)
+            resolution = b["resolution"]["state"].optString
+            picked = b["resolution"]["selectedOptionId"].optString.map { [$0] }
+        case "question":
+            title = b["question"].optString
+            var qs = b["questions"].array.map(ChatQuestion.init)
+            if qs.isEmpty {
+                // An older single question: the card's own options.
+                var q = ChatQuestion(LinkJSON(["id": b["freeTextQuestionId"].optString ?? "q", "question": b["question"].string,
+                                               "multiSelect": false, "options": b["options"].raw ?? []]))
+                q.freeText = b["freeTextQuestionId"].optString != nil
+                qs = [q]
+            }
+            questions = qs
+            resolution = b["resolution"]["state"].optString
+            let answered = b["resolution"]["answers"].array.flatMap { $0["optionIds"].array.compactMap(\.optString) }
+            picked = answered.isEmpty ? b["resolution"]["selectedOptionId"].optString.map { [$0] } : answered
+        case "status":
+            text = b["text"].optString
+        case "turn":
+            state = b["state"].optString
+            startedAt = b["startedAt"].isNull ? nil : b["startedAt"].int
+            endedAt = b["completedAt"].isNull ? nil : b["completedAt"].int
+        default: break
+        }
+    }
+
+    /// A diff naming several files: its patch split at each `diff --git` header, each part named by the path its
+    /// header ends with.
+    static func split(_ patch: String, _ paths: [String]) -> [ChatEdit] {
+        var parts: [[Substring]] = []
+        for line in patch.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("diff --git ") || parts.isEmpty { parts.append([]) }
+            parts[parts.count - 1].append(line)
+        }
+        return parts.enumerated().map { i, lines in
+            let head = lines.first.map(String.init) ?? ""
+            let path = paths.first { head.hasSuffix($0) } ?? (parts.count == paths.count ? paths[i] : paths.joined(separator: ", "))
+            return ChatEdit(path: path, patch: lines.joined(separator: "\n"))
+        }
+    }
+
+    /// The first telling field of a tool's input, on one line.
+    static func summary(_ input: LinkJSON) -> String? {
+        let o = input.object
+        for k in ["command", "file_path", "notebook_path", "path", "pattern", "url", "query", "description", "prompt", "skill"] {
+            if let s = o[k] as? String, !s.isEmpty { return Self.oneLine(s) }
+        }
+        if let qs = o["questions"] as? [[String: Any]], let q = qs.first?["question"] as? String { return oneLine(q) }
+        if let s = input.raw as? String { return oneLine(s) }
+        return nil
+    }
+
+    static func oneLine(_ s: String) -> String {
+        let line = s.split(whereSeparator: \.isNewline).first.map(String.init) ?? s
+        return line.count > 200 ? String(line.prefix(200)) + "…" : line
+    }
+}
+
+/// A `/` command or skill.
+public struct ChatCommand: Codable, Equatable, Sendable {
+    public var name: String
+    /// `command` or `skill`.
+    public var kind: String
+    public var description: String?
+    public var hint: String?
+    public init(_ j: LinkJSON) {
+        name = j["name"].string; kind = j["kind"].optString ?? "command"
+        description = j["description"].optString; hint = j["argumentHint"].optString
+    }
+}
+
+public struct ChatChoice: Codable, Equatable, Sendable {
+    public var value: String
+    public var label: String
+}
+
+/// What the composer's chips switch (`agentSession.setOption` keys `model`, `permissionMode`, `interactionMode`).
+public struct ChatOptions: Codable, Equatable, Sendable {
+    public var model: String?
+    public var models: [ChatChoice]
+    /// nil when the host offers no permission modes.
+    public var permissionMode: String?
+    public var permissionModes: [String]
+    /// "Plan first": nil when the agent has no plan mode, else whether it is on.
+    public var plan: Bool?
+
+    public init(_ j: LinkJSON, permissionModes offered: Bool) {
+        let cur = j["current"]
+        model = cur["model"].optString
+        models = j["models"].array.compactMap { m in m["id"].optString.map { ChatChoice(value: $0, label: m["label"].optString ?? $0) } }
+        permissionMode = offered ? cur["permissionMode"].optString : nil
+        permissionModes = permissionMode == nil ? [] : ["ask", "accept-edits", "auto", "full-access"]
+        plan = cur["interactionMode"].optString.map { $0 == "plan" }
+    }
+}
+
+/// A queued message (sent while the agent was busy).
+public struct ChatQueued: Codable, Equatable, Sendable {
+    public var id: String
+    public var text: String
+    public init(_ j: LinkJSON) {
+        id = j["messageId"].optString ?? j["id"].string
+        let blocks = j["body"]["blocks"].array + j["blocks"].array
+        text = blocks.filter { $0["type"].string == "text" }.map { $0["text"].string }.joined(separator: "\n")
+        if text.isEmpty { text = j["text"].string }
+    }
+}
+
+/// A history page, as in `snapshot`/`reset` frames and `agentSession.history`.
+public struct ChatPage: Codable, Equatable, Sendable {
+    public var items: [ChatItem]
+    public var fence: Int64?
+    public var hasOlder: Bool
+    /// The cursor to read older pages before.
+    public var oldest: ChatCursor?
+    /// nil when the frame did not say (keep the list); `[]` when it is empty.
+    public var queued: [ChatQueued]?
+    /// A turn is running.
+    public var working: Bool
+    public init(_ j: LinkJSON) {
+        items = j["items"].array.map(ChatItem.init)
+        working = j["working"].isTrue
+        fence = j["fence"].isNull ? nil : j["fence"].int
+        hasOlder = j["hasOlder"].isTrue
+        oldest = ChatCursor(j["window"]["oldest"])
+        queued = ChatFrame.queued(j)
+    }
+}
+
+/// One frame of `agentSession.subscribe`.
+public enum ChatFrame: Equatable, Sendable {
+    /// The first page (or, after `reset`, a fresh one): replace everything.
+    case page(ChatPage)
+    /// Items' current states and removals since the last frame; `queued` and `working` nil when unchanged.
+    case batch(items: [ChatItem], removed: [String], fence: Int64?, queued: [ChatQueued]?, working: Bool?)
+    case end
+    case other
+
+    public init(_ f: LinkJSON) {
+        switch f["type"].string {
+        case "snapshot", "reset":
+            var p = ChatPage(f["page"])
+            if !f["fence"].isNull { p.fence = f["fence"].int }
+            if let q = Self.queued(f) { p.queued = q }
+            self = .page(p)
+        case "batch":
+            let b = f["batch"]
+            self = .batch(items: b["items"].array.map(ChatItem.init), removed: b["removedItemIds"].array.compactMap(\.optString),
+                          fence: f["fence"].isNull ? nil : f["fence"].int, queued: Self.queued(f), working: f["working"].optBool)
+        case "end": self = .end
+        default: self = .other
+        }
+    }
+
+    /// `queuedMessages`: absent keeps the list, null or `[]` empties it.
+    static func queued(_ j: LinkJSON) -> [ChatQueued]? {
+        guard j.object.keys.contains("queuedMessages") else { return nil }
+        return j["queuedMessages"].array.map(ChatQueued.init)
+    }
+}
+
+extension Array { var nilIfEmpty: Self? { isEmpty ? nil : self } }

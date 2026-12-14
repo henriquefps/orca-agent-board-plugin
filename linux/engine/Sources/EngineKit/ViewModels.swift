@@ -190,6 +190,8 @@ public struct CardVM: Encodable {
     var profileKey: String
     /// `--serve` only: where Orca mobile opens this agent.
     var mobile: MobileVM? = nil
+    /// `--serve` only: a structured chat on a machine connected over OrcaLink, which the phone's own chat view opens.
+    var chat: Bool? = nil
 }
 
 /// Orca mobile's `orca://h/<host id>/session/<worktreeId>?paneKey=…`: the machine (the board's label), Orca's
@@ -242,6 +244,8 @@ public struct WorkspaceVM: Encodable {
     var profileKey: String
     var cards: [CardVM]
     var mobile: MobileVM? = nil
+    /// `--serve` only: "New chat" in its menu (its machine is connected over OrcaLink).
+    var newChat: Bool? = nil
 }
 
 public struct GroupVM: Encodable {
@@ -472,7 +476,12 @@ public enum ViewModels {
             parent: parent, fork: m.fork.map { forkLineText($0, now: i.now) }, stale: stale(w), agentKind: a.kind.rawValue,
             rename: RenameVM(available: ren == .available, help: renameHelp(ren)), canMarkRead: canMarkRead(a, w),
             path: canCopyPath(w) ? w.path : nil, sessionRef: orcaSessionRef(a), profileKey: profileMemberKey(w),
-            mobile: mobile(w, a, i))
+            mobile: mobile(w, a, i), chat: i.mobileLinks && structuredSessionId(a) != nil && linked(w, i) ? true : nil)
+    }
+
+    /// The workspace's machine is connected over OrcaLink now (the chat view needs it).
+    static func linked(_ w: BoardWorkspace, _ i: BoardInputs) -> Bool {
+        !w.floating && i.links.contains { $0.label == w.host && $0.phase == .connected }
     }
 
     static func mobile(_ w: BoardWorkspace, _ a: BoardAgent?, _ i: BoardInputs) -> MobileVM? {
@@ -508,7 +517,8 @@ public enum ViewModels {
             tooltip: stale(w) ?? L("Open workspace in Orca"), empty: n.ws.agents.isEmpty ? L("no open agent") : nil,
             canMarkRead: w.agents.first.map { canMarkRead($0, w) } ?? false,
             canClose: i.closeRows.first { $0.id == w.id }?.eligible == true, path: canCopyPath(w) ? w.path : nil,
-            profileKey: profileMemberKey(w), cards: n.ws.agents.map { card($0, w, grouped: true, i, f) }, mobile: mobile(w, nil, i))
+            profileKey: profileMemberKey(w), cards: n.ws.agents.map { card($0, w, grouped: true, i, f) }, mobile: mobile(w, nil, i),
+            newChat: i.mobileLinks && linked(w, i) ? true : nil)
     }
 
     static func counts(_ c: StatusCounts) -> [CountVM] {

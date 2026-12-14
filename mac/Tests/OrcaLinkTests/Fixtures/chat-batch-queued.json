@@ -1,0 +1,53 @@
+{
+ "queuedMessages": [
+  {
+   "messageId": "1797266642482-f04fc5c3073341299cb636c1a5fafed6",
+   "body": {
+    "role": "user",
+    "blocks": [
+     {
+      "type": "text",
+      "text": "Queued: say hi after."
+     }
+    ],
+    "kind": "message",
+    "typedBy": {
+     "deviceId": "5695adb2-1474-4cf3-9281-52d6a160a183",
+     "by": "device"
+    }
+   },
+   "state": "waiting",
+   "position": 1
+  }
+ ],
+ "fence": 7,
+ "hostNow": 1797266642492,
+ "type": "batch",
+ "sessionId": "c68c0ba4-ed65-4627-9516-c9623f53e29f",
+ "nextQueuedMessageId": null,
+ "queuePause": null,
+ "actionablePromptIds": [],
+ "working": true,
+ "batch": {
+  "submissions": [],
+  "removedItemIds": [
+   "orca:1797266642482-f04fc5c3073341299cb636c1a5fafed6"
+  ],
+  "items": [],
+  "cursor": {
+   "sequence": 126,
+   "epoch": "6efecc36-c240-42c5-99bb-30a765bcfe33"
+  }
+ },
+ "latestTurn": {
+  "observedAt": 1797266642399,
+  "itemId": "legacy:claude:54e4013c-ae72-46f0-8230-383f867109a1:turn-lifecycle%3Aa6d5e117-2061-4bf8-b22e-3bc6053c6b7c",
+  "turn": {
+   "userItemId": "claude:54e4013c-ae72-46f0-8230-383f867109a1:a6d5e117-2061-4bf8-b22e-3bc6053c6b7c",
+   "turnId": "a6d5e117-2061-4bf8-b22e-3bc6053c6b7c",
+   "requestedAt": 1797266641620,
+   "startedAt": 1797266642399,
+   "state": "running"
+  }
+ }
+}

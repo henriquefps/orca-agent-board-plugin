@@ -1,0 +1,138 @@
+import Foundation
+import OrcaLink
+
+/// `--demo`: one invented chat behind every card (a fix, its steps, a reply with code and a table, then a turn that
+/// waits on a permission and a question, with a queued message), in the host's journal shape so it goes through the
+/// same parsing as a real chat. Writes are accepted and a sent message joins the transcript; nothing leaves the engine.
+public final class DemoChat: ChatPort, @unchecked Sendable {
+    public static let shared = DemoChat()
+    private let lock = NSLock()
+    private var sent: [[String: Any]] = []
+    private var sinks: [UUID: AsyncThrowingStream<ChatFrame, Error>.Continuation] = [:]
+
+    static let t0: Int64 = 1_797_000_000_000
+    static let turn1 = "demo-turn-1", turn2 = "demo-turn-2"
+
+    static func item(_ id: String, _ seq: Int, _ at: Int64, turn: String?, _ body: [String: Any]) -> [String: Any] {
+        var o: [String: Any] = ["itemId": id, "revision": 1, "sequence": seq, "observedAt": t0 + at, "body": body]
+        o["turnScope"] = turn.map { ["kind": "turn", "turnItemId": $0] } ?? ["kind": "thread"]
+        return o
+    }
+    static func text(_ role: String, _ s: String) -> [String: Any] { ["kind": "message", "role": role, "blocks": [["type": "text", "text": s]]] }
+    static func tool(_ name: String, _ input: [String: Any], _ out: String) -> [String: Any] {
+        ["kind": "tool-call", "name": name, "input": input, "state": "completed", "output": ["head": out, "byteLength": out.utf8.count, "truncated": false]]
+    }
+
+    static let reply = """
+    Fixed. `ProfileList` read `profiles[0]` before it checked the list, so an empty list crashed the page.
+
+    ```swift
+    guard let first = profiles.first else { return .empty }
+    selection = selection ?? first.id
+    ```
+
+    | File | Change | Lines |
+    |---|---|---|
+    | `ProfileList.swift` | Guards the empty list before reading the first profile | +4 −1 |
+    | `ProfileListTests.swift` | Three new tests: empty, one profile, a removed selection | +38 |
+
+    The tests pass. Want me to open a pull request?
+    """
+
+    var items: [[String: Any]] {
+        let m: Int64 = 60_000
+        let base: [[String: Any]] = [
+            Self.item("u1", 1, 0, turn: nil, Self.text("user", "The settings page crashes when the profile list is empty. Can you fix it and add a test?")),
+            Self.item(Self.turn1, 2, 0, turn: nil, ["kind": "turn", "state": "completed", "startedAt": Self.t0 + 1000, "completedAt": Self.t0 + 1000 + 31 * m + 1000]),
+            Self.item("r1", 3, 2000, turn: Self.turn1, ["kind": "message", "role": "reasoning", "state": "completed",
+                                                        "blocks": [["type": "text", "text": "Looking for where the list reads its first profile."]]]),
+            Self.item("t1", 4, 3 * m, turn: Self.turn1, Self.tool("Bash", ["command": "rg -n 'profiles\\[0\\]' Sources"], "Sources/Settings/ProfileList.swift:42:        let first = profiles[0]")),
+            Self.item("t2", 5, 5 * m, turn: Self.turn1, Self.tool("Read", ["file_path": "Sources/Settings/ProfileList.swift"], "40  var body: some View {\n41      List {\n42          let first = profiles[0]")),
+            Self.item("t3", 6, 9 * m, turn: Self.turn1, Self.tool("Edit", ["file_path": "Sources/Settings/ProfileList.swift",
+                                                                          "old_string": "        let first = profiles[0]",
+                                                                          "new_string": "        guard let first = profiles.first else { return .empty }\n        selection = selection ?? first.id\n        // An empty list shows the empty state.\n        let rows = profiles"], "The file was updated.")),
+            Self.item("t4", 7, 14 * m, turn: Self.turn1, Self.tool("Write", ["file_path": "Tests/SettingsTests/ProfileListTests.swift",
+                                                                           "content": (1...38).map { "// test line \($0)" }.joined(separator: "\n") + "\n"], "File created.")),
+            Self.item("t5", 8, 29 * m, turn: Self.turn1, Self.tool("Bash", ["command": "swift test --filter ProfileListTests"], "✔ Test emptyListShowsEmptyState() passed\n✔ Test oneProfileIsSelected() passed\n✔ Test removedSelectionFallsBack() passed\n✔ 3 tests passed")),
+            Self.item("a1", 9, 31 * m, turn: Self.turn1, Self.text("assistant", Self.reply)),
+            Self.item("u2", 10, 40 * m, turn: nil, Self.text("user", "Yes, open a pull request with a short description.")),
+            Self.item(Self.turn2, 11, 40 * m, turn: nil, ["kind": "turn", "state": "running", "startedAt": Self.t0 + 40 * m]),
+            Self.item("t6", 12, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
+            Self.item("p1", 13, 42 * m, turn: Self.turn2, [
+                "kind": "approval", "title": "Allow Bash?", "toolName": "Bash", "description": "Open the pull request",
+                "detail": "{\n  \"command\": \"gh pr create --fill --base main\"\n}",
+                "options": [["id": "allow", "label": "Allow", "intent": "allow_once"], ["id": "allowForSession", "label": "Allow for this session", "intent": "allow_always"],
+                            ["id": "deny", "label": "Deny", "intent": "reject_once"]],
+                "resolution": ["state": "pending", "selectedOptionId": NSNull()]]),
+            Self.item("q1", 14, 42 * m, turn: Self.turn2, [
+                "kind": "question", "question": "Which branch should the pull request target?",
+                "questions": [["id": "q1", "question": "Which branch should the pull request target?", "header": "Base", "multiSelect": false, "freeTextQuestionId": "q1",
+                               "options": [["id": "q1:main", "label": "main", "description": "The default branch"],
+                                           ["id": "q1:release", "label": "release/0.11", "description": "The release in progress"]]]],
+                "resolution": ["state": "pending", "selectedOptionId": NSNull()]]),
+        ]
+        return base + lock.withLock { sent }
+    }
+
+    var page: [String: Any] {
+        ["items": items, "fence": 1, "hasOlder": false, "working": true,
+         "queuedMessages": [["messageId": "qm1", "body": ["kind": "message", "role": "user", "blocks": [["type": "text", "text": "Also mention the crash in the changelog."]]]]]]
+    }
+
+    public func supports(_ capability: String) -> Bool { true }
+
+    public func chatStream(_ sessionId: String) -> ChatStream {
+        let id = UUID()
+        let frames = AsyncThrowingStream<ChatFrame, Error> { cont in
+            cont.yield(.page(ChatPage(LinkJSON(page))))
+            lock.withLock { sinks[id] = cont }
+        }
+        return ChatStream(frames: frames, stop: { [weak self] in
+            guard let self else { return }
+            self.lock.withLock { self.sinks.removeValue(forKey: id) }?.finish()
+        })
+    }
+
+    public func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage { ChatPage(LinkJSON(["items": [Any]()])) }
+
+    public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite {
+        let item = lock.withLock { () -> [String: Any] in
+            let it = Self.item("s\(sent.count)", 100 + sent.count, 50 * 60_000 + Int64(sent.count) * 1000, turn: nil, Self.text("user", text))
+            sent.append(it)
+            return it
+        }
+        let conts = lock.withLock { Array(sinks.values) }
+        for c in conts { c.yield(.batch(items: [ChatItem(LinkJSON(item))], removed: [], fence: 1, queued: nil, working: true)) }
+        return .accepted(LinkJSON([:]))
+    }
+
+    public func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    public func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    public func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    public func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+
+    public func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem {
+        guard let it = items.first(where: { $0["itemId"] as? String == itemId }) else { throw RPCError(code: "not_found", message: "No such item.") }
+        return ChatItem(LinkJSON(it))
+    }
+
+    public func chatCommands(_ sessionId: String) async throws -> [ChatCommand] {
+        [["name": "compact", "kind": "command", "description": "Summarize the conversation to free context"],
+         ["name": "review", "kind": "command", "description": "Review the current changes", "argumentHint": "[pr]"],
+         ["name": "release-notes", "kind": "skill", "description": "Write release notes from merged pull requests"]].map { ChatCommand(LinkJSON($0)) }
+    }
+
+    public func chatOptions(_ sessionId: String) async throws -> ChatOptions {
+        ChatOptions(LinkJSON(["current": ["model": "claude-opus-5-5", "permissionMode": "ask", "interactionMode": "default"],
+                              "models": [["id": "claude-opus-5-5", "label": "Opus 5.5"], ["id": "claude-sonnet-5-5", "label": "Sonnet 5.5"],
+                                         ["id": "claude-haiku-5-5", "label": "Haiku 5.5"]]]), permissionModes: true)
+    }
+
+    public func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String { "/demo/attachments/\(name)" }
+    public func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
+    public func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
+    public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
+    public func chatCreate(worktree: String, agent: String) async throws -> String { UUID().uuidString.lowercased() }
+    public func chatAgents() async throws -> [String] { ["claude"] }
+}

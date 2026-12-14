@@ -1,0 +1,49 @@
+{
+ "sessionId": "c68c0ba4-ed65-4627-9516-c9623f53e29f",
+ "hostNow": 1797266565361,
+ "actionablePromptIds": [],
+ "latestTurn": {
+  "observedAt": 1797266564509,
+  "itemId": "legacy:claude:54e4013c-ae72-46f0-8230-383f867109a1:turn-lifecycle%3A6c3d834c-0394-415c-9143-1d638e8c6d51",
+  "turn": {
+   "userItemId": "claude:54e4013c-ae72-46f0-8230-383f867109a1:6c3d834c-0394-415c-9143-1d638e8c6d51",
+   "startedAt": 1797266564509,
+   "requestedAt": 1797266563867,
+   "state": "running",
+   "turnId": "6c3d834c-0394-415c-9143-1d638e8c6d51"
+  }
+ },
+ "working": true,
+ "fence": 3,
+ "type": "batch",
+ "batch": {
+  "items": [
+   {
+    "observedAt": 1797266565358,
+    "itemId": "claude:54e4013c-ae72-46f0-8230-383f867109a1:block%3Amsg_011Ci1xCqWmJnhJB1aQbeNiX%3A1",
+    "sequence": 47,
+    "turnScope": {
+     "turnItemId": "legacy:claude:54e4013c-ae72-46f0-8230-383f867109a1:turn-lifecycle%3A6c3d834c-0394-415c-9143-1d638e8c6d51",
+     "kind": "turn"
+    },
+    "body": {
+     "blocks": [
+      {
+       "type": "text",
+       "text": "## Why Cats Sleep So Much\n\nCats often sleep 12 to 16 hours a day, and older cats or kittens can sleep even more. That looks lazy, but it comes from how cats evolved to survive. Several"
+      }
+     ],
+     "role": "assistant",
+     "kind": "message"
+    },
+    "revision": 1
+   }
+  ],
+  "cursor": {
+   "sequence": 47,
+   "epoch": "6efecc36-c240-42c5-99bb-30a765bcfe33"
+  },
+  "submissions": [],
+  "removedItemIds": []
+ }
+}

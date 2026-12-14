@@ -355,3 +355,61 @@ struct EnvMap {
         return (CliHost(env: fallbackName, label: fallbackName), .init(id: nil, name: nil))
     }
 }
+
+// MARK: Structured chats (local use: prints chat text)
+
+extension Commands {
+    /// `chat <host> <action> …`: drives one chat the way the phone board does. Only for throwaway chats.
+    static func chat(_ o: Options) async throws {
+        let name = try o.arg(0, "<host>")
+        let action = try o.arg(1, "<action>")
+        let (c, _) = try await connect(name)
+        defer { c.close() }
+        func fence(_ sid: String) async throws -> Int64? {
+            let r = try await c.call(ChatMethod.history, params: ["sessionId": sid, "direction": "tail", "limit": 1])
+            return r["page"]["fence"].isNull ? nil : r["page"]["fence"].int
+        }
+        func show(_ w: ChatWrite) {
+            switch w {
+            case .accepted(let v): Out.line("accepted \(v)")
+            case .refused(let code, let m): Out.line("refused \(code): \(m)")
+            }
+        }
+        switch action {
+        case "create":
+            Out.line(try await c.chatCreate(worktree: try o.arg(2, "<worktree>"), agent: try o.arg(3, "<agent>")))
+        case "send":
+            let sid = try o.arg(2, "<session>")
+            show(try await c.chatSend(sid, fence: try await fence(sid), text: try o.arg(3, "<text>"),
+                                      imagePaths: o.flag("image").map { [$0] } ?? [], queue: o.flag("queue") != nil))
+        case "cancel":
+            let sid = try o.arg(2, "<session>")
+            show(try await c.chatCancel(sid, fence: try await fence(sid)))
+        case "approve":
+            let sid = try o.arg(2, "<session>")
+            show(try await c.chatApprove(sid, fence: try await fence(sid), itemId: try o.arg(3, "<item>"), revision: Int64(try o.arg(4, "<rev>")) ?? 1,
+                                         optionId: try o.arg(5, "<option>")))
+        case "option":
+            let sid = try o.arg(2, "<session>")
+            show(try await c.chatSetOption(sid, fence: try await fence(sid), key: try o.arg(3, "<key>"), value: try o.arg(4, "<value>")))
+        case "answer":
+            let sid = try o.arg(2, "<session>")
+            let a = ChatAnswer(questionId: try o.arg(5, "<question>"), optionIds: o.flag("option").map { [$0] } ?? [], other: o.flag("other"))
+            show(try await c.chatAnswer(sid, fence: try await fence(sid), itemId: try o.arg(3, "<item>"), revision: Int64(try o.arg(4, "<rev>")) ?? 1, answers: [a]))
+        case "upload":
+            let sid = try o.arg(2, "<session>")
+            let path = try o.arg(3, "<file>")
+            Out.line(try await c.chatUpload(sid, name: (path as NSString).lastPathComponent, bytes: try Data(contentsOf: URL(fileURLWithPath: path))))
+        case "capture":
+            // Every frame whole, one JSON per line, for fixtures.
+            let sid = try o.arg(2, "<session>")
+            let sub = c.subscribeChat(sid)
+            let seconds = o.double("seconds", 30)
+            Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)); sub.cancel() }
+            do { for try await f in sub.events { print(String(decoding: (try? JSONSerialization.data(withJSONObject: f.raw ?? NSNull(), options: [.fragmentsAllowed, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self)); fflush(stdout) } } catch { Out.err("ended: \(error)") }
+            await c.unsubscribeChat(sid, subscriptionId: sub.id)
+        default:
+            throw RPCError(code: "usage", message: "chat <host> create|send|cancel|approve|answer|option|upload|capture …")
+        }
+    }
+}

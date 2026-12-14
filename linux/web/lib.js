@@ -72,3 +72,233 @@ export function machinesLabel(hosts, countText) {
 
 /** Counts shown as small tokens: 1 to 99 as is, more as "99+". */
 export const shortCount = (n) => (n > 99 ? '99+' : String(n))
+
+// MARK: The chat (docs/phone.md, "The chat")
+
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+export const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c])
+
+/** A link the chat may open: http(s) and mailto only, never `javascript:`, `data:` or a relative path. */
+export function safeHref(url) {
+  const u = String(url || '').trim()
+  return /^(https?:\/\/|mailto:)[^\s<>"']+$/i.test(u) ? u : null
+}
+
+/** Inline Markdown on one escaped-later piece of text: code spans, links, bold, italic, strikethrough, bare URLs. */
+function inline(src) {
+  const out = []
+  // Code spans first: their text is shown as written.
+  const parts = String(src).split(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/)
+  for (let i = 0; i < parts.length; i += 3) {
+    out.push(spans(parts[i]))
+    if (i + 2 < parts.length) out.push(`<code>${escapeHtml(parts[i + 2].replace(/^ (.*) $/, '$1'))}</code>`)
+  }
+  return out.join('')
+}
+
+function spans(text) {
+  // Links before escaping (their URL is checked), everything else escaped.
+  const re = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
+  let html = '', last = 0, m
+  while ((m = re.exec(text))) {
+    html += emphasis(escapeHtml(text.slice(last, m.index)))
+    const label = m[3] ?? m[1], href = safeHref(m[3] ?? m[2])
+    const shown = emphasis(escapeHtml(m[0].startsWith('!') && label === '' ? (m[2] || '') : label))
+    html += href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${shown}</a>` : shown
+    last = re.lastIndex
+  }
+  return html + emphasis(escapeHtml(text.slice(last)))
+}
+
+const emphasis = (s) => s
+  .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*|__(?=\S)([\s\S]*?\S)__/g, (_, a, b) => `<strong>${a ?? b}</strong>`)
+  .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?!\w)|(^|[^\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, (_, p1, a, p2, b) => `${p1 ?? p2}<em>${a ?? b}</em>`)
+  .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<del>$1</del>')
+
+const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
+const cells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'))
+const LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
+
+/** Markdown to HTML for the chat, from untrusted text: everything is escaped, nothing the text holds becomes a tag or
+ *  an attribute (raw HTML shows as text), links are http(s)/mailto only. Fenced code, headings, lists (nested by
+ *  indentation), quotes, tables (in a box that scrolls sideways), rules and paragraphs. */
+export function markdown(src) {
+  const lines = String(src ?? '').replace(/\r\n?/g, '\n').split('\n')
+  const out = []
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    const fence = line.match(/^\s{0,3}(`{3,}|~{3,})\s*([\w+#.-]*)/)
+    if (fence) {
+      const body = []
+      i++
+      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++])
+      i++
+      out.push(`<pre class="code"${fence[2] ? ` data-lang="${escapeHtml(fence[2])}"` : ''}><code>${escapeHtml(body.join('\n'))}</code></pre>`)
+      continue
+    }
+    if (!line.trim()) { i++; continue }
+    const h = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/)
+    if (h) { out.push(`<p class="h h${h[1].length}">${inline(h[2])}</p>`); i++; continue }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push('<hr>'); i++; continue }
+    if (/^\s{0,3}>/.test(line)) {
+      const q = []
+      while (i < lines.length && /^\s{0,3}>/.test(lines[i])) q.push(lines[i++].replace(/^\s{0,3}> ?/, ''))
+      out.push(`<blockquote>${markdown(q.join('\n'))}</blockquote>`)
+      continue
+    }
+    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
+      const head = cells(line)
+      const align = cells(lines[i + 1]).map((c) => c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : '')
+      i += 2
+      const rows = []
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(cells(lines[i++]))
+      const td = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${inline(c)}</${tag}>`
+      out.push(`<div class="table"><table><thead><tr>${head.map((c, k) => td('th', c, k)).join('')}</tr></thead><tbody>${
+        rows.map((r) => `<tr>${head.map((_, k) => td('td', r[k] ?? '', k)).join('')}</tr>`).join('')}</tbody></table></div>`)
+      continue
+    }
+    const li = line.match(LIST)
+    if (li) {
+      const indent = li[1].length, ordered = /\d/.test(li[2])
+      const items = []
+      while (i < lines.length) {
+        const m = lines[i].match(LIST)
+        if (m && m[1].length === indent && /\d/.test(m[2]) === ordered) { items.push([m[3]]); i++; continue }
+        // A deeper item, or a continuation line indented under the item, belongs to it.
+        if (items.length && lines[i].trim() && (/^\s/.test(lines[i]) && lines[i].search(/\S/) > indent)) { items[items.length - 1].push(lines[i].slice(indent + 2)); i++; continue }
+        // A blank line between items, or before an indented continuation, keeps the list going.
+        if (items.length && !lines[i].trim() && i + 1 < lines.length) {
+          const n = lines[i + 1].match(LIST)
+          if ((n && n[1].length === indent && /\d/.test(n[2]) === ordered) || lines[i + 1].search(/\S/) > indent) { i++; continue }
+        }
+        break
+      }
+      const start = ordered ? parseInt(li[2], 10) : 1
+      const tag = ordered ? 'ol' : 'ul'
+      out.push(`<${tag}${ordered && start !== 1 ? ` start="${start}"` : ''}>${items.map((it) => {
+        const [first, ...rest] = it
+        return `<li>${inline(first)}${rest.length ? markdown(rest.join('\n')) : ''}</li>`
+      }).join('')}</${tag}>`)
+      continue
+    }
+    const para = []
+    while (i < lines.length && lines[i].trim() && !/^\s{0,3}(`{3,}|~{3,}|#{1,6}\s|>)/.test(lines[i]) && !LIST.test(lines[i]) &&
+           !(lines[i].includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]))) para.push(lines[i++])
+    out.push(`<p>${para.map(inline).join('<br>')}</p>`)
+  }
+  return out.join('')
+}
+
+/** Splits a reply at its `::orca-visual{file="x.html" title="…"}` lines (each alone on its line): text and visuals. */
+export function splitVisuals(text) {
+  const parts = []
+  let buf = []
+  for (const line of String(text ?? '').split('\n')) {
+    const m = line.match(/^ {0,3}::orca-visual\{(.*)\}[ \t\r]*$/)
+    const attrs = m ? Object.fromEntries([...m[1].matchAll(/([a-z]+)="([^"\\\u0000-\u001f]*)"/g)].map((a) => [a[1], a[2]])) : null
+    if (attrs?.file && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*\.html$/u.test(attrs.file) && !attrs.file.includes('..')) {
+      if (buf.length) parts.push({ text: buf.join('\n') })
+      buf = []
+      parts.push({ visual: attrs.file, title: attrs.title || null })
+    } else buf.push(line)
+  }
+  if (buf.join('').trim()) parts.push({ text: buf.join('\n') })
+  return parts
+}
+
+/** "31m 1s", "45s", "2h 5m". */
+export function duration(ms) {
+  const s = Math.max(0, Math.round((ms || 0) / 1000))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ${s % 60}s`
+  return `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+const order = (a, b) => (a.seq - b.seq) || ((a.idx || 0) - (b.idx || 0))
+
+/** Applies a `chat.frame` to the chat's items (a Map by item id): a page replaces them, a batch updates. */
+export function applyFrame(chat, f) {
+  if (f.page) {
+    chat.items = new Map(f.page.items.map((it) => [it.id, it]))
+    chat.hasOlder = !!f.page.hasOlder
+    chat.oldest = f.page.oldest || null
+    chat.queued = f.page.queued || []
+    chat.working = !!f.page.working
+    return chat
+  }
+  for (const it of f.items || []) {
+    const was = chat.items.get(it.id)
+    if (!was || it.rev >= was.rev || it.text?.length > (was.text?.length ?? -1)) chat.items.set(it.id, it)
+  }
+  for (const id of f.removed || []) chat.items.delete(id)
+  if (f.queued) chat.queued = f.queued
+  if (f.working != null) chat.working = f.working
+  return chat
+}
+
+/** An older page joins the front of the items. */
+export function addOlder(chat, page) {
+  for (const it of page.items || []) if (!chat.items.has(it.id)) chat.items.set(it.id, it)
+  chat.hasOlder = !!page.hasOlder
+  chat.oldest = page.oldest || null
+  return chat
+}
+
+/** What the chat waits on: `waiting` (a prompt is pending), `working`, or `done`. */
+export function chatStatus(items, working) {
+  for (const it of items) if ((it.kind === 'approval' || it.kind === 'question') && it.resolution === 'pending') return 'waiting'
+  return working ? 'working' : 'done'
+}
+
+/** The transcript as rows: a person's messages, and per turn its steps (tool calls, reasoning, a subagent's rows and
+ *  the replies before the last, collapsed as "Worked for …"), its prompts, its last reply and the files it changed. */
+export function chatRows(itemsIn, now = Date.now()) {
+  const items = [...itemsIn].sort(order)
+  const rows = [], turns = new Map()
+  const turnOf = (id) => {
+    let t = turns.get(id)
+    if (!t) { t = { id, items: [], turn: null }; turns.set(id, t); rows.push({ kind: 'turn', t }) }
+    return t
+  }
+  for (const it of items) {
+    if (it.kind === 'turn') { turnOf(it.id).turn = it; continue }
+    if (it.turn) { turnOf(it.turn).items.push(it); continue }
+    if (it.kind === 'message' && it.role === 'user') rows.push({ kind: 'user', id: it.id, item: it })
+    else if (it.kind === 'message' && it.role === 'assistant') rows.push({ kind: 'reply', id: it.id, item: it })
+    else if (it.kind === 'approval' || it.kind === 'question') rows.push({ kind: it.kind, id: it.id, item: it })
+    else if (it.kind === 'status' && it.text) rows.push({ kind: 'note', id: it.id, item: it })
+  }
+  return rows.flatMap((r) => r.kind === 'turn' ? turnRows(r.t, now) : [r])
+}
+
+function turnRows(t, now) {
+  const running = t.turn?.state === 'running'
+  const replies = t.items.filter((it) => it.kind === 'message' && it.role === 'assistant' && !it.sub)
+  const last = replies[replies.length - 1]
+  const prompts = t.items.filter((it) => it.kind === 'approval' || it.kind === 'question')
+  const steps = t.items.filter((it) => it !== last && !prompts.includes(it) && it.kind !== 'status' &&
+    (it.kind !== 'message' || it.text || it.role === 'reasoning'))
+  const start = t.turn?.startedAt ?? t.items[0]?.at
+  const end = running ? now : (t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
+  const out = []
+  if (steps.length || running) out.push({ kind: 'steps', id: `${t.id}:steps`, items: steps, running, ms: start && end ? end - start : 0 })
+  for (const p of prompts) out.push({ kind: p.kind, id: p.id, item: p })
+  for (const s of t.items.filter((it) => it.kind === 'status' && it.text)) out.push({ kind: 'note', id: s.id, item: s })
+  if (last) out.push({ kind: 'reply', id: last.id, item: last, live: running && last === t.items[t.items.length - 1] })
+  const files = changedFiles(t.items)
+  if (files.length) out.push({ kind: 'files', id: `${t.id}:files`, files, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) })
+  return out
+}
+
+/** The files a turn changed, one row per path, in the order first changed. */
+export function changedFiles(items) {
+  const by = new Map()
+  for (const it of items) for (const e of it.edits || []) {
+    const f = by.get(e.path) || { path: e.path, added: 0, removed: 0, patches: [], truncated: false }
+    f.added += e.added; f.removed += e.removed; f.patches.push(e.patch); f.truncated ||= !!it.truncated
+    by.set(e.path, f)
+  }
+  return [...by.values()]
+}

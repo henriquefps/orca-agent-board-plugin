@@ -110,7 +110,14 @@ public struct Site: Sendable {
         self.owner = owner; self.webDir = webDir; self.avatarDir = avatarDir; self.strings = strings
     }
 
-    public struct Response: Sendable { public var status: HTTPResponseStatus; public var type: String; public var body: Data }
+    public struct Response: Sendable {
+        public var status: HTTPResponseStatus; public var type: String; public var body: Data
+        /// Replaces the page's Content-Security-Policy (a chat visual's own).
+        public var csp: String? = nil
+        public init(status: HTTPResponseStatus, type: String, body: Data, csp: String? = nil) { self.status = status; self.type = type; self.body = body; self.csp = csp }
+    }
+
+    static func forbidden() -> Response { Response(status: .forbidden, type: "text/plain; charset=utf-8", body: Data("Forbidden\n".utf8)) }
 
     static let types = ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8",
                         "json": "application/json", "webmanifest": "application/manifest+json", "svg": "image/svg+xml",
@@ -199,6 +206,11 @@ public final class Server {
 
     let engine: Engine
     var clients: [Int: Client] = [:]
+    /// The browsers' open chats (`chat.*`).
+    public private(set) lazy var chats = ChatHub(engine: engine) { [weak self] id, line in
+        guard let self, let c = self.clients[id], c.ready else { return }
+        self.send(c, line)
+    }
     var nextId = 1
     /// A new browser's view: the settings' view, pills and machine, never another browser's.
     let firstView: ClientView
@@ -217,6 +229,7 @@ public final class Server {
 
     func closed(_ id: Int) {
         guard clients.removeValue(forKey: id) != nil else { return }
+        chats.closeAll(id)
         log("serve: browser \(id) left (\(clients.count) open)")
     }
 
@@ -241,6 +254,7 @@ public final class Server {
             return
         }
         let rid = msg["id"].flatMap { $0.string ?? $0.int.map(String.init) }
+        if c.ready, type.hasPrefix("chat.") { chats.handle(id, msg); return }
         guard c.ready, Self.allowed.contains(type), var o = msg.object else {
             if let rid { send(c, Wire.line(["type": WireValue.string("reply"), "id": .string(rid), "ok": .bool(false),
                                             "error": .object(["code": .string("unknown_intent"), "message": .string("Not available here.")])])) }
@@ -308,7 +322,7 @@ public final class Server {
                         return ch.eventLoop.makeSucceededFuture(HTTPHeaders())
                     },
                     upgradePipelineHandler: { ch, _ in ch.pipeline.addHandler(SocketHandler(server: server)) })
-                let page = PageHandler(site: site)
+                let page = PageHandler(site: site, server: server)
                 // After an upgrade the page handler would get WebSocket bytes: it leaves the pipeline.
                 return channel.pipeline.configureHTTPServerPipeline(
                     withServerUpgrade: (upgraders: [upgrader], completionHandler: { ctx in ctx.pipeline.removeHandler(page, promise: nil) })
@@ -319,19 +333,24 @@ public final class Server {
     }
 }
 
-/// Plain HTTP: the files, or 403.
+/// Plain HTTP: the files, the chat's routes, or 403.
 final class PageHandler: ChannelInboundHandler, RemovableChannelHandler {
     typealias InboundIn = HTTPServerRequestPart
     typealias OutboundOut = HTTPServerResponsePart
     let site: Site
+    let server: Server
     var head: HTTPRequestHead?
     var body = ByteBuffer()
-    init(site: Site) { self.site = site }
+    var tooLarge = false
+    init(site: Site, server: Server) { self.site = site; self.server = server }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         switch unwrapInboundIn(data) {
-        case .head(let h): head = h; body.clear()
-        case .body(var b): if body.readableBytes + b.readableBytes <= 64 * 1024 { body.writeBuffer(&b) }
+        case .head(let h): head = h; body.clear(); tooLarge = false
+        case .body(var b):
+            // A chat upload may be large; every other body is small.
+            let limit = head.map { ChatRoutes.handles($0.uri) } == true ? ChatRoutes.maxUpload : 64 * 1024
+            if body.readableBytes + b.readableBytes > limit { tooLarge = true } else if !tooLarge { body.writeBuffer(&b) }
         case .end:
             guard let h = head else { return }
             head = nil
@@ -340,13 +359,26 @@ final class PageHandler: ChannelInboundHandler, RemovableChannelHandler {
                 // A page elsewhere in the owner's browser carries the same login: only this site's own page.
                 if let why = ServeAccess.refusal(h.headers, owner: site.owner, websocket: h.method != .GET) {
                     log("serve: 403 \(path.prefix(40)) (\(why))")
-                    return write(context, h, Site.Response(status: .forbidden, type: "text/plain; charset=utf-8", body: Data("Forbidden\n".utf8)))
+                    return write(context, h, Site.forbidden())
                 }
                 let data = Data(body.readableBytesView)
                 let method = h.method.rawValue
                 let loop = context.eventLoop
                 Task {
                     let r = await api(method, path, data) ?? site.notFound
+                    loop.execute { self.write(context, h, r) }
+                }
+                return
+            }
+            if ChatRoutes.handles(h.uri) {
+                let bytes = Data(body.readableBytesView)
+                body.clear()
+                let too = tooLarge
+                let site = self.site, server = self.server
+                let loop = context.eventLoop
+                Task { @MainActor in
+                    let r = too ? Site.Response(status: .payloadTooLarge, type: "text/plain; charset=utf-8", body: Data("Too large\n".utf8))
+                        : await server.chatHTTP(method: h.method, uri: h.uri, headers: h.headers, body: bytes, owner: site.owner)
                     loop.execute { self.write(context, h, r) }
                 }
                 return
@@ -362,7 +394,7 @@ final class PageHandler: ChannelInboundHandler, RemovableChannelHandler {
         headers.add(name: "Cache-Control", value: "no-cache")
         headers.add(name: "X-Content-Type-Options", value: "nosniff")
         headers.add(name: "Referrer-Policy", value: "no-referrer")
-        headers.add(name: "Content-Security-Policy", value: "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        headers.add(name: "Content-Security-Policy", value: r.csp ?? "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         if !h.isKeepAlive { headers.add(name: "Connection", value: "close") }
         context.write(wrapOutboundOut(.head(HTTPResponseHead(version: h.version, status: r.status, headers: headers))), promise: nil)
         if h.method != .HEAD && !r.body.isEmpty {

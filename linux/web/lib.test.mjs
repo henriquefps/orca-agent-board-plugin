@@ -71,3 +71,117 @@ test('machinesLabel and shortCount', () => {
   assert.equal(shortCount(9), '9')
   assert.equal(shortCount(1200), '99+')
 })
+
+// MARK: The chat
+
+import { addOlder, applyFrame, changedFiles, chatRows, chatStatus, duration, markdown, safeHref, splitVisuals } from './lib.js'
+
+test('markdown never lets HTML through', () => {
+  const bad = [
+    '<script>alert(1)</script>',
+    '<img src=x onerror=alert(1)>',
+    '[click](javascript:alert(1))',
+    '[x](JaVaScRiPt:alert(1))',
+    '[x](data:text/html,<script>alert(1)</script>)',
+    '<a href="javascript:alert(1)">a</a>',
+    '`<b>` **<i onclick=alert(1)>x</i>**',
+    '| a | <svg onload=alert(1)> |\n|---|---|\n| <iframe src=x> | ok |',
+    '```html\n<script>alert(1)</script>\n```',
+    '> <img src=x onerror=alert(1)>',
+    '- <style>*{}</style>\n  - [y](vbscript:msgbox)',
+    '![x](javascript:alert(1)) https://ok.example/"onmouseover="alert(1)',
+  ]
+  // Every tag and attribute in the output is one the renderer writes itself; no text becomes markup.
+  const TAGS = new Set(['p', 'br', 'strong', 'em', 'del', 'code', 'pre', 'a', 'ul', 'ol', 'li', 'blockquote', 'hr', 'div', 'table', 'thead', 'tbody', 'tr', 'th', 'td'])
+  const ATTR = /^(class|data-lang|start|style|target|rel|href)$/
+  for (const src of bad) {
+    const html = markdown(src)
+    for (const [, tag, attrs] of html.matchAll(/<\/?([a-z0-9]+)([^>]*)>/gi)) {
+      assert.ok(TAGS.has(tag), `${src} → <${tag}>`)
+      for (const [, name, value] of attrs.matchAll(/\s([^\s=]+)="([^"]*)"/g)) {
+        assert.match(name, ATTR, `${src} → ${name}`)
+        if (name === 'href') assert.match(value, /^(https?:|mailto:)/, src)
+        if (name === 'style') assert.match(value, /^text-align:(left|right|center)$/, src)
+      }
+      assert.doesNotMatch(attrs.replace(/\s[^\s=]+="[^"]*"/g, ''), /\S/, `${src}: stray attribute text`)
+    }
+    assert.doesNotMatch(html, /<(script|img|iframe|svg|style)/i, src)
+  }
+  assert.equal(safeHref(' https://example.com/a?b=1 '), 'https://example.com/a?b=1')
+  assert.equal(safeHref('javascript:alert(1)'), null)
+  assert.equal(safeHref('/relative'), null)
+})
+
+test('markdown renders what agents write', () => {
+  assert.equal(markdown('Hello **world** and `x<y`'), '<p>Hello <strong>world</strong> and <code>x&lt;y</code></p>')
+  assert.equal(markdown('```swift\nlet a = 1 < 2\n```'), '<pre class="code" data-lang="swift"><code>let a = 1 &lt; 2</code></pre>')
+  assert.equal(markdown('## Title'), '<p class="h h2">Title</p>')
+  assert.equal(markdown('- one\n- two\n  - nested\n- three'), '<ul><li>one</li><li>two<ul><li>nested</li></ul></li><li>three</li></ul>')
+  assert.equal(markdown('3. c\n4. d'), '<ol start="3"><li>c</li><li>d</li></ol>')
+  assert.equal(markdown('[docs](https://example.com/a&b)'), '<p><a href="https://example.com/a&amp;b" target="_blank" rel="noopener noreferrer">docs</a></p>')
+  assert.equal(markdown('see https://example.com/x.'), '<p>see <a href="https://example.com/x" target="_blank" rel="noopener noreferrer">https://example.com/x</a>.</p>')
+  const table = markdown('| File | Lines |\n|---|---:|\n| `a.swift` | +4 |')
+  assert.equal(table, '<div class="table"><table><thead><tr><th>File</th><th style="text-align:right">Lines</th></tr></thead><tbody><tr><td><code>a.swift</code></td><td style="text-align:right">+4</td></tr></tbody></table></div>')
+  assert.equal(markdown('a\nb'), '<p>a<br>b</p>')
+  assert.equal(markdown('> quoted'), '<blockquote><p>quoted</p></blockquote>')
+  assert.equal(markdown('snake_case_name and *it*'), '<p>snake_case_name and <em>it</em></p>')
+})
+
+test('splitVisuals', () => {
+  assert.deepEqual(splitVisuals('Here:\n::orca-visual{file="chart.html" title="Usage"}\nDone'),
+    [{ text: 'Here:' }, { visual: 'chart.html', title: 'Usage' }, { text: 'Done' }])
+  assert.deepEqual(splitVisuals('::orca-visual{file="../x.html"}'), [{ text: '::orca-visual{file="../x.html"}' }])
+  assert.deepEqual(splitVisuals('inline ::orca-visual{file="a.html"} no'), [{ text: 'inline ::orca-visual{file="a.html"} no' }])
+})
+
+test('duration', () => {
+  assert.equal(duration(45_000), '45s')
+  assert.equal(duration(31 * 60_000 + 1000), '31m 1s')
+  assert.equal(duration(2 * 3_600_000 + 5 * 60_000), '2h 5m')
+})
+
+const it = (id, seq, kind, more = {}) => ({ id, seq, idx: 0, rev: 1, at: seq * 1000, kind, sub: false, ...more })
+const demo = [
+  it('u1', 1, 'message', { role: 'user', text: 'fix it' }),
+  it('T1', 2, 'turn', { state: 'completed', startedAt: 2000, endedAt: 2000 + 61_000 }),
+  it('r1', 3, 'message', { role: 'reasoning', text: 'thinking', turn: 'T1' }),
+  it('b1', 4, 'tool-call', { name: 'Bash', summary: 'ls', turn: 'T1' }),
+  it('a0', 5, 'message', { role: 'assistant', text: 'checking', turn: 'T1' }),
+  it('e1', 6, 'tool-call', { name: 'Edit', turn: 'T1', edits: [{ path: 'a.swift', added: 2, removed: 1, patch: '-x\n+y\n+z' }] }),
+  it('e2', 7, 'tool-call', { name: 'Write', turn: 'T1', edits: [{ path: 'a.swift', added: 1, removed: 0, patch: '+w' }, { path: 'b.md', added: 3, removed: 0, patch: '+1\n+2\n+3' }] }),
+  it('a1', 8, 'message', { role: 'assistant', text: 'Fixed.', turn: 'T1' }),
+  it('u2', 9, 'message', { role: 'user', text: 'ship' }),
+  it('T2', 10, 'turn', { state: 'running', startedAt: 10_000 }),
+  it('p1', 11, 'approval', { resolution: 'pending', turn: 'T2' }),
+]
+
+test('chatRows groups each turn', () => {
+  const rows = chatRows(demo, 40_000)
+  assert.deepEqual(rows.map((r) => r.kind), ['user', 'steps', 'reply', 'files', 'user', 'steps', 'approval'])
+  assert.deepEqual(rows[1].items.map((i) => i.id), ['r1', 'b1', 'a0', 'e1', 'e2'])
+  assert.equal(rows[1].ms, 61_000)
+  assert.equal(rows[2].item.id, 'a1')
+  assert.deepEqual(rows[3].files.map((f) => [f.path, f.added, f.removed]), [['a.swift', 3, 1], ['b.md', 3, 0]])
+  assert.equal(rows[3].added, 6)
+  assert.equal(rows[5].running, true)
+  assert.equal(rows[5].ms, 30_000)
+  assert.equal(chatStatus(demo, true), 'waiting')
+  assert.equal(chatStatus(demo.slice(0, 9), true), 'working')
+  assert.equal(chatStatus(demo.slice(0, 9), false), 'done')
+  assert.deepEqual(changedFiles([]), [])
+})
+
+test('applyFrame and addOlder', () => {
+  const chat = applyFrame({}, { page: { items: demo.slice(5), hasOlder: true, oldest: { epoch: 'e', sequence: 6 }, queued: [{ id: 'q', text: 'later' }], working: true } })
+  assert.equal(chat.items.size, 6)
+  applyFrame(chat, { items: [{ ...demo[7], rev: 2, text: 'Fixed!' }], removed: ['e1'], working: false })
+  assert.equal(chat.items.get('a1').text, 'Fixed!')
+  assert.ok(!chat.items.has('e1'))
+  assert.equal(chat.working, false)
+  assert.equal(chat.queued.length, 1)
+  applyFrame(chat, { queued: [] })
+  assert.equal(chat.queued.length, 0)
+  addOlder(chat, { items: demo.slice(0, 5), hasOlder: false })
+  assert.equal(chat.items.size, 10)
+  assert.equal(chat.hasOlder, false)
+})

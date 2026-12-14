@@ -46,3 +46,15 @@ plus
 trash
 arrow-up
 arrow-down
+arrow-left
+stop
+paperclip
+image
+file-text
+copy
+chats
+caret-up
+terminal-window
+lightbulb
+shield-check
+sparkle

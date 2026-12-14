@@ -72,6 +72,7 @@ targets += [
         .testTarget(
             name: "OrcaLinkTests",
             dependencies: ["OrcaLink"],
+            resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(

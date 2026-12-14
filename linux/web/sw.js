@@ -1,10 +1,10 @@
 // Agent Board's service worker: makes the PWA installable and opens its shell offline. Network first for every
-// file, so a new engine's files show at once; the cache is only the fallback. Never the WebSocket, the strings or
-// bot pictures (the board's data).
+// file, so a new engine's files show at once; the cache is only the fallback. Never the WebSocket, the strings,
+// bot pictures or the chat's files (the board's data).
 importScripts('/push-sw.js') // notifications
 
-const CACHE = 'agent-board-shell-3'
-const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/sheet.js', '/push.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
+const CACHE = 'agent-board-shell-4'
+const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/sheet.js', '/push.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
   '/fonts/Inter-Regular.ttf', '/fonts/Inter-Medium.ttf', '/fonts/Inter-SemiBold.ttf']
 const TYPES = { '.js': 'javascript', '.css': 'css', '.ttf': 'font', '.png': 'image', '.svg': 'image', '.webmanifest': 'manifest' }
 
@@ -33,7 +33,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url)
   if (e.request.method !== 'GET' || url.origin !== location.origin) return
-  if (url.pathname === '/ws' || url.pathname === '/strings.json' || url.pathname.startsWith('/avatars/')) return
+  if (url.pathname === '/ws' || url.pathname === '/strings.json' || url.pathname.startsWith('/avatars/') || url.pathname.startsWith('/chat/')) return
   e.respondWith((async () => {
     try {
       const r = await fetch(e.request)

@@ -1,6 +1,6 @@
 // Checks the phone PWA in a touch-emulated Chromium against a running `agent-board-engine --serve <port> --demo`:
 // no horizontal overflow in List, Projects and Runs (360 and 390 px, light and dark, with worst-case data added on top
-// of the demo board), and the bottom sheet's drag to close. Needs Playwright (`npm i playwright` somewhere, then
+// of the demo board), the bottom sheet's drag to close, and the chat (overflow, Back; with a shots dir, its screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -143,6 +143,54 @@ for (const [name, frac, opts, closes] of [['60% slow drag', 0.6, {}, true], ['15
   await page.tap('[data-act="zoom"][data-zoom="110"]')
   await page.waitForTimeout(300)
   ok(await page.evaluate(() => document.documentElement.style.fontSize === '17.6px'), 'a tap on a button inside the sheet still clicks')
+  await ctx.close()
+}
+// The chat (chat.js): a card opens it; nothing overflows sideways (tables scroll in their own box); Back closes a sheet
+// first, then leaves the chat for the board at the scroll it had.
+async function openChat(page) {
+  await page.evaluate(() => { document.querySelector('[data-act="view"][data-view="list"]')?.click() })
+  await page.waitForTimeout(400)
+  const id = await page.evaluate(() => [...document.querySelectorAll('.card')].find((c) => c._item?.chat)?.dataset.id)
+  await page.evaluate((id) => [...document.querySelectorAll('.card')].find((c) => c.dataset.id === id).querySelector('.title').click(), id)
+  await page.waitForSelector('#chat .row.r-reply', { timeout: 10000 })
+  await page.waitForTimeout(500)
+  return id
+}
+for (const dark of [false, true]) for (const width of [360, 390]) {
+  const { ctx, page } = await open(browser, { width, dark })
+  const id = await openChat(page)
+  ok(await page.evaluate(() => location.hash.startsWith('#chat=')), `chat ${width}px ${dark ? 'dark' : 'light'}: a card's tap opens #chat=<card id>`)
+  const o = await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); return { sw: s.scrollWidth, cw: s.clientWidth, doc: document.documentElement.scrollWidth <= document.documentElement.clientWidth } })
+  ok(o.sw <= o.cw && o.doc, `chat ${width}px ${dark ? 'dark' : 'light'}: no sideways scroll (${o.sw} <= ${o.cw})`)
+  ok(await page.evaluate(() => [...document.querySelectorAll('#chat .table')].every((t) => t.clientWidth <= document.querySelector('#chat .rows').clientWidth)), `chat ${width}px: tables stay inside their box`)
+  if (shots && width === 390) {
+    await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); s.scrollTop = 0 })
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${shots}/phone-chat-${dark ? 'dark' : 'light'}.png` })
+    await page.click('#chat [data-c="steps"]'); await page.waitForTimeout(300)
+    await page.evaluate(() => document.querySelector('#chat .row.r-steps').scrollIntoView({ block: 'start' }))
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${shots}/phone-chat-steps-${dark ? 'dark' : 'light'}.png` })
+    await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); s.scrollTop = s.scrollHeight })
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${shots}/phone-chat-prompts-${dark ? 'dark' : 'light'}.png` })
+  }
+  // Back: the sheet, then the chat.
+  await page.click('#chat [data-c="menu"]'); await page.waitForTimeout(300)
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => document.querySelector('#sheet-layer').hidden && !document.querySelector('#chat').hidden), `chat ${width}px: Back closes the sheet and stays in the chat`)
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => !location.hash && document.querySelector('#chat').hidden && !!document.querySelector('.card')), `chat ${width}px: Back again returns to the board`)
+  ok(!!id, 'a demo card opens the chat')
+  await ctx.close()
+}
+{ // A sheet closed by a tap takes its history entry with it: Back then leaves the chat at once.
+  const { ctx, page } = await open(browser, { width: 390, dark: false })
+  await openChat(page)
+  await page.click('#chat [data-c="menu"]'); await page.waitForTimeout(300)
+  await page.click('#sheet-layer', { position: { x: 10, y: 10 } }); await page.waitForTimeout(400)
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => !location.hash && document.querySelector('#chat').hidden), 'a sheet closed by a tap leaves no extra Back step')
   await ctx.close()
 }
 await browser.close(); proxy.close()
