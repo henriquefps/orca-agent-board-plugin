@@ -702,7 +702,7 @@ document.addEventListener('click', async (e) => {
     case 'pill': return act('board.togglePill', { key: d.key })
     case 'clear-search': { const i = $('#search'); i.value = ''; send('board.search', { text: '' }); t0.classList.add('hide'); return }
     case 'refresh': return refresh()
-    case 'profile': closeSheet(); return act('profiles.set', { id: d.id })
+    case 'profile': closeSheet(); return act('profiles.set', { profile: d.id })
     case 'host': closeSheet(); return act('board.setHost', { host: d.host })
     case 'theme': store.set('theme', d.theme); applyTheme(); closeSheet(); return settingsSheet()
     case 'zoom': store.set('zoom', +d.zoom); applyTheme(); closeSheet(); return settingsSheet()
