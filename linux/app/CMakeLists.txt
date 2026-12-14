@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(agent-board VERSION 0.11.0 LANGUAGES CXX)
+project(agent-board VERSION 0.11.1 LANGUAGES CXX)
 
 # The Agent Board for Plasma: Qt 6, QML and Kirigami on top of agent-board-engine (../engine).
 set(CMAKE_CXX_STANDARD 20)

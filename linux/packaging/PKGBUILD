@@ -6,7 +6,7 @@
 # The Swift toolchain is not an Arch package: makepkg needs `swift` on the PATH (swiftly, see docs/linux.md). The
 # engine links the Swift runtime statically, so the package does not depend on it.
 pkgname=agent-board
-pkgver=0.11.0
+pkgver=0.11.1
 pkgrel=1
 pkgdesc="Every Orca agent on every machine, at a glance: a Plasma app with a tray item and a quick switcher"
 arch=(x86_64)
