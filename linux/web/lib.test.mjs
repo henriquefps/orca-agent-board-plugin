@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { DRAFT_MAX, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -206,4 +206,26 @@ test('toastAxis and toastOffset', () => {
   assert.equal(toastOffset('y', -30), -30)
   assert.equal(toastOffset('y', 30), 6)
   assert.equal(toastOffset('x', 30), 30)
+})
+
+test('chat drafts: save, restore, clear', () => {
+  let d = saveDraft({}, 'a', 'hello', 1000)
+  d = saveDraft(d, 'b', 'other', 2000)
+  assert.equal(draftOf(d, 'a', 3000), 'hello')
+  assert.equal(draftOf(d, 'c', 3000), '')
+  d = saveDraft(d, 'a', '', 3000)
+  assert.equal(draftOf(d, 'a', 3000), '')
+  assert.deepEqual(Object.keys(d), ['b'])
+})
+
+test('chat drafts: older than 30 days expire, and the oldest beyond 50 go', () => {
+  const day = 24 * 3600 * 1000
+  const d = saveDraft({ old: { text: 'x', at: 0 } }, 'new', 'y', 31 * day)
+  assert.deepEqual(Object.keys(d), ['new'])
+  assert.equal(draftOf({ old: { text: 'x', at: 0 } }, 'old', 31 * day), '')
+  let many = {}
+  for (let i = 0; i < 60; i++) many = saveDraft(many, `k${i}`, 't', 1000 + i)
+  assert.equal(Object.keys(many).length, DRAFT_MAX)
+  assert.equal(draftOf(many, 'k0', 2000), '')
+  assert.equal(draftOf(many, 'k59', 2000), 't')
 })

@@ -48,7 +48,10 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Live:** the reply's text grows while the agent writes it; **Stop** under the transcript ends the turn. The ↓
   button jumps to the latest when you have scrolled up.
 - **Composer:** the field and Send. A message sent while the agent waits on a prompt is queued: queued messages show
-  above the field, each with a delete button. Orca's suggested reply (the card's ↳ line) shows as a line that fills
+  above the field, each with a delete button. What you type is kept as a draft per chat in the phone's
+  `localStorage`: it comes back (caret at the end) when you reopen the chat, switch chats, reload or close the app,
+  and is cleared once the message is sent or queued (a failed send keeps it). Drafts older than 30 days are dropped
+  and only the 50 most recent are kept. Attachments picked but not sent are not kept. Orca's suggested reply (the card's ↳ line) shows as a line that fills
   the field. Chips under the field switch the model, its reasoning effort ("Opus 5.5 · High") and the permission mode;
   **Plan first** shows there while it is on. The effort lists only the levels the current model offers, and is
   hidden when the host or the model offers none.

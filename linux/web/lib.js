@@ -326,3 +326,28 @@ export function changedFiles(items) {
   }
   return [...by.values()]
 }
+
+// MARK: Chat drafts (the composer's unsent text, one per chat, kept on the phone)
+
+export const DRAFT_MAX_AGE = 30 * 24 * 3600 * 1000 // ms
+export const DRAFT_MAX = 50
+
+/** `drafts` ({ [chat key]: { text, at } }) without the entries older than 30 days, and without the oldest beyond 50. */
+export function pruneDrafts(drafts, now = Date.now()) {
+  const live = Object.entries(drafts || {}).filter(([, d]) => d && typeof d.text === 'string' && d.text !== '' && now - d.at <= DRAFT_MAX_AGE)
+  live.sort((a, b) => b[1].at - a[1].at)
+  return Object.fromEntries(live.slice(0, DRAFT_MAX))
+}
+
+/** A copy of `drafts` with `key`'s text saved; empty text removes the entry. Always pruned. */
+export function saveDraft(drafts, key, text, now = Date.now()) {
+  const next = { ...drafts }
+  if (text) next[key] = { text, at: now }; else delete next[key]
+  return pruneDrafts(next, now)
+}
+
+/** `key`'s saved text, or ''. */
+export const draftOf = (drafts, key, now = Date.now()) => {
+  const d = drafts?.[key]
+  return d && typeof d.text === 'string' && now - d.at <= DRAFT_MAX_AGE ? d.text : ''
+}

@@ -76,7 +76,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .pill .n { font-variant-numeric: tabular-nums; }
 .pill.on { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
 .pill.on .i { color: var(--primary-fg) !important; }
-.pill .slash { text-decoration: line-through; }
+.pill { --pill-bg: var(--bg); }
+.pill.on { --pill-bg: var(--primary); }
+.pill .i .gap, .pill .i .line { fill: none; stroke-linecap: round; }
+.pill .i .gap { stroke: var(--pill-bg); stroke-width: 73; }
+.pill .i .line { stroke: currentColor; stroke-width: 27; }
 
 /* Board */
 #board { padding: 4px 14px calc(env(safe-area-inset-bottom) + 28px); display: grid; gap: 10px; max-width: 760px; margin: 0 auto; }
