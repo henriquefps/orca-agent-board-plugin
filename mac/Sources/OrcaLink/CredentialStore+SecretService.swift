@@ -119,6 +119,35 @@ public struct CredentialStore: Sendable {
         }
     }
 
+    /// Another secret as text in this store's service (the phone board's Web Push key): `account` names it.
+    public func saveText(_ text: String, account: String, label: String) throws {
+        try withService("save") { svc in
+            let attrs = attributes(account)
+            defer { g_hash_table_unref(attrs) }
+            let value = secret_value_new(text, -1, "text/plain")
+            defer { secret_value_unref(UnsafeMutableRawPointer(value)) }
+            var err: UnsafeMutablePointer<GError>?
+            guard secret_service_store_sync(svc, UnsafePointer(Self.schema), attrs, "default", label, value, nil, &err) != 0 else {
+                throw CredentialStoreError.secretService("save", Self.message(err))
+            }
+        }
+    }
+
+    /// The text saved under `account`, or nil when there is none.
+    public func loadText(account: String) throws -> String? {
+        try withService("read") { svc in
+            let attrs = attributes(account)
+            defer { g_hash_table_unref(attrs) }
+            var err: UnsafeMutablePointer<GError>?
+            guard let value = secret_service_lookup_sync(svc, UnsafePointer(Self.schema), attrs, nil, &err) else {
+                if err != nil { throw CredentialStoreError.secretService("read", Self.message(err)) }
+                return nil
+            }
+            defer { secret_value_unref(UnsafeMutableRawPointer(value)) }
+            return secret_value_get_text(value).map { String(cString: $0) }
+        }
+    }
+
     /// The Keychain's partition fix has no Linux counterpart; kept so the board's code is the same on both.
     public func recreate(_ c: HostCredential) throws {
         try delete(c.name)

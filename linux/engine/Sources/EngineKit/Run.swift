@@ -67,12 +67,21 @@ public enum EngineMain {
         let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile, readOnly: true)
         let box = ServerBox()
         let engine = await Engine(storage: storage, send: { line in Task { @MainActor in box.server?.route(line) } }, options: opts)
-        let site = Site(owner: owner, webDir: web, avatarDir: paths.avatarDir, strings: strings)
+        var site = Site(owner: owner, webDir: web, avatarDir: paths.avatarDir, strings: strings)
+        // Notifications: the demo uses a throwaway key and file, never the keyring or the real subscriptions.
+        let vapid: VAPID?
+        if opts.demo { vapid = VAPID() } else {
+            do { vapid = try PushKeys.load() } catch { vapid = nil; log("push: off, no Web Push key (\(error))") }
+        }
+        let pushFile = opts.demo ? NSTemporaryDirectory() + "agent-board-demo-push-\(getpid()).json" : "\(paths.config)/agent-board/push-subscriptions.json"
+        let push = await PushCenter(vapid: vapid, file: PushSubscriberFile(path: pushFile))
+        site.api = { method, path, body in await push.handle(method: method, path: path, body: body) }
         let server = await MainActor.run { () -> Server in
             let s = Server(engine: engine)
             box.server = s
             engine.inputs.mobileLinks = true
             engine.fanout = { [unowned s] full in s.fanout(full: full) }
+            engine.onSnapshot = { push.observe($0) }
             engine.start()
             return s
         }

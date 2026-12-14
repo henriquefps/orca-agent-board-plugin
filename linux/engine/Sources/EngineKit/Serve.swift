@@ -103,6 +103,8 @@ public struct Site: Sendable {
     public var avatarDir: String
     /// `{"locale": …, "strings": {English: translation}}` for the engine's language.
     public var strings: Data
+    /// The `/push/…` routes (`PushCenter.handle`): any method, a JSON body, the owner's own page only.
+    public var api: (@Sendable (_ method: String, _ path: String, _ body: Data) async -> Response?)?
 
     public init(owner: String, webDir: String, avatarDir: String, strings: Data) {
         self.owner = owner; self.webDir = webDir; self.avatarDir = avatarDir; self.strings = strings
@@ -323,31 +325,51 @@ final class PageHandler: ChannelInboundHandler, RemovableChannelHandler {
     typealias OutboundOut = HTTPServerResponsePart
     let site: Site
     var head: HTTPRequestHead?
+    var body = ByteBuffer()
     init(site: Site) { self.site = site }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         switch unwrapInboundIn(data) {
-        case .head(let h): head = h
-        case .body: break
+        case .head(let h): head = h; body.clear()
+        case .body(var b): if body.readableBytes + b.readableBytes <= 64 * 1024 { body.writeBuffer(&b) }
         case .end:
             guard let h = head else { return }
             head = nil
-            let r = site.respond(method: h.method, uri: h.uri, headers: h.headers)
-            var headers = HTTPHeaders()
-            headers.add(name: "Content-Type", value: r.type)
-            headers.add(name: "Content-Length", value: "\(r.body.count)")
-            headers.add(name: "Cache-Control", value: "no-cache")
-            headers.add(name: "X-Content-Type-Options", value: "nosniff")
-            headers.add(name: "Referrer-Policy", value: "no-referrer")
-            headers.add(name: "Content-Security-Policy", value: "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-            if !h.isKeepAlive { headers.add(name: "Connection", value: "close") }
-            context.write(wrapOutboundOut(.head(HTTPResponseHead(version: h.version, status: r.status, headers: headers))), promise: nil)
-            if h.method != .HEAD && !r.body.isEmpty {
-                context.write(wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(bytes: r.body)))), promise: nil)
+            let path = String(h.uri.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+            if path.hasPrefix("/push/"), let api = site.api {
+                // A page elsewhere in the owner's browser carries the same login: only this site's own page.
+                if let why = ServeAccess.refusal(h.headers, owner: site.owner, websocket: h.method != .GET) {
+                    log("serve: 403 \(path.prefix(40)) (\(why))")
+                    return write(context, h, Site.Response(status: .forbidden, type: "text/plain; charset=utf-8", body: Data("Forbidden\n".utf8)))
+                }
+                let data = Data(body.readableBytesView)
+                let method = h.method.rawValue
+                let loop = context.eventLoop
+                Task {
+                    let r = await api(method, path, data) ?? site.notFound
+                    loop.execute { self.write(context, h, r) }
+                }
+                return
             }
-            let keep = h.isKeepAlive
-            context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { _ in if !keep { context.close(promise: nil) } }
+            write(context, h, site.respond(method: h.method, uri: h.uri, headers: h.headers))
         }
+    }
+
+    func write(_ context: ChannelHandlerContext, _ h: HTTPRequestHead, _ r: Site.Response) {
+        var headers = HTTPHeaders()
+        headers.add(name: "Content-Type", value: r.type)
+        headers.add(name: "Content-Length", value: "\(r.body.count)")
+        headers.add(name: "Cache-Control", value: "no-cache")
+        headers.add(name: "X-Content-Type-Options", value: "nosniff")
+        headers.add(name: "Referrer-Policy", value: "no-referrer")
+        headers.add(name: "Content-Security-Policy", value: "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        if !h.isKeepAlive { headers.add(name: "Connection", value: "close") }
+        context.write(wrapOutboundOut(.head(HTTPResponseHead(version: h.version, status: r.status, headers: headers))), promise: nil)
+        if h.method != .HEAD && !r.body.isEmpty {
+            context.write(wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(bytes: r.body)))), promise: nil)
+        }
+        let keep = h.isKeepAlive
+        context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { _ in if !keep { context.close(promise: nil) } }
     }
 }
 

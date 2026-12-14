@@ -5,6 +5,7 @@
 import { paths } from './phosphor.js'
 import { format, machinesLabel, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, shortCount } from './lib.js'
 import { initSheetDrag } from './sheet.js'
+import { followChatHash, listenForOpen, pushSection, refreshPush } from './push.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
 const S = { locale: 'en' }
@@ -528,6 +529,7 @@ function settingsSheet() {
     const ids = hostIds()
     const hosts = S.machines?.hosts || []
     const theme = store.get('theme', 'system'), zoom = store.get('zoom', 100)
+    pushSection(box, { t, esc, icon, toast })
     box.insertAdjacentHTML('beforeend', `
       <div class="eyebrow">${esc(t('Orca mobile'))}</div>
       <p class="help">${esc(t('A card opens its chat in Orca mobile. Orca mobile names each computer with its own id (host-…), which the board cannot read: paste each machine\'s id or an orca://h/… link once. Without it, a card opens Orca mobile\'s home, and a bot\'s card opens that bot.'))}</p>
@@ -757,6 +759,9 @@ async function start() {
   } catch { /* English keys */ }
   connect()
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
+  listenForOpen()
+  refreshPush()
+  followChatHash()
 }
 
 start()

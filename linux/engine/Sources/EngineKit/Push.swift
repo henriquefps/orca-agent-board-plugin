@@ -1,0 +1,223 @@
+import AgentBoardCore
+import AgentBoardLink
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import NIOHTTP1
+import OrcaLink
+
+// `--serve`: notifications on the phone with standard Web Push (docs/phone.md, "Notifications"). The engine holds a
+// VAPID key (Secret Service), the phones' subscriptions (a 0600 file) and sends one push per card state change
+// (Core's `PushWatch`), encrypted for each phone (AgentBoardLink's `WebPush`). Sends run in their own tasks with
+// timeouts, never in the board's loop. Logs name a subscription by a short hash, never its endpoint or keys, and never
+// the message text.
+
+/// One phone's subscription (`PushSubscription.toJSON()` in the browser) and what it wants notified.
+public struct PushSubscriber: Codable, Equatable, Sendable {
+    public var endpoint: String
+    public var p256dh: String
+    public var auth: String
+    public var prefs: PushPrefs
+    public var addedAt: Int64
+
+    /// A short, stable name for logs (a hash of the endpoint).
+    public var tag: String { String(WebPushRequest.topic(endpoint).prefix(8)) }
+
+    /// `{"subscription": {"endpoint", "keys": {"p256dh", "auth"}}, "prefs": {…}}` from the browser, checked: an https
+    /// endpoint, a P-256 key and a 16-byte secret.
+    public static func parse(_ body: Data, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> PushSubscriber? {
+        struct Keys: Decodable { var p256dh: String; var auth: String }
+        struct Sub: Decodable { var endpoint: String; var keys: Keys }
+        struct Body: Decodable { var subscription: Sub; var prefs: PushPrefs? }
+        guard let b = try? JSONDecoder().decode(Body.self, from: body) else { return nil }
+        let s = b.subscription
+        guard validEndpoint(s.endpoint), let key = Base64URL.decode(s.keys.p256dh), key.count == 65,
+              let auth = Base64URL.decode(s.keys.auth), auth.count == 16 else { return nil }
+        return PushSubscriber(endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, prefs: b.prefs ?? PushPrefs(), addedAt: now)
+    }
+
+    public static func validEndpoint(_ s: String) -> Bool {
+        guard s.count <= 2048, let u = URL(string: s), u.scheme == "https", let h = u.host, !h.isEmpty else { return false }
+        return true
+    }
+}
+
+/// The subscriptions file: `$XDG_CONFIG_HOME/agent-board/push-subscriptions.json`, mode 0600, written atomically.
+public struct PushSubscriberFile: Sendable {
+    public var path: String
+    public init(path: String) { self.path = path }
+
+    public func load() -> [PushSubscriber] {
+        guard let d = FileManager.default.contents(atPath: path) else { return [] }
+        return (try? JSONDecoder().decode([PushSubscriber].self, from: d)) ?? []
+    }
+
+    public func save(_ subs: [PushSubscriber]) {
+        let e = JSONEncoder()
+        e.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]
+        guard let data = try? e.encode(subs) else { return }
+        let dir = (path as NSString).deletingLastPathComponent
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let tmp = "\(dir)/.push.\(getpid()).\(UInt32.random(in: 0...UInt32.max)).tmp"
+        guard fm.createFile(atPath: tmp, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
+        chmod(tmp, 0o600)
+        if rename(tmp, path) != 0 { unlink(tmp) }
+    }
+}
+
+/// Posts one push; the push service's status, or nil when it was not reached.
+public protocol PushTransport: Sendable {
+    func post(_ request: URLRequest) async -> Int?
+}
+
+public struct URLSessionPushTransport: PushTransport {
+    let session: URLSession
+    public init() {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 10
+        c.timeoutIntervalForResource = 20
+        c.httpCookieStorage = nil
+        c.urlCache = nil
+        session = URLSession(configuration: c)
+    }
+    public func post(_ request: URLRequest) async -> Int? {
+        guard let (_, r) = try? await session.data(for: request) else { return nil }
+        return (r as? HTTPURLResponse)?.statusCode
+    }
+}
+
+/// The VAPID key: the Secret Service item `dev.hfps.agent-board.push` / `vapid` (made once), never a file.
+public enum PushKeys {
+    public static let service = "dev.hfps.agent-board.push"
+
+    public static func load() throws -> VAPID {
+        #if canImport(Security)
+        throw CredentialStoreError.notFound("vapid") // The phone's board runs on Linux only.
+        #else
+        let store = CredentialStore(service: service)
+        if let text = try store.loadText(account: "vapid"), let raw = Base64URL.decode(text), let v = VAPID(raw: raw) { return v }
+        let v = VAPID()
+        try store.saveText(Base64URL.encode(v.raw), account: "vapid", label: "Agent Board phone notifications (Web Push key)")
+        log("push: made the Web Push key (Secret Service)")
+        return v
+        #endif
+    }
+}
+
+/// The phones' subscriptions and the sending.
+@MainActor
+public final class PushCenter {
+    /// VAPID's `sub`: the project's page (RFC 8292 asks for a contact; nothing personal).
+    public static let subject = "https://github.com/henriquefps/orca-agent-board-plugin"
+    /// A notification waits at most this long for a phone that is off.
+    static let ttl = 6 * 3600
+
+    public let vapid: VAPID?
+    let file: PushSubscriberFile
+    let transport: PushTransport
+    public private(set) var subscribers: [PushSubscriber]
+    var watch = PushWatch()
+    /// Sends started and not finished (tests wait on it).
+    public private(set) var inFlight = 0
+
+    public init(vapid: VAPID?, file: PushSubscriberFile, transport: PushTransport = URLSessionPushTransport()) {
+        self.vapid = vapid; self.file = file; self.transport = transport
+        subscribers = file.load()
+    }
+
+    /// A new snapshot: one push per card that changed into a kind, to each phone that wants that kind.
+    public func observe(_ snap: BoardSnapshot) {
+        let notes = watch.update(snap)
+        guard vapid != nil else { return }
+        for n in notes {
+            for s in subscribers where s.prefs.wants(n.kind) {
+                send(s, payload: Self.payload(n), urgency: n.kind == .needsYou ? .high : .normal, topic: WebPushRequest.topic(n.cardId))
+            }
+        }
+    }
+
+    /// What the service worker reads (`push-sw.js`): no tokens, paths or links, only the card's text and id.
+    static func payload(_ n: PushNote) -> Data {
+        let o: [String: Any] = ["title": n.title, "body": n.body, "id": n.cardId, "kind": n.kind.rawValue]
+        return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data()
+    }
+
+    @discardableResult
+    func send(_ s: PushSubscriber, payload: Data, urgency: WebPushRequest.Urgency, topic: String?) -> Task<Int?, Never>? {
+        guard let vapid, let url = URL(string: s.endpoint), let key = Base64URL.decode(s.p256dh), let auth = Base64URL.decode(s.auth),
+              let req = try? WebPushRequest.make(endpoint: url, p256dh: key, auth: auth, payload: payload, vapid: vapid,
+                                                 subject: Self.subject, ttl: Self.ttl, urgency: urgency, topic: topic) else {
+            log("push: could not build a push for \(s.tag)")
+            return nil
+        }
+        inFlight += 1
+        let transport = self.transport
+        return Task { @MainActor in
+            let status = await transport.post(req)
+            self.inFlight -= 1
+            self.result(s, status)
+            return status
+        }
+    }
+
+    func result(_ s: PushSubscriber, _ status: Int?) {
+        switch status {
+        case let c? where (200..<300).contains(c): break
+        case 404?, 410?:
+            subscribers.removeAll { $0.endpoint == s.endpoint }
+            file.save(subscribers)
+            log("push: \(s.tag) is gone (\(status!)), dropped (\(subscribers.count) left)")
+        case let c?: log("push: \(s.tag) answered \(c)")
+        case nil: log("push: \(s.tag) not reached")
+        }
+    }
+
+    // MARK: The PWA's routes
+
+    /// `/push/…` from the owner's PWA (access already checked), or nil for any other path.
+    public func handle(method: String, path: String, body: Data) async -> Site.Response? {
+        func json(_ o: [String: Any], _ status: HTTPResponseStatus = .ok) -> Site.Response {
+            Site.Response(status: status, type: "application/json",
+                          body: (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data())
+        }
+        guard path.hasPrefix("/push/") else { return nil }
+        guard let vapid else { return json(["error": "Notifications need the Secret Service on the computer."], .serviceUnavailable) }
+        switch (method, path) {
+        case ("GET", "/push/key"):
+            return json(["publicKey": vapid.publicKey])
+        case ("POST", "/push/subscribe"):
+            guard let s = PushSubscriber.parse(body) else { return json(["error": "bad subscription"], .badRequest) }
+            if let i = subscribers.firstIndex(where: { $0.endpoint == s.endpoint }) {
+                subscribers[i].prefs = s.prefs; subscribers[i].p256dh = s.p256dh; subscribers[i].auth = s.auth
+            } else {
+                subscribers.append(s)
+                log("push: \(s.tag) subscribed (\(subscribers.count) in all)")
+            }
+            file.save(subscribers)
+            return json(["ok": true])
+        case ("POST", "/push/unsubscribe"):
+            guard let e = Self.endpoint(body) else { return json(["error": "bad request"], .badRequest) }
+            if subscribers.contains(where: { $0.endpoint == e }) {
+                subscribers.removeAll { $0.endpoint == e }
+                file.save(subscribers)
+                log("push: a subscription left (\(subscribers.count) in all)")
+            }
+            return json(["ok": true])
+        case ("POST", "/push/test"):
+            guard let e = Self.endpoint(body), let s = subscribers.first(where: { $0.endpoint == e }) else {
+                return json(["error": "not subscribed"], .notFound)
+            }
+            let n = PushNote(cardId: "", kind: .needsYou, title: "Agent Board", body: L("Notifications work on this phone."))
+            let status = await send(s, payload: Self.payload(n), urgency: .high, topic: nil)?.value
+            return json(["ok": status.map { (200..<300).contains($0) } ?? false, "status": status ?? 0])
+        default:
+            return json(["error": "not found"], .notFound)
+        }
+    }
+
+    static func endpoint(_ body: Data) -> String? {
+        (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["endpoint"] as? String
+    }
+}
