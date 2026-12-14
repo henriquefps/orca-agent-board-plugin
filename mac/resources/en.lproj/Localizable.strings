@@ -458,6 +458,7 @@
 "Profiles, card elements and machines come from Agent Board on the computer." = "Profiles, card elements and machines come from Agent Board on the computer.";
 "Saved" = "Saved";
 "Set the Orca mobile id of %@ in Settings to open its workspaces." = "Set the Orca mobile id of %@ in Settings to open its workspaces.";
+"%d machines" = "%d machines";
 "Test" = "Test";
 "Text size" = "Text size";
 "That is not an Orca mobile id or link." = "That is not an Orca mobile id or link.";

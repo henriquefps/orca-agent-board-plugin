@@ -3,7 +3,8 @@
 // board rules. Kept here, per device: the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id.
 import { paths } from './phosphor.js'
-import { format, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId } from './lib.js'
+import { format, machinesLabel, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, shortCount } from './lib.js'
+import { initSheetDrag } from './sheet.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
 const S = { locale: 'en' }
@@ -382,10 +383,14 @@ function sendReply(box, agentId) {
 
 // MARK: Projects, Runs, bots
 
+/** A workspace's header: icon, the name on one line (ellipsis), time and ⋯; under the name the machine, pull requests and
+ *  notes (these may wrap onto a second line, the name never does). */
 function wsHead(w) {
   const ic = w.icon === 'main' ? 'house' : w.icon === 'bot' ? 'folder' : 'git-branch'
-  return `${icon(ic)}<span class="name">${esc(w.name)}</span><span class="chip">${w.stale ? icon('wifi-slash', 'c-failed') : ''}${esc(w.host)}</span>
-    ${(w.prs || []).map(prHtml).join('')}${w.kanban ? `<span class="chip">${icon('kanban')}${esc(w.kanban)}</span>` : ''}
+  const sub = [`<span class="chip">${w.stale ? icon('wifi-slash', 'c-failed') : ''}${esc(w.host)}</span>`, ...(w.prs || []).map(prHtml),
+    w.kanban ? `<span class="chip">${icon('kanban')}${esc(w.kanban)}</span>` : '', w.foreignParent ? `<span>${esc(w.foreignParent)}</span>` : '',
+    w.empty ? `<span>${esc(w.empty)}</span>` : ''].join('')
+  return `${icon(ic)}<span class="wtext"><span class="name">${esc(w.name)}</span><span class="sub">${sub}</span></span>
     <span class="time">${esc(w.time || '')}</span>
     <button class="icon-btn more" data-act="ws-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button>`
 }
@@ -396,12 +401,19 @@ function updateWorkspace(e, w) {
   const head = e.firstChild
   head.className = `whead ${w.unread ? 'unread' : ''}`
   head.dataset.act = 'ws-open'
-  head.innerHTML = wsHead(w) + (w.foreignParent ? `<span class="dim">${esc(w.foreignParent)}</span>` : '') + (w.empty ? `<span class="dim">· ${esc(w.empty)}</span>` : '')
+  head.innerHTML = wsHead(w)
   sync(e.lastChild, w.cards || [], itemKey, makeCard, updateCard)
 }
 
+/** Status counts as small tokens (icon and number); the engine's full phrase is the tooltip and the spoken label. */
 function countsHtml(counts) {
-  return (counts || []).length ? `<span class="counts">${counts.map((c) => `<span class="c-${c.status}">${esc(c.label)}</span>`).join('')}</span>` : ''
+  return (counts || []).length ? `<span class="counts">${counts.map((c) => `<span class="cnt c-${c.status}" title="${esc(c.label)}" role="img" aria-label="${esc(c.label)}">${icon(STATUS_ICON[c.status] || 'check-circle')}${shortCount(c.count)}</span>`).join('')}</span>` : ''
+}
+
+/** A group's or run's header: the name on one line (ellipsis); under it the counts and one short meta line. */
+function headHtml(open, name, counts, meta) {
+  return `${icon(open ? 'caret-down' : 'caret-right', 'caret')}<span class="gtext"><span class="name">${esc(name)}</span>
+    <span class="sub">${counts}<span class="meta">${meta}</span></span></span>`
 }
 
 function updateGroup(e, g) {
@@ -409,8 +421,8 @@ function updateGroup(e, g) {
   head.dataset.act = 'group'
   head.dataset.key = g.key
   head.setAttribute('aria-expanded', g.open)
-  head.innerHTML = `${icon(g.open ? 'caret-down' : 'caret-right', 'caret')}<span class="name">${esc(g.name)}</span>${g.open ? '' : countsHtml(g.counts)}
-    <span class="meta">${esc((g.hosts || []).join(' · '))}${g.meta ? ` · ${esc(g.meta)}` : ''}</span>`
+  const machines = machinesLabel(g.hosts, (n) => t('%d machines', n))
+  head.innerHTML = headHtml(g.open, g.name, g.open ? '' : countsHtml(g.counts), esc([machines, g.meta].filter(Boolean).join(' · ')))
   sync(e.lastChild, g.children || [], itemKey, makeItem, updateItem)
 }
 
@@ -421,8 +433,8 @@ function updateBot(e, b) {
   head.dataset.act = 'bot'
   head.dataset.key = b.key
   head.dataset.open = b.open
-  head.innerHTML = `${icon(b.open ? 'caret-down' : 'caret-right', 'caret')}${avatarHtml(b.avatar || {})}<span class="name">${esc(b.name)}</span>
-    <span class="chip">${esc(b.host)}</span>${countsHtml(b.counts)}<span class="time">${esc(b.time || '')}</span>`
+  head.innerHTML = `${icon(b.open ? 'caret-down' : 'caret-right', 'caret')}${avatarHtml(b.avatar || {})}<span class="wtext"><span class="name">${esc(b.name)}</span>
+    <span class="sub"><span class="chip">${esc(b.host)}</span>${countsHtml(b.counts)}</span></span><span class="time">${esc(b.time || '')}</span>`
   const cards = e.lastChild
   sync(cards, [...(b.cards || []), ...(b.more ? [{ kind: 'more', key: b.expandKey, more: b.more }] : [])], itemKey,
     (it) => it.kind === 'more' ? el('button', 'quiet') : makeCard(),
@@ -436,8 +448,7 @@ function updateRun(e, r) {
   const head = e.firstChild
   head.dataset.act = 'group'
   head.dataset.key = r.key
-  head.innerHTML = `${icon(r.open ? 'caret-down' : 'caret-right', 'caret')}<span class="name">${esc(r.title)}</span>${countsHtml(r.counts)}
-    <span class="meta">${r.review ? `<span class="c-unread">${esc(r.review)}</span> · ` : ''}${esc(r.time || '')}</span>`
+  head.innerHTML = headHtml(r.open, r.title, countsHtml(r.counts), `${r.review ? `<span class="c-unread">${esc(r.review)}</span> · ` : ''}${esc(r.time || '')}`)
   const parts = []
   if (r.open && r.coordinator) parts.push(r.coordinator)
   if (r.open && r.tasksLabel) parts.push({ kind: 'label', key: r.key, text: r.tasksLabel })
@@ -467,9 +478,12 @@ function openSheet(title, build, refresh) {
   const box = el('div', 'sheet')
   box.setAttribute('role', 'dialog')
   box.setAttribute('aria-label', title)
+  sheet?.off?.()
   layer.replaceChildren(box)
   layer.hidden = false
+  layer.removeAttribute('style')
   sheet = { box, refresh: refresh ? () => refresh(box) : null, onClose: null }
+  sheet.off = initSheetDrag(box, { backdrop: layer, onDismiss: closeSheet })
   box.innerHTML = `<div class="grab"></div><h2>${esc(title)}</h2>`
   build(box)
   return sheet
@@ -478,7 +492,9 @@ function openSheet(title, build, refresh) {
 function closeSheet() {
   const s = sheet
   sheet = null
+  s?.off?.()
   $('#sheet-layer').hidden = true
+  $('#sheet-layer').removeAttribute('style')
   $('#sheet-layer').replaceChildren()
   s?.onClose?.()
 }
@@ -730,6 +746,7 @@ async function start() {
   applyTheme()
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme)
   $('#sheet-layer').addEventListener('click', (e) => { if (e.target.id === 'sheet-layer') closeSheet() })
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet) closeSheet() })
   $('#pull').innerHTML = icon('circle-notch')
   try {
     const r = await fetch('/strings.json', { cache: 'no-cache' })
