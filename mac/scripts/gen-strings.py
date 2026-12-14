@@ -402,7 +402,7 @@ PT.update({
 "Tapping a card opens": "Tocar em um cartão abre",
 "The agent proposes a plan and waits for you before it changes anything.": "O agente propõe um plano e espera por você antes de mudar qualquer coisa.",
 "The change is cut here; Orca on the computer has it whole.": "A mudança está cortada aqui; o Orca no computador tem ela inteira.",
-"The chat's stream ended.": "A transmissão do chat terminou.", "Thinking": "Pensando", "This chat has no commands.": "Este chat não tem comandos.",
+"The chat's stream ended.": "A transmissão do chat terminou.", "Reconnecting…": "Reconectando…", "Try again": "Tentar de novo", "Thinking": "Pensando", "This chat has no commands.": "Este chat não tem comandos.",
 "This chat is no longer on the board.": "Este chat não está mais no quadro.", "This chat is not open.": "Este chat não está aberto.",
 "This chat runs in a terminal: open it in Orca mobile.": "Este chat roda em um terminal: abra-o no Orca mobile.",
 "This computer's Orca has no chats for paired devices.": "O Orca deste computador não tem chats para dispositivos pareados.",

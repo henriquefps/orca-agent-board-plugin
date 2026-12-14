@@ -177,6 +177,8 @@ public final class Engine {
     public var fanout: ((_ full: Bool) -> Void)?
     /// `--serve`: each new snapshot, for the phones' notifications (`PushCenter`).
     public var onSnapshot: ((BoardSnapshot) -> Void)?
+    /// Tests: every chat's host is this port.
+    var chatPortOverride: ChatPort?
 
     /// The `state` line now: `full` has every section; otherwise only those that changed (nil when none did).
     @discardableResult

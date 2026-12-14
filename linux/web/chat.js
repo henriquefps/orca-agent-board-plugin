@@ -35,7 +35,7 @@ export function showChat(key) {
   if (C?.key === key) return
   closeEditor(true)
   if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); ui.send('chat.close', { key: C.key }) }
-  C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null,
+  C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false }
   let v = $('#chat')
   if (!v) { v = build(); document.body.append(v) }
@@ -86,9 +86,10 @@ export function chatReconnected() { if (C) { C.items = new Map(); C.loaded = fal
 /** A `chat.frame` line. */
 export function chatLine(m) {
   if (m.type !== 'chat.frame' || !C || m.key !== C.key) return
-  if (m.ended) { C.error = t('The chat\'s stream ended.'); render(); return }
   const first = !C.loaded && m.page
   applyFrame(C, m)
+  if (C.ended) C.error = t('The chat\'s stream ended.')
+  if (C.reconnecting || C.ended) return render()
   C.loaded = true
   render(first ? 'bottom' : undefined)
 }
@@ -171,8 +172,11 @@ function render(scrollTo) {
   $('.sub', v).innerHTML = (C.loaded && items.length ? `<span class="c-${status}">${icon(STATUS_ICON[status], status === 'working' ? 'spin' : '')} ${esc(statusText(status))}</span>` : '') +
     (where ? `<span class="where">${esc(where)}</span>` : '')
   $('.older', v).innerHTML = C.hasOlder ? `<div class="empty">${icon('circle-notch', 'spin')}</div>` : ''
-  $('.chat-error', v).innerHTML = C.error ? `<div class="banner error"><div>${esc(C.error)}</div>${h?.mobile || ui.cardOf(C.key)?.mobile
-    ? `<div class="acts"><button class="btn" data-c="orca">${icon('arrow-up-right')}${esc(t('Open in Orca mobile'))}</button></div>` : ''}</div>`
+  const mobile = h?.mobile || ui.cardOf(C.key)?.mobile
+  $('.chat-error', v).innerHTML = C.error ? `<div class="banner error"><div>${esc(C.error)}</div><div class="acts">
+      <button class="btn" data-c="retry">${esc(t('Try again'))}</button>
+      ${mobile ? `<button class="btn" data-c="orca">${icon('arrow-up-right')}${esc(t('Open in Orca mobile'))}</button>` : ''}</div></div>`
+    : C.reconnecting ? `<div class="empty reconnecting">${icon('circle-notch', 'spin')}<span>${esc(t('Reconnecting…'))}</span></div>`
     : !C.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>` : ''
   const rows = chatRows(items)
   syncRows($('.rows', v), rows)
@@ -577,6 +581,7 @@ async function onClick(e) {
     case 'others': return othersSheet()
     case 'menu': return menuSheet()
     case 'jump': { const s = $('#chat .chat-scroll'); s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' }); return }
+    case 'retry': C.error = null; C.ended = false; render(); return open()
     case 'orca': return ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile)
     case 'steps': if (C.open.has(d.row)) C.open.delete(d.row); else C.open.add(d.row); return render('keep')
     case 'tool': if (C.tools.has(d.item)) C.tools.delete(d.item); else C.tools.add(d.item); return render('keep')

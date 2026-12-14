@@ -178,7 +178,8 @@ private func until(_ cond: () -> Bool) async {
         let first = streams.last("a")
         r.set([SuggestionTarget(host: "CachyOS", sessionId: "a")])
         await until { streams.opened("a") == 2 }
-        #expect(first?.unsubscribed == 0, "never unsubscribe a chat a newer stream reads")
+        await until { first?.unsubscribed == 1 }
+        #expect(first?.unsubscribed == 1, "the old stream ends on the host: its unsubscribe names only that stream")
         #expect(r.count == 1)
         #expect(!rec.events.contains { $0.1 == .ended }, "the old stream's end does not clear the new one's suggestion")
         r.stopAll()

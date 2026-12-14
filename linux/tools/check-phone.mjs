@@ -377,5 +377,30 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(await page.evaluate(() => !location.hash && document.querySelector('#chat').hidden), 'a sheet closed by a tap leaves no extra Back step')
   await ctx.close()
 }
+// A stream the host ends: the chat stays on screen with a quiet Reconnecting line while the engine opens it again; when
+// the engine gives up, the red banner offers Try again (which opens the chat again).
+for (const dark of [false, true]) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' })
+  const page = await ctx.newPage()
+  let toPage = null
+  await page.routeWebSocket(/\/ws$/, (ws) => { const server = ws.connectToServer(); server.onMessage((m) => ws.send(m)); ws.onMessage((m) => server.send(m)); toPage = ws })
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.waitForSelector('#items > *', { timeout: 15000 })
+  const key = await openChat(page)
+  const tag = `chat stream ${dark ? 'dark' : 'light'}`
+  const rows = () => page.evaluate(() => document.querySelectorAll('#chat .rows > .row').length)
+  const n = await rows()
+  toPage.send(JSON.stringify({ type: 'chat.frame', key, reconnecting: true })); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => !!document.querySelector('#chat .chat-error .reconnecting') && !document.querySelector('#chat .banner.error')), `${tag}: an ended stream shows a quiet Reconnecting line, no banner`)
+  ok(await rows() === n && n > 0, `${tag}: the chat stays on screen while it reconnects (${n} rows)`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-reconnecting-${dark ? 'dark' : 'light'}.png` })
+  toPage.send(JSON.stringify({ type: 'chat.frame', key, ended: true })); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => !!document.querySelector('#chat .banner.error [data-c="retry"]') && !document.querySelector('#chat .reconnecting')), `${tag}: when the tries fail, the banner offers Try again`)
+  ok(await rows() === n, `${tag}: the chat stays on screen under the banner`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-ended-${dark ? 'dark' : 'light'}.png` })
+  await page.click('#chat [data-c="retry"]'); await page.waitForTimeout(800)
+  ok(await page.evaluate(() => !document.querySelector('#chat .banner.error') && !document.querySelector('#chat .reconnecting')) && await rows() > 0, `${tag}: Try again opens the chat again`)
+  await ctx.close()
+}
 await browser.close(); proxy.close()
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1) } else process.exit(0)

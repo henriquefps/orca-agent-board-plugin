@@ -186,6 +186,21 @@ test('applyFrame and addOlder', () => {
   assert.equal(chat.hasOlder, false)
 })
 
+test('applyFrame: a stream opened again keeps the items and merges what it missed', () => {
+  const chat = applyFrame({}, { page: { items: demo.slice(5, 8), hasOlder: false } })
+  const before = [...chat.items.keys()]
+  applyFrame(chat, { reconnecting: true })
+  assert.equal(chat.reconnecting, true)
+  assert.deepEqual([...chat.items.keys()], before, 'the items stay while it reconnects')
+  // The engine sends the gap and the new page as one batch: known items merge by id, new ones follow in order.
+  applyFrame(chat, { items: [demo[7], demo[8], demo[9]], working: false })
+  assert.equal(chat.reconnecting, false)
+  assert.deepEqual([...chat.items.keys()], [...before, demo[8].id, demo[9].id])
+  applyFrame(chat, { ended: true })
+  assert.equal(chat.ended, true)
+  assert.equal(chat.items.size, 5, 'an end keeps the chat on screen')
+})
+
 test('toastRelease: up or sideways, by distance or flick; never down', () => {
   assert.equal(toastRelease({ axis: 'y', offset: -50, velocity: -0.1, size: 48 }), 'dismiss')   // past 48 px up
   assert.equal(toastRelease({ axis: 'y', offset: -20, velocity: -0.1, size: 48 }), 'snap')

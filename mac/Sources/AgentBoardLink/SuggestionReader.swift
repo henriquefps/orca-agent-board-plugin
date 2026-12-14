@@ -67,7 +67,8 @@ public struct SuggestionStream: Sendable {
     public var events: AsyncThrowingStream<LinkJSON, Error>
     /// Stops the stream locally (the events end).
     public var cancel: @Sendable () -> Void
-    /// Tells the host to drop this reader at once (`agentSession.unsubscribe`).
+    /// Tells the host to drop this reader at once (`agentSession.unsubscribe` with its own subscription id: without
+    /// one the host ends every stream of the chat on the connection, the phone's open chat among them).
     public var unsubscribe: @Sendable () async -> Void
     public init(events: AsyncThrowingStream<LinkJSON, Error>, cancel: @escaping @Sendable () -> Void, unsubscribe: @escaping @Sendable () async -> Void) {
         self.events = events; self.cancel = cancel; self.unsubscribe = unsubscribe
@@ -115,10 +116,7 @@ public final class SuggestionReader: @unchecked Sendable {
                 if let f = failedAt[sid], now.timeIntervalSince(f) < retryAfter { continue }
                 failedAt[sid] = nil
                 let token = UUID()
-                // Waits for the same chat's previous stream to finish its unsubscribe, so it cannot drop this one.
-                let previous = stop[sid]
                 active[sid] = Entry(target: t, token: token, task: Task.detached { [weak self] in
-                    _ = await previous?.value
                     await self?.run(t, token: token)
                 })
             }
@@ -151,8 +149,7 @@ public final class SuggestionReader: @unchecked Sendable {
                 } catch {}
             } onCancel: { s.cancel() }
             s.cancel()
-            // Never unsubscribe a chat a newer stream reads (it would drop that reader on the host).
-            if !lock.withLock({ active[t.sessionId] != nil && active[t.sessionId]?.token != token }) { await s.unsubscribe() }
+            await s.unsubscribe()
         }
         let superseded: Bool = lock.withLock {
             if active[t.sessionId]?.token == token {
@@ -177,7 +174,7 @@ extension SuggestionReader {
             let (sub, declared) = c.subscribeSession(t.sessionId, promptSuggestions: true)
             guard declared else { sub.cancel(); return nil }
             return SuggestionStream(events: sub.events, cancel: { sub.cancel() }, unsubscribe: {
-                if c.isOpen { await c.unsubscribeSession(t.sessionId) }
+                if c.isOpen { await c.unsubscribeChat(t.sessionId, subscriptionId: sub.id) }
             })
         }, sink: sink)
     }

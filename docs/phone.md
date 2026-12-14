@@ -268,15 +268,24 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   capability; the reply's live text needs `agent-session.live-text-viewer.v1` (the stream says it is a shown viewer),
   else a reply appears when it is saved. Visuals have no capability: a host without them answers an error and the
   frame stays empty. A missing chat opens Orca mobile.
-- **One stream per open chat:** `chat.open` subscribes, `chat.close`, the browser leaving (20 s after the app is
-  hidden) or the host's stream ending unsubscribes that stream only (its own subscription id, never the board's
-  suggestion reader on the same chat). Back on screen, the app opens it again.
+- **One stream per open chat:** `chat.open` subscribes; `chat.close` or the browser leaving (20 s after the app is
+  hidden) unsubscribes that stream only. Every `agentSession.unsubscribe` the engine sends names its own subscription
+  id: without one the host ends every stream of that chat on the connection, so the suggestion reader dropping a chat
+  would end the phone's open view of it. Back on screen, the app opens it again.
+- **A stream the host ends opens again by itself:** the engine subscribes again after 1, 2, 4 and 8 s (the tries
+  start over after a stream that lived 30 s), and the browser shows a quiet "Reconnecting…" line meanwhile. The new
+  stream's first page, plus the `agentSession.history` pages between it and the newest item the browser has (up to 5),
+  goes to the browser as one batch, merged by item id. When history doesn't reach what the browser has, the page goes
+  whole and the chat starts over from it. Only when every try fails does the browser get `ended`: the red banner with
+  Try again and Open in Orca mobile, over the chat that stays on screen. The log names why each stream ended (the
+  host's end frame, the stream closing, or an error code) and the session's first 8 characters.
 - **WebSocket messages** (each with an `id`, answered by a `reply`): `chat.open {key}` (the card id; the header and
   its capabilities), `chat.close`, `chat.older {key, cursor}`, `chat.send {key, text, images, files}`, `chat.cancel`,
   `chat.queue.delete {messageId}`, `chat.approve {itemId, rev, optionId}`, `chat.answer {itemId, rev, answers}`,
   `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}` and
   `chat.create {workspaceId}`. Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
-  working}` (update), and `{key, ended}`.
+  working}` (update), `{key, reconnecting}` (the stream ended and is opening again) and `{key, ended}` (every try
+  failed).
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's

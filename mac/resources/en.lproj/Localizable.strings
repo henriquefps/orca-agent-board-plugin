@@ -532,6 +532,8 @@
 "The agent proposes a plan and waits for you before it changes anything." = "The agent proposes a plan and waits for you before it changes anything.";
 "The change is cut here; Orca on the computer has it whole." = "The change is cut here; Orca on the computer has it whole.";
 "The chat's stream ended." = "The chat's stream ended.";
+"Reconnecting…" = "Reconnecting…";
+"Try again" = "Try again";
 "Thinking" = "Thinking";
 "This chat has no commands." = "This chat has no commands.";
 "This chat is no longer on the board." = "This chat is no longer on the board.";
