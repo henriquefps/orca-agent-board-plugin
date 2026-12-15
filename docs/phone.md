@@ -88,6 +88,34 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   both. Terminal agents, chats on a machine not connected over OrcaLink, and hosts whose Orca offers no chats to
   paired devices open in Orca mobile.
 
+### Kept on this phone
+
+| Updating (light) | Offline (dark) | Clear saved data (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-board-updating-light.png) | ![](screenshots/phone-board-offline-dark.png) | ![](screenshots/phone-clear-saved-light.png) | ![](screenshots/phone-clear-saved-dark.png) |
+
+The app opens at once and reads without a connection, from what it keeps in the browser's storage on the phone:
+
+- **The last board** the engine sent, saved when it first loads and then at most every 5 s. Opening the app shows it
+  at once with **Updating…** in the status line, until the engine's own board has loaded and replaces it (no loading
+  screen, no empty board in between). When the engine can't be reached (the computer is off, the service is stopped,
+  no Tailscale), it stays with **Offline · saved 5 min ago**, and anything that needs the computer (a pill, a reply,
+  Close merged, Send) says "This needs a connection to the computer." The app's own files come from the service
+  worker's copy.
+- **The recent chats:** the newest page of each of the 20 most recently opened chats (what the chat shows first,
+  with its cursor to older messages) and what arrived after it, saved as the chat streams (at most every 3 s) and
+  when it closes. Reopening one shows it at once and fills in what arrived since: the engine joins its first page to
+  what the phone has, as when a stream reconnects. Offline, the chat reads with "Offline · saved …"; the composer keeps
+  the draft, and Send says it needs a connection.
+- **Text only:** messages, steps and prompts. No images, attachments, visual pages, tool output or diffs: a photo
+  that can't load shows the image placeholder, a visual shows its title and "Shows once the chat is connected.",
+  and a step's output is fetched with **Show full output** once connected.
+- **Dropped:** a chat not opened for 30 days, a chat whose card is no longer on the board (checked when the board
+  shows every card: List or Projects, no pill, search, machine or profile), and the oldest beyond 20.
+- **The drafts** (see The chat).
+- **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the chats and the
+  drafts from this phone. Settings, the Orca mobile ids and notifications stay.
+
 ### Open chats in Orca mobile: one id per machine
 
 **Open in Orca mobile** opens a chat with a link to `orca://h/<host id>/session/<workspace>`. Orca mobile names
@@ -117,6 +145,8 @@ the current value and a chevron, opening its own screen at `#settings/<screen>`.
 - **Devices and apps:** Machines (each machine's state, read-only), Orca mobile ids (see above) and, when Chrome
   offers it, Install app.
 - **Help:** About: the version, the engine's protocol and the computer's language.
+- **Saved data:** Clear saved data, in red, alone in the last group, with a note on what the phone keeps (see Kept on
+  this phone).
 
 Each screen has a back arrow and its title, one sentence saying what it covers, then its controls in groups, each
 saying what changes: a switch for on and off, a check for one choice out of a few, longer help as a note under its
@@ -292,7 +322,9 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   its capabilities), `chat.close`, `chat.older {key, cursor}`, `chat.send {key, text, images, files}`, `chat.cancel`,
   `chat.queue.delete {messageId}`, `chat.approve {itemId, rev, optionId}`, `chat.answer {itemId, rev, answers}`,
   `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}` and
-  `chat.create {workspaceId}`. Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
+  `chat.create {workspaceId}`. `chat.open` may name the item ids the browser already shows (`known`: its saved copy,
+  or what it had before the connection dropped); the stream's first page then joins them as a reconnect does (the
+  page plus the history in between as one batch, or the whole page when history doesn't reach them). Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
   working}` (update), `{key, reconnecting}` (the stream ended and is opening again) and `{key, ended}` (every try
   failed).
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
@@ -388,8 +420,9 @@ node --test linux/web                                                           
   `row()`/`group()`, the `#chat=` and `#settings` routes), `settings.js` (the Settings list and screens),
   `chat.js` (the chat view), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
-  to close, reusable for any bottom sheet), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `style.css`, `sw.js`
-  (network first, the shell offline), `manifest.webmanifest`, `icons/` (exported by
+  to close, reusable for any bottom sheet), `saved.js` (the last board and the recent chats in IndexedDB
+  `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `style.css`, `sw.js`
+  (network first, the shell and the strings offline, also when `tailscale serve` answers 502), `manifest.webmanifest`, `icons/` (exported by
   `designer icons mac/resources/icon.designer.json`, with the app's icon), `phosphor.js` (generated by `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac
   app's Inter).
 - `linux/tools/check-phone.mjs` drives the served PWA in touch-emulated Chromium (Playwright): no horizontal overflow in
@@ -398,7 +431,10 @@ node --test linux/web                                                           
   the body's, light and dark; the routes: a screen opens focused on its title, Back goes screen → list → board and
   the list keeps its scroll, a link to a screen, an unknown screen), the sheet drag (60% closes, 15% snaps back, a
   fast 15% flick closes), and the chat (no sideways scroll at 360 and 390 px, light and dark; Back closes a sheet,
-  then the chat; other agents' messages are closed one-line rows that open and close on a tap, nothing under 12 px).
+  then the chat; other agents' messages are closed one-line rows that open and close on a tap, nothing under 12 px),
+  and what the phone keeps (its proxy can answer 502 as `tailscale serve` does with the engine stopped: the saved
+  board shows with Updating… and then Offline, a chat opened before reads offline and Send says it needs a
+  connection, Clear saved data empties both).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.
