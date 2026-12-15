@@ -53,6 +53,7 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { lock.withLock { _cancels += 1 }; return .accepted(LinkJSON([:])) }
     func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }

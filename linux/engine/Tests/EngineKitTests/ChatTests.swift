@@ -89,13 +89,15 @@ import Testing
         s.receive(id, #"{"id":"5","type":"chat.item","key":"\#(key)","itemId":"t5"}"#)
         s.receive(id, #"{"id":"6","type":"chat.options","key":"\#(key)"}"#)
         s.receive(id, #"{"id":"7","type":"chat.answer","key":"\#(key)","itemId":"q1","rev":1,"answers":[]}"#)
-        let more = try await lines(ch) { ls in ["3", "4", "5", "6", "7"].allSatisfy { self.reply(ls, $0) != nil } }
+        s.receive(id, #"{"id":"8","type":"chat.queue.send","key":"\#(key)","messageId":"qm1"}"#)
+        let more = try await lines(ch) { ls in ["3", "4", "5", "6", "7", "8"].allSatisfy { self.reply(ls, $0) != nil } }
         #expect(reply(more, "3")?["ok"] == .bool(true) && reply(more, "4")?["ok"] == .bool(true))
         #expect(reply(more, "5")?["result"]?["output"]?.string?.contains("3 tests passed") == true)
         #expect(reply(more, "6")?["result"]?["models"]?.array?.count == 3)
         #expect(reply(more, "6")?["result"]?["effort"]?.string == "high")
         #expect(reply(more, "6")?["result"]?["efforts"]?.array?.compactMap { $0["value"]?.string } == ["low", "medium", "high", "xhigh", "max"])
         #expect(reply(more, "7")?["ok"] == .bool(false))
+        #expect(reply(more, "8")?["ok"] == .bool(true))
 
         // Leaving ends its chats on the host.
         s.closed(id)

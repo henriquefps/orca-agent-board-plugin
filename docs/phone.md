@@ -68,7 +68,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   Copy all and Clear (with text) and Send. It stays open when the focus leaves while it holds something, and closes
   only when empty and unfocused (lib.js `composerOpen`). The transcript stays at the latest while the box opens,
   closes or grows and while the keyboard opens. A message sent while the agent waits on a prompt is queued: queued
-  messages show above the box, each with a delete button. **Send empties the field at once** (and its draft, and
+  messages show above the box, each with **Send now** (the computer steers it into the running turn, or interrupts
+  the turn and sends it) and a delete button. **Send empties the field at once** (and its draft, and
   closes the open box): the message shows in the transcript right away as a dimmed bubble with a small clock, or in
   Queued with the clock while the agent is busy, without waiting for the computer to take it. When the computer's copy
   arrives it replaces the dimmed one (lib.js `settlePending`: the first newer message with the same text; an accepted
@@ -392,7 +393,7 @@ The engine holds each open chat's stream on the chat's host, over the OrcaLink c
 paired-device channel Orca's own phone app uses), and forwards it to the browser that opened it.
 
 - **Protocol** (`mac/Sources/OrcaLink/AgentSession.swift`, shared with the Mac): typed calls for
-  `agentSession.subscribe`/`unsubscribe`, `history`, `send`, `cancel`, `queuedMessageDelete`, `respondToApproval`,
+  `agentSession.subscribe`/`unsubscribe`, `history`, `send`, `cancel`, `queuedMessageDelete`, `queuedMessageSend`, `respondToApproval`,
   `respondToQuestion`, `item`, `commands`, `options`, `setOption`, `create`, `agents`, `readVisual`,
   `readVisualImage` and `agentSessionAttachment.upload*`/`read`, and the models a chat view draws (`ChatItem`,
   `ChatPage`, `ChatFrame`, `ChatEdit`, `ChatOptions`, and `ChatFrom` for a message another agent sent). `ChatOptions` carries the current model's effort levels (its
@@ -423,7 +424,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   host's end frame, the stream closing, or an error code) and the session's first 8 characters.
 - **WebSocket messages** (each with an `id`, answered by a `reply`): `chat.open {key}` (the card id; the header and
   its capabilities), `chat.close`, `chat.older {key, cursor}`, `chat.send {key, text, images, files}`, `chat.cancel`,
-  `chat.queue.delete {messageId}`, `chat.approve {itemId, rev, optionId}`, `chat.answer {itemId, rev, answers}`,
+  `chat.queue.delete {messageId}`, `chat.queue.send {messageId}`, `chat.approve {itemId, rev, optionId}`, `chat.answer {itemId, rev, answers}`,
   `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}`,
   `chat.create {workspaceId}` and `chat.files {key, paths}` (`{files: [{path, exists, kind, size, name, token}]}`).
   `chat.open` may name the item ids the browser already shows (`known`: its saved copy,
