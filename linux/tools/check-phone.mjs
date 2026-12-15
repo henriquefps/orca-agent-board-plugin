@@ -444,6 +444,27 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   }
   await page.tap('#chat .row.r-agent [data-c="agent"]'); await page.waitForTimeout(300)
   ok(!(await agents())[0].open, `${tag}: another tap closes it`)
+  // The first message attaches three files: the tokens leave the text and each shows as a chip; the two the computer has
+  // are buttons that open like any file link, the gone one stays a plain chip.
+  await page.waitForSelector('#chat .bubble button.chip-file', { timeout: 5000 }).catch(() => {})
+  const chips = await page.evaluate(() => { const b = document.querySelector('#chat .bubble .sent-files')?.closest('.bubble')
+    return b && { text: b.querySelector('.md')?.textContent || '', chips: [...b.querySelectorAll('.chip-file')].map((c) => ({ name: c.textContent.trim(), button: c.tagName === 'BUTTON' })) } })
+  ok(chips && !chips.text.includes('@') && !chips.text.includes('agent-session-attachments') && chips.text.endsWith('Screenshot and plan:') &&
+    JSON.stringify(chips.chips) === JSON.stringify([{ name: 'Crash screenshot.png', button: true }, { name: 'Profile plan 2026-12-14.md', button: true }, { name: 'crash.log', button: false }]),
+    `${tag}: attachments are chips under the text, the missing file a plain chip (${JSON.stringify(chips)})`)
+  if (shots && width === 390) {
+    await page.evaluate(() => document.querySelector('#chat .bubble .sent-files').closest('.bubble').scrollIntoView({ block: 'center' }))
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: `${shots}/phone-chat-attachments-${dark ? 'dark' : 'light'}.png` })
+  }
+  await page.tap('#chat .chip-file[data-path$=".png"]')
+  await page.waitForFunction(() => document.querySelector('.viewer img')?.complete && document.querySelector('.viewer img').naturalWidth > 0, null, { timeout: 5000 }).catch(() => {})
+  ok(await page.evaluate(() => document.querySelector('.viewer.v-image img')?.naturalWidth === 480), `${tag}: an attached image opens in the viewer`)
+  await page.goBack(); await page.waitForTimeout(300)
+  await page.tap('#chat .chip-file[data-path$=".md"]')
+  await page.waitForFunction(() => document.querySelector('.viewer .text .md'), null, { timeout: 5000 }).catch(() => {})
+  ok(await page.evaluate(() => !!document.querySelector('.viewer.v-text .text')?.textContent.includes('Guard the first profile')), `${tag}: an attached text file (a Windows path) opens in the reader`)
+  await page.goBack(); await page.waitForTimeout(300)
   // Files the reply cites: the ones on the computer are links (the demo's image, video, PDF and text file), the missing
   // one stays text. The image opens full screen and zooms with a double tap; the text file in a scrollable view; the
   // video seeks; a long press offers Download and Copy path. Back closes each, and the chat stays.

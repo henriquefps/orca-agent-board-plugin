@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -552,4 +552,38 @@ test('suggestionChip: the board card is the fallback when the chat stream carrie
   assert.equal(suggestionChip(chat, undefined, ''), null)
   chat.working = true
   assert.equal(suggestionChip(chat, 'Ship it', ''), null)
+})
+
+test('splitAttachments', () => {
+  const dir = String.raw`C:\Users\me\AppData\Roaming\orca\agent-session-attachments\0b1c2d3e-0000-4000-a000-000000000000`
+  // Two tokens, a quoted Windows path with spaces and an unquoted one.
+  let r = splitAttachments(`Veja se esses dois resolvem @"${dir}\\Some file 2026-12-14 11.43.00.oml" @${dir}\\Other.oml`)
+  assert.equal(r.text, 'Veja se esses dois resolvem')
+  assert.deepEqual(r.attachments, [{ path: `${dir}\\Some file 2026-12-14 11.43.00.oml`, name: 'Some file 2026-12-14 11.43.00.oml' }, { path: `${dir}\\Other.oml`, name: 'Other.oml' }])
+  // POSIX, text before and after, a token mid-line.
+  r = splitAttachments('Look at @/home/me/.config/orca/agent-session-attachments/0b1c2d3e-0000-4000-a000-000000000000/a.png please\nthanks')
+  assert.equal(r.text, 'Look at please\nthanks')
+  assert.equal(r.attachments[0].name, 'a.png')
+  assert.equal(splitAttachments("@'/tmp/my notes.md' read it").text, 'read it')
+  assert.equal(splitAttachments("@'/tmp/my notes.md' read it").attachments[0].path, '/tmp/my notes.md')
+  // Tokens only: no text left, the bubble shows chips alone. A path repeated shows once.
+  r = splitAttachments(`@${dir}\\a.txt @${dir}\\a.txt\n@/tmp/b.csv`)
+  assert.equal(r.text, '')
+  assert.deepEqual(r.attachments.map((a) => a.name), ['a.txt', 'b.csv'])
+  // A quoted path with an escaped quote.
+  assert.equal(splitAttachments('@"/tmp/say \\"hi\\".txt"').attachments[0].path, '/tmp/say "hi".txt')
+  // Pasted text files get the given name.
+  assert.equal(splitAttachments('@/tmp/orca-paste-1.txt', 'Texto colado').attachments[0].name, 'Texto colado')
+  // Everything else with an @ stays text.
+  for (const t of ['ask @nora about it', 'write to me@example.com', 'see @src/app.js', 'import x from "@/lib/a.js"', 'path @/usr/bin and @C:\\Users', 'a @ b', 'fine',
+    'code `@/tmp/a.txt` here', '```\n@/tmp/a.txt\n```\nafter', `@/tmp/${'x'.repeat(9000)}.txt`]) {
+    const x = splitAttachments(t)
+    assert.equal(x.text, t)
+    assert.deepEqual(x.attachments, [])
+  }
+  // Code stays, a real token beside it goes.
+  r = splitAttachments('use `@/tmp/a.txt` and @/tmp/b.txt')
+  assert.equal(r.text, 'use `@/tmp/a.txt` and')
+  assert.deepEqual(r.attachments.map((a) => a.path), ['/tmp/b.txt'])
+  assert.deepEqual(splitAttachments(null), { text: '', attachments: [] })
 })

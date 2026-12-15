@@ -127,6 +127,66 @@ function inline(src, o) {
   return out.join('')
 }
 
+// MARK: Attachments in a sent message (docs/phone.md, "Attachment chips"). Orca writes each attached file into the
+// message as an `@path` token, `@"path with spaces"` when quoted; the rules for what counts as one are Orca mobile's.
+
+const ATTACH_TOKEN = /@"(?:\\"|[^"])*"|@'[^']*'|@[^\s]+/g
+/** An absolute path (POSIX, drive letter or UNC) with an extension, or any file in Orca's attachment store. */
+const ATTACH_PATH = /^(?:\/|[A-Za-z]:[\\/]|\\\\)(?:.*[\\/]agent-session-attachments[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/][^\\/]+$|.*\.[A-Za-z0-9]{1,10}$)/i
+
+/** The text with code (fenced blocks and inline spans) blanked to spaces, so an `@alias` in code is never a token. */
+function blankCode(text) {
+  let t = text.replace(/^[ ]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ ]{0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, (m) => m.replace(/[^\n]/g, ' '))
+  if (t.includes('`')) {
+    t = t.replace(/(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, (m) => m.replace(/[^\n]/g, ' '))
+  }
+  return t
+}
+
+/** A sent message split into its prose and the files it attaches: `{text, attachments: [{path, name}]}`. Prose has the
+ *  tokens dropped and the space they leave tidied; a message of tokens only has empty text. Anything else with an `@`
+ *  (a handle, an e-mail, a relative path, a path in code) stays in the text. `pasted` names Orca's pasted-text files. */
+export function splitAttachments(text, pasted = 'Pasted text') {
+  const src = String(text ?? '')
+  if (!src.includes('@')) return { text: src, attachments: [] }
+  const prose = blankCode(src)
+  const spans = []
+  for (const m of prose.matchAll(ATTACH_TOKEN)) {
+    const token = m[0]
+    if (token.length > 8192) continue
+    const path = token[1] === '"' ? token.slice(2, -1).replace(/\\"/g, '"') : token[1] === "'" ? token.slice(2, -1) : token.slice(1)
+    if (ATTACH_PATH.test(path)) spans.push({ start: m.index, end: m.index + token.length, path })
+  }
+  if (!spans.length) return { text: src, attachments: [] }
+  let out = '', pos = 0, line = 0, dropped = false
+  const touched = new Set()
+  const lines = (s) => s.split('\n').length - 1
+  for (const sp of spans) {
+    const chunk = src.slice(pos, sp.start)
+    out += dropped && (out === '' || /[ \t\n]$/.test(out)) ? chunk.replace(/^[ \t]+/, '') : chunk
+    line += lines(chunk)
+    touched.add(line)
+    dropped = true
+    pos = sp.end
+  }
+  const rest = src.slice(pos)
+  out += dropped && (out === '' || /[ \t\n]$/.test(out)) ? rest.replace(/^[ \t]+/, '') : rest
+  const display = out.split('\n').flatMap((l, i) => {
+    if (!touched.has(i)) return [l]
+    const tidy = l.replace(/\r$/, '').trim()
+    return tidy ? [tidy] : []
+  }).join('\n').replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g, '')
+  const seen = new Set()
+  const attachments = []
+  for (const { path } of spans) {
+    if (seen.has(path)) continue
+    seen.add(path)
+    const name = path.split(/[\\/]/).at(-1) || path
+    attachments.push({ path, name: /^orca-paste-.*\.txt$/.test(name) ? pasted : name })
+  }
+  return { text: display, attachments }
+}
+
 // MARK: File paths an agent cites (docs/phone.md, "Files in the chat")
 
 const SEG = String.raw`[\p{L}\p{N}_.@+%~=#$-]+`

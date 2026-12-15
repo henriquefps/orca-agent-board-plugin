@@ -12,11 +12,24 @@ enum DemoFiles {
         "~/Downloads/profiles-walkthrough.webm": File(data: Data(base64Encoded: webm)!, workspace: false),
         "~/Downloads/profiles-report.pdf": File(data: Data(pdf.utf8), workspace: false),
         "notes/profiles-plan.md": File(data: Data(plan.utf8), workspace: true),
+        // Attachments of the first message, in Orca's attachment folder: a POSIX host's and a Windows one's.
+        attachedImage: File(data: png(width: 480, height: 300), workspace: false),
+        attachedPlan: File(data: Data(plan.utf8), workspace: false),
     ]
+
+    static let attachedImage = "/home/me/.config/orca/agent-session-attachments/0b1c2d3e-0000-4000-a000-000000000001/Crash screenshot.png"
+    static let attachedPlan = #"C:\Users\me\AppData\Roaming\orca\agent-session-attachments\0b1c2d3e-0000-4000-a000-000000000002\Profile plan 2026-12-14.md"#
+    /// Attached too, but gone from the host: its chip stays a plain one.
+    static let attachedGone = "/home/me/.config/orca/agent-session-attachments/0b1c2d3e-0000-4000-a000-000000000003/crash.log"
+
+    /// Where a demo file lives: `~/…` under the demo home, a workspace file under the demo workspace, an absolute path as is.
+    static func absolute(_ path: String, _ f: File) -> String {
+        f.workspace ? "/demo/workspace/\(path)" : path.hasPrefix("~/") ? "/demo/home/\(path.dropFirst(2))" : path
+    }
 
     static func resolve(_ path: String) -> PathResolution {
         guard let f = all[path] else { return PathResolution(LinkJSON(["exists": false, "isDirectory": false])) }
-        let abs = f.workspace ? "/demo/workspace/\(path)" : "/demo/home/\(path.dropFirst(2))"
+        let abs = absolute(path, f)
         let target: [String: Any] = f.workspace
             ? ["kind": "worktree-file", "provider": "local", "relativePath": path, "absolutePath": abs]
             : ["kind": "absolute-file", "provider": "local", "absolutePath": abs, "grantId": "demo-grant", "byteLength": f.data.count]
@@ -27,7 +40,7 @@ enum DemoFiles {
     static func file(_ s: FileSource) -> Data? {
         switch s {
         case .workspace(_, let rel): return all[rel]?.data
-        case .grant(_, _, let abs): return all.first { "/demo/home/\($0.key.dropFirst(2))" == abs }?.value.data
+        case .grant(_, _, let abs): return all.first { absolute($0.key, $0.value) == abs }?.value.data
         }
     }
 

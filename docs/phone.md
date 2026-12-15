@@ -138,6 +138,14 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   scrollable view; a PDF and anything else download with their name (the phone offers to open them). A long press on the link, or **⋯** in the viewer, offers
   **Download** and **Copy path**. Orca on that computer decides what may be read (see Files in the chat below); the
   phone keeps nothing of these files.
+- **Attachment chips:** the files you attach in Orca are `@path` tokens in your message. The phone leaves them out of
+  the text and shows one chip per file (icon and name) under it, in the same bubble. A chip opens like a file link
+  (tap, or long press for **Download** and **Copy path**); when the chat's computer can't find the file it stays a
+  plain chip. Ordinary `@` words, e-mails and paths in code stay text (`splitAttachments()` in `lib.js`, Orca mobile's rules).
+
+  | Attachment chips (light) | (dark) |
+  |---|---|
+  | ![](screenshots/phone-chat-attachments-light.png) | ![](screenshots/phone-chat-attachments-dark.png) |
 
   | A reply's file links (light) | (dark) | An image (light) | A text file (dark) |
   |---|---|---|---|

@@ -4,7 +4,7 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitVisuals, subagents, suggestionChip, wantsExpand } from './lib.js'
+import { addOlder, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -348,8 +348,21 @@ function rowHtml(r) {
 
 function userHtml(it) {
   const imgs = (it.images || []).map((p) => /^https?:/i.test(p) ? '' : `<img alt="" loading="lazy" src="/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(p)}">`).join('')
-  return `<div class="bubble">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${it.text ? `<div class="md">${markdown(it.text)}</div>` : ''}</div>`
+  const { text, attachments } = userParts(it)
+  return `<div class="bubble">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text)}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}</div>`
 }
+
+const userParts = (it) => splitAttachments(it.text, t('Pasted text'))
+
+/** One attached file: its icon and name. A button (tap opens, long press offers Download and Copy path) once the chat's
+ *  computer has said it has the file; until then, or when it hasn't, a plain chip. */
+function chipHtml(a) {
+  const inner = `${icon(IMAGE_NAME.test(a.name) ? 'image' : 'file-text')}<span>${esc(a.name)}</span>`
+  return C.files.has(a.path)
+    ? `<button type="button" class="chip-file" data-c="file" data-path="${esc(a.path)}">${inner}</button>`
+    : `<span class="chip-file">${inner}</span>`
+}
+const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|svg|heic|avif)$/i
 
 // What a mail's type, a task or an automation's run is called on its row.
 const AGENT_TYPE = { worker_done: () => t('done'), question: () => t('question'), status: () => t('status'), handoff: () => t('handoff'),
@@ -951,12 +964,13 @@ function onAnswerInput(e) {
 // the message is whole; the ones that exist on the chat's computer become links (a token each, never a path to read).
 // Nothing from the files is kept on the phone.
 
-/** The texts the person can see that may cite files: replies, other agents' messages and, in an open steps row, the
+/** The texts the person can see that may cite files: their own messages' attachments, replies, other agents' messages and, in an open steps row, the
  *  agent's intermediate messages. A live reply waits until it is whole. */
 function citingTexts(rows) {
   const out = []
   for (const r of rows) {
     if (r.kind === 'reply' && !r.live) out.push(r.item)
+    else if (r.kind === 'user') out.push({ id: r.item.id, text: r.item.text, paths: userParts(r.item).attachments.map((a) => a.path) })
     else if (r.kind === 'agent') out.push({ id: r.id, text: agentRow(r.item, r.agent).body })
     else if (r.kind === 'steps' && C.open.has(r.id)) for (const s of r.items) if (s.kind === 'message' && s.text) out.push(s)
   }
@@ -971,7 +985,7 @@ async function askFiles(rows) {
     const mark = `${it.id}:${(it.text || '').length}`
     if (C.asked.has(mark)) continue
     C.asked.add(mark)
-    for (const p of filePaths(it.text)) if (!C.files.has(p) && !C.missing.has(p)) ask.add(p)
+    for (const p of it.paths || filePaths(it.text)) if (!C.files.has(p) && !C.missing.has(p)) ask.add(p)
   }
   if (ask.size) await resolveFiles([...ask])
 }
