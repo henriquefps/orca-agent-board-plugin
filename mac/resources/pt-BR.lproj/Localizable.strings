@@ -545,6 +545,12 @@
 "The change is cut here; Orca on the computer has it whole." = "A mudança está cortada aqui; o Orca no computador tem ela inteira.";
 "The chat's stream ended." = "A transmissão do chat terminou.";
 "Reconnecting…" = "Reconectando…";
+"%d subagent running" = "%d subagente em execução";
+"%d subagents running" = "%d subagentes em execução";
+"Subagent" = "Subagente";
+"In this chat" = "Neste chat";
+"Done recently" = "Terminados há pouco";
+"Nothing running now." = "Nada em execução agora.";
 "Try again" = "Tentar de novo";
 "Thinking" = "Pensando";
 "This chat has no commands." = "Este chat não tem comandos.";

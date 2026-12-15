@@ -64,6 +64,16 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution { throw RPCError(code: "method_not_found", message: "") }
     func fileStat(_ source: FileSource) async throws -> FileStat { throw RPCError(code: "method_not_found", message: "") }
     func fileChunk(_ source: FileSource, offset: Int64, length: Int) async throws -> FileChunk { throw RPCError(code: "method_not_found", message: "") }
+    /// What `orchestration.sessionWorkers` answers, or the error it throws.
+    var workers: [ChatWorker] = []
+    var workersError: Error?
+    private var _workerReads = 0
+    var workerReads: Int { lock.withLock { _workerReads } }
+    func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] {
+        lock.withLock { _workerReads += 1 }
+        if let workersError { throw workersError }
+        return workers
+    }
 }
 
 /// A chat's stream the host ends (another reader's unsubscribe, a reconnect, a refused frame) opens again by itself.

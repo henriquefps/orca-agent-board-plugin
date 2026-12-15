@@ -4,7 +4,7 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitVisuals, wantsExpand } from './lib.js'
+import { addOlder, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitVisuals, subagents, wantsExpand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -51,7 +51,7 @@ export function showChat(key) {
   disarmClear()
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false,
-        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set() }
+        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [] }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
     if (C?.key !== key || C.loaded || !sv?.items?.length) return
@@ -126,6 +126,7 @@ export function chatLine(m) {
   if (m.type !== 'chat.frame' || !C || m.key !== C.key) return
   applyFrame(C, m)
   if (C.ended) C.error = t('The chat\'s stream ended.')
+  if (m.tasks || m.workers) redrawSubagentsSheet()
   if (C.reconnecting || C.ended) return render()
   C.loaded = true
   C.live = true
@@ -162,6 +163,7 @@ function build() {
     </header>
     <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="blank" hidden></div><div class="chat-error"></div></div>
     <button class="jump hide" data-c="jump" aria-label="${esc(t('Jump to latest'))}">${icon('arrow-down')}</button>
+    <button class="subs-pill" data-c="subagents" hidden></button>
     <footer class="composer">
       <div class="queued"></div>
       <div class="cstatus"></div>
@@ -480,6 +482,8 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const chips = model ? `<button class="chip-btn" data-c="model" aria-label="${esc([model, mode && modeLabel(mode), o.plan === true && t('Plan first')].filter(Boolean).join(', '))}">${mode ? icon('shield-check') : ''}<span class="lbl">${esc(model)}</span>${o.plan === true ? icon('lightbulb') : ''}${icon('caret-down')}</button>` : ''
   const ch = $('.chips', v)
   if (ch._html !== chips) { ch.innerHTML = chips; ch._html = chips }
+  v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`)
+  drawSubagentsPill(v)
   syncOpen()
   const uploading = C.attach.some((a) => a.state === 'uploading')
   const off = C.sending || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
@@ -521,6 +525,50 @@ async function sendMessage() {
     if (r.error && r.error.code !== 'offline') ui.toast(r.error.message, 'danger')
     drawComposer()
   }
+}
+
+// MARK: Subagents: what this chat started that runs elsewhere (its Orca workers, and its own subagent calls still
+// running). A pill over the composer says how many run; a tap lists them, and a tap on one opens its chat.
+
+const SUB_ICON = { waiting: 'hand-palm', working: 'circle-notch', done: 'check-circle', failed: 'x-circle' }
+const subIcon = (state) => `<span class="lead c-${state}">${icon(SUB_ICON[state], state === 'working' ? 'spin' : '')}</span>`
+const subState = (s) => ({ waiting: t('Waiting for you'), working: t('Working'), done: t('Finished'), failed: t('Failed') }[s])
+
+function drawSubagentsPill(v) {
+  const s = subagents(C.tasks, C.workers)
+  const pill = $('.subs-pill', v)
+  pill.hidden = !s.running
+  v.classList.toggle('has-subs', !!s.running)
+  if (!s.running) return
+  const waiting = s.rows.some((r) => r.state === 'waiting')
+  const html = `${subIcon(waiting ? 'waiting' : 'working')}<span>${esc(t('%d running', s.running))}</span>`
+  if (pill._html !== html) { pill._html = html; pill.innerHTML = html }
+  pill.setAttribute('aria-label', t(s.running === 1 ? '%d subagent running' : '%d subagents running', s.running))
+}
+
+let subsSheet = null
+function subagentsSheet() {
+  subsSheet = ui.openSheet(t('Subagents'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="subs-body"></div>'); fillSubagents(box) },
+    fillSubagents, C.header?.title)
+}
+
+function redrawSubagentsSheet() { if (subsSheet && ui.currentSheet() === subsSheet) fillSubagents(subsSheet.box) }
+
+function fillSubagents(box) {
+  const body = $('.subs-body', box)
+  if (!body || !C) return
+  const now = Date.now()
+  const s = subagents(C.tasks, C.workers, now)
+  const row = (r) => {
+    const where = r.kind === 'agent' ? t('In this chat') : r.machine
+    const time = r.state === 'working' || r.state === 'waiting' ? (r.startedAt ? duration(now - r.startedAt) : '') : clock(r.endedAt)
+    return ui.row(r.title || t('Subagent'), { lead: subIcon(r.state), sub: [subState(r.state), where, time].filter(Boolean).join(' · '),
+      ...(r.key ? { act: 'chat-id', data: { id: r.key } } : {}) })
+  }
+  const live = s.rows.filter((r) => r.state === 'working' || r.state === 'waiting'), ended = s.rows.filter((r) => !live.includes(r))
+  body.innerHTML = (live.length ? ui.group(live.map(row), { title: t('Running') }) : '') +
+    (ended.length ? ui.group(ended.map(row), { title: t('Done recently') }) : '') +
+    (s.rows.length ? '' : ui.note(t('Nothing running now.')))
 }
 
 // MARK: The full-screen editor: a second field over the chat for long messages. It copies the composer's text and
@@ -868,6 +916,7 @@ async function onClick(e) {
     case 'collapse': return closeEditor()
     case 'plus': return attachSheet()
     case 'model': return modelSheet()
+    case 'subagents': return subagentsSheet()
   }
 }
 
@@ -957,8 +1006,9 @@ async function openFile(path) {
   const f = await fileOf(path)
   if (!f) return ui.toast(t('The file is no longer there.'), 'danger')
   f.at = Date.now()
-  if (f.kind === 'pdf') return void window.open(fileUrl(f), '_blank', 'noopener')
-  if (f.kind === 'other') return downloadFile(path)
+  // A PDF downloads from this page (a same-origin request) and the phone opens it: a new tab from an installed app opens
+  // outside it, where the request isn't the board's own and the engine refuses it.
+  if (f.kind === 'pdf' || f.kind === 'other') return downloadFile(path)
   openViewer({ ...f, path, url: fileUrl(f), more: () => fileSheet(path) })
 }
 
