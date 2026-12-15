@@ -141,6 +141,26 @@ private func visible(_ ws: [BoardWorkspace]) -> [VisibleWorkspace] {
         #expect(b.suggestion("s-run") == nil)
     }
 
+    @Test func aSendDropsIt() {
+        var b = SuggestionBook()
+        b.apply("s1", .set(id: "a", text: "x"), now: 1)
+        let r = b.drop("orca_session_id:s1")
+        #expect(r)
+        #expect(b.suggestion("s1") == nil)
+        let again = b.drop("s1")
+        #expect(!again)
+    }
+
+    @Test func noneShowsForAChatThatWorksOrWaitsOnAPrompt() {
+        var b = SuggestionBook()
+        for id in ["d", "run", "ask", "blk"] { b.apply("s-\(id)", .set(id: id, text: "x"), now: 1) }
+        #expect(b.suggestion(for: chat("d"))?.id == "d")
+        #expect(b.suggestion(for: chat("run", .working)) == nil)
+        #expect(b.suggestion(for: chat("ask", .waiting)) == nil)
+        #expect(b.suggestion(for: chat("blk", .blocked)) == nil)
+        #expect(b.suggestion("s-ask") != nil, "kept: the guard only hides it")
+    }
+
     @Test func whereTheCardShowsIt() {
         let s = PromptSuggestion(id: "a", text: "x", receivedAt: 0)
         let w = ws("a", [])

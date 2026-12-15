@@ -1,5 +1,6 @@
 import Foundation
 import NIOEmbedded
+import AgentBoardLink
 import OrcaLink
 import Testing
 @testable import EngineKit
@@ -7,7 +8,7 @@ import Testing
 /// A chat's host the test drives: each subscription's first page, history pages by cursor, and streams it ends.
 final class FakeChatHost: ChatPort, @unchecked Sendable {
     private let lock = NSLock()
-    private var conts: [AsyncThrowingStream<ChatFrame, Error>.Continuation] = []
+    private var conts: [AsyncThrowingStream<ChatEvent, Error>.Continuation] = []
     private var _stops = 0, _cancels = 0, _history = 0
     /// The first page of the next subscriptions (the last one repeats).
     var snapshots: [ChatPage] = []
@@ -15,6 +16,9 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     var older: [Int64: ChatPage] = [:]
     /// New subscriptions fail at once.
     var refuse = false
+    /// The streams carry the chat's suggested reply; the first page says this about it.
+    var suggests = false
+    var firstSuggestion = SuggestionFrame()
 
     var subscribed: Int { lock.withLock { conts.count } }
     var stops: Int { lock.withLock { _stops } }
@@ -29,19 +33,19 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     }
 
     /// Ends subscription `i` as a host does: its `end` frame, then the stream's end.
-    func end(_ i: Int) { let c = lock.withLock { conts[i] }; c.yield(.end); c.finish() }
-    func emit(_ i: Int, _ f: ChatFrame) { _ = lock.withLock { conts[i] }.yield(f) }
+    func end(_ i: Int) { let c = lock.withLock { conts[i] }; c.yield(ChatEvent(.end)); c.finish() }
+    func emit(_ i: Int, _ f: ChatFrame, suggestion: SuggestionFrame = SuggestionFrame()) { _ = lock.withLock { conts[i] }.yield(ChatEvent(f, suggestion: suggestion)) }
 
     func supports(_ capability: String) -> Bool { true }
     func chatStream(_ sessionId: String) -> ChatStream {
-        var cont: AsyncThrowingStream<ChatFrame, Error>.Continuation!
-        let frames = AsyncThrowingStream<ChatFrame, Error> { cont = $0 }
+        var cont: AsyncThrowingStream<ChatEvent, Error>.Continuation!
+        let events = AsyncThrowingStream<ChatEvent, Error> { cont = $0 }
         let first: ChatPage? = lock.withLock {
             conts.append(cont)
             return refuse ? nil : (conts.count <= snapshots.count ? snapshots[conts.count - 1] : snapshots.last)
         }
-        if let first { cont.yield(.page(first)) } else { cont.finish(throwing: RPCError(code: "unavailable", message: "refused")) }
-        return ChatStream(frames: frames, stop: { [weak self] in self?.lock.withLock { self?._stops += 1 } })
+        if let first { cont.yield(ChatEvent(.page(first), suggestion: firstSuggestion)) } else { cont.finish(throwing: RPCError(code: "unavailable", message: "refused")) }
+        return ChatStream(events: events, suggestions: suggests, stop: { [weak self] in self?.lock.withLock { self?._stops += 1 } })
     }
     func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage {
         lock.withLock { _history += 1; return older[cursor.sequence] ?? Self.page([]) }
@@ -191,6 +195,55 @@ extension ChatTests {
         s.receive(id, #"{"id":"y","type":"chat.send","key":"\#(key)","text":"again"}"#)
         let sent = try await lines(ch) { ls in self.reply(ls, "y") != nil }
         #expect(reply(sent, "y")?["ok"] == .bool(true) && host.cancels == 1 && s.chats.subscriptions == 1)
+        s.closed(id)
+    }
+}
+
+/// The open chat's suggested reply travels on its own stream: every frame carries the current one, until the host
+/// clears or replaces it, a new turn starts, or the person sends.
+extension ChatTests {
+    @Test func theChatFrameCarriesTheSuggestion() async throws {
+        let host = FakeChatHost()
+        host.suggests = true
+        host.firstSuggestion = SuggestionFrame(change: .set(id: "p1", text: "Ship it"), working: false)
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        let (s, ch, id, key) = try await openOnFake(host)
+        func next(_ f: ChatFrame, _ sf: SuggestionFrame = SuggestionFrame()) async throws -> WireValue {
+            host.emit(0, f, suggestion: sf)
+            let ls = try await lines(ch) { ls in self.frames(ls).contains { $0["items"] != nil } }
+            return try #require(frames(ls).last { $0["items"] != nil })
+        }
+        let item = FakeChatHost.page(["m2"]).items
+        var f = try await next(.batch(items: item, removed: [], fence: nil, queued: nil, working: nil))
+        #expect(f["suggestion"]?["text"]?.string == "Ship it", "a frame that says nothing keeps it")
+        f = try await next(.batch(items: item, removed: [], fence: nil, queued: nil, working: false),
+                           SuggestionFrame(change: .set(id: "p2", text: "Merge it"), working: false))
+        #expect(f["suggestion"]?["id"]?.string == "p2", "replaced")
+        f = try await next(.batch(items: item, removed: [], fence: nil, queued: nil, working: true), SuggestionFrame(working: true))
+        #expect(f["suggestion"] == .null, "a new turn: none, as null")
+        f = try await next(.batch(items: item, removed: [], fence: nil, queued: nil, working: false),
+                           SuggestionFrame(change: .set(id: "p3", text: "Open the PR"), working: false))
+        #expect(f["suggestion"]?["id"]?.string == "p3")
+        s.receive(id, #"{"id":"w","type":"chat.send","key":"\#(key)","text":"hi"}"#)
+        _ = try await lines(ch) { ls in self.reply(ls, "w") != nil }
+        f = try await next(.batch(items: item, removed: [], fence: nil, queued: nil, working: nil))
+        #expect(f["suggestion"] == .null, "the person sent a message")
+        f = try await next(.batch(items: item, removed: [], fence: nil, queued: nil, working: false),
+                           SuggestionFrame(change: .set(id: "p4", text: "Yes"), working: false))
+        #expect(f["suggestion"]?["id"]?.string == "p4")
+        f = try await next(.batch(items: item, removed: [], fence: nil, queued: nil, working: nil), SuggestionFrame(change: .cleared))
+        #expect(f["suggestion"] == .null, "the host cleared it")
+        s.closed(id)
+    }
+
+    @Test func aStreamWithoutSuggestionsSaysNothingAboutThem() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        let (s, ch, id, _) = try await openOnFake(host)
+        host.emit(0, .batch(items: FakeChatHost.page(["m2"]).items, removed: [], fence: nil, queued: nil, working: nil))
+        let ls = try await lines(ch) { ls in self.frames(ls).contains { $0["items"] != nil } }
+        let f = try #require(frames(ls).last { $0["items"] != nil })
+        #expect(f["suggestion"] == nil, "absent: the browser falls back to the board card")
         s.closed(id)
     }
 }

@@ -147,12 +147,14 @@ extension OrcaLinkConnection {
 
     /// One chat's live stream: `snapshot`, then `batch`/`reset` frames (`ChatFrame`), items whole (each batch carries
     /// an item's current state). Where the host advertises live-text viewers, this stream is one that says it is shown,
-    /// so a reply's text grows while the agent writes it; elsewhere a reply arrives when it is saved.
-    public func subscribeChat(_ sessionId: String) -> LinkSubscription {
+    /// so a reply's text grows while the agent writes it; elsewhere a reply arrives when it is saved. `promptSuggestions`
+    /// (sent only where the host advertises it): the stream carries the chat's suggested reply, as Orca's composer shows it.
+    public func subscribeChat(_ sessionId: String, promptSuggestions: Bool = false) -> LinkSubscription {
         var params: [String: Any] = ["sessionId": sessionId]
-        if supports(ChatCapability.liveText) {
-            params["capabilities"] = ["liveTextViewer": ["id": UUID().uuidString.lowercased(), "shown": true, "seq": 0]]
-        }
+        var caps: [String: Any] = [:]
+        if supports(ChatCapability.liveText) { caps["liveTextViewer"] = ["id": UUID().uuidString.lowercased(), "shown": true, "seq": 0] }
+        if promptSuggestions && supports(HostCapability.promptSuggestions) { caps["promptSuggestions"] = 1 }
+        if !caps.isEmpty { params["capabilities"] = caps }
         return subscribe(LinkMethod.subscribe, params: params)
     }
 

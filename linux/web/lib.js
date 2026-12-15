@@ -304,6 +304,8 @@ export function applyFrame(chat, f) {
   chat.reconnecting = !!f.reconnecting
   chat.ended = !!f.ended
   if (f.reconnecting || f.ended) return chat
+  // The engine sends the chat's current suggested reply on every frame when the host carries it in the stream.
+  if ('suggestion' in f) { chat.suggests = true; chat.suggestion = f.suggestion?.text ? f.suggestion : null }
   if (f.page) {
     chat.items = new Map(f.page.items.map((it) => [it.id, it]))
     chat.hasOlder = !!f.page.hasOlder
@@ -333,6 +335,14 @@ export function addOlder(chat, page) {
 }
 
 /** What the chat waits on: `waiting` (a prompt is pending), `working`, or `done`. */
+/** The suggested reply the chat's `↳` chip shows, or null: only in an empty field of an idle chat (not working, no
+ *  pending approval or question), as Orca's composer. The chat's own stream says which (`chat.suggestion`, kept until
+ *  the host clears or replaces it); the board card's is the fallback for hosts that don't send it in the stream. */
+export function suggestionChip(chat, cardSuggestion, text, status = chatStatus([...chat.items.values()], chat.working)) {
+  if (text || status !== 'done') return null
+  return (chat.suggests ? chat.suggestion?.text : cardSuggestion) || null
+}
+
 export function chatStatus(items, working) {
   for (const it of items) if ((it.kind === 'approval' || it.kind === 'question') && it.resolution === 'pending') return 'waiting'
   return working ? 'working' : 'done'

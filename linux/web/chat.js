@@ -4,7 +4,7 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, agentRow, applyFrame, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, restoreChat, saveDraft, splitVisuals, wantsExpand } from './lib.js'
+import { addOlder, agentRow, applyFrame, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, restoreChat, saveDraft, splitVisuals, suggestionChip, wantsExpand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -408,8 +408,8 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
     : ''
   $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
-  const sugg = ui.cardOf(C.key)?.suggestion
-  $('.sugg-row', v).innerHTML = sugg && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg" data-text="${esc(sugg)}">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
+  const sugg = suggestionChip(C, ui.cardOf(C.key)?.suggestion, ta.value, status)
+  $('.sugg-row', v).innerHTML = sugg ? `<button class="sugg" data-c="sugg" data-text="${esc(sugg)}">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
   const o = C.options
   const mode = o?.permissionMode
   $('.chips', v).innerHTML = o ? [
@@ -447,6 +447,7 @@ async function sendMessage() {
   C.sending = false
   if (r.ok) {
     ta.value = ''
+    C.suggestion = null // it answered the turn before; the stream's next frame says so too
     keepDraft(C.key, '', true)
     grow(ta)
     $('#editor-text').value = ''

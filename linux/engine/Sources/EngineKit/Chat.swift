@@ -10,11 +10,32 @@ import OrcaLink
 // Writes (`chat.send`, `chat.cancel`, …) go out with the mutation envelope OrcaLink builds. Files, visuals and images
 // travel over HTTP (`Server`).
 
-/// One chat stream: parsed frames, and how to end it on the host.
+/// One frame of a chat stream: the transcript's part, and what it says about the suggested reply (`SuggestionFrame`).
+public struct ChatEvent: Sendable {
+    public var frame: ChatFrame
+    public var suggestion: SuggestionFrame
+    public init(_ frame: ChatFrame, suggestion: SuggestionFrame = SuggestionFrame()) { self.frame = frame; self.suggestion = suggestion }
+}
+
+/// One chat stream: parsed frames, and how to end it on the host. `suggestions`: the stream carries the chat's
+/// suggested reply (the host offers them and the subscription asked).
 public struct ChatStream: Sendable {
-    public var frames: AsyncThrowingStream<ChatFrame, Error>
+    public var events: AsyncThrowingStream<ChatEvent, Error>
+    public var suggestions: Bool
     public var stop: @Sendable () async -> Void
-    public init(frames: AsyncThrowingStream<ChatFrame, Error>, stop: @escaping @Sendable () async -> Void) { self.frames = frames; self.stop = stop }
+    public init(events: AsyncThrowingStream<ChatEvent, Error>, suggestions: Bool, stop: @escaping @Sendable () async -> Void) {
+        self.events = events; self.suggestions = suggestions; self.stop = stop
+    }
+    /// A stream without suggestions.
+    public init(frames: AsyncThrowingStream<ChatFrame, Error>, stop: @escaping @Sendable () async -> Void) {
+        let events = AsyncThrowingStream<ChatEvent, Error> { cont in
+            let t = Task {
+                do { for try await f in frames { cont.yield(ChatEvent(f)) }; cont.finish() } catch { cont.finish(throwing: error) }
+            }
+            cont.onTermination = { _ in t.cancel() }
+        }
+        self.init(events: events, suggestions: false, stop: stop)
+    }
 }
 
 /// What the chat needs from a chat's host: OrcaLink's calls on a live connection, or the demo's invented chat.
@@ -45,14 +66,14 @@ public protocol ChatPort: AnyObject, Sendable {
 
 extension OrcaLinkConnection: ChatPort {
     public func chatStream(_ sessionId: String) -> ChatStream {
-        let sub = subscribeChat(sessionId)
-        let frames = AsyncThrowingStream<ChatFrame, Error> { cont in
+        let sub = subscribeChat(sessionId, promptSuggestions: true)
+        let events = AsyncThrowingStream<ChatEvent, Error> { cont in
             let t = Task {
-                do { for try await f in sub.events { cont.yield(ChatFrame(f)) }; cont.finish() } catch { cont.finish(throwing: error) }
+                do { for try await f in sub.events { cont.yield(ChatEvent(ChatFrame(f), suggestion: SuggestionFrame.parse(f))) }; cont.finish() } catch { cont.finish(throwing: error) }
             }
             cont.onTermination = { _ in t.cancel() }
         }
-        return ChatStream(frames: frames, stop: { [weak self] in
+        return ChatStream(events: events, suggestions: supports(HostCapability.promptSuggestions), stop: { [weak self] in
             sub.cancel()
             if let self, self.isOpen { await self.unsubscribeChat(sessionId, subscriptionId: sub.id) }
         })
@@ -152,6 +173,8 @@ public final class ChatHub {
         var known: Set<String> = []
         /// Tries to open it again since the last stream that lived.
         var tries = 0
+        /// The chat's suggested reply, as its stream last said (one entry, by session id).
+        var suggestion = SuggestionBook()
     }
 
     let engine: Engine
@@ -224,7 +247,11 @@ public final class ChatHub {
             if !files.isEmpty { text = (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text + "\n") + files.map(fileReference).joined(separator: " ") }
             let images = m["images"]?.strings ?? []
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { throw IntentError.bad(L("Nothing to send.")) }
-            return try write(try await port.chatSend(sid, fence: fence, text: text, imagePaths: images, queue: port.supports(ChatCapability.queued)))
+            let r = try write(try await port.chatSend(sid, fence: fence, text: text, imagePaths: images, queue: port.supports(ChatCapability.queued)))
+            // The suggestion answered the turn before; the host's next frame says the same.
+            open[client]?[key]?.suggestion.removeAll()
+            if let ref = o.target.header.sessionRef { engine.chatSent(ref) }
+            return r
         case "chat.cancel": return try write(try await port.chatCancel(sid, fence: fence))
         case "chat.queue.delete": return try write(try await port.chatDeleteQueued(sid, fence: fence, messageId: try Engine.str(m, "messageId")))
         case "chat.approve":
@@ -270,7 +297,9 @@ public final class ChatHub {
             var cause = "the host closed it"
             var first = resumed
             do {
-                for try await f in stream.frames {
+                for try await e in stream.events {
+                    let f = e.frame
+                    self?.suggest(client, key, gen, e.suggestion)
                     if case .end = f { cause = "the host's end frame"; continue }
                     if first, case .page(let p) = f { first = false; await self?.resume(client, key, gen, p); continue }
                     self?.forward(client, key, gen, f)
@@ -284,18 +313,27 @@ public final class ChatHub {
         return Open(target: target, stream: stream, task: task, fence: nil, gen: gen)
     }
 
+    /// What a frame says about the chat's suggestion: kept for the browser (every frame carries the current one) and
+    /// told to the board, whose own reader may no longer follow this chat.
+    func suggest(_ client: Int, _ key: String, _ gen: Int, _ p: SuggestionFrame) {
+        guard let o = open[client]?[key], o.gen == gen, o.stream.suggestions, p.change != .unchanged || p.working != nil else { return }
+        open[client]?[key]?.suggestion.apply(o.target.sessionId, p.change, working: p.working, now: Int64(Date().timeIntervalSince1970 * 1000))
+        if let ref = o.target.header.sessionRef { engine.chatSuggestion(ref, p.change, working: p.working) }
+    }
+
     func forward(_ client: Int, _ key: String, _ gen: Int, _ f: ChatFrame) {
-        guard open[client]?[key]?.gen == gen else { return }
+        guard let o = open[client]?[key], o.gen == gen else { return }
+        let sugg: SuggestionOut? = o.stream.suggestions ? SuggestionOut(o.suggestion.suggestion(o.target.sessionId)) : nil
         switch f {
         case .page(let p):
             if let fence = p.fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known = Set(p.items.map(\.id))
-            deliver(client, Wire.line(FrameOut(key: key, page: p)))
+            deliver(client, Wire.line(FrameOut(key: key, page: p, suggestion: sugg)))
         case .batch(let items, let removed, let fence, let queued, let working):
             if let fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known.formUnion(items.map(\.id))
             open[client]?[key]?.known.subtract(removed)
-            deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working)))
+            deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working, suggestion: sugg)))
         case .end: break
         case .other: break
         }
@@ -355,6 +393,7 @@ public final class ChatHub {
                 n.fence = cur.fence
                 n.known = cur.known
                 n.tries = cur.tries
+                n.suggestion = cur.suggestion
                 self.open[client]?[key] = n
             } catch {
                 self.ended(client, key, gen, "can't open it again: \(Self.describe(error))", lived: false)
@@ -405,7 +444,8 @@ func fileReference(_ path: String) -> String {
 }
 
 /// One `chat.frame` line: a whole page (`page`), or a batch (items, removals, the queue, working), `reconnecting`, or
-/// the end.
+/// the end. `suggestion`: on a page or batch of a stream that carries them, the chat's current suggested reply (`null`
+/// for none); absent when the host doesn't send them in the chat's stream.
 struct FrameOut: Encodable {
     var type = "chat.frame"
     var key: String
@@ -417,6 +457,29 @@ struct FrameOut: Encodable {
     /// The stream ended and is being opened again.
     var reconnecting: Bool?
     var ended: Bool?
+    var suggestion: SuggestionOut?
+
+    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, queued, working, reconnecting, ended, suggestion }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(type, forKey: .type)
+        try c.encode(key, forKey: .key)
+        try c.encodeIfPresent(page, forKey: .page)
+        try c.encodeIfPresent(items, forKey: .items)
+        try c.encodeIfPresent(removed, forKey: .removed)
+        try c.encodeIfPresent(queued, forKey: .queued)
+        try c.encodeIfPresent(working, forKey: .working)
+        try c.encodeIfPresent(reconnecting, forKey: .reconnecting)
+        try c.encodeIfPresent(ended, forKey: .ended)
+        if let s = suggestion { if let v = s.value { try c.encode(v, forKey: .suggestion) } else { try c.encodeNil(forKey: .suggestion) } }
+    }
+}
+
+/// The chat's suggestion on a frame: `{id, text}`, or none (`null` on the wire).
+struct SuggestionOut: Equatable {
+    struct Value: Encodable, Equatable { var id: String; var text: String }
+    var value: Value?
+    init(_ s: PromptSuggestion?) { value = s.map { Value(id: $0.id, text: $0.text) } }
 }
 
 func wire<T: Encodable>(_ v: T) -> WireValue { (try? Wire.encoder.encode(v)).flatMap(WireValue.parse) ?? .null }

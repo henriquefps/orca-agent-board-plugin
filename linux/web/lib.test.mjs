@@ -443,3 +443,37 @@ test('the viewer zooms about the finger and never shows past the image', () => {
   assert.deepEqual(viewerPan(z, 500, -1000, w, h), { s: 2, x: 0, y: -300 })
   assert.deepEqual(viewerPan({ s: 1, x: 0, y: 0 }, 50, 50, w, h), { s: 1, x: 0, y: 0 })
 })
+
+import { suggestionChip } from './lib.js'
+
+test('suggestionChip: the chat stream\'s suggestion in an empty field of an idle chat, every time the field empties', () => {
+  const chat = { items: new Map(), working: false }
+  applyFrame(chat, { page: { items: [], working: false }, suggestion: { id: 's1', text: 'Ship it' } })
+  assert.equal(suggestionChip(chat, null, ''), 'Ship it')
+  assert.equal(suggestionChip(chat, null, 'Ship it'), null, 'applied: the field has text, no chip')
+  assert.equal(suggestionChip(chat, null, ''), 'Ship it', 'the field emptied again: the chip is back')
+  applyFrame(chat, { items: [] }) // a frame without the field (a host that doesn't send it) keeps it
+  assert.equal(suggestionChip(chat, null, ''), 'Ship it')
+  applyFrame(chat, { items: [], suggestion: { id: 's2', text: 'Merge it' } })
+  assert.equal(suggestionChip(chat, 'from the card', ''), 'Merge it', 'replaced; the stream wins over the card')
+  // Working, or blocked on a prompt: none.
+  applyFrame(chat, { items: [], working: true, suggestion: { id: 's2', text: 'Merge it' } })
+  assert.equal(suggestionChip(chat, null, ''), null)
+  applyFrame(chat, { items: [{ id: 'p', kind: 'approval', resolution: 'pending', rev: 1 }], working: false, suggestion: { id: 's2', text: 'Merge it' } })
+  assert.equal(suggestionChip(chat, null, ''), null)
+  applyFrame(chat, { items: [{ id: 'p', kind: 'approval', resolution: 'allowed', rev: 2 }], suggestion: { id: 's2', text: 'Merge it' } })
+  assert.equal(suggestionChip(chat, null, ''), 'Merge it')
+  // The host clears it.
+  applyFrame(chat, { items: [], suggestion: null })
+  assert.equal(suggestionChip(chat, 'from the card', ''), null, 'the stream says none: the card is not asked')
+})
+
+test('suggestionChip: the board card is the fallback when the chat stream carries none', () => {
+  const chat = { items: new Map(), working: false }
+  applyFrame(chat, { page: { items: [], working: false } })
+  assert.equal(suggestionChip(chat, 'Ship it', ''), 'Ship it')
+  assert.equal(suggestionChip(chat, 'Ship it', 'x'), null)
+  assert.equal(suggestionChip(chat, undefined, ''), null)
+  chat.working = true
+  assert.equal(suggestionChip(chat, 'Ship it', ''), null)
+})
