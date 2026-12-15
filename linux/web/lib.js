@@ -572,6 +572,14 @@ export const viewerPan = (st, dx, dy, w, h) => viewerClamp({ s: st.s, x: st.x + 
 
 export const viewerClamp = (st, w, h) => ({ s: st.s, x: Math.min(0, Math.max(w - w * st.s, st.x)), y: Math.min(0, Math.max(h - h * st.s, st.y)) })
 
+// MARK: The composer's two states (as Orca mobile's): collapsed, one row (+, the field, Send), while it is empty and
+// unfocused; expanded, the field over a toolbar (+, the model chip, Copy all, Clear, Send), while it is focused or
+// holds anything (text, attachments, a quote on offer).
+
+/** Whether the composer shows expanded. */
+export const composerOpen = ({ focused = false, text = '', attachments = 0, quoting = false } = {}) =>
+  !!(focused || text || attachments > 0 || quoting)
+
 // MARK: Quotes in the composer (as Orca's Quote: the selected text after the draft, every line `> `)
 
 /** `selected` appended to `draft` as a Markdown quote: a blank line after the draft's text (its trailing blanks

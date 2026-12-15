@@ -4,7 +4,7 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, agentRow, appendQuote, applyFrame, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitVisuals, wantsExpand } from './lib.js'
+import { addOlder, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitVisuals, wantsExpand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -160,7 +160,7 @@ function build() {
       <button class="icon-btn" data-c="others" aria-label="${esc(t('Chats in this workspace'))}">${icon('chats')}</button>
       <button class="icon-btn" data-c="menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button>
     </header>
-    <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="chat-error"></div></div>
+    <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="blank" hidden></div><div class="chat-error"></div></div>
     <button class="jump hide" data-c="jump" aria-label="${esc(t('Jump to latest'))}">${icon('arrow-down')}</button>
     <footer class="composer">
       <div class="queued"></div>
@@ -169,17 +169,17 @@ function build() {
       <div class="quote-row"></div>
       <div class="sugg-row"></div>
       <div class="cfield">
-        <button class="icon-btn tool copy-all" data-c="copy-all" data-keep hidden aria-label="${esc(t('Copy all'))}">${icon('copy')}</button>
-        <button class="icon-btn tool" data-c="clear" data-keep hidden aria-label="${esc(t('Clear message'))}">${icon('trash')}</button>
         <button class="icon-btn" data-c="plus" aria-label="${esc(t('Attach'))}">${icon('plus')}</button>
         <div class="tawrap">
           <div class="ta-marks" aria-hidden="true"></div>
           <textarea id="chat-text" rows="1" enterkeyhint="enter" autocomplete="off"></textarea>
           <button class="icon-btn expand" data-c="expand" hidden aria-label="${esc(t('Expand message'))}">${icon('arrows-out-simple')}</button>
         </div>
+        <div class="chips"></div>
+        <button class="icon-btn tool" data-c="copy-all" data-keep hidden aria-label="${esc(t('Copy all'))}">${icon('copy')}</button>
+        <button class="icon-btn tool" data-c="clear" data-keep hidden aria-label="${esc(t('Clear message'))}">${icon('trash')}</button>
         <button class="send" data-c="send" aria-label="${esc(t('Send'))}">${icon('paper-plane-right')}</button>
       </div>
-      <div class="chips"></div>
       <input type="file" id="chat-photos" accept="image/*" multiple hidden>
       <input type="file" id="chat-files" multiple hidden>
     </footer>
@@ -197,7 +197,17 @@ function build() {
       </footer>
     </div>`
   const scroll = $('.chat-scroll', v), ta = $('#chat-text', v)
+  // The transcript stays at the latest while the composer opens, closes or grows, and while the keyboard opens.
+  let pinned = true
+  new ResizeObserver(() => {
+    v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`)
+    if (pinned) scroll.scrollTop = scroll.scrollHeight
+  }).observe($('.composer', v))
+  new ResizeObserver(() => { if (pinned) scroll.scrollTop = scroll.scrollHeight }).observe(scroll)
+  ta.addEventListener('focus', syncOpen)
+  ta.addEventListener('blur', () => setTimeout(syncOpen, 150)) // after the tap that took the focus has landed
   scroll.addEventListener('scroll', () => {
+    pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
     $('.jump', v).classList.toggle('hide', scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 300)
     if (scroll.scrollTop < 400) loadOlder()
   }, { passive: true })
@@ -223,16 +233,24 @@ function build() {
 
 const grow = (ta) => {
   ta.style.height = 'auto'
-  ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`
   const cs = getComputedStyle(ta)
+  ta.style.height = `${Math.min(ta.scrollHeight + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth), parseFloat(cs.maxHeight) || 240)}px`
   const btn = $('#chat [data-c="expand"]')
   if (btn) btn.hidden = !wantsExpand(ta.scrollHeight, parseFloat(cs.lineHeight), parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom))
   marks(ta)
-  // Copy all and Clear, in the room the grown field leaves above + and above Send (both 44 px, so from about 4 lines).
-  const room = ta.value !== '' && ta.offsetHeight >= 2 * 44 + 4
-  for (const b of document.querySelectorAll('#chat .cfield .tool')) b.hidden = !room
-  for (const b of document.querySelectorAll('#chat .editor [data-keep]')) b.hidden = !ta.value
+  for (const b of document.querySelectorAll('#chat .cfield .tool, #chat .editor [data-keep]')) b.hidden = !ta.value
   if (!ta.value) disarmClear()
+}
+
+/** Collapsed (one row) or expanded (the field over its toolbar), lib.js composerOpen; the field is measured again
+ *  when its width changes. */
+function syncOpen() {
+  const box = $('#chat .cfield'), ta = $('#chat-text')
+  if (!box || !C) return
+  const open = composerOpen({ focused: document.activeElement === ta, text: ta.value, attachments: C.attach.length, quoting: !!quoting() })
+  if (box.classList.contains('open') === open) return
+  box.classList.toggle('open', open)
+  grow(ta)
 }
 
 /** Lines starting with `>` show as quotes: a backdrop behind the field draws the text (quote lines muted, with a
@@ -274,6 +292,15 @@ function render(scrollTo) {
     : !C.live ? `<div class="empty reconnecting" data-saved="updating">${icon('circle-notch', 'spin')}<span>${esc(t('Updating…'))}</span></div>` : ''
   const rows = chatRows(items)
   syncRows($('.rows', v), rows)
+  // A chat with nothing in it yet: the agent's mark and "Start a chat with Claude", centred above the composer.
+  const blank = $('.blank', v), empty = C.loaded && !C.error && !C.reconnecting && !C.hasOlder && !rows.length
+  blank.hidden = !empty
+  if (empty) {
+    const kind = h?.agent, name = kind ? AGENT_KIND[kind] || kind[0].toUpperCase() + kind.slice(1) : ''
+    const bh = `${kind ? `<span class="amark kind k-${esc(kind)}" aria-hidden="true">${esc(kind[0].toUpperCase())}</span>` : `<span class="amark" aria-hidden="true">${icon('robot')}</span>`}
+      <div class="bt">${esc(name ? t('Start a chat with %@', name) : t('Start a chat'))}</div>`
+    if (blank._html !== bh) { blank.innerHTML = bh; blank._html = bh }
+  }
   askFiles(rows)
   drawComposer(status)
   if (scrollTo === 'bottom' || (atBottom && scrollTo !== 'keep')) scroll.scrollTop = scroll.scrollHeight
@@ -434,7 +461,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const v = $('#chat')
   if (!v || !C) return
   const ta = $('#chat-text', v)
-  ta.placeholder = t('Message')
+  ta.placeholder = t('Ask anything')
   $('.queued', v).innerHTML = C.queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + C.queued.map((q) => `<div class="q"><span class="grow">${esc(q.text)}</span>
     <button class="icon-btn" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${esc(t('Delete'))}">${icon('trash')}</button></div>`).join('') : ''
   $('.cstatus', v).innerHTML = status === 'working'
@@ -448,12 +475,12 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   $('.sugg-row', v).innerHTML = sugg && !qh && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg" data-text="${esc(sugg)}">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
   const o = C.options
   const mode = o?.permissionMode
-  $('.chips', v).innerHTML = o ? [
-    o.models?.length ? `<button class="chip-btn" data-c="model">${esc([o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'), effortLabel(o)].filter(Boolean).join(' · '))}${icon('caret-down')}</button>` : '',
-    mode ? `<button class="chip-btn" data-c="model">${icon('shield-check')}${esc(modeLabel(mode))}</button>` : '',
-    o.plan === true ? `<button class="chip-btn on" data-c="plan">${icon('lightbulb')}${esc(t('Plan first'))}</button>` : '',
-  ].join('') : ''
-  v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`)
+  // One chip in the toolbar: model · effort, the permission mode's shield and Plan first's bulb; the sheet holds them all.
+  const model = o?.models?.length ? [o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'), effortLabel(o)].filter(Boolean).join(' · ') : mode ? modeLabel(mode) : ''
+  const chips = model ? `<button class="chip-btn" data-c="model" aria-label="${esc([model, mode && modeLabel(mode), o.plan === true && t('Plan first')].filter(Boolean).join(', '))}">${mode ? icon('shield-check') : ''}<span class="lbl">${esc(model)}</span>${o.plan === true ? icon('lightbulb') : ''}${icon('caret-down')}</button>` : ''
+  const ch = $('.chips', v)
+  if (ch._html !== chips) { ch.innerHTML = chips; ch._html = chips }
+  syncOpen()
   const uploading = C.attach.some((a) => a.state === 'uploading')
   const off = C.sending || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
   for (const b of v.querySelectorAll('[data-c="send"]')) b.disabled = off
@@ -713,7 +740,7 @@ function modelSheet() {
   const o = C.options
   if (!o) return
   ui.openSheet(t('Model and mode'), (box) => {
-    box.insertAdjacentHTML('beforeend', ui.group(o.models.map((m) => ui.row(m.label, { act: 'chat-set', data: { k: 'model', v: m.value }, checked: m.value === o.model })), { title: t('Model') }) +
+    box.insertAdjacentHTML('beforeend', (o.models?.length ? ui.group(o.models.map((m) => ui.row(m.label, { act: 'chat-set', data: { k: 'model', v: m.value }, checked: m.value === o.model })), { title: t('Model') }) : '') +
       (o.efforts?.length ? ui.group(o.efforts.map((e) => ui.row(e.label, { act: 'chat-set', data: { k: 'effort', v: e.value }, checked: e.value === o.effort })), { title: t('Reasoning effort') }) : '') +
       (o.permissionModes?.length ? ui.group(o.permissionModes.map((m) => ui.row(modeLabel(m), { act: 'chat-set', data: { k: 'permissionMode', v: m }, checked: m === o.permissionMode })), { title: t('Permissions') }) : '') +
       (o.plan != null ? ui.group(ui.row(t('Plan first'), { act: 'chat-plan', on: o.plan, sub: t('The agent proposes a plan and waits for you before it changes anything.') })) : ''))
@@ -841,7 +868,6 @@ async function onClick(e) {
     case 'collapse': return closeEditor()
     case 'plus': return attachSheet()
     case 'model': return modelSheet()
-    case 'plan': return setOption('interactionMode', 'default')
   }
 }
 

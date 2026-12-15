@@ -462,6 +462,7 @@ PT.update({
 # The chat's composer: quoting the transcript, Copy all and Clear (linux/web/chat.js).
 PT.update({
 "Quote": "Citar", "Copy all": "Copiar tudo", "Copied": "Copiado", "Clear message": "Limpar mensagem", "Tap again to clear": "Toque de novo para limpar",
+"Ask anything": "Pergunte qualquer coisa", "Start a chat with %@": "Inicie um chat com %@", "Start a chat": "Inicie um chat",
 })
 used = set()
 # The Linux engine reads the same strings (linux/engine).

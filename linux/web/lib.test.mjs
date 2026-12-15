@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DRAFT_MAX, appendQuote, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { DRAFT_MAX, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -472,4 +472,15 @@ test('isQuoteLine and quoteMarks: the backdrop marks quote lines and keeps every
   assert.equal(quoteMarks('Look:\n\n> a <b>\n\n'), '<div>Look:</div><div><br></div><div class="q">&gt; a &lt;b&gt;</div><div><br></div><div><br></div>')
   // One div per line of the field, including the last empty one the caret sits on.
   assert.equal(quoteMarks('> x\n').split('<div').length - 1, 2)
+})
+
+test('composerOpen: collapsed only while empty and unfocused', () => {
+  assert.equal(composerOpen({}), false)
+  assert.equal(composerOpen({ focused: false, text: '', attachments: 0, quoting: false }), false)
+  assert.equal(composerOpen({ focused: true }), true)
+  // It stays expanded after the field loses focus while it holds anything.
+  assert.equal(composerOpen({ text: 'a' }), true)
+  assert.equal(composerOpen({ text: ' ' }), true)
+  assert.equal(composerOpen({ attachments: 1 }), true)
+  assert.equal(composerOpen({ quoting: true }), true)
 })
