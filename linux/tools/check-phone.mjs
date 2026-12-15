@@ -382,6 +382,17 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(await page.evaluate(() => [...document.querySelectorAll('#chat .table')].every((t) => t.clientWidth <= document.querySelector('#chat .rows').clientWidth)), `chat ${width}px: tables stay inside their box`)
   const tag = `chat ${width}px ${dark ? 'dark' : 'light'}`
   ok(await page.evaluate(() => document.querySelector('#toast').hidden), `${tag}: opening a chat shows no toast`)
+  // A finished reply ends with a Copy button (left-aligned with its text, the markdown on the clipboard); a live one has none.
+  const cp = await page.evaluate(() => {
+    const r = document.querySelector('#chat .row.r-reply'), b = r?.querySelector('[data-c="copy-reply"]')
+    const live = !!document.querySelector('#chat .row.r-reply .caret')
+    const md = r?.querySelector('.md')
+    return { pt: document.documentElement.lang.startsWith('pt'), has: !!b, live, label: b?.getAttribute('aria-label'), svg: !!b?.querySelector('svg'), inside: !!b && b.getBoundingClientRect().left >= md.getBoundingClientRect().left - 12 && b.getBoundingClientRect().left <= md.getBoundingClientRect().left + 2 }
+  })
+  ok(cp.live || (cp.has && cp.svg && cp.label === (cp.pt ? 'Copiar' : 'Copy')), `${tag}: a finished reply has a Copy button (${cp.label})`)
+  ok(!cp.live || !cp.has, `${tag}: a live reply has none`)
+  ok(cp.inside, `${tag}: the Copy button lines up with the reply's text`)
+  if (shots && width === 390) { await page.evaluate(() => document.querySelector('#chat [data-c="copy-reply"]')?.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-chat-copy-${dark ? 'dark' : 'light'}.png` }) }
   // The demo's model has five effort levels, strongest first from the host; the chip and the sheet show them weakest first.
   ok(await page.evaluate(() => document.querySelector('#chat [data-c="model"]')?.textContent.trim() === 'Opus 5.5 · High'), `${tag}: the model chip shows the effort`)
   await page.focus('#chat-text'); await page.waitForTimeout(200)
