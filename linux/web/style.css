@@ -95,6 +95,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .banner .acts { display: flex; gap: 8px; justify-content: flex-end; }
 .btn { height: 2.25rem; padding: 0 14px; border-radius: 10px; border: 1px solid var(--input); font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
 .btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+.btn.danger { background: var(--failed); color: #fff; border-color: var(--failed); }
+.dark .btn.danger { color: #0a0a0a; }
 .btn:disabled { opacity: .45; }
 .quiet { color: var(--muted-fg); font-weight: 500; display: inline-flex; align-items: center; gap: 5px; min-height: 1.75rem; }
 .empty { text-align: center; color: var(--muted-fg); padding: 48px 16px; display: grid; gap: 12px; justify-items: center; }
@@ -337,6 +339,8 @@ pre.code code { background: none; padding: 0; font: inherit; }
 @keyframes blink { 50% { opacity: 0; } }
 .visual { margin: 0 0 10px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--card); }
 .visual figcaption { font-size: 0.75rem; font-weight: 500; color: var(--muted-fg); padding: 8px 12px 0; }
+.visual.off > div { display: flex; align-items: center; gap: 6px; padding: 8px 12px 12px; }
+.img-off { width: 7.5rem; height: 7.5rem; border-radius: 10px; background: var(--card); border: 1px solid var(--border); display: inline-grid; place-items: center; color: var(--muted-fg); }
 .visual iframe { display: block; width: 100%; height: 320px; border: 0; background: transparent; }
 .steps-head { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-fg); font-weight: 500; min-height: 2.25rem; }
 .steps { display: grid; gap: 6px; margin-top: 4px; padding: 8px 0 0 4px; grid-template-columns: minmax(0, 1fr); }

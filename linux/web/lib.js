@@ -253,6 +253,8 @@ export function applyFrame(chat, f) {
     chat.items = new Map(f.page.items.map((it) => [it.id, it]))
     chat.hasOlder = !!f.page.hasOlder
     chat.oldest = f.page.oldest || null
+    // The newest page's bounds: what the phone saves of the chat (chatToSave) is this page and what came after it.
+    chat.top = { oldest: chat.oldest, hasOlder: chat.hasOlder, minSeq: f.page.items.length ? Math.min(...f.page.items.map((it) => it.seq)) : -Infinity }
     chat.queued = f.page.queued || []
     chat.working = !!f.page.working
     return chat
@@ -423,6 +425,72 @@ export function saveDraft(drafts, key, text, now = Date.now()) {
 export const draftOf = (drafts, key, now = Date.now()) => {
   const d = drafts?.[key]
   return d && typeof d.text === 'string' && now - d.at <= DRAFT_MAX_AGE ? d.text : ''
+}
+
+// MARK: Kept on the phone (saved.js stores the last board and the recent chats; these decide what and when)
+
+export const SAVED_CHATS = 20
+export const SAVED_MAX_AGE = 30 * 24 * 3600 * 1000 // ms
+
+/** Every card id on a board, at any depth (cards sit in workspaces, groups, bots and runs). */
+export function cardIds(board) {
+  const ids = new Set()
+  const walk = (x) => {
+    if (Array.isArray(x)) { for (const y of x) walk(y); return }
+    if (!x || typeof x !== 'object') return
+    if (x.kind === 'card' && x.id) ids.add(x.id)
+    for (const y of Object.values(x)) if (y && typeof y === 'object') walk(y)
+  }
+  walk(board)
+  return ids
+}
+
+/** Whether the engine's state shows every card (List or Projects, loaded, no pill on, no search, every machine and
+ *  profile): only then does a card missing from it mean the card is gone. */
+export function showsAll(state) {
+  const h = state?.header, b = state?.board
+  if (!h || !b?.loaded || !['list', 'projects'].includes(b.view)) return false
+  const pills = [...(b.pills?.status || []), ...(b.pills?.scope || [])]
+  return !h.search && !h.machines?.picked && !state.profiles?.active && !pills.some((p) => p.on)
+}
+
+/** The saved chats to drop (`saved`: `[{ key, openedAt }]`): not opened for 30 days, no longer on the board (`cards`,
+ *  a Set of card ids, or null when the board can't tell), and the oldest beyond the 20 most recently opened. */
+export function chatsToDrop(saved, { now = Date.now(), cards = null, max = SAVED_CHATS, maxAge = SAVED_MAX_AGE } = {}) {
+  const drop = [], keep = []
+  for (const s of saved) { if (now - s.openedAt <= maxAge && (!cards || cards.has(s.key))) keep.push(s); else drop.push(s.key) }
+  keep.sort((a, b) => b.openedAt - a.openedAt)
+  for (const s of keep.slice(max)) drop.push(s.key)
+  return drop
+}
+
+/** What the phone keeps of an open chat: the newest page the stream sent and what came after it (not the older pages
+ *  scrolled in), as text: no tool output or diffs (file contents); images stay as the paths they load from. */
+export function chatToSave(chat) {
+  const min = chat.top?.minSeq ?? -Infinity
+  const items = [...chat.items.values()].filter((it) => !(it.seq < min)).map((it) => {
+    const { output, ...rest } = it
+    if (output != null) rest.truncated = true // Show full output fetches it, once connected
+    if (rest.edits) rest.edits = rest.edits.map((e) => ({ ...e, patch: '' }))
+    return rest
+  })
+  return { items, oldest: chat.top?.oldest ?? chat.oldest ?? null, hasOlder: !!(chat.top?.hasOlder ?? chat.hasOlder), minSeq: Number.isFinite(min) ? min : null }
+}
+
+/** A saved chat as the open chat's items, on screen until the stream's first frame joins them (merged by id). */
+export function restoreChat(chat, saved) {
+  chat.items = new Map(saved.items.map((it) => [it.id, it]))
+  chat.oldest = saved.oldest
+  chat.hasOlder = saved.hasOlder
+  chat.top = { oldest: saved.oldest, hasOlder: saved.hasOlder, minSeq: saved.minSeq ?? -Infinity }
+  return chat
+}
+
+/** "Offline · saved 5 min ago": the board or chat on screen is the saved copy from `savedAt`. `t` translates. */
+export function offlineLabel(t, savedAt, now = Date.now()) {
+  const m = Math.floor(Math.max(0, now - savedAt) / 60000)
+  const ago = m < 1 ? t('just now') : m < 60 ? t('%d min ago', m) : m < 1440 ? t('%d h ago', Math.floor(m / 60)) : t('%d d ago', Math.floor(m / 1440))
+  return t('Offline · saved %@', ago)
 }
 
 // MARK: The full-screen editor

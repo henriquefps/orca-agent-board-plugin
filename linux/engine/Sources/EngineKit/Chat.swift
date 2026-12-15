@@ -161,6 +161,8 @@ public final class ChatHub {
     var livedSeconds: Double = 30
     /// History pages read to join a stream opened again to what the browser has; past that it gets a fresh page.
     static let gapPages = 5
+    /// At most this many ids of `chat.open {known}` are read.
+    static let maxKnown = 1000
     var gens = 0
 
     public init(engine: Engine, deliver: @escaping (Int, String) -> Void) { self.engine = engine; self.deliver = deliver }
@@ -194,7 +196,7 @@ public final class ChatHub {
     func run(_ client: Int, _ type: String, _ m: WireValue) async throws -> WireValue {
         if type == "chat.create" { return try await create(m) }
         let key = try Engine.str(m, "key")
-        if type == "chat.open" { return try await openChat(client, key) }
+        if type == "chat.open" { return try await openChat(client, key, known: Set((m["known"]?.strings ?? []).prefix(Self.maxKnown))) }
         if type == "chat.close" { await close(client, key); return .object([:]) }
         // Every other message needs the chat open: its port and the fence it last saw.
         guard let o = open[client]?[key] else { throw IntentError.notFound(L("This chat is not open.")) }
@@ -237,11 +239,15 @@ public final class ChatHub {
         }
     }
 
-    func openChat(_ client: Int, _ key: String) async throws -> WireValue {
+    /// `known`: the item ids the browser already shows (its saved copy of the chat, or what it had before the
+    /// connection dropped). The first page then joins them as a reconnect does, with the history in between.
+    func openChat(_ client: Int, _ key: String, known: Set<String> = []) async throws -> WireValue {
         let target = try await engine.chatTarget(key)
         await close(client, key)
         if let extra = open[client], extra.count >= Self.maxOpen, let oldest = extra.keys.sorted().first { await close(client, oldest) }
-        open[client, default: [:]][key] = attach(client, key, target, resumed: false)
+        var o = attach(client, key, target, resumed: !known.isEmpty)
+        o.known = known
+        open[client, default: [:]][key] = o
         log("chat: browser \(client) opened a chat (\(subscriptions) open)")
         return wire(target.header)
     }

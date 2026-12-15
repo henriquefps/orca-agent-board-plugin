@@ -1,17 +1,23 @@
 // Orca Agents on the phone. The engine (`agent-board-engine --serve`) computes the whole board; this page draws what
 // it sends over /ws and sends back what the person does (linux/docs/engine-protocol.md, docs/phone.md). It holds no
 // board rules. Kept here, per device: the view (the engine sends it as `client.view`), theme, text size and each
-// machine's Orca mobile host id.
+// machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).
 import { paths } from './phosphor.js'
-import { format, machinesLabel, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount } from './lib.js'
+import { cardIds, format, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { chatOfHash, listenForOpen, refreshPush } from './push.js'
 import { hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings } from './settings.js'
-import { chatAct, chatKey, chatLine, chatReconnected, hideChat, initChat, showChat } from './chat.js'
+import { chatAct, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
+import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
-const S = { locale: 'en' }
+/** What the board draws from, as the phone saves it. */
+const KEPT = ['header', 'board', 'machines', 'profiles']
+/** What is on screen. `saved`: the time of the saved board shown until the engine's first loaded board. */
+const S = { locale: 'en', saved: null }
+/** The engine's latest sections, held back while the saved board shows and the live one has not loaded yet. */
+const L = {}
 let TABLE = {}
 
 // MARK: Small helpers
@@ -120,6 +126,8 @@ function openOrca(m) {
 
 let ws = null
 let live = 'connecting'
+/** The engine could not be reached since the last state it sent (the saved board then says Offline). */
+let down = false
 let retry = 0
 let nextId = 1
 let hideTimer = null
@@ -137,9 +145,11 @@ function connect() {
     if (ws !== s) return
     ws = null
     live = 'offline'
+    down = true
     for (const done of pending.values()) done({ ok: false, error: { code: 'offline', message: t('Not connected') } })
     pending.clear()
     renderStatus()
+    chatRedraw()
     if (!document.hidden) setTimeout(connect, Math.min(15000, 500 * 2 ** retry++))
   }
 }
@@ -157,7 +167,7 @@ const quiet = new Set()
 /** Sends an intent; resolves with the engine's `reply` (`{ok, result}` or `{ok: false, error}`). `quietly`: the
  *  engine's success toasts while it runs are dropped (the screen already shows the result); errors still show. */
 function send(type, params = {}, { quietly = false } = {}) {
-  if (!ws || ws.readyState !== 1) { toast(t('Not connected'), 'danger'); connect(); return Promise.resolve({ ok: false }) }
+  if (!ws || ws.readyState !== 1) { toast(t('This needs a connection to the computer.'), 'danger'); connect(); return Promise.resolve({ ok: false }) }
   const id = String(nextId++)
   ws.send(JSON.stringify({ id, type, ...params }))
   if (quietly) quiet.add(id)
@@ -177,14 +187,45 @@ function onLine(text) {
     case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); refreshSettings(); break
     case 'chat.frame': chatLine(m); break
     case 'state':
-      for (const k of SECTIONS) if (m[k] !== undefined) S[k] = m[k]
+      for (const k of SECTIONS) if (m[k] !== undefined) L[k] = m[k]
       live = 'live'
+      down = false
+      // The saved board stays until the engine's own has loaded: no empty board in between.
+      if (S.saved && !L.board?.loaded) { renderStatus(); break }
+      S.saved = null
+      for (const k of SECTIONS) if (L[k] !== undefined) S[k] = L[k]
+      if (S.board?.loaded) keep()
       schedule()
       break
     case 'reply': quiet.delete(m.id); pending.get(m.id)?.(m); pending.delete(m.id); break
     case 'toast': if (m.tone === 'danger' || !quiet.size) toast(m.text, m.tone, m.seconds); break
     case 'client.view': store.set('view', m.view); break
   }
+}
+
+// MARK: Kept on the phone
+
+let pruned = 0
+/** Saves the board (throttled in saved.js) and, at most once a minute, drops the saved chats whose card is gone. */
+function keep() {
+  keepBoard(Object.fromEntries(KEPT.map((k) => [k, S[k]])))
+  if (showsAll(S) && Date.now() - pruned > 60000) { pruned = Date.now(); pruneChats(cardIds(S.board)) }
+}
+
+/** Shows the saved board at once, until the engine's arrives. */
+async function showSaved(saving) {
+  const last = await saving
+  if (!last?.state?.board || S.board) return
+  for (const k of KEPT) S[k] = last.state[k]
+  S.board = { ...S.board, refreshing: false, orphans: [] }
+  S.saved = last.savedAt
+  schedule()
+}
+
+function confirmClear() {
+  openSheet(t('Clear saved data?'), (box) => box.insertAdjacentHTML('beforeend',
+    note(t('The last board, the recent chats and your drafts are removed from this phone. Unsent drafts are lost; the chats stay on the computer.')) +
+    `<div class="acts"><button class="btn" data-act="sheet-cancel">${esc(t('Cancel'))}</button><button class="btn danger" data-act="clear-saved-confirm">${icon('trash')}${esc(t('Clear'))}</button></div>`))
 }
 
 // MARK: Rendering
@@ -289,6 +330,14 @@ function renderHeader() {
 function renderStatus() {
   const s = $('#status')
   if (!s || !S.board) return
+  if (S.saved) {
+    // The saved board: "Updating…" while the engine answers, "Offline · saved 5 min ago" when it can't be reached.
+    s.innerHTML = down || live === 'offline'
+      ? `<span class="live saved-state" data-saved="offline">${icon('wifi-slash')}${esc(offlineLabel(t, S.saved))}</span>`
+      : `<span class="live saved-state" data-saved="updating">${icon('circle-notch', 'spin')}${esc(t('Updating…'))}</span>`
+    s.insertAdjacentHTML('beforeend', `<span>${esc(S.board.count || '')}</span>`)
+    return
+  }
   const state = live === 'live' ? ['ok', t('Live')] : live === 'connecting' ? ['warning', t('Connecting…')] : ['error', t('Offline: reconnecting…')]
   s.innerHTML = `<span class="live"><span class="dot ${state[0]}"></span>${esc(state[1])}</span>
     <button class="quiet" data-act="refresh">${S.board.refreshing ? icon('circle-notch', 'spin') : ''}${esc(S.board.updated || '')}</button>
@@ -790,6 +839,9 @@ document.addEventListener('click', async (e) => {
       return ids.length && act('close.confirm', { ids })
     }
     case 'recent-days': closeSheet(); return act('board.setRecentDays', { days: +d.days })
+    case 'sheet-cancel': return closeSheet()
+    case 'clear-saved': return confirmClear()
+    case 'clear-saved-confirm': closeSheet(); await clearSaved(); return toast(t('Saved data cleared from this phone.'), 'success', 3)
   }
 })
 
@@ -831,6 +883,7 @@ addEventListener('appinstalled', () => { installEvent = null })
 // MARK: Start
 
 async function start() {
+  const saving = loadBoard()
   applyTheme()
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme)
   $('#sheet-layer').addEventListener('click', (e) => { if (e.target.id === 'sheet-layer') closeSheet() })
@@ -843,7 +896,8 @@ async function start() {
     S.locale = j.locale || 'en'
     document.documentElement.lang = S.locale
   } catch { /* English keys */ }
-  initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1 })
+  initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1,
+    offline: () => down || live === 'offline' })
   initSettings({ S, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
   // Back: a sheet closes first, then the chat leaves for the board.
   addEventListener('popstate', () => {
@@ -865,6 +919,8 @@ async function start() {
     history.pushState({ set: 1 }, '', SET_HASH)
     if (isScreen(set.screen)) history.pushState({ set: 2 }, '', `${SET_HASH}/${set.screen}`)
   }
+  await showSaved(saving)
+  addEventListener('pagehide', flushBoard)
   connect()
   route()
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})

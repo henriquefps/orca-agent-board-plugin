@@ -124,7 +124,10 @@ function drawList() {
   }
   const body = $('[data-pane="list"] .set-body', view)
   const top = $('[data-pane="list"] .set-scroll', view).scrollTop
-  body.innerHTML = [...groups].map(([title, rows]) => `<section aria-label="${ui.esc(t(title))}">${group(rows, { title: t(title) })}</section>`).join('')
+  // Last, alone: what the phone keeps (saved.js) and the destructive row that removes it, after a confirmation.
+  body.innerHTML = [...groups].map(([title, rows]) => `<section aria-label="${ui.esc(t(title))}">${group(rows, { title: t(title) })}</section>`).join('') +
+    `<section aria-label="${ui.esc(t('Saved data'))}">${group(row(t('Clear saved data'), { icon: 'trash', act: 'clear-saved', danger: true }), { title: t('Saved data'),
+      note: t('This phone keeps the last board, the recent chats as text and your drafts, so the app opens at once and reads without a connection. Settings and notifications are not touched.') })}</section>`
   $('[data-pane="list"] .set-scroll', view).scrollTop = top
   pushIsOn().then((on) => {
     pushLabel = on == null ? '' : on ? t('On') : t('Off')

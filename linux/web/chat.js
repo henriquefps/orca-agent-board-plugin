@@ -1,8 +1,11 @@
 // The phone's own chat view (docs/phone.md, "The chat"): a card's structured chat, full screen, at `#chat=<card id>`.
 // The engine holds the host's stream (`chat.open` … `chat.close`) and sends `chat.frame` lines; this page keeps the
 // items, draws them (lib.js turns them into rows and Markdown) and sends what the person does. Nothing is sent to the
-// agent without a tap: Send, Stop, a prompt's option, a queued message's delete.
-import { addOlder, agentRow, applyFrame, chatRows, chatStatus, draftOf, duration, editorBox, escapeHtml as esc, markdown, pruneDrafts, saveDraft, splitVisuals, wantsExpand } from './lib.js'
+// agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
+// opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
+// what came since (`chat.open {known}`).
+import { addOlder, agentRow, applyFrame, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, markdown, offlineLabel, pruneDrafts, restoreChat, saveDraft, splitVisuals, wantsExpand } from './lib.js'
+import { dropChat, loadChat, saveChat } from './saved.js'
 
 /** What app.js lends: the connection, strings, icons, toasts, sheets, the board's cards and Orca mobile. */
 let ui = null
@@ -18,6 +21,12 @@ const icon = (...a) => ui.icon(...a)
 
 export function initChat(u) {
   ui = u
+  // An image that can't load (offline, a saved chat) shows the image placeholder, never a broken image.
+  addEventListener('error', (e) => {
+    const img = e.target
+    if (img?.tagName !== 'IMG' || !img.closest('#chat .rows')) return
+    img.replaceWith(Object.assign(document.createElement('span'), { className: 'img-off', innerHTML: icon('image'), title: t('Image') }))
+  }, true)
   addEventListener('message', (e) => {
     if (e.data?.type !== 'orca-visual-size') return
     for (const f of document.querySelectorAll('#chat iframe')) {
@@ -34,9 +43,19 @@ export const chatKey = () => C?.key ?? null
 export function showChat(key) {
   if (C?.key === key) return
   closeEditor(true)
-  if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); ui.send('chat.close', { key: C.key }) }
+  if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true); closeStream(C.key) }
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
-        open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false }
+        open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false,
+        openedAt: Date.now(), savedAt: 0, live: false, restoring: null }
+  // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
+  C.restoring = loadChat(key).then((sv) => {
+    if (C?.key !== key || C.loaded || !sv?.items?.length) return
+    restoreChat(C, sv)
+    C.header ??= sv.header
+    C.savedAt = sv.savedAt
+    C.loaded = true
+    render('bottom')
+  })
   let v = $('#chat')
   if (!v) { v = build(); document.body.append(v) }
   v.hidden = false
@@ -54,11 +73,16 @@ export function showChat(key) {
 }
 
 async function open() {
-  if (!ui.connected()) return // `hello` opens it (chatReconnected)
   const key = C.key
-  const r = await ui.send('chat.open', { key })
+  await C.restoring
+  if (C?.key !== key || !ui.connected()) return // `hello` opens it (chatReconnected)
+  // The items on screen (saved, or from before the connection dropped): the engine joins its first page to them.
+  const r = await ui.send('chat.open', { key, known: [...C.items.keys()] })
   if (C?.key !== key) return
-  if (!r.ok) { C.error = r.error?.message || t('Not connected'); render(); return }
+  if (!r.ok) {
+    if (r.error?.code === 'not_found') dropChat(key)
+    C.error = r.error?.message || t('Not connected'); render(); return
+  }
   C.header = r.result
   C.error = null
   if (C.header.canMarkRead) ui.send('agent.markRead', { workspaceId: C.header.workspaceId, quiet: true }, { quietly: true }) // the board shows it read
@@ -71,7 +95,8 @@ export function hideChat() {
   if (!C) return
   closeEditor(true)
   keepDraft(C.key, $('#chat-text')?.value || '', true)
-  ui.send('chat.close', { key: C.key })
+  keepChat(true)
+  closeStream(C.key)
   for (const a of C.attach) if (a.url) URL.revokeObjectURL(a.url)
   C = null
   clearInterval(ticker)
@@ -80,18 +105,40 @@ export function hideChat() {
   document.documentElement.classList.remove('in-chat')
 }
 
-/** The connection came back (or the page returned to the screen): the engine forgot the chat, open it again. */
-export function chatReconnected() { if (C) { C.items = new Map(); C.loaded = false; C.error = null; open() } }
+/** Ends the engine's stream of a chat the person left (nothing to say when the connection is down). */
+const closeStream = (key) => { if (ui.connected()) ui.send('chat.close', { key }) }
+
+/** The connection came back (or the page returned to the screen): the engine forgot the chat, open it again. The items
+ *  stay: the engine sends what is missing from them. */
+export function chatReconnected() { if (C) { C.error = null; open() } }
+
+/** The connection changed: the chat's offline line. */
+export function chatRedraw() { if (C) render() }
 
 /** A `chat.frame` line. */
 export function chatLine(m) {
   if (m.type !== 'chat.frame' || !C || m.key !== C.key) return
-  const first = !C.loaded && m.page
   applyFrame(C, m)
   if (C.ended) C.error = t('The chat\'s stream ended.')
   if (C.reconnecting || C.ended) return render()
   C.loaded = true
-  render(first ? 'bottom' : undefined)
+  C.live = true
+  C.savedAt = Date.now()
+  keepChat()
+  render(m.page ? 'bottom' : undefined)
+}
+
+// MARK: Kept on the phone: the newest page and what came after, as text (lib.js chatToSave), at most every 3 s and
+// when the chat closes.
+
+let saveTimer = 0
+function keepChat(now = false) {
+  clearTimeout(saveTimer)
+  saveTimer = 0
+  if (!C?.loaded || !C.items.size) return
+  const c = C
+  const write = () => saveChat({ key: c.key, openedAt: c.openedAt, savedAt: c.savedAt || Date.now(), header: c.header, ...chatToSave(c) })
+  if (now) write(); else saveTimer = setTimeout(() => { saveTimer = 0; if (C === c) write() }, 3000)
 }
 
 // MARK: The view
@@ -177,7 +224,9 @@ function render(scrollTo) {
       <button class="btn" data-c="retry">${esc(t('Try again'))}</button>
       ${mobile ? `<button class="btn" data-c="orca">${icon('arrow-up-right')}${esc(t('Open in Orca mobile'))}</button>` : ''}</div></div>`
     : C.reconnecting ? `<div class="empty reconnecting">${icon('circle-notch', 'spin')}<span>${esc(t('Reconnecting…'))}</span></div>`
-    : !C.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>` : ''
+    : !C.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
+    : !C.live && ui.offline() ? `<div class="empty reconnecting" data-saved="offline">${icon('wifi-slash')}<span>${esc(offlineLabel(t, C.savedAt))}</span></div>`
+    : !C.live ? `<div class="empty reconnecting" data-saved="updating">${icon('circle-notch', 'spin')}<span>${esc(t('Updating…'))}</span></div>` : ''
   const rows = chatRows(items)
   syncRows($('.rows', v), rows)
   drawComposer(status)
@@ -262,8 +311,10 @@ function agentHtml(r) {
 
 function replyHtml(it, live) {
   const dark = document.documentElement.classList.contains('dark') ? 1 : 0
-  const parts = splitVisuals(it.text || '').map((p) => p.visual
-    ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<iframe sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
+  const parts = splitVisuals(it.text || '').map((p) => p.visual && !C.live
+    // A saved chat keeps no visual pages: a placeholder until the chat is live.
+    ? `<figure class="visual off">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="dim small">${icon('image')}${esc(t('Shows once the chat is connected.'))}</div></figure>`
+    : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<iframe sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
         src="/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(p.visual)}&dark=${dark}"></iframe></figure>`
     : `<div class="md">${markdown(p.text)}</div>`).join('')
   return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}`
@@ -471,7 +522,7 @@ function keepDraft(key, text, now = false) {
   const write = () => { try { const d = saveDraft(loadDrafts(), key, text); Object.keys(d).length ? localStorage.setItem(DRAFTS, JSON.stringify(d)) : localStorage.removeItem(DRAFTS) } catch {} }
   if (now) write(); else draftTimer = setTimeout(write, 400)
 }
-addEventListener('pagehide', () => { if (C) { clearTimeout(draftTimer); keepDraft(C.key, $('#chat-text')?.value || '', true) } })
+addEventListener('pagehide', () => { if (C) { clearTimeout(draftTimer); keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true) } })
 
 /** Uploads picked files to the chat's computer; images show a preview. */
 async function pick(files) {
