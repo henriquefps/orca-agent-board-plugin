@@ -429,8 +429,6 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .composer .eyebrow { margin: 2px 4px 0; }
 .queued .q { display: flex; align-items: center; gap: 6px; background: var(--card); border: 1px dashed var(--input); border-radius: 10px; padding: 4px 4px 4px 12px; min-width: 0; margin-top: 4px; }
 .queued .q .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.cstatus { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 500; padding: 0 4px; }
-.btn.stop { height: 2.25rem; }
 .attached { display: flex; gap: 6px; overflow-x: auto; }
 .att { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--card); border-radius: 10px; padding: 3px 2px 3px 4px; flex: none; max-width: 14rem; }
 .att img { width: 2.25rem; height: 2.25rem; border-radius: 6px; object-fit: cover; }

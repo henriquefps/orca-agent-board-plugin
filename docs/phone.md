@@ -43,7 +43,7 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 A card of one of Orca's structured chats opens the chat full screen at `#chat=<card id>`. Back (the arrow or
 Android's back gesture) returns to the board where it was; with a sheet open, Back closes the sheet first.
 
-- **Header:** the chat's title; its state (working, waiting for you, finished), workspace, branch and machine; the
+- **Header:** the chat's title; its state (waiting for you, finished; not "working", which the steps row says), workspace, branch and machine; the
   workspace's other chats (and **New chat**) behind the chats button; **⋯** with Open in Orca mobile, Copy Orca
   session id and New chat. Opening a chat marks its workspace read.
 - **Transcript:** your messages on the right, the agent's replies as Markdown (code blocks, lists, links, quotes, and
@@ -58,7 +58,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   a call's tap shows its output, and **Show full output** fetches it whole.
 - **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
 - **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard.
-- **Live:** the reply's text grows while the agent writes it; **Stop** under the transcript ends the turn. The ↓
+- **Live:** the reply's text grows while the agent writes it; while it works and the field is empty, the composer's
+  Send button is **Stop** (■) and ends the turn; with text in the field it is Send again, which queues. "Working"
+  shows once, in the steps row. The ↓
   button jumps to the latest when you have scrolled up.
 - **Composer:** one rounded box, as in Orca mobile. Empty and unfocused, it is one row: **+**, the field ("Ask
   anything") and Send. Focused, or holding text, attachments or a quote on offer, it opens: the field on top at full
