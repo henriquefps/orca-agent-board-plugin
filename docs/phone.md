@@ -406,8 +406,14 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
     the Dispatch's state and the agent's activity, `host` local or remote, the worktree, the worker's chat session,
     start and end). The engine places each on the board: its chat's card by session id, else its workspace's newest
     chat by worktree id, which gives the machine and the card to open (only on a machine connected over OrcaLink).
-    It reads them when the chat opens, with every new board (no faster loop of its own) and when the stream's worker
-    dock revision changes. A host without the method (`method_not_found`, `forbidden`) lists the child workspaces of
+    The host lists only the Dispatches it runs itself: the open ones it sent to a paired server come from the Runs of
+    the listed workers (the newest two), `orchestration.workerList {run, includeRemote}` (rows with a `server`) titled
+    by `orchestration.taskList {run}`. Such a worker has no worktree or chat in that answer, so the engine asks the
+    board's other machines once (`orchestration.workerShow {dispatch}`; a machine that doesn't run it is asked again
+    after a minute) and places it from that machine's answer; one whose Task lives on the paired server (no title on the
+    chat's host) takes its chat's title. A chat whose only workers ran on a paired server has no listed Run, so they
+    stay out of its list. It reads them when the chat opens, with every new board (no faster loop of its own) and when
+    the stream's worker dock revision changes. A host without the method (`method_not_found`, `forbidden`) lists the child workspaces of
     the chat's workspace instead, on its newest chat, as the board's children summary does.
   - The chat's own subagents: the stream's `backgroundTasks` roster (snapshot, reset and batch frames; absent keeps
     it, null clears it). Its live `tasks` of kind `agent` and `workflow` are the subagents; shell commands and

@@ -38,6 +38,10 @@ extension ChatTests {
         #expect(vms[1].machine == "Build server" && vms[1].key == nil)
         #expect(vms[2].state == "failed" && vms[2].endedAt == 9)
         #expect(vms[3].state == "waiting")
+        // No title from its host (its Task is on the paired server): its chat's title and agent.
+        let untitled = subagentWorkers([worker(["dispatchId": "ctx_9", "title": "ctx_9", "worktreeId": "repo-shop::/home/dev/code/web-shop-cart"])], host: LOCAL_HOST, snap)
+        let cart = snap.workspaces.first { $0.worktreeId == "repo-shop::/home/dev/code/web-shop-cart" }?.agents.first { structuredSessionId($0) != nil }
+        #expect(untitled[0].title == cart?.title && untitled[0].title != "ctx_9" && untitled[0].agent == cart?.agent)
     }
 
     @Test func olderHostsListTheChildWorkspaces() throws {
@@ -95,6 +99,26 @@ extension ChatTests {
         s.chats.boardChanged()
         _ = try await lines(ch, wait: 300_000_000)
         #expect(host.workerReads == 1, "the host is not asked again")
+        s.closed(id)
+    }
+
+    // A worker the chat's host sent to a paired server comes with no worktree or chat: the machine that runs it places
+    // it on the board, asked once.
+    @Test func aWorkerOnAPairedServerIsPlacedByTheMachineThatRunsIt() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        host.workers = [ChatWorker(dispatchId: "ctx_r", runId: "run_1", title: "Remote work", state: "working", host: "remote",
+                                   hostEnvironmentId: "env-elsewhere", startedAt: 5)]
+        host.homes["ctx_r"] = ChatWorkerHome(worktreeId: "repo-shop::/home/dev/code/web-shop-cart", chatSessionId: nil, agent: "codex")
+        let (s, ch, id, _) = try await openOnFake(host)
+        let got = try await lines(ch) { ls in self.frames(ls).contains { $0["workers"] != nil } }
+        let w = try #require(frames(got).first { $0["workers"] != nil }?["workers"]?.array?.first)
+        #expect(w["title"]?.string == "Remote work" && w["state"]?.string == "working" && w["agent"]?.string == "codex")
+        #expect(w["machine"]?.string == LOCAL_HOST && w["key"]?.string?.hasSuffix("c-cart") == true)
+        let asked = host.homeReads
+        s.chats.boardChanged()
+        _ = try await lines(ch, wait: 300_000_000)
+        #expect(host.homeReads == asked, "placed once")
         s.closed(id)
     }
 }

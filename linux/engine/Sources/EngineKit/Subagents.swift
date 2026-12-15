@@ -42,7 +42,9 @@ func subagentWorkers(_ workers: [ChatWorker], host: String, _ snap: BoardSnapsho
         let machine = hit?.1.host ?? (w.host == "local" ? host : snap.workspaces.first { $0.environmentId != nil && $0.environmentId == w.hostEnvironmentId }?.host)
         let state = w.running ? (w.waiting || hit.map { isWaiting($0.0) } == true ? "waiting" : "working")
             : w.state == "completed" ? "done" : "failed"
-        return SubagentVM(id: w.dispatchId, kind: "worker", title: w.title, agent: w.agent, state: state, machine: machine,
+        // A worker its host can't title (its Task lives on the paired server) takes its chat's title.
+        let title = w.title == w.dispatchId ? hit?.0.title ?? w.title : w.title
+        return SubagentVM(id: w.dispatchId, kind: "worker", title: title, agent: w.agent ?? hit?.0.agent, state: state, machine: machine,
                           startedAt: w.startedAt > 0 ? w.startedAt : nil, endedAt: w.running ? nil : w.settledAt,
                           key: hit.flatMap { structuredSessionId($0.0) != nil && opens($0.1) ? $0.0.id : nil })
     }

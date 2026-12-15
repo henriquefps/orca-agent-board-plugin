@@ -54,4 +54,40 @@ import Testing
         guard case .batch(_, _, _, _, _, let none) = ChatFrame(LinkJSON(["type": "batch", "batch": ["items": []]])) else { return }
         #expect(none == nil)
     }
+
+    // The host's `sessionWorkers` leaves out what it sent to a paired server; the chat's Run lists it (`workerList`
+    // with `includeRemote`: rows with a `server`, no title) and its Tasks title it.
+    @Test func remoteWorkersFromTheRun() {
+        let server: [String: Any] = ["environmentId": "env-2", "name": "Linux box", "asOf": "2026-12-15T03:01:27Z"]
+        let rows = [
+            ["dispatchId": "ctx_open", "taskId": "task_a", "runId": "run_1", "dispatchStatus": "dispatched", "workerState": "ready", "server": server, "resource": NSNull()],
+            ["dispatchId": "ctx_done", "taskId": "task_b", "runId": "run_1", "dispatchStatus": "completed", "workerState": "succeeded", "server": server],
+            ["dispatchId": "ctx_local", "taskId": "task_c", "runId": "run_1", "dispatchStatus": "dispatched", "workerState": "ready"],
+            ["dispatchId": "ctx_listed", "taskId": "task_d", "runId": "run_1", "dispatchStatus": "dispatched", "server": server],
+            ["dispatchId": "ctx_untitled", "taskId": "task_x", "runId": "run_1", "dispatchStatus": "pending", "server": server],
+        ].map { LinkJSON($0) }
+        let tasks = [LinkJSON(["id": "task_a", "task_title": "Fix the pill", "display_name": "Fix the pill", "created_at": "2026-12-15 02:30:37"] as [String: Any])]
+        let ws = runRemoteWorkers(run: "run_1", rows: rows, tasks: tasks, known: ["ctx_listed"])
+        #expect(ws.map(\.dispatchId) == ["ctx_open", "ctx_untitled"])
+        #expect(ws[0].title == "Fix the pill" && ws[0].host == "remote" && ws[0].hostEnvironmentId == "env-2" && ws[0].running)
+        #expect(ws[0].startedAt == 1_797_301_837_000 && ws[0].runId == "run_1" && ws[0].worktreeId == nil)
+        #expect(ws[1].title == "ctx_untitled" && ws[1].startedAt == 0)
+    }
+
+    @Test func runsOfTheListedWorkers() {
+        func w(_ d: String, _ r: String?) -> ChatWorker { var x = ChatWorker(LinkJSON(["dispatchId": d, "title": "t"])); x.runId = r; return x }
+        #expect(chatRuns([w("a", "run_2"), w("b", nil), w("c", "run_2"), w("d", "run_1"), w("e", "run_0")]) == ["run_2", "run_1"])
+        #expect(chatRuns([]).isEmpty)
+        #expect(orcaEpochMs("2026-12-15T02:30:37Z") == 1_797_301_837_000 && orcaEpochMs("") == 0)
+    }
+
+    @Test func homeFromWorkerShow() {
+        let show = LinkJSON([
+            "dispatchId": "ctx_open", "worktreeId": "repo::/home/me/wt", "startOptions": ["agent": "claude"],
+            "effects": [["kind": "worktree", "id": "repo::/home/me/wt", "action": "created_child"],
+                        ["kind": "terminal", "role": "agent", "id": "structworker_1", "sessionId": "chat-9", "action": "created"]],
+        ] as [String: Any])
+        #expect(ChatWorkerHome(show: show) == ChatWorkerHome(worktreeId: "repo::/home/me/wt", chatSessionId: "chat-9", agent: "claude"))
+        #expect(ChatWorkerHome(show: LinkJSON(["worktreeId": "x"])) == ChatWorkerHome(worktreeId: "x", chatSessionId: nil, agent: nil))
+    }
 }
