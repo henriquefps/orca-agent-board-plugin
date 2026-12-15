@@ -381,6 +381,16 @@ PT.update({
     "As notificações do Orca Agents estão bloqueadas. Permita em Configurações do Android › Apps › Orca Agents › Notificações e ligue-as aqui.",
 "This browser cannot show notifications from the board. Open it as the installed app in Chrome.":
     "Este navegador não consegue mostrar notificações do quadro. Abra o app instalado no Chrome.",
+"Which chats": "Quais chats", "Workspaces without a parent": "Workspaces sem pai",
+"Main checkouts and top-level workspaces.": "Checkouts principais e workspaces de nível superior.",
+"The bots' cards on the board.": "Os cartões dos bots no quadro.",
+"Only the current profile's projects": "Só os projetos do perfil atual",
+"The profile the board shows on this phone: %@.": "O perfil que o quadro mostra neste celular: %@.",
+"Child workspaces": "Workspaces filhos", "Only when they fail": "Só quando falham",
+"A worker or subagent failed or was interrupted.": "Um worker ou subagente falhou ou foi interrompido.",
+"Like the others": "Como os outros", "The kinds chosen under Notify me when.": "Os tipos escolhidos em Avisar quando.",
+"Never": "Nunca",
+"Workspaces with a parent recorded: the workers and subagents a chat starts.": "Workspaces com um pai registrado: os workers e subagentes que um chat inicia.",
 })
 # The phone's chat (linux/web/chat.js and the engine's chat messages).
 PT.update({
@@ -460,6 +470,11 @@ PT.update({
     "O último quadro, os chats recentes e seus rascunhos são removidos deste celular. Rascunhos não enviados se perdem; os chats continuam no computador.",
 "Saved data cleared from this phone.": "Dados salvos removidos deste celular.",
 "Image": "Imagem", "Shows once the chat is connected.": "Aparece quando o chat estiver conectado.",
+})
+# The chat's composer: quoting the transcript, Copy all and Clear (linux/web/chat.js).
+PT.update({
+"Quote": "Citar", "Copy all": "Copiar tudo", "Copied": "Copiado", "Clear message": "Limpar mensagem", "Tap again to clear": "Toque de novo para limpar",
+"Ask anything": "Pergunte qualquer coisa", "Start a chat with %@": "Inicie um chat com %@", "Start a chat": "Inicie um chat",
 })
 used = set()
 # The Linux engine reads the same strings (linux/engine).

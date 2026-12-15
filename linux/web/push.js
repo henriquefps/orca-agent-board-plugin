@@ -1,14 +1,22 @@
 // Notifications on the phone (docs/phone.md, "Notifications"): Settings › Notifications subscribes this browser with
 // Web Push and sends the subscription and what it wants to the engine (`/push/…`, linux/engine `Push.swift`), which
 // pushes a card's state change. The service worker shows it (`push-sw.js`); a tap opens `#chat=<card id>`.
-// Kept per phone: what to notify (`ab.push`).
+// Kept per phone: what to notify and from which chats (`ab.push`), with the profile the board shows; the engine
+// applies them (Core's `PushPrefs`).
 
-export const DEFAULT_PREFS = { needsYou: true, finished: false, failed: true }
+export const DEFAULT_PREFS = {
+  needsYou: true, finished: false, failed: true,
+  topLevel: true, bots: true, children: 'failed', onlyProfile: false, profile: '',
+}
+/** What a child workspace notifies: only when it fails, like the others, or never. */
+export const CHILD_CHOICES = ['failed', 'all', 'never']
 
-/** What this phone wants notified, from what it saved (missing keys take the defaults). */
+/** What this phone wants notified, from what it saved (missing or odd keys take the defaults). */
 export function prefsOf(saved) {
   const p = { ...DEFAULT_PREFS }
-  for (const k of Object.keys(DEFAULT_PREFS)) if (typeof saved?.[k] === 'boolean') p[k] = saved[k]
+  for (const [k, v] of Object.entries(DEFAULT_PREFS)) if (typeof v === 'boolean' && typeof saved?.[k] === 'boolean') p[k] = saved[k]
+  if (CHILD_CHOICES.includes(saved?.children)) p.children = saved.children
+  if (typeof saved?.profile === 'string') p.profile = saved.profile.slice(0, 200)
   return p
 }
 
@@ -36,6 +44,23 @@ export function pushState(env) {
 
 const KEY = 'ab.push'
 const savedPrefs = () => { try { return prefsOf(JSON.parse(localStorage.getItem(KEY))) } catch { return prefsOf(null) } }
+
+/** Saves `p` and, when this phone is subscribed, sends it to the engine. */
+async function savePrefs(p) {
+  localStorage.setItem(KEY, JSON.stringify(p))
+  if (pushState(env()) !== 'ok' || Notification.permission !== 'granted') return
+  const { sub } = await current().catch(() => ({}))
+  if (sub) await post('/push/subscribe', { subscription: sub.toJSON(), prefs: p })
+}
+
+/** The board's profile changed (or arrived): "Only the current profile's projects" follows it. */
+export function syncPushProfile(id) {
+  if (typeof id !== 'string') return
+  const p = savedPrefs()
+  if (p.profile === id) return
+  p.profile = id
+  savePrefs(p).catch(() => {})
+}
 
 function env() {
   return {
@@ -88,7 +113,7 @@ export async function pushIsOn() {
 
 /** Settings › Notifications, added to the screen's `box`. `ui` is the page's `t`, `toast`, `row`, `group` and `note`. */
 export function pushScreen(box, ui) {
-  const { t, toast, row, group, note } = ui
+  const { t, toast, row, group, note, S } = ui
   const sec = document.createElement('div')
   sec.className = 'push-settings'
   box.append(sec)
@@ -108,20 +133,30 @@ export function pushScreen(box, ui) {
       state === 'blocked' ? { note: t('Notifications are blocked for Orca Agents. Allow them in Android Settings › Apps › Orca Agents › Notifications, then turn them on here.'), warn: true }
         : { note: on ? '' : t('Turning it on asks Android for the permission once. Off, the computer stops sending to this phone.') }) +
       (on ? group(kinds.map(([k, label, s]) => row(label, { on: p[k], sub: s, data: { 'push-kind': k } })), { title: t('Notify me when'), note: t('A card notifies once when it enters one of these states; a tap opens its chat.') }) +
+        group([
+          row(t('Workspaces without a parent'), { on: p.topLevel, sub: t('Main checkouts and top-level workspaces.'), data: { 'push-kind': 'topLevel' } }),
+          row(t('Bots'), { on: p.bots, sub: t('The bots\' cards on the board.'), data: { 'push-kind': 'bots' } }),
+          row(t('Only the current profile\'s projects'), { on: p.onlyProfile, data: { 'push-kind': 'onlyProfile' },
+            sub: t('The profile the board shows on this phone: %@.', S?.profiles?.activeName || t('All')) }),
+        ], { title: t('Which chats') }) +
+        group([
+          row(t('Only when they fail'), { checked: p.children === 'failed', act: 'push-child', data: { 'push-child': 'failed' }, sub: t('A worker or subagent failed or was interrupted.') }),
+          row(t('Like the others'), { checked: p.children === 'all', act: 'push-child', data: { 'push-child': 'all' }, sub: t('The kinds chosen under Notify me when.') }),
+          row(t('Never'), { checked: p.children === 'never', act: 'push-child', data: { 'push-child': 'never' } }),
+        ], { title: t('Child workspaces'), note: t('Workspaces with a parent recorded: the workers and subagents a chat starts.') }) +
         group(row(t('Send test notification'), { sub: t('Sends one through the push service now.'), data: { push: 'test' }, act: 'push-test', link: true })) : '')
   }
 
   sec.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-push], [data-push-kind]')
+    const b = e.target.closest('[data-push], [data-push-kind], [data-push-child]')
     if (!b || b.disabled) return
     b.disabled = true
     try {
-      if (b.dataset.pushKind) {
+      if (b.dataset.pushKind || b.dataset.pushChild) {
         const p = savedPrefs()
-        p[b.dataset.pushKind] = !p[b.dataset.pushKind]
-        localStorage.setItem(KEY, JSON.stringify(p))
-        const { sub } = await current()
-        if (sub) await post('/push/subscribe', { subscription: sub.toJSON(), prefs: p })
+        if (b.dataset.pushKind) p[b.dataset.pushKind] = !p[b.dataset.pushKind]
+        else p.children = prefsOf({ children: b.dataset.pushChild }).children
+        await savePrefs(p)
       } else if (b.dataset.push === 'on') {
         const { sub } = await current()
         if (sub && Notification.permission === 'granted') await unsubscribe()

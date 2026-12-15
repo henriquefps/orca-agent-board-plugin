@@ -74,6 +74,51 @@ import Testing
         #expect(decoded == PushPrefs(needsYou: true, finished: true, failed: true))
     }
 
+    /// "Which chats": top-level and bots follow the kinds, children only when they fail by default, and the profile.
+    @Test func whichChats() throws {
+        var s = BoardSnapshot()
+        s.workspaces = [
+            BoardWorkspace(id: "top", project: "shop", repo: "shop", name: "main", agents: [BoardAgent(id: "top|a", state: .working)]),
+            BoardWorkspace(id: "bot", project: BOTS_PROJECT, repo: "", name: "Home", bot: "Watch", agents: [BoardAgent(id: "bot|a", state: .working)]),
+            BoardWorkspace(id: "kid", project: "shop", repo: "shop", name: "worker", parentId: "top", agents: [BoardAgent(id: "kid|a", state: .working)]),
+            BoardWorkspace(id: "far", project: "blog", repo: "blog", name: "main", agents: [BoardAgent(id: "far|a", state: .working)]),
+        ]
+        var watch = PushWatch()
+        _ = watch.update(s)
+        for i in s.workspaces.indices { s.workspaces[i].agents[0].state = .done; s.workspaces[i].agents[0].unread = true }
+        let finished = watch.update(s)
+        #expect(finished.map(\.group) == [.topLevel, .bot, .child, .topLevel])
+        #expect(finished.map(\.member) == ["shop", "bot:Watch", "shop", "blog"])
+        for i in s.workspaces.indices { s.workspaces[i].agents[0].interrupted = true }
+        let failed = watch.update(s)
+        #expect(failed.map(\.kind) == [.failed, .failed, .failed, .failed])
+        func ids(_ p: PushPrefs, _ notes: [PushNote], _ profiles: [BoardProfile] = []) -> [String] {
+            notes.filter { p.wants($0, profiles: profiles) }.map(\.cardId)
+        }
+        // Defaults: finished is off; a child only when it fails.
+        #expect(ids(PushPrefs(), finished).isEmpty)
+        #expect(ids(PushPrefs(), failed) == ["top|a", "bot|a", "kid|a", "far|a"])
+        let fin = PushPrefs(finished: true)
+        #expect(ids(fin, finished) == ["top|a", "bot|a", "far|a"])
+        // A failing child notifies even with Failed off for the others; Like the others and Never.
+        #expect(ids(PushPrefs(failed: false), failed) == ["kid|a"])
+        #expect(ids(PushPrefs(finished: true, children: .all), finished) == ["top|a", "bot|a", "kid|a", "far|a"])
+        #expect(ids(PushPrefs(children: .never), failed) == ["top|a", "bot|a", "far|a"])
+        // Top-level and bots off.
+        #expect(ids(PushPrefs(topLevel: false, bots: false), failed) == ["kid|a"])
+        // Only the current profile's projects: on with a profile filters; off, All, or a deleted profile does not.
+        let profiles = [BoardProfile(id: "p", name: "Shop", members: ["shop", "bot:Watch"])]
+        #expect(ids(PushPrefs(onlyProfile: true, profile: "p"), failed, profiles) == ["top|a", "bot|a", "kid|a"])
+        #expect(ids(PushPrefs(onlyProfile: false, profile: "p"), failed, profiles).count == 4)
+        #expect(ids(PushPrefs(onlyProfile: true, profile: ""), failed, profiles).count == 4)
+        #expect(ids(PushPrefs(onlyProfile: true, profile: "gone"), failed, profiles).count == 4)
+        // A subscription saved before these keys gets the defaults; an unknown choice too.
+        let old = try JSONDecoder().decode(PushPrefs.self, from: Data(#"{"needsYou":true,"finished":false,"failed":true}"#.utf8))
+        #expect(old == PushPrefs() && old.topLevel && old.bots && old.children == .failed && !old.onlyProfile)
+        let odd = try JSONDecoder().decode(PushPrefs.self, from: Data(#"{"children":"sometimes","bots":false,"profile":"p","onlyProfile":true}"#.utf8))
+        #expect(odd == PushPrefs(bots: false, onlyProfile: true, profile: "p"))
+    }
+
     @Test func shortening() {
         #expect(pushShorten("a\n\n b ") == "a b")
         let long = String(repeating: "x", count: 300)

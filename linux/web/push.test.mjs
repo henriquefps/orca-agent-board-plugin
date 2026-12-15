@@ -3,12 +3,27 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
-import { DEFAULT_PREFS, chatOfHash, keyBytes, prefsOf, pushState } from './push.js'
+import { CHILD_CHOICES, DEFAULT_PREFS, chatOfHash, keyBytes, prefsOf, pushState } from './push.js'
+
+const DEFAULTS = { needsYou: true, finished: false, failed: true, topLevel: true, bots: true, children: 'failed', onlyProfile: false, profile: '' }
 
 test('prefs: defaults, and only booleans from what was saved', () => {
-  assert.deepEqual(prefsOf(null), { needsYou: true, finished: false, failed: true })
-  assert.deepEqual(prefsOf({ finished: true, failed: 'no', other: 1 }), { needsYou: true, finished: true, failed: true })
+  assert.deepEqual(prefsOf(null), DEFAULTS)
+  assert.deepEqual(prefsOf({ finished: true, failed: 'no', other: 1 }), { ...DEFAULTS, finished: true })
   assert.deepEqual(DEFAULT_PREFS, prefsOf(undefined))
+})
+
+test('prefs: which chats, children and the profile', () => {
+  // Saved before "Which chats" existed: the defaults (top-level and bots on, children only when they fail).
+  assert.deepEqual(prefsOf({ needsYou: false, finished: true, failed: true }), { ...DEFAULTS, needsYou: false, finished: true })
+  assert.deepEqual(prefsOf({ topLevel: false, bots: false, onlyProfile: true, profile: 'p1', children: 'never' }),
+    { ...DEFAULTS, topLevel: false, bots: false, onlyProfile: true, profile: 'p1', children: 'never' })
+  for (const c of CHILD_CHOICES) assert.equal(prefsOf({ children: c }).children, c)
+  for (const bad of ['sometimes', true, 1, null]) assert.equal(prefsOf({ children: bad }).children, 'failed', String(bad))
+  assert.equal(prefsOf({ topLevel: 'no', onlyProfile: 1 }).topLevel, true)
+  assert.equal(prefsOf({ onlyProfile: 1 }).onlyProfile, false)
+  assert.equal(prefsOf({ profile: 7 }).profile, '')
+  assert.equal(prefsOf({ profile: 'x'.repeat(500) }).profile.length, 200)
 })
 
 test('the VAPID key as bytes', () => {
@@ -48,6 +63,8 @@ test('service worker: tag per card, the chat address, skipped on an open chat', 
   assert.equal(title, 'Fix it')
   assert.equal(opts.tag, 'card:' + id)
   assert.equal(opts.data.id, id)
+  assert.equal(opts.badge, '/icons/badge-96.png', 'our glyph in the status bar, not the bell')
+  assert.equal(opts.icon, '/icons/icon-192.png')
   assert.equal(ctx.notificationOf({}).at(1).tag, 'agent-board')
   assert.equal(ctx.chatPath(id), '/#chat=Mac%20Mini%7Cwt%7Cs1')
   assert.equal(ctx.chatPath(''), '/')

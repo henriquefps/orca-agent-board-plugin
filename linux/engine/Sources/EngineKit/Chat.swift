@@ -63,11 +63,14 @@ public protocol ChatPort: AnyObject, Sendable {
     func fileStat(_ source: FileSource) async throws -> FileStat
     func fileChunk(_ source: FileSource, offset: Int64, length: Int) async throws -> FileChunk
     func chatWorkers(_ sessionId: String) async throws -> [ChatWorker]
+    /// Where a Dispatch runs, when this machine runs it (a worker another machine's chat sent here).
+    func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome?
 }
 
 extension ChatPort {
     /// A port without dispatches: the chat lists its workspace's child workspaces instead.
     public func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] { throw RPCError(code: "method_not_found", message: "No workers here.") }
+    public func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome? { nil }
 }
 
 extension OrcaLinkConnection: ChatPort {
@@ -194,6 +197,9 @@ public final class ChatHub {
     /// Sends one line to browser `id`.
     let deliver: (Int, String) -> Void
     var open: [Int: [String: Open]] = [:]
+    /// Where workers sent to a paired server run (`placed`), by Dispatch; and when a lookup last found nothing.
+    var homes: [String: ChatWorkerHome] = [:]
+    var homeMisses: [String: Date] = [:]
     static let maxOpen = 4
     /// The wait before each try to open an ended stream again; after the last, the browser hears `ended`.
     var retryDelays: [Double] = [1, 2, 4, 8]
@@ -452,7 +458,8 @@ public final class ChatHub {
         Task { @MainActor [weak self] in
             var list: [SubagentVM]?
             do {
-                list = subagentWorkers(try await o.target.port.chatWorkers(o.target.sessionId), host: h.machine, snap, opens: opens)
+                let workers = try await o.target.port.chatWorkers(o.target.sessionId)
+                list = subagentWorkers(await self?.placed(workers, chatHost: h.machine, snap) ?? workers, host: h.machine, snap, opens: opens)
             } catch where workersUnsupported(error) {
                 self?.open[client]?[key]?.dispatches = false
                 log("chat: no orchestration.sessionWorkers on this host (\(Self.describe(error))); listing child workspaces")
@@ -464,6 +471,27 @@ public final class ChatHub {
             self.open[client]?[key]?.readingWorkers = false
             if let list { self.sendWorkers(client, key, list) }
         }
+    }
+
+    /// Workers the chat's host sent to a paired server come without a worktree or a chat: each is asked once of the
+    /// board's other machines (`chatWorkerHome`), and a machine that doesn't run it is asked again after a minute.
+    func placed(_ workers: [ChatWorker], chatHost: String, _ snap: BoardSnapshot) async -> [ChatWorker] {
+        var out = workers
+        for (i, w) in workers.enumerated() where w.host == "remote" && w.running && w.worktreeId == nil && w.chatSessionId == nil {
+            if homes[w.dispatchId] == nil, (homeMisses[w.dispatchId] ?? .distantPast).timeIntervalSinceNow < -60 {
+                for host in Set(snap.workspaces.map(\.host)).subtracting([chatHost]).sorted() {
+                    guard let port = await engine.chatPort(host: host), let home = try? await port.chatWorkerHome(w.dispatchId) else { continue }
+                    homes[w.dispatchId] = home
+                    break
+                }
+                if homes[w.dispatchId] == nil { homeMisses[w.dispatchId] = Date() }
+            }
+            guard let home = homes[w.dispatchId] else { continue }
+            out[i].worktreeId = home.worktreeId
+            out[i].chatSessionId = home.chatSessionId
+            out[i].agent = out[i].agent ?? home.agent
+        }
+        return out
     }
 
     func sendWorkers(_ client: Int, _ key: String, _ list: [SubagentVM]) {
