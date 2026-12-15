@@ -304,6 +304,8 @@ export function applyFrame(chat, f) {
   chat.reconnecting = !!f.reconnecting
   chat.ended = !!f.ended
   if (f.reconnecting || f.ended) return chat
+  if (f.tasks) chat.tasks = f.tasks
+  if (f.workers) chat.workers = f.workers
   if (f.page) {
     chat.items = new Map(f.page.items.map((it) => [it.id, it]))
     chat.hasOlder = !!f.page.hasOlder
@@ -322,6 +324,25 @@ export function applyFrame(chat, f) {
   if (f.queued) chat.queued = f.queued
   if (f.working != null) chat.working = f.working
   return chat
+}
+
+/** How long a finished subagent stays in the list. */
+export const SUBAGENT_RECENT_MS = 30 * 60_000
+const SUBAGENT_ORDER = { waiting: 0, working: 1, done: 2, failed: 2 }
+const TASK_STATE = { waiting: 'waiting', blocked: 'waiting', done: 'done', idle: 'done' }
+
+/** The chat's subagents for its pill and sheet: its in-session ones (the stream's `tasks`, kind `agent`) and its workers
+ *  (the engine's `workers`: dispatches, or child workspaces on older hosts). `running` counts those working or waiting
+ *  for you; `rows` are those and the ones that ended in the last 30 minutes, the ones waiting first, then working
+ *  (longest running first), then ended (newest first). */
+export function subagents(tasks = [], workers = [], now = Date.now()) {
+  const rows = [
+    ...tasks.map((t) => ({ id: `task:${t.id}`, kind: 'agent', title: t.title, state: TASK_STATE[t.state] || 'working', startedAt: t.startedAt ?? null })),
+    ...workers.map((w) => ({ ...w, id: `${w.kind}:${w.id}` })),
+  ].filter((r) => SUBAGENT_ORDER[r.state] < 2 || (r.endedAt && now - r.endedAt <= SUBAGENT_RECENT_MS))
+  rows.sort((a, b) => (SUBAGENT_ORDER[a.state] - SUBAGENT_ORDER[b.state]) ||
+    (SUBAGENT_ORDER[a.state] < 2 ? (a.startedAt ?? now) - (b.startedAt ?? now) : (b.endedAt || 0) - (a.endedAt || 0)))
+  return { running: rows.filter((r) => SUBAGENT_ORDER[r.state] < 2).length, rows }
 }
 
 /** An older page joins the front of the items. */
