@@ -4,7 +4,7 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -501,9 +501,10 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   if (!v || !C) return
   const ta = $('#chat-text', v)
   ta.placeholder = t('Ask anything')
-  $('.queued', v).innerHTML = C.queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + C.queued.map((q) => `<div class="q"><span class="grow">${esc(q.text)}</span>
-    <button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${esc(t('Send now'))}">${icon('paper-plane-right')}</button>
-    <button class="icon-btn" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${esc(t('Delete'))}">${icon('trash')}</button></div>`).join('') : ''
+  $('.queued', v).innerHTML = C.queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + C.queued.map((q) => { const stop = sendNowInterrupts(q, status === 'working', C.options, C.header?.agent), l = esc(t(stop ? 'Interrupt & send' : 'Send now'))
+    return `<div class="q"><span class="grow">${esc(q.text)}</span>
+    <button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${l}" title="${l}">${icon(stop ? 'stop' : 'paper-plane-right')}</button>
+    <button class="icon-btn" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${esc(t('Delete'))}">${icon('trash')}</button></div>` }).join('') : ''
   // A send the host has not taken yet, while the agent is busy: in the list at once, dimmed, with a clock.
   const waiting = C.pending.filter((p) => p.queued && p.state === 'sending')
   if (waiting.length) $('.queued', v).innerHTML = (C.queued.length ? $('.queued', v).innerHTML : `<div class="eyebrow">${esc(t('Queued'))}</div>`) +

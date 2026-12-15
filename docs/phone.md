@@ -69,7 +69,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   only when empty and unfocused (lib.js `composerOpen`). The transcript stays at the latest while the box opens,
   closes or grows and while the keyboard opens. A message sent while the agent waits on a prompt is queued: queued
   messages show above the box, each with **Send now** (the computer steers it into the running turn, or interrupts
-  the turn and sends it) and a delete button. **Send empties the field at once** (and its draft, and
+  the turn and sends it; the button shows a stop icon and "Interrupt & send" when it will stop the turn) and a delete button. **Send empties the field at once** (and its draft, and
   closes the open box): the message shows in the transcript right away as a dimmed bubble with a small clock, or in
   Queued with the clock while the agent is busy, without waiting for the computer to take it. When the computer's copy
   arrives it replaces the dimmed one (lib.js `settlePending`: the first newer message with the same text; an accepted

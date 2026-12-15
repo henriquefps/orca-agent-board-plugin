@@ -429,6 +429,14 @@ export function chatStatus(items, working) {
   return working ? 'working' : 'done'
 }
 
+/** Whether Send now on a queued message stops the running turn instead of steering into it (Orca's rule): only while the
+ *  agent works, and when it can't take a message mid-turn (`steering: 'queue'`) or the message is for another agent. */
+export function sendNowInterrupts(q, working, options, agent) {
+  if (!working) return false
+  if (options?.steering === 'queue') return true
+  return !!(q?.targetAgent && agent && q.targetAgent !== agent)
+}
+
 /** The transcript as rows: a person's messages, and per turn its steps (tool calls, reasoning, a subagent's rows and
  *  the replies before the last, collapsed as "Worked for …"), its prompts, its last reply and the files it changed. */
 export function chatRows(itemsIn, now = Date.now()) {
