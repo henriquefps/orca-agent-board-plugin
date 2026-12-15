@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DRAFT_MAX, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { DRAFT_MAX, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -328,4 +328,70 @@ test('agentRow titles, types and senders', () => {
   assert.equal(agentRow({ text: 'x' }, { kind: 'agent', senders: [{ address: 'qa-gate' }] }).type, null)
   assert.equal(senderName({ address: 'peer:peerconv_1' }), 'peer:peerconv_1')
   assert.equal(firstLine('```\n\n- **bold** item\nmore'), 'bold item')
+})
+
+// MARK: Kept on the phone
+
+test('saved chats: 30 days unopened, a missing card and beyond the 20 most recent are dropped, oldest first', () => {
+  const day = 24 * 3600 * 1000, now = 100 * day
+  const saved = Array.from({ length: 23 }, (_, i) => ({ key: `c${i}`, openedAt: now - i * 1000 }))
+  saved.push({ key: 'old', openedAt: now - 31 * day })
+  assert.deepEqual(chatsToDrop(saved, { now }).sort(), ['c20', 'c21', 'c22', 'old'])
+  // With the board's cards: c3 is gone, so c20 fits among the 20.
+  const cards = new Set(saved.map((s) => s.key).filter((k) => k !== 'c3'))
+  assert.deepEqual(chatsToDrop(saved, { now, cards }).sort(), ['c21', 'c22', 'c3', 'old'])
+  assert.deepEqual(chatsToDrop([{ key: 'a', openedAt: now - 30 * day }], { now }), [])
+})
+
+test('saved chats: the board says a card is gone only when it shows every card', () => {
+  const board = { loaded: true, view: 'projects', pills: { status: [{ key: 'needsMe', on: false }], scope: [] },
+    items: [{ kind: 'group', children: [{ kind: 'workspace', cards: [{ kind: 'card', id: 'a', children: [{ kind: 'card', id: 'b' }] }] }] }, { kind: 'card', id: 'c' }] }
+  const state = { header: { search: '', machines: {} }, board, profiles: {} }
+  assert.deepEqual([...cardIds(board)].sort(), ['a', 'b', 'c'])
+  assert.equal(showsAll(state), true)
+  assert.equal(showsAll({ ...state, header: { search: 'x', machines: {} } }), false)
+  assert.equal(showsAll({ ...state, board: { ...board, pills: { status: [{ key: 'needsMe', on: true }], scope: [] } } }), false)
+  assert.equal(showsAll({ ...state, board: { ...board, view: 'runs' } }), false)
+  assert.equal(showsAll({ ...state, profiles: { active: 'p' } }), false)
+  assert.equal(showsAll({ ...state, board: { ...board, loaded: false } }), false)
+})
+
+test('saved chats: the newest page as text, restored, then joined by the live items without duplicates', () => {
+  const it = (id, seq, extra = {}) => ({ id, rev: 1, seq, idx: 0, kind: 'message', role: 'assistant', text: id, ...extra })
+  const chat = { items: new Map() }
+  applyFrame(chat, { page: { items: [it('m3', 3), it('m4', 4, { images: ['/p.png'] })], hasOlder: true, oldest: { epoch: 'e', sequence: 3 } } })
+  addOlder(chat, { items: [it('m1', 1), it('m2', 2)], hasOlder: false })
+  applyFrame(chat, { items: [it('m5', 5), { id: 't', rev: 1, seq: 6, idx: 0, kind: 'tool', output: 'file contents', edits: [{ path: 'a', added: 1, removed: 0, patch: '+secret' }] }] })
+  const saved = chatToSave(chat)
+  assert.deepEqual(saved.items.map((x) => x.id), ['m3', 'm4', 'm5', 't'], 'the newest page and what came after, not the older pages')
+  assert.deepEqual(saved.oldest, { epoch: 'e', sequence: 3 })
+  assert.equal(saved.hasOlder, true)
+  const tool = saved.items.find((x) => x.id === 't')
+  assert.equal(tool.output, undefined, 'no tool output')
+  assert.equal(tool.edits[0].patch, '', 'no diffs')
+  assert.equal(tool.truncated, true, 'its output can be fetched once connected')
+  assert.doesNotMatch(JSON.stringify(saved), /file contents|secret/)
+
+  const back = restoreChat({ items: new Map() }, JSON.parse(JSON.stringify(saved)))
+  assert.deepEqual(back.oldest, { epoch: 'e', sequence: 3 })
+  // The engine joins its page to what the phone has: a batch with the overlap and the new items.
+  applyFrame(back, { items: [it('m4', 4), it('m5', 5, { rev: 2, text: 'm5 edited' }), it('m6', 7), it('m7', 8)] })
+  const ids = chatRows([...back.items.values()]).map((r) => r.id)
+  assert.deepEqual(ids, ['m3', 'm4', 'm5', 'm6', 'm7'], 'no duplicates, in order')
+  assert.equal(back.items.get('m5').text, 'm5 edited')
+  assert.deepEqual(back.oldest, { epoch: 'e', sequence: 3 }, 'the saved cursor still pages back')
+  // An empty first page keeps everything after it.
+  const empty = { items: new Map() }
+  applyFrame(empty, { page: { items: [], hasOlder: false } })
+  applyFrame(empty, { items: [it('n1', 1)] })
+  assert.deepEqual(chatToSave(empty).items.map((x) => x.id), ['n1'])
+})
+
+test('offline label: how long ago the saved copy is from', () => {
+  const t = (k, ...a) => format(k, a), min = 60000
+  assert.equal(offlineLabel(t, 0, 20 * 1000), 'Offline · saved just now')
+  assert.equal(offlineLabel(t, 0, 5 * min), 'Offline · saved 5 min ago')
+  assert.equal(offlineLabel(t, 0, 125 * min), 'Offline · saved 2 h ago')
+  assert.equal(offlineLabel(t, 0, 3 * 1440 * min), 'Offline · saved 3 d ago')
+  assert.equal(offlineLabel(t, 10, 0), 'Offline · saved just now', 'a clock behind the save is never negative')
 })

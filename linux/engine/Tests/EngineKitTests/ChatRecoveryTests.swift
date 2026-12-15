@@ -110,6 +110,29 @@ extension ChatTests {
         s.closed(id)
     }
 
+    @Test func aChatOpenedWithSavedItemsGetsOnlyTheMergedGap() async throws {
+        let host = FakeChatHost()
+        // The phone saved m1, m2; the host's page now holds m4, m5, and history before it m2, m3.
+        host.snapshots = [FakeChatHost.page(["m4", "m5"], hasOlder: true, oldest: 4)]
+        host.older[4] = FakeChatHost.page(["m2", "m3"], hasOlder: true, oldest: 2)
+        let (e, s) = await served()
+        e.chatPortOverride = host
+        let ch = EmbeddedChannel()
+        let id = s.open(ch)
+        s.receive(id, #"{"type":"client.hello"}"#)
+        let first = try await lines(ch) { ls in ls.contains { $0["board"] != nil } }
+        let cards = first.first { $0["board"] != nil }?["board"]?["items"]?.array ?? []
+        let key = try #require(cards.first { $0["chat"] == .bool(true) }?["id"]?.string)
+        s.receive(id, #"{"id":"o","type":"chat.open","key":"\#(key)","known":["m1","m2"]}"#)
+        let opened = try await lines(ch) { ls in self.reply(ls, "o") != nil && self.frames(ls).contains { $0["items"] != nil } }
+        #expect(reply(opened, "o")?["ok"] == .bool(true))
+        let fs = frames(opened)
+        #expect(!fs.contains { $0["page"] != nil }, "a merge, not a page that would replace the saved items")
+        #expect(fs.first { $0["items"] != nil }?["items"]?.array?.compactMap { $0["id"]?.string } == ["m2", "m3", "m4", "m5"])
+        #expect(host.historyReads == 1)
+        s.closed(id)
+    }
+
     @Test func aChatTooFarBehindStartsOverFromTheLatestPage() async throws {
         let host = FakeChatHost()
         host.snapshots = [FakeChatHost.page(["m1"]), FakeChatHost.page(["m9"], hasOlder: false)]

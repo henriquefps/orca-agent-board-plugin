@@ -2,7 +2,9 @@
 // no horizontal overflow in List, Projects and Runs (360 and 390 px, light and dark, with worst-case data added on top
 // of the demo board), Settings (its list and screens: overflow, Back order, the list's scroll), the grouped sheets (group
 // and body colours differ), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the
-// toast under the header and its swipe, other agents' messages as rows that open, the suggested reply filling the field; with a shots dir, its screenshots). Needs Playwright (`npm i playwright` somewhere, then
+// toast under the header and its swipe, other agents' messages as rows that open, the suggested reply filling the field; with a shots dir, its screenshots), and
+// what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat read offline,
+// Settings › Clear saved data). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -16,14 +18,18 @@ const target = new URL(process.argv[2] || 'http://127.0.0.1:8445')
 const shots = process.argv[3]
 const owner = process.env.AGENT_BOARD_OWNER || 'me@example.com'
 
-// `tailscale serve` adds the owner's login and the page's https origin; this small proxy stands in for it.
+// `tailscale serve` adds the owner's login and the page's https origin; this small proxy stands in for it. With
+// `engineDown` it answers as tailscale serve does when the engine is stopped: 502, and no WebSocket.
+let engineDown = false
 const proxy = http.createServer((req, res) => {
+  if (engineDown) { req.resume(); return res.writeHead(502).end() }
   const up = http.request({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: { ...req.headers, 'tailscale-user-login': owner } },
     (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) })
   up.on('error', () => res.writeHead(502).end())
   req.pipe(up)
 })
 proxy.on('upgrade', (req, socket, head) => {
+  if (engineDown) return socket.destroy()
   const up = net.connect(target.port, target.hostname, () => {
     const h = { ...req.headers, 'tailscale-user-login': owner, origin: `https://${req.headers.host.replace(/^[^:]*/, target.hostname)}` }
     h.host = `${target.hostname}:${target.port}`; h.origin = `https://${h.host}`
@@ -474,5 +480,93 @@ for (const dark of [false, true]) {
   ok(f.v === own && f.sel, `${tag}: the ghost fills the empty field, selected`)
   await ctx.close()
 }
+// What the phone keeps (saved.js): the last board shows at once with "Updating…" while the engine answers, and with
+// "Offline · saved …" when the engine is stopped; a chat opened before reads offline, and Send says it needs a
+// connection; Settings › Clear saved data removes the board, the chats and the drafts.
+for (const dark of [false, true]) {
+  engineDown = false
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' })
+  const page = await ctx.newPage()
+  const tag = `saved ${dark ? 'dark' : 'light'}`
+  // Holds the engine's messages back while `hold` is on (an engine that is slow to answer).
+  let hold = false, held = [], toPage = null
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    toPage = ws
+    server.onMessage((m) => { if (hold) held.push(m); else ws.send(m) })
+    ws.onMessage((m) => server.send(m))
+  })
+  // Whether the loading screen ever showed since the page loaded.
+  await page.addInitScript(() => {
+    new MutationObserver(() => { if (document.querySelector('#empty .spin')) window.sawLoading = true }).observe(document, { childList: true, subtree: true })
+  })
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.waitForSelector('#items > *', { timeout: 15000 })
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  // A second load goes through the service worker, which keeps the strings for the offline start.
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items > *', { timeout: 15000 })
+  const key = await openChat(page)
+  const chatRows = await page.evaluate(() => document.querySelectorAll('#chat .rows > .row').length)
+  await page.fill('#chat-text', 'kept as a draft'); await page.waitForTimeout(600)
+  await page.click('#chat [data-c="back"]'); await page.waitForTimeout(800)
+  const cards = await page.evaluate(() => document.querySelectorAll('#items .card').length)
+
+  // The engine is slow: the saved board shows at once with Updating…, then the live board replaces it.
+  hold = true; held = []
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('#items .card', { timeout: 10000 }); await page.waitForTimeout(400)
+  let st = await page.evaluate(() => ({ s: document.querySelector('#status [data-saved]')?.dataset.saved, text: document.querySelector('#status')?.textContent.trim(), n: document.querySelectorAll('#items .card').length }))
+  ok(st.s === 'updating' && st.n === cards, `${tag}: the saved board shows at once with "${st.text}" (${st.n} of ${cards} cards)`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-board-updating-${dark ? 'dark' : 'light'}.png` })
+  hold = false; for (const m of held.splice(0)) toPage.send(m)
+  await page.waitForFunction(() => !document.querySelector('#status [data-saved]'), null, { timeout: 10000 })
+  st = await page.evaluate(() => ({ loading: !!window.sawLoading, n: document.querySelectorAll('#items .card').length }))
+  ok(!st.loading && st.n === cards, `${tag}: the live board replaces it, no loading screen or empty board in between`)
+
+  // The engine is stopped: the shell comes from the service worker, the saved board says Offline.
+  engineDown = true
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('#items .card', { timeout: 10000 })
+  await page.waitForSelector('#status [data-saved="offline"]', { timeout: 10000 }).catch(() => {})
+  st = await page.evaluate(() => ({ text: document.querySelector('#status [data-saved="offline"]')?.textContent.trim() || '', n: document.querySelectorAll('#items .card').length }))
+  ok(/^Offline · (saved|salvo) /.test(st.text) && st.n === cards, `${tag}: engine stopped, the saved board shows with "${st.text}" (${st.n} cards)`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-board-offline-${dark ? 'dark' : 'light'}.png` })
+  await page.evaluate((id) => [...document.querySelectorAll('.card')].find((c) => c.dataset.id === id).querySelector('.title').click(), key)
+  await page.waitForSelector('#chat .rows > .row', { timeout: 10000 }); await page.waitForTimeout(300)
+  const offChat = await page.evaluate(() => ({ n: document.querySelectorAll('#chat .rows > .row').length, line: document.querySelector('#chat [data-saved="offline"]')?.textContent.trim() || '',
+    draft: document.querySelector('#chat-text').value, broken: [...document.querySelectorAll('#chat img')].filter((i) => i.complete && !i.naturalWidth).length,
+    frames: document.querySelectorAll('#chat iframe').length, over: document.documentElement.scrollWidth <= document.documentElement.clientWidth }))
+  ok(offChat.n > 0 && offChat.n === chatRows && /^Offline/.test(offChat.line), `${tag}: engine stopped, the saved chat reads (${offChat.n} of ${chatRows} rows, "${offChat.line}")`)
+  ok(!offChat.broken && !offChat.frames && offChat.over, `${tag}: no broken image or visual frame offline, no sideways scroll`)
+  ok(offChat.draft === 'kept as a draft', `${tag}: the draft is in the composer offline`)
+  await page.click('#chat .cfield [data-c="send"]'); await page.waitForTimeout(400)
+  const sent = await page.evaluate(() => ({ toast: !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent, text: document.querySelector('#chat-text').value }))
+  ok(!!sent.toast && sent.text === 'kept as a draft', `${tag}: Send says it needs a connection ("${sent.toast}") and keeps the text`)
+  await page.click('#chat [data-c="back"]'); await page.waitForTimeout(500)
+  await page.evaluate(() => { document.querySelector('#toast').hidden = true })
+
+  // Settings › Clear saved data: a confirmation, then nothing saved is left (board, chats, drafts).
+  await page.click('[data-act="settings"]'); await page.waitForTimeout(300)
+  const rowEl = await page.evaluate(() => { const b = document.querySelector('#settings [data-act="clear-saved"]'); const last = [...document.querySelectorAll('#settings [data-pane="list"] .list')].pop()
+    return { danger: b?.classList.contains('danger'), last: !!last?.contains(b), alone: last?.children.length === 1, note: !!last?.nextElementSibling?.classList.contains('note') } })
+  ok(rowEl.danger && rowEl.last && rowEl.alone && rowEl.note, `${tag}: Clear saved data is a red row alone in the last group, with a note`)
+  await page.evaluate(() => document.querySelector('#settings [data-act="clear-saved"]').scrollIntoView({ block: 'center' }))
+  await page.click('#settings [data-act="clear-saved"]'); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => !!document.querySelector('.sheet [data-act="clear-saved-confirm"]')), `${tag}: Clear saved data asks first`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-clear-saved-${dark ? 'dark' : 'light'}.png` })
+  await page.click('.sheet [data-act="clear-saved-confirm"]'); await page.waitForTimeout(600)
+  const left = await page.evaluate(() => new Promise((done) => {
+    const r = indexedDB.open('agent-board')
+    r.onsuccess = () => {
+      const tx = r.result.transaction(['board', 'chats'])
+      const a = tx.objectStore('board').count(), b = tx.objectStore('chats').count()
+      tx.oncomplete = () => done({ board: a.result, chats: b.result, drafts: localStorage.getItem('ab.chat-drafts'), toast: !document.querySelector('#toast').hidden })
+    }
+  }))
+  ok(left.board === 0 && left.chats === 0 && left.drafts === null && left.toast, `${tag}: Clear saved data empties the board, the chats and the drafts, and says so (${JSON.stringify(left)})`)
+  await ctx.close()
+}
+engineDown = false
+
 await browser.close(); proxy.close()
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1) } else process.exit(0)
