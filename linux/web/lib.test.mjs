@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DRAFT_MAX, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -442,6 +442,41 @@ test('the viewer zooms about the finger and never shows past the image', () => {
   assert.deepEqual(viewerZoom(z, 0.5, { x: 0, y: 0 }, w, h), { s: 1, x: 0, y: 0 })
   assert.deepEqual(viewerPan(z, 500, -1000, w, h), { s: 2, x: 0, y: -300 })
   assert.deepEqual(viewerPan({ s: 1, x: 0, y: 0 }, 50, 50, w, h), { s: 1, x: 0, y: 0 })
+})
+
+test('subagents: counting and order', () => {
+  const now = 1_000_000_000
+  const tasks = [{ id: 'a1', kind: 'agent', title: 'Explore', state: 'working', startedAt: now - 60_000 },
+    { id: 'a2', kind: 'workflow', title: 'Review', state: 'blocked' }]
+  const workers = [
+    { id: 'd1', kind: 'worker', title: 'Cart', state: 'working', startedAt: now - 600_000, machine: 'Local', key: 'w|c' },
+    { id: 'd2', kind: 'worker', title: 'Pay', state: 'waiting', startedAt: now - 60_000 },
+    { id: 'd3', kind: 'worker', title: 'Copy', state: 'done', endedAt: now - 5 * 60_000 },
+    { id: 'd4', kind: 'worker', title: 'Old', state: 'done', endedAt: now - SUBAGENT_RECENT_MS - 1 },
+    { id: 'd5', kind: 'worker', title: 'Broke', state: 'failed', endedAt: now - 60_000 },
+    { id: 'k1', kind: 'child', title: 'Child', state: 'done' },
+  ]
+  const s = subagents(tasks, workers, now)
+  assert.equal(s.running, 4)
+  assert.deepEqual(s.rows.map((r) => r.title), ['Pay', 'Review', 'Cart', 'Explore', 'Broke', 'Copy'])
+  assert.equal(s.rows.find((r) => r.title === 'Review').state, 'waiting')
+  assert.equal(s.rows.find((r) => r.title === 'Explore').kind, 'agent')
+  assert.equal(s.rows.find((r) => r.title === 'Cart').id, 'worker:d1')
+  assert.deepEqual(subagents([], [], now), { running: 0, rows: [] })
+  assert.equal(subagents(undefined, [{ id: 'x', kind: 'worker', title: 'x', state: 'done', endedAt: now }], now).running, 0)
+})
+
+test('subagents: frames keep the last tasks and workers', () => {
+  const c = { items: new Map(), tasks: [], workers: [] }
+  applyFrame(c, { page: { items: [] }, tasks: [{ id: 't', title: 'T' }] })
+  assert.equal(c.tasks.length, 1)
+  applyFrame(c, { workers: [{ id: 'w' }] })
+  assert.equal(c.tasks.length, 1)
+  assert.equal(c.workers.length, 1)
+  applyFrame(c, { items: [], tasks: [] })
+  assert.equal(c.tasks.length, 0)
+  applyFrame(c, { reconnecting: true, workers: [] })
+  assert.equal(c.workers.length, 1, 'a reconnecting line changes nothing')
 })
 
 import { suggestionChip } from './lib.js'

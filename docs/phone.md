@@ -77,6 +77,17 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 
   ![The composer with the expand button](screenshots/phone-composer-expand-light.png)
   ![The full-screen editor, dark](screenshots/phone-editor-dark.png)
+- **Subagents:** while work this chat started runs in other agents, a pill over the composer, centred, says how many
+  ("3 running", with a spinner; a raised hand when one of them waits for you). It counts the Orca workers the chat
+  dispatched (each usually in its own child workspace, often on another machine) and the agent's own subagent calls
+  still running in this chat. A tap opens a sheet: the running ones (waiting for you first, then the longest running)
+  and, apart, the ones that ended in the last 30 minutes, each with its state, machine ("In this chat" for the agent's
+  own) and how long it has run or when it ended. A worker whose chat the phone can open is a tap away (Back returns
+  here). No pill when nothing runs.
+
+  | The pill (light) | (dark) | The sheet (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-subagents-light.png) | ![](screenshots/phone-chat-subagents-dark.png) | ![](screenshots/phone-chat-subagents-sheet-light.png) | ![](screenshots/phone-chat-subagents-sheet-dark.png) |
 - **+:** Photos and Files (the phone's picker; photos show a preview while they upload to the chat's computer),
   Commands and skills (the chat's `/` list; a tap puts `/<name>` in the field) and Plan first.
 - **Permissions and questions:** a permission card shows what the agent asks to run, with its options (Allow, Allow
@@ -86,8 +97,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   `~/…`, a Windows drive, or relative to the chat's folder with an extension, like `docs/shot.png`) is a link when
   the file is on the chat's computer, inside the workspace or anywhere else on it (Downloads included); a path that
   isn't there stays text. A tap opens an image full screen (pinch or double tap to zoom, drag to pan, a swipe down or
-  Back closes), a video or a sound in the player (it seeks), a PDF in a new tab, a text, code or Markdown file in a
-  scrollable view; anything else downloads with its name. A long press on the link, or **⋯** in the viewer, offers
+  Back closes), a video or a sound in the player (it seeks), a text, code or Markdown file in a
+  scrollable view; a PDF and anything else download with their name (the phone offers to open them). A long press on the link, or **⋯** in the viewer, offers
   **Download** and **Copy path**. Orca on that computer decides what may be read (see Files in the chat below); the
   phone keeps nothing of these files.
 
@@ -371,7 +382,9 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   - Each existing file gets an opaque token (16 random bytes) that maps on the engine to the card, its host, the chat
     and the resolution; it lasts 15 minutes past its last use. Answers are reused for a minute. The browser asks again
     for a token older than 10 minutes before opening it.
-  - `GET /chat/file?t=<token>[&dl=1]` (same login and `Sec-Fetch-Site` checks as the other routes) streams the file
+  - `GET /chat/file?t=<token>[&dl=1]` (same login and `Sec-Fetch-Site` checks as the other routes: only `same-origin`, so
+    the phone starts every open from the board's own page, a PDF as a download, never in a new tab, which an installed
+    app opens outside itself and the engine answers 403) streams the file
     from its host in 512 KiB reads, each read only once the previous part is written; `Range` (one range: `a-b`, `a-`,
     `-n`) answers 206 and 416, so a video seeks. A grant that lapsed (`terminal_file_grant_*`) is resolved again once.
   - What the response says: `Content-Type` from a fixed list by extension (images, video, audio, PDF; text and code
@@ -387,8 +400,22 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   own tags; links are http(s) or mailto. Its tests feed it `<script>`, `onerror=`, `javascript:` links and more, and
   check every tag and attribute in the output.
 - **Logs** say when a chat opens or closes and a failed call's error code; never message text.
+- **Subagents** (`mac/Sources/OrcaLink/Subagents.swift`, `linux/engine/Sources/EngineKit/Subagents.swift`, `subagents()`
+  in `lib.js`): two sources, as Orca's own composer tray and its phone's worker strip read them.
+  - The chat's workers: `orchestration.sessionWorkers {session}` on the chat's host (`ChatWorker`: title, agent,
+    the Dispatch's state and the agent's activity, `host` local or remote, the worktree, the worker's chat session,
+    start and end). The engine places each on the board: its chat's card by session id, else its workspace's newest
+    chat by worktree id, which gives the machine and the card to open (only on a machine connected over OrcaLink).
+    It reads them when the chat opens, with every new board (no faster loop of its own) and when the stream's worker
+    dock revision changes. A host without the method (`method_not_found`, `forbidden`) lists the child workspaces of
+    the chat's workspace instead, on its newest chat, as the board's children summary does.
+  - The chat's own subagents: the stream's `backgroundTasks` roster (snapshot, reset and batch frames; absent keeps
+    it, null clears it). Its live `tasks` of kind `agent` and `workflow` are the subagents; shell commands and
+    monitors are not.
+  - The browser gets `chat.frame {key, tasks}` and `{key, workers}` (each only when it changed) and `lib.js`
+    counts, sorts and keeps the ended ones 30 minutes.
 - `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps, a reply with code, a table and file paths, a
-  worker's report and a script's status (other agents' mail), a permission, a question and a queued message. Writes are accepted and go nowhere.
+  worker's report and a script's status (other agents' mail), a permission, a question and a queued message; "Checkout redesign" also runs an in-session subagent and two workers (one on the build server, waiting), and one finished a few minutes ago. Writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 

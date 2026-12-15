@@ -62,6 +62,12 @@ public protocol ChatPort: AnyObject, Sendable {
     func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution
     func fileStat(_ source: FileSource) async throws -> FileStat
     func fileChunk(_ source: FileSource, offset: Int64, length: Int) async throws -> FileChunk
+    func chatWorkers(_ sessionId: String) async throws -> [ChatWorker]
+}
+
+extension ChatPort {
+    /// A port without dispatches: the chat lists its workspace's child workspaces instead.
+    public func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] { throw RPCError(code: "method_not_found", message: "No workers here.") }
 }
 
 extension OrcaLinkConnection: ChatPort {
@@ -175,6 +181,13 @@ public final class ChatHub {
         var tries = 0
         /// The chat's suggested reply, as its stream last said (one entry, by session id).
         var suggestion = SuggestionBook()
+        /// The workers last sent (`chat.frame {workers}`), and how they are read: the host's dispatches, else (an
+        /// older host) the board's child workspaces.
+        var workers: [SubagentVM]?
+        var dispatches = true
+        var readingWorkers = false
+        /// The worker dock's revision the stream last gave: a change reads the workers again.
+        var dockRevision: String?
     }
 
     let engine: Engine
@@ -283,6 +296,7 @@ public final class ChatHub {
         o.known = known
         open[client, default: [:]][key] = o
         log("chat: browser \(client) opened a chat (\(subscriptions) open)")
+        refreshWorkers(client, key)
         return wire(target.header)
     }
 
@@ -328,12 +342,13 @@ public final class ChatHub {
         case .page(let p):
             if let fence = p.fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known = Set(p.items.map(\.id))
-            deliver(client, Wire.line(FrameOut(key: key, page: p, suggestion: sugg)))
-        case .batch(let items, let removed, let fence, let queued, let working):
+            deliver(client, Wire.line(FrameOut(key: key, page: p, tasks: subagentTasks(client, key, p.tasks), suggestion: sugg)))
+        case .batch(let items, let removed, let fence, let queued, let working, let tasks):
             if let fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known.formUnion(items.map(\.id))
             open[client]?[key]?.known.subtract(removed)
-            deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working, suggestion: sugg)))
+            deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working,
+                                               tasks: subagentTasks(client, key, tasks), suggestion: sugg)))
         case .end: break
         case .other: break
         }
@@ -358,7 +373,7 @@ public final class ChatHub {
         let sid = o.target.sessionId.prefix(8)
         if joined {
             let missed = items.filter { !o.known.contains($0.id) }.count
-            forward(client, key, gen, .batch(items: items, removed: [], fence: page.fence, queued: page.queued, working: page.working))
+            forward(client, key, gen, .batch(items: items, removed: [], fence: page.fence, queued: page.queued, working: page.working, tasks: page.tasks))
             log("chat: \(sid)'s stream is open again; \(missed) missed item(s)\(pages > 0 ? " from \(pages) history page(s)" : "")")
         } else {
             forward(client, key, gen, .page(page))
@@ -394,12 +409,68 @@ public final class ChatHub {
                 n.known = cur.known
                 n.tries = cur.tries
                 n.suggestion = cur.suggestion
+                n.workers = cur.workers
+                n.dispatches = cur.dispatches
+                n.dockRevision = cur.dockRevision
                 self.open[client]?[key] = n
             } catch {
                 self.ended(client, key, gen, "can't open it again: \(Self.describe(error))", lived: false)
             }
         }
         open[client]?[key] = o
+    }
+
+    // MARK: Subagents
+
+    /// The roster's subagent tasks for the browser (nil: unchanged). A new worker-dock revision reads the workers again.
+    func subagentTasks(_ client: Int, _ key: String, _ t: ChatTasks?) -> [ChatTask]? {
+        guard let t else { return nil }
+        if let r = t.dockRevision, r != open[client]?[key]?.dockRevision {
+            let first = open[client]?[key]?.dockRevision == nil
+            open[client]?[key]?.dockRevision = r
+            if !first { refreshWorkers(client, key) }
+        }
+        return t.tasks.filter(\.isSubagent)
+    }
+
+    /// A new board: every open chat's workers again (their states, and the cards they open), at the board's pace.
+    public func boardChanged() {
+        for (client, chats) in open { for key in chats.keys { refreshWorkers(client, key) } }
+    }
+
+    /// Reads the chat's workers (its dispatches on the host, else the board's child workspaces) and sends them when
+    /// they changed. One read at a time per chat.
+    func refreshWorkers(_ client: Int, _ key: String) {
+        guard let o = open[client]?[key], !o.readingWorkers else { return }
+        let inputs = engine.inputs, snap = inputs.snapshot, h = o.target.header
+        let opens = { (w: BoardWorkspace) in ViewModels.linked(w, inputs) }
+        guard o.dispatches else {
+            sendWorkers(client, key, subagentChildren(chatKey: key, workspaceId: h.workspaceId, inputs.family, opens: opens))
+            return
+        }
+        open[client]?[key]?.readingWorkers = true
+        Task { @MainActor [weak self] in
+            var list: [SubagentVM]?
+            do {
+                list = subagentWorkers(try await o.target.port.chatWorkers(o.target.sessionId), host: h.machine, snap, opens: opens)
+            } catch where workersUnsupported(error) {
+                self?.open[client]?[key]?.dispatches = false
+                log("chat: no orchestration.sessionWorkers on this host (\(Self.describe(error))); listing child workspaces")
+                list = subagentChildren(chatKey: key, workspaceId: h.workspaceId, inputs.family, opens: opens)
+            } catch {
+                log("chat: workers not read (\(Self.describe(error)))")
+            }
+            guard let self, self.open[client]?[key] != nil else { return }
+            self.open[client]?[key]?.readingWorkers = false
+            if let list { self.sendWorkers(client, key, list) }
+        }
+    }
+
+    func sendWorkers(_ client: Int, _ key: String, _ list: [SubagentVM]) {
+        guard let o = open[client]?[key], o.workers != list else { return }
+        open[client]?[key]?.workers = list
+        if o.workers == nil && list.isEmpty { return } // nothing to clear
+        deliver(client, Wire.line(FrameOut(key: key, workers: list)))
     }
 
     /// Why a stream ended, for the log: an error's code, never its text's details.
@@ -457,9 +528,13 @@ struct FrameOut: Encodable {
     /// The stream ended and is being opened again.
     var reconnecting: Bool?
     var ended: Bool?
+    /// The in-session subagents now (the stream's roster); nil when unchanged.
+    var tasks: [ChatTask]?
+    /// The chat's workers now (`SubagentVM`); nil when unchanged.
+    var workers: [SubagentVM]?
     var suggestion: SuggestionOut?
 
-    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, queued, working, reconnecting, ended, suggestion }
+    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, queued, working, reconnecting, ended, tasks, workers, suggestion }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(type, forKey: .type)
@@ -471,6 +546,8 @@ struct FrameOut: Encodable {
         try c.encodeIfPresent(working, forKey: .working)
         try c.encodeIfPresent(reconnecting, forKey: .reconnecting)
         try c.encodeIfPresent(ended, forKey: .ended)
+        try c.encodeIfPresent(tasks, forKey: .tasks)
+        try c.encodeIfPresent(workers, forKey: .workers)
         if let s = suggestion { if let v = s.value { try c.encode(v, forKey: .suggestion) } else { try c.encodeNil(forKey: .suggestion) } }
     }
 }
