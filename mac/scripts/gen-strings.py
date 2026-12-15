@@ -409,7 +409,7 @@ PT.update({
 "No workspace with this id on the board.": "Nenhum workspace com esse id no quadro.", "Nothing to send.": "Nada para enviar.",
 "Open chat": "Abrir chat", "Or write an answer": "Ou escreva uma resposta", "Permission": "Permissão", "Permissions": "Permissões",
 "Photos": "Fotos", "Pick an answer first.": "Escolha uma resposta primeiro.", "Plan first": "Planejar antes", "Question": "Pergunta",
-"Queued": "Na fila", "Remove": "Remover", "Send answer": "Enviar resposta", "Show full message": "Mostrar a mensagem inteira",
+"Queued": "Na fila", "Send now": "Enviar agora", "Remove": "Remover", "Send answer": "Enviar resposta", "Show full message": "Mostrar a mensagem inteira",
 "Show full output": "Mostrar a saída inteira", "Skill": "Skill", "Stop": "Parar",
 "Structured chats open here; terminal agents open in Orca mobile.": "Os chats estruturados abrem aqui; agentes em terminal abrem no Orca mobile.",
 "Tapping a card opens": "Tocar em um cartão abre",

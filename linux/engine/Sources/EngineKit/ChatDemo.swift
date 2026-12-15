@@ -169,6 +169,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
 
     public func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    public func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }

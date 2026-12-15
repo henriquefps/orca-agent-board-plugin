@@ -46,6 +46,7 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite
     func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
+    func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
     func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite
     func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite
     func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite
@@ -284,6 +285,7 @@ public final class ChatHub {
             if let ref = o.target.header.sessionRef { engine.chatSent(ref) }
             return r
         case "chat.cancel": return try write(try await port.chatCancel(sid, fence: fence))
+        case "chat.queue.send": return try write(try await port.chatSendQueued(sid, fence: fence, messageId: try Engine.str(m, "messageId")))
         case "chat.queue.delete": return try write(try await port.chatDeleteQueued(sid, fence: fence, messageId: try Engine.str(m, "messageId")))
         case "chat.approve":
             return try write(try await port.chatApprove(sid, fence: fence, itemId: try Engine.str(m, "itemId"), revision: Int64(m["rev"]?.int ?? 1),

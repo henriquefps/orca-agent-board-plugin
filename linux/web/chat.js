@@ -502,6 +502,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const ta = $('#chat-text', v)
   ta.placeholder = t('Ask anything')
   $('.queued', v).innerHTML = C.queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + C.queued.map((q) => `<div class="q"><span class="grow">${esc(q.text)}</span>
+    <button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${esc(t('Send now'))}">${icon('paper-plane-right')}</button>
     <button class="icon-btn" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${esc(t('Delete'))}">${icon('trash')}</button></div>`).join('') : ''
   // A send the host has not taken yet, while the agent is busy: in the list at once, dimmed, with a clock.
   const waiting = C.pending.filter((p) => p.queued && p.state === 'sending')
@@ -986,6 +987,13 @@ async function onClick(e) {
     }
     case 'restore': restorePending(d.id); return render()
     case 'dismiss': C.pending = C.pending.filter((p) => p.id !== d.id); return render()
+    case 'sendqueued': {
+      b.disabled = true
+      const r = await ui.send('chat.queue.send', { key: C.key, messageId: d.id })
+      if (!r.ok) { ui.toast(r.error?.message || t('Not connected'), 'danger'); b.disabled = false }
+      else { C.queued = C.queued.filter((q) => q.id !== d.id); drawComposer() }
+      return
+    }
     case 'unqueue': {
       const r = await ui.send('chat.queue.delete', { key: C.key, messageId: d.id })
       if (!r.ok) ui.toast(r.error?.message || t('Not connected'), 'danger')

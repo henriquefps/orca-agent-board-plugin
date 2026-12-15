@@ -11,6 +11,7 @@ public enum ChatMethod {
     public static let send = "agentSession.send"
     public static let cancel = "agentSession.cancel"
     public static let queuedDelete = "agentSession.queuedMessageDelete"
+    public static let queuedSend = "agentSession.queuedMessageSend"
     public static let respondToApproval = "agentSession.respondToApproval"
     public static let respondToQuestion = "agentSession.respondToQuestion"
     public static let item = "agentSession.item"
@@ -191,6 +192,11 @@ extension OrcaLinkConnection {
 
     public func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite {
         try await chatWrite(ChatMethod.queuedDelete, sessionId: sessionId, fence: fence, fields: ["messageId": messageId])
+    }
+
+    /// Sends a queued message now: the host steers it into the running turn, or interrupts the turn and sends it.
+    public func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite {
+        try await chatWrite(ChatMethod.queuedSend, sessionId: sessionId, fence: fence, fields: ["messageId": messageId])
     }
 
     /// An approval's answer: one of its options.
