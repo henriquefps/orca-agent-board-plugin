@@ -118,7 +118,7 @@ import Testing
     }
 
     @Test func liveBatchCarriesGrowingText() throws {
-        guard case .batch(let items, let removed, let fence, let queued, let working) = ChatFrame(Self.fixture("chat-batch-live")) else {
+        guard case .batch(let items, let removed, let fence, let queued, let working, _) = ChatFrame(Self.fixture("chat-batch-live")) else {
             Issue.record("not a batch"); return
         }
         let reply = try #require(items.first)
@@ -127,7 +127,7 @@ import Testing
     }
 
     @Test func queuedMessagesAreListed() {
-        guard case .batch(_, _, _, let queued, _) = ChatFrame(Self.fixture("chat-batch-queued")) else { Issue.record("not a batch"); return }
+        guard case .batch(_, _, _, let queued, _, _) = ChatFrame(Self.fixture("chat-batch-queued")) else { Issue.record("not a batch"); return }
         #expect(queued == [ChatQueued(LinkJSON(["messageId": "1797266642482-f04fc5c3073341299cb636c1a5fafed6",
                                                 "body": ["blocks": [["type": "text", "text": "Queued: say hi after."]]]]))])
         #expect(queued?.first?.text == "Queued: say hi after.")

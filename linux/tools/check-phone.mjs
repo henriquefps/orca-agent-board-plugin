@@ -3,7 +3,7 @@
 // of the demo board), Settings (its list and screens: overflow, Back order, the list's scroll), the grouped sheets (group
 // and body colours differ), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the
 // toast under the header and its swipe, other agents' messages as rows that open, cited files as links that open in the
-// viewer; with a shots dir, its screenshots), and what the phone keeps (the saved board while the engine answers and when
+// viewer, the subagents pill and its sheet; with a shots dir, its screenshots), and what the phone keeps (the saved board while the engine answers and when
 // it is stopped, a saved chat read offline, Settings › Clear saved data). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
@@ -263,6 +263,61 @@ for (const [name, frac, opts, closes] of [['60% slow drag', 0.6, {}, true], ['15
   ok(!!name && await page.evaluate((n) => document.querySelector('#sheet-layer').hidden && document.querySelector('#profile-name').textContent === n, name), `a tap on a row inside the sheet still clicks (picked ${name})`)
   await page.evaluate(() => { document.querySelector('[data-act="profiles"]').click() }); await page.waitForTimeout(200)
   await page.tap('.sheet [data-act="profile"]:nth-child(1)'); await page.waitForTimeout(400)
+  await ctx.close()
+}
+// The chat's subagents (the demo's "Checkout redesign" runs an in-session subagent and two workers, a third finished): a
+// pill centred over the composer counts the running ones, clear of the suggested reply and the jump button; a tap lists
+// them; a worker with a chat opens it, and Back returns to the chat that started it. Chats without any show no pill.
+for (const dark of [false, true]) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' })
+  const page = await ctx.newPage()
+  const walk = (o, f) => { if (Array.isArray(o)) o.forEach((x) => walk(x, f)); else if (o && typeof o === 'object') { f(o); Object.values(o).forEach((x) => walk(x, f)) } }
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((m) => { let j; try { j = JSON.parse(m) } catch { return ws.send(m) }
+      if (j.type === 'chat.frame') walk(j, (o) => { if (o.resolution === 'pending') o.resolution = 'answered' })
+      if (j.type === 'state') walk(j.board, (c) => { if (c.kind === 'card' && c.id.endsWith('c-main-new')) c.suggestion = 'Merge the cart totals first' })
+      ws.send(JSON.stringify(j)) })
+    ws.onMessage((m) => server.send(m))
+  })
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.waitForSelector('#items > *', { timeout: 15000 })
+  const tag = `subagents ${dark ? 'dark' : 'light'}`
+  const id = await page.evaluate(() => [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-main-new'))?.dataset.id)
+  ok(!!id, `${tag}: the demo's coordinator chat is on the board`)
+  await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id)
+  await page.waitForSelector('#chat .subs-pill:not([hidden])', { timeout: 10000 })
+  await page.waitForSelector('#chat .sugg', { timeout: 10000 })
+  await page.waitForTimeout(400)
+  const pill = await page.evaluate(() => {
+    const r = (s) => document.querySelector(s).getBoundingClientRect(), p = r('#chat .subs-pill'), j = r('#chat .jump'), c = r('#chat .composer')
+    return { text: document.querySelector('#chat .subs-pill').textContent.trim(), spin: !!document.querySelector('#chat .subs-pill .i'), mid: Math.abs(p.left + p.width / 2 - innerWidth / 2),
+      above: p.bottom <= c.top - 4, clearOfJump: p.right <= j.left || p.left >= j.right || p.bottom <= j.top || p.top >= j.bottom, h: p.height }
+  })
+  ok(/^3\s\S/.test(pill.text) && pill.spin, `${tag}: the pill says "${pill.text}" with its mark`)
+  ok(pill.mid < 2 && pill.above && pill.clearOfJump && pill.h >= 32, `${tag}: the pill is centred above the composer (suggested reply included) and clear of the jump button`)
+  await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); s.scrollTop = s.scrollHeight }); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => [...document.querySelectorAll('#chat .rows > .row')].pop().getBoundingClientRect().bottom <= document.querySelector('#chat .subs-pill').getBoundingClientRect().top),
+    `${tag}: at the bottom, the last message ends above the pill`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-subagents-${dark ? 'dark' : 'light'}.png` })
+  await page.tap('#chat .subs-pill'); await page.waitForTimeout(500)
+  const sheet = await page.evaluate(() => ({
+    titles: [...document.querySelectorAll('.sheet .subs-body .opt .label')].map((e) => e.textContent),
+    groups: document.querySelectorAll('.sheet .subs-body .list').length,
+    taps: [...document.querySelectorAll('.sheet .subs-body [data-act="chat-id"]')].map((e) => e.dataset.id),
+    subs: [...document.querySelectorAll('.sheet .subs-body .opt .sub')].map((e) => e.textContent),
+    wide: document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth,
+  }))
+  ok(sheet.titles.join('|') === 'Payment step|Cart totals|Find every caller of the old checkout API|Copy for the empty cart' && sheet.groups === 2,
+    `${tag}: the sheet lists the one waiting, then the running ones, then the finished one in its own group (${sheet.titles.join(', ')})`)
+  ok(sheet.subs[1].includes('Local') && /\d+m/.test(sheet.subs[1]) && sheet.subs[0].includes('Build server'), `${tag}: each row says its state, machine and time running (${sheet.subs[1]})`)
+  ok(sheet.taps.length === 1 && sheet.taps[0].endsWith('c-cart') && sheet.wide, `${tag}: only a worker whose chat the phone can open is a link; no sideways scroll`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-subagents-sheet-${dark ? 'dark' : 'light'}.png` })
+  await page.tap('.sheet [data-act="chat-id"]'); await page.waitForTimeout(800)
+  ok(await page.evaluate(() => location.hash.endsWith('c-cart') && document.querySelector('#chat .chat-head .title').textContent === 'Cart totals'), `${tag}: a tap opens the worker's chat`)
+  ok(await page.evaluate(() => document.querySelector('#chat .subs-pill').hidden), `${tag}: a chat without subagents has no pill`)
+  await page.goBack(); await page.waitForTimeout(800)
+  ok(await page.evaluate(() => location.hash.endsWith('c-main-new') && !document.querySelector('#chat .subs-pill').hidden), `${tag}: Back returns to the chat that started it, pill and all`)
   await ctx.close()
 }
 // The chat (chat.js): a card opens it; nothing overflows sideways (tables scroll in their own box); Back closes a sheet

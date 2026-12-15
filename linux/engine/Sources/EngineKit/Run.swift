@@ -106,7 +106,7 @@ public enum EngineMain {
             box.server = s
             engine.inputs.mobileLinks = true
             engine.fanout = { [unowned s] full in s.fanout(full: full) }
-            engine.onSnapshot = { push.observe($0) }
+            engine.onSnapshot = { [unowned s] in push.observe($0); s.chats.boardChanged() }
             engine.start()
             return s
         }
