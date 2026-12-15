@@ -151,6 +151,32 @@ final class RecordingTransport: PushTransport, @unchecked Sendable {
         #expect(t.requests[1].value(forHTTPHeaderField: "Urgency") == "normal")
     }
 
+    /// "Which chats" travels with the subscription: the board's profiles decide for a phone that asks for its profile.
+    @Test func profileAndChildrenChooseWhichChats() async {
+        let t = RecordingTransport()
+        let file = PushSubscriberFile(path: tempFile())
+        defer { unlink(file.path) }
+        let a = PushReceiver(), b = PushReceiver()
+        file.save([
+            PushSubscriber(endpoint: "https://push.example.net/a", p256dh: a.p256dh, auth: a.authSecret, prefs: PushPrefs(), addedAt: 0),
+            PushSubscriber(endpoint: "https://push.example.net/b", p256dh: b.p256dh, auth: b.authSecret,
+                           prefs: PushPrefs(onlyProfile: true, profile: "p"), addedAt: 0),
+        ])
+        let center = PushCenter(vapid: VAPID(), file: file, transport: t)
+        let profiles = [BoardProfile(id: "p", name: "Other", members: ["elsewhere"])]
+        var s = snapshot()
+        s.workspaces[0].parentId = "w2"
+        center.observe(s, profiles: profiles)
+        s.workspaces[0].agents[0].state = .waiting
+        center.observe(s, profiles: profiles)
+        await settle(center)
+        #expect(t.requests.isEmpty, "a child that needs you is not a failure")
+        s.workspaces[0].agents[0].state = .done; s.workspaces[0].agents[0].interrupted = true
+        center.observe(s, profiles: profiles)
+        await settle(center)
+        #expect(t.requests.map { $0.url!.lastPathComponent } == ["a"], "b's profile does not hold the project")
+    }
+
     /// `--push-notice`: `{title, body, kind: "notice"}` plus `url` only for an https link, to every phone.
     @Test func noticeGoesToEveryPhoneWithOnlyHttpsLinks() async throws {
         func obj(_ d: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:] }

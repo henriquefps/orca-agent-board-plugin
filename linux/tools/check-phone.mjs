@@ -189,8 +189,44 @@ for (const worst of [false, true]) for (const dark of [false, true]) for (const 
   }
 }
 
-// Screenshots (with a shots dir): the settings list, the Notifications screen (as on a phone where they are on), a
-// card's ⋯ menu and the profiles picker, light and dark.
+/** A phone with notifications on: the permission granted and a subscription (no push service is reached). */
+const pushOn = () => {
+  Object.defineProperty(Notification, 'permission', { get: () => 'granted' })
+  const sub = { endpoint: 'https://push.example.com/demo', options: {}, toJSON() { return { endpoint: this.endpoint, keys: {} } }, unsubscribe: async () => true }
+  PushManager.prototype.getSubscription = async () => sub
+}
+
+// Settings › Notifications › Which chats: three switches (top-level and bots on, the profile off), the child
+// workspaces' choice (Only when they fail), in the computer's language; a change saves and goes to the engine.
+{
+  const c2 = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true })
+  await c2.addInitScript(pushOn)
+  const posted = []
+  await c2.route('**/push/subscribe', (r) => { posted.push(JSON.parse(r.request().postData()).prefs); r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }) })
+  const p2 = await c2.newPage()
+  await p2.goto(base + '/#settings/notifications', { waitUntil: 'networkidle' }); await p2.waitForSelector('#settings [data-push-child]')
+  const read = () => p2.evaluate(() => ({
+    eyebrows: [...document.querySelectorAll('#settings .pane:not([hidden]) .eyebrow')].map((e) => e.textContent),
+    kinds: Object.fromEntries([...document.querySelectorAll('#settings [data-push-kind]')].map((b) => [b.dataset.pushKind, b.getAttribute('aria-checked')])),
+    child: document.querySelector('#settings [data-push-child][aria-checked="true"]')?.dataset.pushChild,
+    choices: document.querySelectorAll('#settings [data-push-child][role="menuitemradio"]').length,
+  }))
+  const tr = await p2.evaluate(async () => (await (await fetch('/strings.json')).json()).strings)
+  let r = await read()
+  ok(['Notify me when', 'Which chats', 'Child workspaces'].every((k) => r.eyebrows.includes(tr[k] || k)), `notifications: Which chats and Child workspaces groups (${r.eyebrows.join(', ')})`)
+  ok(r.kinds.topLevel === 'true' && r.kinds.bots === 'true' && r.kinds.onlyProfile === 'false' && r.child === 'failed' && r.choices === 3,
+    `notifications: the defaults (top-level and bots on, profile off, children only when they fail): ${JSON.stringify(r)}`)
+  await p2.tap('#settings [data-push-child="never"]'); await p2.waitForTimeout(300)
+  await p2.tap('#settings [data-push-kind="bots"]'); await p2.waitForTimeout(300)
+  r = await read()
+  ok(r.child === 'never' && r.kinds.bots === 'false' && posted.at(-1)?.children === 'never' && posted.at(-1)?.bots === false && posted.at(-1)?.topLevel === true,
+    `notifications: a change saves and goes to the engine (${JSON.stringify(posted.at(-1))})`)
+  ok(await p2.evaluate(() => JSON.parse(localStorage.getItem('ab.push')).children === 'never'), 'notifications: the choice stays on this phone')
+  await c2.close()
+}
+
+// Screenshots (with a shots dir): the settings list, the Notifications screen (as on a phone where they are on; then
+// scrolled to Which chats), a card's ⋯ menu and the profiles picker, light and dark.
 if (shots) for (const dark of [false, true]) {
   const { ctx, page } = await open(browser, { width: 390, dark })
   const m = dark ? 'dark' : 'light'
@@ -202,18 +238,16 @@ if (shots) for (const dark of [false, true]) {
   await page.goBack(); await page.waitForTimeout(300)
   await ctx.close()
   const c2 = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: m })
-  await c2.addInitScript(() => { // a phone with notifications on: the permission granted and a subscription
-    Object.defineProperty(Notification, 'permission', { get: () => 'granted' })
-    const sub = { endpoint: 'https://push.example.com/demo', options: {}, toJSON() { return { endpoint: this.endpoint, keys: {} } }, unsubscribe: async () => true }
-    PushManager.prototype.getSubscription = async () => sub
-  })
+  await c2.addInitScript(pushOn)
   const p2 = await c2.newPage()
   await p2.goto(base, { waitUntil: 'networkidle' }); await p2.waitForSelector('#items > *')
   await p2.click('[data-act="settings"]'); await p2.waitForTimeout(800)
   await p2.screenshot({ path: `${shots}/phone-settings-${m}.png` })
   await p2.click('#settings [data-screen="notifications"]'); await p2.waitForTimeout(800)
-  ok(await p2.evaluate(() => document.querySelectorAll('#settings [role="switch"]').length === 4), `notifications screen ${m}: the main switch and one per kind`)
+  ok(await p2.evaluate(() => document.querySelectorAll('#settings [role="switch"]').length === 7), `notifications screen ${m}: the main switch, one per kind and Which chats`)
   await p2.screenshot({ path: `${shots}/phone-notifications-${m}.png` })
+  await p2.evaluate(() => { const sc = document.querySelector('#settings [data-pane="screen"] .set-scroll'); sc.scrollTop = sc.scrollHeight }); await p2.waitForTimeout(200)
+  await p2.screenshot({ path: `${shots}/phone-notifications-chats-${m}.png` })
   await c2.close()
 }
 

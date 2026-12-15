@@ -150,6 +150,10 @@ board cannot read it, and Orca mobile does not show it today.
 |---|---|---|---|
 | ![](screenshots/phone-settings-light.png) | ![](screenshots/phone-settings-dark.png) | ![](screenshots/phone-notifications-light.png) | ![](screenshots/phone-notifications-dark.png) |
 
+| Notifications, Which chats (light) | (dark) |
+|---|---|
+| ![](screenshots/phone-notifications-chats-light.png) | ![](screenshots/phone-notifications-chats-dark.png) |
+
 The gear in the header opens Settings, a full-screen page at `#settings`: grouped rows, each with its icon, its name,
 the current value and a chevron, opening its own screen at `#settings/<screen>`.
 
@@ -177,8 +181,18 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
   - **Needs you** (on): a permission or question prompt.
   - **Finished** (off): a chat finished with a message you have not read.
   - **Failed** (on): a chat failed or was interrupted.
+- **Which chats** (per phone; the computer applies them, so they travel with this phone's subscription):
+  - **Workspaces without a parent** (on): main checkouts and top-level workspaces.
+  - **Bots** (on): the bots' cards.
+  - **Only the current profile's projects** (off): when on, the profile the board shows on this phone filters the
+    notifications too (All lets everything through).
+  - **Child workspaces** (a parent is recorded: the workers and subagents a chat starts): **Only when they fail**
+    (default: a failed or interrupted chat, whatever "What notifies" says), **Like the others** (the kinds above) or
+    **Never**. A child that needs you follows this choice too.
 - **One per change:** a card notifies when it enters one of these states, never again for the same state. A newer
   notification of the same card replaces the older one. Needs you arrives with high priority.
+- **Look:** the Orca Agents glyph in the status bar and the notification's small-icon circle
+  (`linux/web/icons/badge-96.png`, made by `linux/tools/make-badge.sh`), the app icon on the right.
 - **Content:** the card's title; then the state, project and machine; then the question or last message, shortened.
 - **A tap** opens the app on `#chat=<card id>`, the card's chat (see The chat). No notification shows while the
   app is open on that chat.

@@ -6,7 +6,7 @@ import { paths } from './phosphor.js'
 import { cardIds, format, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
-import { chatOfHash, listenForOpen, refreshPush } from './push.js'
+import { chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
 import { hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings } from './settings.js'
 import { chatAct, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
@@ -188,6 +188,7 @@ function onLine(text) {
     case 'chat.frame': chatLine(m); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) L[k] = m[k]
+      if (m.profiles) syncPushProfile(m.profiles.active) // notifications can follow the board's profile
       live = 'live'
       down = false
       // The saved board stays until the engine's own has loaded: no empty board in between.

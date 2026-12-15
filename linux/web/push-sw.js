@@ -19,7 +19,7 @@ function safeUrl(u) {
 /** What `showNotification` gets: one tag per card, so a newer push replaces the older one. */
 function notificationOf(d) {
   return [d.title || 'Orca Agents', {
-    body: d.body || '', tag: d.id ? 'card:' + d.id : 'agent-board', renotify: true, icon: '/icons/icon-192.png',
+    body: d.body || '', tag: d.id ? 'card:' + d.id : 'agent-board', renotify: true, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
     data: { id: d.id || '', url: safeUrl(d.url) },
   }]
 }

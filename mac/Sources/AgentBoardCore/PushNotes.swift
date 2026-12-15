@@ -12,22 +12,76 @@ public enum PushKind: String, Codable, CaseIterable, Sendable {
     case failed
 }
 
-/// What one phone wants notified (Settings › Notifications on the phone).
+/// Which chats a card is, for "Which chats" (Settings › Notifications on the phone).
+public enum PushGroup: String, Codable, Sendable {
+    /// No parent recorded: a main checkout or a top-level workspace.
+    case topLevel
+    /// A bot's home (the board's bot cards).
+    case bot
+    /// A parent is recorded: a worker or a subagent's workspace.
+    case child
+}
+
+/// What a child workspace notifies.
+public enum ChildPush: String, Codable, Sendable {
+    /// Only `failed` (failed or interrupted), whatever "Notify me when" says.
+    case failed
+    /// The same kinds as the others.
+    case all
+    case never
+}
+
+/// A card's group: a bot's home is a bot, else any recorded parent makes it a child.
+public func pushGroup(_ w: BoardWorkspace) -> PushGroup {
+    w.isBot ? .bot : w.parentId != nil ? .child : .topLevel
+}
+
+/// What one phone wants notified (Settings › Notifications on the phone). Missing keys (a subscription saved before
+/// a key existed) take the defaults.
 public struct PushPrefs: Codable, Equatable, Sendable {
     public var needsYou = true
     public var finished = false
     public var failed = true
-    public init(needsYou: Bool = true, finished: Bool = false, failed: Bool = true) {
+    public var topLevel = true
+    public var bots = true
+    public var children = ChildPush.failed
+    /// Only the projects of `profile`, the profile the phone's board shows ("" is All).
+    public var onlyProfile = false
+    public var profile = ""
+    public init(needsYou: Bool = true, finished: Bool = false, failed: Bool = true, topLevel: Bool = true, bots: Bool = true,
+                children: ChildPush = .failed, onlyProfile: Bool = false, profile: String = "") {
         self.needsYou = needsYou; self.finished = finished; self.failed = failed
+        self.topLevel = topLevel; self.bots = bots; self.children = children; self.onlyProfile = onlyProfile; self.profile = profile
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
-        needsYou = (try? c.decodeIfPresent(Bool.self, forKey: .needsYou)) ?? nil ?? true
-        finished = (try? c.decodeIfPresent(Bool.self, forKey: .finished)) ?? nil ?? false
-        failed = (try? c.decodeIfPresent(Bool.self, forKey: .failed)) ?? nil ?? true
+        func bool(_ k: CodingKeys, _ def: Bool) -> Bool { (try? c.decodeIfPresent(Bool.self, forKey: k)) ?? nil ?? def }
+        needsYou = bool(.needsYou, true)
+        finished = bool(.finished, false)
+        failed = bool(.failed, true)
+        topLevel = bool(.topLevel, true)
+        bots = bool(.bots, true)
+        children = (try? c.decodeIfPresent(ChildPush.self, forKey: .children)) ?? nil ?? .failed
+        onlyProfile = bool(.onlyProfile, false)
+        profile = String(((try? c.decodeIfPresent(String.self, forKey: .profile)) ?? nil ?? "").prefix(200))
     }
     public func wants(_ k: PushKind) -> Bool {
         switch k { case .needsYou: needsYou; case .finished: finished; case .failed: failed }
+    }
+    /// Whether this phone gets `n`: its group's choice, then the profile when "Only the current profile's projects"
+    /// is on (`profiles` are the board's; an unknown or empty profile is All).
+    public func wants(_ n: PushNote, profiles: [BoardProfile]) -> Bool {
+        if onlyProfile, let scope = profileScope(profiles, active: profile), !scope.contains(n.member) { return false }
+        switch n.group {
+        case .topLevel: return topLevel && wants(n.kind)
+        case .bot: return bots && wants(n.kind)
+        case .child:
+            switch children {
+            case .failed: return n.kind == .failed
+            case .all: return wants(n.kind)
+            case .never: return false
+            }
+        }
     }
 }
 
@@ -47,8 +101,11 @@ public struct PushNote: Equatable, Sendable {
     public var kind: PushKind
     public var title: String
     public var body: String
-    public init(cardId: String, kind: PushKind, title: String, body: String) {
-        self.cardId = cardId; self.kind = kind; self.title = title; self.body = body
+    /// Which chats the card is (`pushGroup`) and its profile member key (`profileMemberKey`), for each phone's filter.
+    public var group: PushGroup
+    public var member: String
+    public init(cardId: String, kind: PushKind, title: String, body: String, group: PushGroup = .topLevel, member: String = "") {
+        self.cardId = cardId; self.kind = kind; self.title = title; self.body = body; self.group = group; self.member = member
     }
 }
 
@@ -84,7 +141,8 @@ public func pushNote(_ a: BoardAgent, _ w: BoardWorkspace, _ k: PushKind, _ snap
     let project = w.floating ? L("Floating workspace") : snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo
     var body = "\(what) · \(project) · \(w.host)"
     if let m = (a.last ?? a.prompt).map { pushShorten($0) }, !m.isEmpty { body += "\n" + m }
-    return PushNote(cardId: a.id, kind: k, title: pushShorten(a.title ?? a.prompt ?? L("(untitled)"), 80), body: body)
+    return PushNote(cardId: a.id, kind: k, title: pushShorten(a.title ?? a.prompt ?? L("(untitled)"), 80), body: body,
+                    group: pushGroup(w), member: profileMemberKey(w))
 }
 
 /// One line, at most `n` characters, with "…" when cut.
