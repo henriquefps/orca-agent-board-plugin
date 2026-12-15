@@ -126,6 +126,18 @@ import Testing
         #expect(removed.isEmpty && fence != nil && queued == nil && working == true)
     }
 
+    /// What a run's steps showed the agent (the first item captured from a throwaway chat whose agent read a PNG), as Orca draws it under the run: a finished read of an absolute raster
+    /// path, else the images a tool returned; never a shell read, a failed or running read, text, SVG or a relative path.
+    @Test func toolCallsCarryTheImagesTheyShowed() throws {
+        guard case .batch(let items, _, _, _, _, _) = ChatFrame(Self.fixture("chat-batch-images")) else { Issue.record("not a batch"); return }
+        let images = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.images ?? []) })
+        #expect(images["read-png"] == ["/tmp/ab-inline-throwaway.png"])
+        for id in ["read-failed", "read-running", "read-text", "read-relative", "read-svg", "cat-png"] { #expect(images[id] == [], "\(id)") }
+        #expect(images["view-file"] == [#"C:\Users\me\shot.WEBP"#])
+        let stored = try #require(images["mcp-shot"]?.first)
+        #expect(ChatImages.isStored(stored) && !ChatImages.isStored("/tmp/ab-chat-throwaway/shot.png"))
+    }
+
     @Test func queuedMessagesAreListed() {
         guard case .batch(_, _, _, let queued, _, _) = ChatFrame(Self.fixture("chat-batch-queued")) else { Issue.record("not a batch"); return }
         #expect(queued == [ChatQueued(LinkJSON(["messageId": "1797266642482-f04fc5c3073341299cb636c1a5fafed6",

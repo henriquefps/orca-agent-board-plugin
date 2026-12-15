@@ -56,6 +56,8 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatVisual(_ sessionId: String, file: String) async throws -> String?
     func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)?
     func chatAttachment(path: String) async throws -> (data: Data, mime: String)?
+    /// An image the chat names on its host outside the attachment store (`files.readChatImage`).
+    func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)?
     func chatCreate(worktree: String, agent: String) async throws -> String
     func chatAgents() async throws -> [String]
     /// A path the chat cites, resolved on its host (`files.resolveTerminalPath`), and the reads of what it resolved to.

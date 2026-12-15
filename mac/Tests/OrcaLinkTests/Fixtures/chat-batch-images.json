@@ -1,0 +1,248 @@
+{
+ "type": "batch",
+ "sessionId": "c68c0ba4-ed65-4627-9516-c9623f53e29f",
+ "hostNow": 1797266600100,
+ "fence": 3,
+ "working": false,
+ "batch": {
+  "items": [
+   {
+    "revision": 2,
+    "sequence": 8,
+    "itemId": "read-png",
+    "turnScope": {
+     "turnItemId": "legacy:claude:7a9603eb-cfaf-49a6-a1e1-76b973b98c6d:turn-lifecycle%3Aaf4ba8ce-22a0-40b7-8b0b-451a957333ba",
+     "kind": "turn"
+    },
+    "observedAt": 1797343646999,
+    "body": {
+     "input": {
+      "file_path": "/tmp/ab-inline-throwaway.png"
+     },
+     "name": "Read",
+     "kind": "tool-call",
+     "state": "completed",
+     "callId": "toolu_019B7ELvtWHFxcF7V9FJd1rE",
+     "output": {
+      "byteLength": 0,
+      "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "truncated": false,
+      "head": ""
+     }
+    }
+   },
+   {
+    "itemId": "read-failed",
+    "revision": 2,
+    "sequence": 2,
+    "sequenceIndex": 0,
+    "observedAt": 1797266600002,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "turn-1"
+    },
+    "body": {
+     "kind": "tool-call",
+     "name": "Read",
+     "input": {
+      "file_path": "/tmp/ab-chat-throwaway/missing.png"
+     },
+     "callId": "toolu_Read",
+     "state": "failed",
+     "output": {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byteLength": 0,
+      "truncated": false,
+      "head": ""
+     }
+    }
+   },
+   {
+    "itemId": "read-running",
+    "revision": 2,
+    "sequence": 3,
+    "sequenceIndex": 0,
+    "observedAt": 1797266600003,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "turn-1"
+    },
+    "body": {
+     "kind": "tool-call",
+     "name": "Read",
+     "input": {
+      "file_path": "/tmp/ab-chat-throwaway/later.jpg"
+     },
+     "callId": "toolu_Read",
+     "state": "running",
+     "output": {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byteLength": 0,
+      "truncated": false,
+      "head": ""
+     }
+    }
+   },
+   {
+    "itemId": "read-text",
+    "revision": 2,
+    "sequence": 4,
+    "sequenceIndex": 0,
+    "observedAt": 1797266600004,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "turn-1"
+    },
+    "body": {
+     "kind": "tool-call",
+     "name": "Read",
+     "input": {
+      "file_path": "/tmp/ab-chat-throwaway/notes.md"
+     },
+     "callId": "toolu_Read",
+     "state": "completed",
+     "output": {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byteLength": 0,
+      "truncated": false,
+      "head": ""
+     }
+    }
+   },
+   {
+    "itemId": "read-relative",
+    "revision": 2,
+    "sequence": 5,
+    "sequenceIndex": 0,
+    "observedAt": 1797266600005,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "turn-1"
+    },
+    "body": {
+     "kind": "tool-call",
+     "name": "Read",
+     "input": {
+      "file_path": "shot.png"
+     },
+     "callId": "toolu_Read",
+     "state": "completed",
+     "output": {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byteLength": 0,
+      "truncated": false,
+      "head": ""
+     }
+    }
+   },
+   {
+    "itemId": "read-svg",
+    "revision": 2,
+    "sequence": 6,
+    "sequenceIndex": 0,
+    "observedAt": 1797266600006,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "turn-1"
+    },
+    "body": {
+     "kind": "tool-call",
+     "name": "Read",
+     "input": {
+      "file_path": "/tmp/ab-chat-throwaway/logo.svg"
+     },
+     "callId": "toolu_Read",
+     "state": "completed",
+     "output": {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byteLength": 0,
+      "truncated": false,
+      "head": ""
+     }
+    }
+   },
+   {
+    "itemId": "cat-png",
+    "revision": 2,
+    "sequence": 7,
+    "sequenceIndex": 0,
+    "observedAt": 1797266600007,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "turn-1"
+    },
+    "body": {
+     "kind": "tool-call",
+     "name": "Bash",
+     "input": {
+      "command": "cat /tmp/ab-chat-throwaway/shot.png"
+     },
+     "callId": "toolu_Bash",
+     "state": "completed",
+     "output": {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byteLength": 0,
+      "truncated": false,
+      "head": ""
+     }
+    }
+   },
+   {
+    "itemId": "view-file",
+    "revision": 2,
+    "sequence": 8,
+    "sequenceIndex": 0,
+    "observedAt": 1797266600008,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "turn-1"
+    },
+    "body": {
+     "kind": "tool-call",
+     "name": "view_file",
+     "input": {
+      "path": "C:\\Users\\me\\shot.WEBP"
+     },
+     "callId": "toolu_view_file",
+     "state": "completed",
+     "output": {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byteLength": 0,
+      "truncated": false,
+      "head": ""
+     }
+    }
+   },
+   {
+    "itemId": "mcp-shot",
+    "revision": 2,
+    "sequence": 9,
+    "sequenceIndex": 0,
+    "observedAt": 1797266600009,
+    "turnScope": {
+     "kind": "turn",
+     "turnItemId": "turn-1"
+    },
+    "body": {
+     "kind": "tool-call",
+     "name": "mcp__browser__screenshot",
+     "input": {
+      "url": "https://example.com"
+     },
+     "callId": "toolu_mcp__browser__screenshot",
+     "state": "completed",
+     "output": {
+      "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byteLength": 0,
+      "truncated": false,
+      "head": ""
+     },
+     "outputImagePaths": [
+      "/home/me/.config/orca/agent-session-attachments/00000000-0000-4000-8000-000000000001/screenshot.png"
+     ]
+    }
+   }
+  ],
+  "removedItemIds": []
+ }
+}

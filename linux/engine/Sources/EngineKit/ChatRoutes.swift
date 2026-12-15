@@ -8,7 +8,10 @@ import OrcaLink
 //   the Origin must be the board's own page.
 // - `GET /chat/visual?key=<card>&file=<name.html>&dark=1`: a `::orca-visual` page, its local images inlined, for a
 //   sandboxed iframe (`sandbox` in its own CSP too, so it never runs with the board's origin).
-// - `GET /chat/image?key=<card>&path=<host path>`: an image attached to a message.
+// - `GET /chat/image?key=<card>&path=<host path>`: an image a message carries or a step showed the agent (a screenshot
+//   it read), read as Orca mobile reads it: from the attachment store (`agentSessionAttachment.read`), any other path
+//   with `files.readChatImage` in the chat's workspace (the host's chat-image rule decides). Two reads at a time; a type
+//   from a fixed list (never SVG), `no-store`. A host without the method answers 404 and the phone shows no image.
 // - `GET /chat/file?t=<token>[&dl=1]`: a file the chat cites, by the token `chat.files` gave (ChatFiles.swift).
 // The GETs refuse requests another site starts (`Sec-Fetch-Site`), so a page elsewhere can't make the owner's browser
 // fetch them.
@@ -19,6 +22,19 @@ enum ChatRoutes {
     static let maxVisualImages = 8 * 1024 * 1024
 
     static func handles(_ uri: String) -> Bool { uri.hasPrefix("/chat/") }
+
+    /// Image reads in flight on the hosts: each reply can be megabytes, and a burst overflows a slow link (Orca's phone
+    /// keeps two too).
+    static let imageReads = Gate(2)
+
+    /// An image's response: its type only from the fixed list (no SVG, which can run script), never cached.
+    static func image(_ data: Data, mime: String) -> Site.Response? {
+        let m = mime.lowercased()
+        guard m != "image/svg+xml", ChatFilePolicy.images.values.contains(m), !data.isEmpty else { return nil }
+        var r = Site.Response(status: .ok, type: m, body: data, csp: ChatFilePolicy.sandbox)
+        r.extra = [("Cache-Control", "no-store"), ("Cross-Origin-Resource-Policy", "same-origin")]
+        return r
+    }
 
     static func query(_ uri: String) -> (path: String, items: [String: String]) {
         let c = URLComponents(string: uri)
@@ -122,8 +138,13 @@ extension Server {
                 let doc = ChatRoutes.visualDocument(html, images: images, dark: q["dark"] == "1")
                 return Site.Response(status: .ok, type: "text/html; charset=utf-8", body: Data(doc.body.utf8), csp: doc.csp)
             case (.GET, "/chat/image"), (.HEAD, "/chat/image"):
-                guard let p = q["path"], let img = try await port.chatAttachment(path: p), img.mime.hasPrefix("image/") else { return text(.notFound, "Not found") }
-                return Site.Response(status: .ok, type: img.mime, body: img.data)
+                guard let p = q["path"], !p.isEmpty, p.utf8.count <= 4096 else { return text(.badRequest, "bad path") }
+                let worktree = target.worktree
+                let img = try? await ChatRoutes.imageReads.run {
+                    ChatImages.isStored(p) ? try await port.chatAttachment(path: p) : try await port.chatHostImage(worktree: worktree, path: p)
+                }
+                guard let img = img ?? nil, let r = ChatRoutes.image(img.data, mime: img.mime) else { return text(.notFound, "Not found") }
+                return r
             default:
                 return Site.Response(status: .methodNotAllowed, type: "text/plain; charset=utf-8", body: Data())
             }
@@ -133,5 +154,18 @@ extension Server {
         } catch {
             return text(.badGateway, "\(error)")
         }
+    }
+}
+
+/// At most `n` tasks at once; the rest wait their turn in order.
+actor Gate {
+    private var free: Int
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    init(_ n: Int) { free = n }
+
+    func run<T: Sendable>(_ work: @Sendable () async throws -> T) async throws -> T {
+        if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
+        defer { if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() } }
+        return try await work()
     }
 }

@@ -63,6 +63,7 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
     func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
     func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
+    func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? { nil }
     func chatCreate(worktree: String, agent: String) async throws -> String { "" }
     func chatAgents() async throws -> [String] { [] }
     func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution { throw RPCError(code: "method_not_found", message: "") }

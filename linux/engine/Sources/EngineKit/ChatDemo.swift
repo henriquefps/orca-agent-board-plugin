@@ -64,6 +64,9 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     Want me to open a pull request?
     """
 
+    /// The screenshot the demo's agent reads, shown under its steps.
+    static let screenshot = "/work/profiles/docs/screenshots/profiles-empty.png"
+
     var items: [[String: Any]] {
         let m: Int64 = 60_000
         let base: [[String: Any]] = [
@@ -79,6 +82,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             Self.item("t4", 7, 14 * m, turn: Self.turn1, Self.tool("Write", ["file_path": "Tests/SettingsTests/ProfileListTests.swift",
                                                                            "content": (1...38).map { "// test line \($0)" }.joined(separator: "\n") + "\n"], "File created.")),
             Self.item("t5", 8, 29 * m, turn: Self.turn1, Self.tool("Bash", ["command": "swift test --filter ProfileListTests"], "✔ Test emptyListShowsEmptyState() passed\n✔ Test oneProfileIsSelected() passed\n✔ Test removedSelectionFallsBack() passed\n✔ 3 tests passed")),
+            Self.item("t5b", 8, 30 * m, turn: Self.turn1, Self.tool("Read", ["file_path": Self.screenshot], "")).merging(["sequenceIndex": 1]) { $1 },
             Self.item("a1", 9, 31 * m, turn: Self.turn1, Self.text("assistant", Self.reply)),
             Self.item("m1", 10, 34 * m, turn: nil, Self.mail(from: ["address": "orca_session_id:demo-worker", "name": "Profile tests", "agent": "codex", "relation": "worker"],
                                                           type: "worker_done", subject: "Tests: empty and removed profiles covered",
@@ -193,6 +197,9 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     public func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
     public func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
     public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
+    public func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? {
+        path == Self.screenshot ? DemoFiles.all["docs/screenshots/profiles-empty.png"].map { ($0.data, "image/png") } : nil
+    }
     public func chatCreate(worktree: String, agent: String) async throws -> String { UUID().uuidString.lowercased() }
     public func chatAgents() async throws -> [String] { ["claude"] }
 

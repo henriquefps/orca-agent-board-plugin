@@ -27,6 +27,9 @@ public enum ChatMethod {
     public static let uploadCommit = "agentSessionAttachment.uploadCommit"
     public static let uploadAbort = "agentSessionAttachment.uploadAbort"
     public static let attachmentRead = "agentSessionAttachment.read"
+    /// An image a chat names on its host (a screenshot an agent read), under Orca's chat-image rule. No capability:
+    /// an older host answers `method_not_found` and the image isn't shown.
+    public static let readChatImage = "files.readChatImage"
 }
 
 /// What the host advertises for each chat feature.
@@ -290,6 +293,14 @@ extension OrcaLinkConnection {
         return (d, r["mimeType"].optString ?? "image/png")
     }
 
+    /// An image on the chat's host that isn't in the attachment store (`worktree`: `id:<worktree id>`), whole in one
+    /// reply as Orca mobile reads it. nil when it is not an image; a refusal (not allowed, too large) throws.
+    public func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? {
+        let r = try await call(ChatMethod.readChatImage, params: ["worktree": worktree, "path": path], timeout: 30)
+        guard r["isImage"].isTrue, let mime = r["mimeType"].optString, let d = Data(base64Encoded: r["content"].string) else { return nil }
+        return (d, mime)
+    }
+
     /// The host's chat agents (for a new chat), in its order.
     public func chatAgents() async throws -> [String] {
         try await call(ChatMethod.agents, params: [String: Any]())["agents"].array.compactMap { $0["agent"].optString }
@@ -404,7 +415,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// `user`, `assistant` or `reasoning`.
     public var role: String?
     public var text: String?
-    /// Image paths on the host (`image-ref` blocks with a path) and URLs.
+    /// Image paths on the host (`image-ref` blocks with a path) and URLs; on a tool call, the images it showed the
+    /// agent (`ChatImages.viewed`).
     public var images: [String]?
     /// `running` while the text still streams.
     public var state: String?
@@ -460,6 +472,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
             output = b["output"]["head"].optString
             truncated = b["output"]["truncated"].isTrue || cut ? true : nil
             edits = ChatEdit.of(tool: name ?? "", input: b["input"]).map { [$0] }
+            images = ChatImages.viewed(tool: name ?? "", input: b["input"], state: state, stored: b["outputImagePaths"].array.compactMap(\.optString)).nilIfEmpty
         case "diff":
             let patch = b["patch"]["head"].string
             let paths = b["paths"].array.compactMap(\.optString)
@@ -526,6 +539,40 @@ public struct ChatItem: Codable, Equatable, Sendable {
     static func oneLine(_ s: String) -> String {
         let line = s.split(whereSeparator: \.isNewline).first.map(String.init) ?? s
         return line.count > 200 ? String(line.prefix(200)) + "…" : line
+    }
+}
+
+/// The images a tool call showed the agent, as Orca draws them under a run (`nativeChatToolRunViewedImages`): the
+/// raster file a finished file read names (Claude's `Read` of a screenshot), else what the call returned
+/// (`outputImagePaths`, copies in the attachment store). A shell read (`cat x.png`) hands the agent text, not a picture.
+public enum ChatImages {
+    /// Orca's read tools (`nativeChatToolCategory` `read`).
+    static let readTools: Set<String> = ["read", "read_file", "view_file"]
+    static let raster: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"]
+    /// The attachment store's folder name (`AGENT_SESSION_ATTACHMENTS_DIR_NAME`).
+    static let storeDir = "agent-session-attachments"
+
+    public static func viewed(tool: String, input: LinkJSON, state: String?, stored: [String]) -> [String] {
+        let o = input.object
+        let path = readTools.contains(tool.lowercased()) && o["command"] == nil
+            ? (o["file_path"] ?? o["filePath"] ?? o["path"]) as? String : nil
+        guard let path, isAbsolute(path), raster.contains(ChatImages.ext(path)) else { return stored }
+        return state == "completed" ? [path] : []
+    }
+
+    /// A path in Orca's attachment store (read with `agentSessionAttachment.read`); any other with `files.readChatImage`.
+    public static func isStored(_ path: String) -> Bool {
+        path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).contains { $0 == storeDir }
+    }
+
+    static func isAbsolute(_ p: String) -> Bool {
+        p.hasPrefix("/") || p.hasPrefix("\\\\") || p.range(of: #"^[A-Za-z]:[\\/]"#, options: .regularExpression) != nil
+    }
+
+    static func ext(_ p: String) -> String {
+        let name = p.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? p
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return "" }
+        return name[name.index(after: dot)...].lowercased()
     }
 }
 
