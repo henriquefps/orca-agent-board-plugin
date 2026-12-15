@@ -749,6 +749,8 @@ public struct ChatOptions: Codable, Equatable, Sendable {
     public var permissionModes: [String]
     /// "Plan first": nil when the agent has no plan mode, else whether it is on.
     public var plan: Bool?
+    /// "queue": the agent can't take a message mid-turn, so Send now interrupts; "inject" steers in; nil on older hosts.
+    public var steering: String?
 
     public init(_ j: LinkJSON, permissionModes offered: Bool) {
         let cur = j["current"]
@@ -764,6 +766,7 @@ public struct ChatOptions: Codable, Equatable, Sendable {
         permissionMode = offered ? cur["permissionMode"].optString : nil
         permissionModes = permissionMode == nil ? [] : ["ask", "accept-edits", "auto", "full-access"]
         plan = cur["interactionMode"].optString.map { $0 == "plan" }
+        steering = j["steering"].optString
     }
 
     static let effortRank = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
@@ -783,7 +786,10 @@ public struct ChatOptions: Codable, Equatable, Sendable {
 public struct ChatQueued: Codable, Equatable, Sendable {
     public var id: String
     public var text: String
+    /// The agent (a StructuredAgentId like "claude") this message is for, when it differs from the chat's it interrupts.
+    public var targetAgent: String?
     public init(_ j: LinkJSON) {
+        targetAgent = j["targetAgent"].optString
         id = j["messageId"].optString ?? j["id"].string
         let blocks = j["body"]["blocks"].array + j["blocks"].array
         text = blocks.filter { $0["type"].string == "text" }.map { $0["text"].string }.joined(separator: "\n")

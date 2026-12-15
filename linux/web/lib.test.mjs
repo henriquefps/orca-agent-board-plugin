@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -654,4 +654,14 @@ test('drafts keep the ready attachments\' host references, never bytes', () => {
   assert.deepEqual(saveDraft({}, 'k', '', 1, [{ name: 'x' }]), {})
   assert.deepEqual(draftAttachOf(d, 'k', 1000 + 31 * 24 * 3600 * 1000), [])
   assert.deepEqual(draftAttachOf({ k: { text: '', at: 1, attach: 'bad' } }, 'k', 2), [])
+})
+
+test('sendNowInterrupts: only while working, when the agent queues or the message is for another agent', () => {
+  assert.equal(sendNowInterrupts({}, false, { steering: 'queue' }, 'claude'), false)
+  assert.equal(sendNowInterrupts({}, true, { steering: 'queue' }, 'claude'), true)
+  assert.equal(sendNowInterrupts({}, true, { steering: 'inject' }, 'claude'), false)
+  assert.equal(sendNowInterrupts({}, true, null, 'claude'), false)
+  assert.equal(sendNowInterrupts({ targetAgent: 'codex' }, true, null, 'claude'), true)
+  assert.equal(sendNowInterrupts({ targetAgent: 'claude' }, true, null, 'claude'), false)
+  assert.equal(sendNowInterrupts({ targetAgent: 'codex' }, true, null, undefined), false)
 })
