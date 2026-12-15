@@ -138,6 +138,24 @@ extension ChatTests {
         #expect(f["notes/profiles-plan.md"]?["exists"] == .bool(false) && f["notes/profiles-plan.md"]?["token"] == nil)
     }
 
+    /// A screenshot the demo's agent read shows under its steps: `/chat/image` reads it on the host (`files.readChatImage`
+    /// there), as an image type from the fixed list, never cached; anything else is not found.
+    @Test func aStepsImageIsReadOnItsHost() async throws {
+        let (_, s) = await served()
+        let (key, _) = try await askFiles(s, [])
+        func get(_ path: String) async -> Site.Response {
+            func q(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
+            return await s.chatHTTP(method: .GET, uri: "/chat/image?key=\(q(key))&path=\(q(path))",
+                             headers: Self.mine, body: Data(), owner: "me@example.com")
+        }
+        let r = await get(DemoChat.screenshot)
+        #expect(r.status == .ok && r.type == "image/png" && r.body == DemoFiles.all["docs/screenshots/profiles-empty.png"]?.data)
+        #expect(header(r, "Cache-Control") == "no-store" && r.csp?.hasPrefix("sandbox") == true)
+        #expect(await get("/work/profiles/other.png").status == .notFound)
+        #expect(ChatRoutes.image(Data("<svg/>".utf8), mime: "image/svg+xml") == nil && ChatRoutes.image(Data("x".utf8), mime: "text/html") == nil)
+        #expect(ChatRoutes.image(Data("x".utf8), mime: "IMAGE/WEBP")?.type == "image/webp")
+    }
+
     @Test func typesComeFromAFixedListAndNothingRunsAsAPage() {
         typealias P = ChatFilePolicy
         #expect(P.kind(name: "a.PNG") == .image && P.kind(name: "a.mp4") == .video && P.kind(name: "a.m4a") == .audio && P.kind(name: "a.pdf") == .pdf)
@@ -228,6 +246,7 @@ final class LapsingGrants: ChatPort, @unchecked Sendable {
     func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
     func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
     func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
+    func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? { nil }
     func chatCreate(worktree: String, agent: String) async throws -> String { "" }
     func chatAgents() async throws -> [String] { [] }
 }

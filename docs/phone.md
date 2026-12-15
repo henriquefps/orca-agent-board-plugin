@@ -143,7 +143,10 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   |---|---|---|---|
   | ![](screenshots/phone-chat-files-light.png) | ![](screenshots/phone-chat-files-dark.png) | ![](screenshots/phone-file-image-light.png) | ![](screenshots/phone-file-text-dark.png) |
 - **Visuals and images:** a reply's `::orca-visual` page shows inline in a sandboxed frame (its own scripts run, it
-  never reaches the board), sized to its content; photos you attached show in your message.
+  never reaches the board), sized to its content; photos you attached show in your message. An image a turn's steps
+  showed the agent (a screenshot it read, an image a tool returned) shows under the steps, as in Orca mobile: a
+  thumbnail that loads when scrolled near (a fixed-size frame until then), the image placeholder if it can't load (an
+  older Orca, a file gone), and a tap opens it full screen.
 - **Settings › Tapping a card opens:** Chat (Orca Agents' chat, the default) or Orca mobile. A card's **⋯** always has
   both. Terminal agents, chats on a machine not connected over OrcaLink, and hosts whose Orca offers no chats to
   paired devices open in Orca mobile.
@@ -169,7 +172,7 @@ The app opens at once and reads without a connection, from what it keeps in the 
   the draft, and Send says it needs a connection.
 - **Text only:** messages, steps and prompts. No images, attachments, visual pages, cited files (or their links:
   a saved chat shows the paths as text until it is connected), tool output or diffs: a photo
-  that can't load shows the image placeholder, a visual shows its title and "Shows once the chat is connected.",
+  that can't load (or a step's image) shows the image placeholder, a visual shows its title and "Shows once the chat is connected.",
   and a step's output is fetched with **Show full output** once connected.
 - **Dropped:** a chat not opened for 30 days, a chat whose card is no longer on the board (checked when the board
   shows every card: List or Projects, no pill, search, machine or profile), and the oldest beyond 20.
@@ -410,7 +413,10 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
   HTML for an `<iframe sandbox="allow-scripts">`, with `sandbox` in its own CSP too; its local images inlined, and
-  then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=` (an attached image) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
+  then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=` (an attached image or one a step showed: from the
+  attachment store with `agentSessionAttachment.read`, any other path with `files.readChatImage {worktree, path}`
+  under the host's chat-image rule, as Orca mobile reads them; two reads at a time, an image type from a fixed list
+  (no SVG), `no-store`; 404 when the host refuses or lacks the method) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
   chat).
 - **Other agents' messages:** Orca sends them as `role: user` messages; the host marks them with the message body's
   `from` (`kind: agent`, its `senders` with their saved name, agent kind and bot avatar, and `orchestration`: a

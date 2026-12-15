@@ -171,6 +171,23 @@ test('chatRows groups each turn', () => {
   assert.deepEqual(changedFiles([]), [])
 })
 
+test('chatRows: the images a turn\'s steps showed, once each, in a row under the steps', () => {
+  const shot = '/work/a/shot.png', stored = '/s/agent-session-attachments/u/out.png'
+  const items = [
+    { id: 'u', seq: 1, kind: 'message', role: 'user', text: 'look' },
+    { id: 'T', seq: 2, kind: 'turn', state: 'completed', startedAt: 0, endedAt: 9 },
+    { id: 'r1', seq: 3, kind: 'tool-call', turn: 'T', name: 'Read', images: [shot] },
+    { id: 'r2', seq: 4, kind: 'tool-call', turn: 'T', name: 'mcp__x__shot', images: [stored, shot] },
+    { id: 'b', seq: 5, kind: 'tool-call', turn: 'T', name: 'Bash' },
+    { id: 'a', seq: 6, kind: 'message', role: 'assistant', turn: 'T', text: 'done' },
+  ]
+  const rows = chatRows(items, 10)
+  assert.deepEqual(rows.map((r) => r.kind), ['user', 'steps', 'images', 'reply'])
+  assert.deepEqual(rows[2].images, [shot, stored])
+  assert.equal(rows[2].id, 'T:images')
+  assert.ok(!chatRows(items.filter((it) => !it.images), 10).some((r) => r.kind === 'images'))
+})
+
 test('applyFrame and addOlder', () => {
   const chat = applyFrame({}, { page: { items: demo.slice(5), hasOlder: true, oldest: { epoch: 'e', sequence: 6 }, queued: [{ id: 'q', text: 'later' }], working: true } })
   assert.equal(chat.items.size, 6)

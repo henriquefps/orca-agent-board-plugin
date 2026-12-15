@@ -337,6 +337,7 @@ function rowHtml(r) {
     case 'agent': return agentHtml(r)
     case 'reply': return replyHtml(r.item, r.live)
     case 'steps': return stepsHtml(r)
+    case 'images': return imagesHtml(r)
     case 'approval': return approvalHtml(r.item)
     case 'question': return questionHtml(r.item)
     case 'files': return `<button class="files" data-c="files" data-row="${esc(r.id)}">${icon('file-text')}<span>${esc(t(r.files.length === 1 ? '%d file changed' : '%d files changed', r.files.length))}</span>
@@ -420,6 +421,13 @@ function stepsHtml(r) {
   }
   return h + '</div>'
 }
+
+/** The images a turn's steps showed the agent (a screenshot it read), under the steps as Orca shows them: a fixed-size
+ *  thumbnail that loads when scrolled near and opens full screen. One that can't load becomes the image placeholder. */
+const imagesHtml = (r) => `<div class="viewed">${r.images.map((p) => `<button class="thumb" data-c="img" data-path="${esc(p)}" aria-label="${esc(t('Image'))}">
+  <img alt="" loading="lazy" decoding="async" src="${esc(imageUrl(p))}"></button>`).join('')}</div>`
+
+const imageUrl = (path) => `/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(path)}`
 
 function approvalHtml(it) {
   const pending = it.resolution === 'pending'
@@ -869,6 +877,7 @@ async function onClick(e) {
     }
     case 'files': return filesSheet(d.row)
     case 'file': return openFile(d.path)
+    case 'img': return openViewer({ kind: 'image', name: d.path.split(/[\\/]/).pop(), path: d.path, url: imageUrl(d.path) })
     case 'approve': {
       b.disabled = true
       const r = await ui.send('chat.approve', { key: C.key, itemId: d.item, rev: +d.rev, optionId: d.opt })

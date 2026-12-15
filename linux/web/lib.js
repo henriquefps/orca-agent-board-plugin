@@ -404,6 +404,9 @@ function turnRows(t, now) {
   const end = running ? now : (t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
   const out = []
   if (steps.length || running) out.push({ kind: 'steps', id: `${t.id}:steps`, items: steps, running, ms: start && end ? end - start : 0 })
+  // Its own row, so a running turn's ticking header never reloads them.
+  const images = [...new Set(steps.flatMap((it) => it.kind === 'tool-call' ? it.images || [] : []))]
+  if (images.length) out.push({ kind: 'images', id: `${t.id}:images`, images })
   for (const p of prompts) out.push({ kind: p.kind, id: p.id, item: p })
   for (const s of t.items.filter((it) => it.kind === 'status' && it.text)) out.push({ kind: 'note', id: s.id, item: s })
   if (last) out.push({ kind: 'reply', id: last.id, item: last, live: running && last === t.items[t.items.length - 1] })
