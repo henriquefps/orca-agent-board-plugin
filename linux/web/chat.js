@@ -166,7 +166,6 @@ function build() {
     <button class="subs-pill" data-c="subagents" hidden></button>
     <footer class="composer">
       <div class="queued"></div>
-      <div class="cstatus"></div>
       <div class="attached"></div>
       <div class="quote-row"></div>
       <div class="sugg-row"></div>
@@ -281,7 +280,7 @@ function render(scrollTo) {
   const h = C.header
   $('.title', v).textContent = h?.title || t('Chat')
   const where = h ? [h.workspace, h.branch, h.machine].filter(Boolean).join(' · ') : ''
-  $('.sub', v).innerHTML = (C.loaded && items.length ? `<span class="c-${status}">${icon(STATUS_ICON[status], status === 'working' ? 'spin' : '')} ${esc(statusText(status))}</span>` : '') +
+  $('.sub', v).innerHTML = (C.loaded && items.length && status !== 'working' ? `<span class="c-${status}">${icon(STATUS_ICON[status], status === 'working' ? 'spin' : '')} ${esc(statusText(status))}</span>` : '') +
     (where ? `<span class="where">${esc(where)}</span>` : '')
   $('.older', v).innerHTML = C.hasOlder ? `<div class="empty">${icon('circle-notch', 'spin')}</div>` : ''
   const mobile = h?.mobile || ui.cardOf(C.key)?.mobile
@@ -487,9 +486,6 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   ta.placeholder = t('Ask anything')
   $('.queued', v).innerHTML = C.queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + C.queued.map((q) => `<div class="q"><span class="grow">${esc(q.text)}</span>
     <button class="icon-btn" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${esc(t('Delete'))}">${icon('trash')}</button></div>`).join('') : ''
-  $('.cstatus', v).innerHTML = status === 'working'
-    ? `<span class="c-working">${icon('circle-notch', 'spin')} ${esc(t('Working'))}</span><button class="btn stop" data-c="stop">${icon('stop')}${esc(t('Stop'))}</button>`
-    : ''
   $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
   const qr = $('.quote-row', v), qh = quoting() ? `<button class="quote-bar" data-c="quote" data-keep aria-label="${esc(t('Quote'))}">${icon('quotes')}<span class="qt">${esc(quoting().replace(/\s+/g, ' '))}</span><span class="pill">${esc(t('Quote'))}</span></button>` : ''
@@ -508,6 +504,16 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   syncOpen()
   const uploading = C.attach.some((a) => a.state === 'uploading')
   const off = C.sending || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
+  // Working with nothing to send, the composer's Send is Stop (same size and place), as in Orca mobile.
+  const stop = status === 'working' && !ta.value.trim() && !C.attach.length
+  const sb = $('.cfield .send', v)
+  if (sb.dataset.c !== (stop ? 'stop' : 'send')) {
+    sb.dataset.c = stop ? 'stop' : 'send'
+    sb.innerHTML = icon(stop ? 'stop' : 'paper-plane-right')
+    sb.setAttribute('aria-label', t(stop ? 'Stop' : 'Send'))
+    sb.classList.toggle('stop', stop)
+    sb.disabled = false
+  }
   for (const b of v.querySelectorAll('[data-c="send"]')) b.disabled = off
   drawEditorMeta()
 }
