@@ -110,6 +110,38 @@ public struct ChatTasks: Codable, Equatable, Sendable {
     }
 }
 
+/// A worker the chat started, as its own `worker-start` call printed it: its Dispatch, and its Run when the output
+/// was `--json`.
+public struct ChatStart: Equatable, Sendable {
+    public var dispatchId: String
+    public var runId: String?
+    public init(dispatchId: String, runId: String?) { self.dispatchId = dispatchId; self.runId = runId }
+}
+
+extension ChatItem {
+    /// The worker this step started: a shell call of `orchestration worker-start` whose output names its Dispatch
+    /// (`--json`: `"dispatchId":"ctx_…"` and `"runId"`; else `Worker ctx_… [state]`).
+    public var workerStart: ChatStart? {
+        guard kind == "tool-call", summary?.contains("worker-start") == true, let out = output else { return nil }
+        guard let d = firstCapture(out, #""dispatchId"\s*:\s*"(ctx_[0-9a-f]+)""#) ?? firstCapture(out, #"Worker (ctx_[0-9a-f]+) \["#) else { return nil }
+        return ChatStart(dispatchId: d, runId: firstCapture(out, #""runId"\s*:\s*"(run_[0-9a-f]+)""#))
+    }
+}
+
+func firstCapture(_ s: String, _ pattern: String) -> String? {
+    guard let re = try? NSRegularExpression(pattern: pattern), let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+          let r = Range(m.range(at: 1), in: s) else { return nil }
+    return String(s[r])
+}
+
+/// Dispatch → Run, as the host's `workerShow` said.
+final class RunMemo: @unchecked Sendable {
+    private let lock = NSLock()
+    private var runs: [String: String] = [:]
+    func get(_ d: String) -> String? { lock.withLock { runs[d] } }
+    func set(_ d: String, _ r: String) { lock.withLock { runs[d] = r } }
+}
+
 /// Where a worker runs, as its own machine says (`orchestration.workerShow`).
 public struct ChatWorkerHome: Equatable, Sendable {
     public var worktreeId: String?
@@ -124,11 +156,30 @@ public struct ChatWorkerHome: Equatable, Sendable {
 extension OrcaLinkConnection {
     /// The workers chat `sessionId` dispatched, newest first as the host lists them. The host lists only the
     /// Dispatches it runs (`dispatch_contexts`), not those it sent to a paired server (`remote_dispatches`): those
-    /// that are still open come from the Runs of the listed ones (`chatRunRemoteWorkers`), first.
-    public func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] {
+    /// that are still open come from the chat's Runs (`chatRunRemoteWorkers`), first. Its Runs are those of the
+    /// workers its own `worker-start` calls printed (`started`, newest last), then those of the listed ones: no host
+    /// call tells which Runs a chat whose workers all run on a paired server coordinates.
+    public func chatWorkers(_ sessionId: String, started: [ChatStart] = []) async throws -> [ChatWorker] {
         let listed = try await call(ChatMethod.sessionWorkers, params: ["session": sessionId], timeout: 20)["workers"].array.map(ChatWorker.init)
-        let remote = (try? await chatRunRemoteWorkers(runs: chatRuns(listed), known: Set(listed.map(\.dispatchId)))) ?? []
+        var runs: [String] = []
+        for r in await startedRuns(started) + chatRuns(listed) where !runs.contains(r) && runs.count < 2 { runs.append(r) }
+        let remote = (try? await chatRunRemoteWorkers(runs: runs, known: Set(listed.map(\.dispatchId)))) ?? []
         return remote + listed
+    }
+
+    /// The Runs of the newest two workers the chat started: the one its `--json` output printed, else the host's
+    /// `workerShow` (remembered: a Dispatch never changes Run).
+    func startedRuns(_ started: [ChatStart]) async -> [String] {
+        var runs: [String] = []
+        for s in started.suffix(2).reversed() {
+            var run = s.runId ?? startRuns.get(s.dispatchId)
+            if run == nil, let r = (try? await call(ChatMethod.workerShow, params: ["dispatch": s.dispatchId], timeout: 20))?["dispatch"]["runId"].optString {
+                startRuns.set(s.dispatchId, r)
+                run = r
+            }
+            if let run, !runs.contains(run) { runs.append(run) }
+        }
+        return runs
     }
 
     /// The open Dispatches the chat's Runs sent to a paired server and the host left out of its list, newest first:

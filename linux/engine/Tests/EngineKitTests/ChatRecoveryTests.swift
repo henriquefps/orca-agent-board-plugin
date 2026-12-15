@@ -69,8 +69,11 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     var workersError: Error?
     private var _workerReads = 0
     var workerReads: Int { lock.withLock { _workerReads } }
-    func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] {
-        lock.withLock { _workerReads += 1 }
+    /// The starts the last read passed.
+    private var _started: [ChatStart] = []
+    var started: [ChatStart] { lock.withLock { _started } }
+    func chatWorkers(_ sessionId: String, started: [ChatStart]) async throws -> [ChatWorker] {
+        lock.withLock { _workerReads += 1; _started = started }
         if let workersError { throw workersError }
         return workers
     }

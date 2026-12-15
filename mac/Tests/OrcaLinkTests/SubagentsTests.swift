@@ -90,4 +90,24 @@ import Testing
         #expect(ChatWorkerHome(show: show) == ChatWorkerHome(worktreeId: "repo::/home/me/wt", chatSessionId: "chat-9", agent: "claude"))
         #expect(ChatWorkerHome(show: LinkJSON(["worktreeId": "x"])) == ChatWorkerHome(worktreeId: "x", chatSessionId: nil, agent: nil))
     }
+
+    // A chat whose workers all run on a paired server: no host call names its Runs, its own `worker-start` calls do.
+    @Test func workerStartsFromTheChatsSteps() {
+        func step(_ command: String, _ out: String?, kind: String = "tool-call") -> ChatItem {
+            var body: [String: Any] = ["kind": kind, "name": "Bash", "input": ["command": command]]
+            if let out { body["output"] = ["head": out] }
+            return ChatItem(LinkJSON(["itemId": "i", "body": body] as [String: Any]))
+        }
+        let json = step("orca orchestration worker-start --on build-box --repo name:shop --json",
+                        #"{"ok":true,"result":{"dispatchId":"ctx_82f9","taskId":"task_c7","runId":"run_d194","state":"ready"}}"#)
+        #expect(json.workerStart == ChatStart(dispatchId: "ctx_82f9", runId: "run_d194"))
+        let text = step("orca-ide orchestration worker-start --spec \"Fix it\"", "Worker ctx_1e37 [ready] for task_23a0\nNext: end your turn.")
+        #expect(text.workerStart == ChatStart(dispatchId: "ctx_1e37", runId: nil))
+        // A refused start, a call still running, another command that prints a Dispatch: none.
+        #expect(step("orca orchestration worker-start --json", #"{"ok":false,"error":{"code":"invalid_argument"}}"#).workerStart == nil)
+        #expect(step("orca orchestration worker-start --json", nil).workerStart == nil)
+        #expect(step("orca orchestration worker-show --dispatch ctx_1e37 --json", #"{"result":{"dispatchId":"ctx_1e37"}}"#).workerStart == nil)
+        #expect(ChatItem(LinkJSON(["itemId": "m", "body": ["kind": "message", "role": "assistant",
+                                                           "blocks": [["type": "text", "text": "worker-start: Worker ctx_1 [ready]"]]]] as [String: Any])).workerStart == nil)
+    }
 }

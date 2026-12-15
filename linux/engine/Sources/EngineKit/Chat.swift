@@ -41,14 +41,15 @@ public protocol ChatPort: AnyObject, Sendable {
     func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution
     func fileStat(_ source: FileSource) async throws -> FileStat
     func fileChunk(_ source: FileSource, offset: Int64, length: Int) async throws -> FileChunk
-    func chatWorkers(_ sessionId: String) async throws -> [ChatWorker]
+    /// `started`: the workers the chat's own `worker-start` calls printed, oldest first.
+    func chatWorkers(_ sessionId: String, started: [ChatStart]) async throws -> [ChatWorker]
     /// Where a Dispatch runs, when this machine runs it (a worker another machine's chat sent here).
     func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome?
 }
 
 extension ChatPort {
     /// A port without dispatches: the chat lists its workspace's child workspaces instead.
-    public func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] { throw RPCError(code: "method_not_found", message: "No workers here.") }
+    public func chatWorkers(_ sessionId: String, started: [ChatStart]) async throws -> [ChatWorker] { throw RPCError(code: "method_not_found", message: "No workers here.") }
     public func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome? { nil }
 }
 
@@ -166,8 +167,15 @@ public final class ChatHub {
         var workers: [SubagentVM]?
         var dispatches = true
         var readingWorkers = false
+        /// Something changed while they were being read: read them again after.
+        var rereadWorkers = false
         /// The worker dock's revision the stream last gave: a change reads the workers again.
         var dockRevision: String?
+        /// The workers the chat's `worker-start` calls in its stream printed, oldest first: a new one reads the
+        /// workers again (a worker sent to a paired server moves no dock revision).
+        var starts: [ChatStart] = []
+        /// Older history was read once for a `worker-start` step the first page lacked.
+        var backfilled = false
     }
 
     let engine: Engine
@@ -186,6 +194,8 @@ public final class ChatHub {
     static let gapPages = 5
     /// At most this many ids of `chat.open {known}` are read.
     static let maxKnown = 1000
+    /// History pages (of 100) read back for the chat's newest `worker-start` step when its first page has none.
+    static let startPages = 3
     var gens = 0
     /// Files the chats cite: their tokens (`chat.files`, `/chat/file`).
     public let fileLinks = ChatFileLinks()
@@ -311,12 +321,15 @@ public final class ChatHub {
             if let fence = p.fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known = Set(p.items.map(\.id))
             deliver(client, Wire.line(FrameOut(key: key, page: p, tasks: subagentTasks(client, key, p.tasks))))
+            noteStarts(client, key, p.items)
+            backfillStarts(client, key, p)
         case .batch(let items, let removed, let fence, let queued, let working, let tasks):
             if let fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known.formUnion(items.map(\.id))
             open[client]?[key]?.known.subtract(removed)
             deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working,
                                                tasks: subagentTasks(client, key, tasks))))
+            noteStarts(client, key, items)
         case .end: break
         case .other: break
         }
@@ -379,6 +392,7 @@ public final class ChatHub {
                 n.workers = cur.workers
                 n.dispatches = cur.dispatches
                 n.dockRevision = cur.dockRevision
+                n.starts = cur.starts
                 self.open[client]?[key] = n
             } catch {
                 self.ended(client, key, gen, "can't open it again: \(Self.describe(error))", lived: false)
@@ -400,6 +414,30 @@ public final class ChatHub {
         return t.tasks.filter(\.isSubagent)
     }
 
+    /// Workers the chat started in these items that it hadn't: kept, and the workers read again. `older`: the items
+    /// come from before every start it has.
+    func noteStarts(_ client: Int, _ key: String, _ items: [ChatItem], older: Bool = false) {
+        guard let o = open[client]?[key] else { return }
+        let new = items.compactMap(\.workerStart).filter { s in !o.starts.contains { $0.dispatchId == s.dispatchId } }
+        guard !new.isEmpty else { return }
+        open[client]?[key]?.starts = Array((older ? new + o.starts : o.starts + new).suffix(20))
+        if o.readingWorkers { open[client]?[key]?.rereadWorkers = true } else { refreshWorkers(client, key) }
+    }
+
+    /// The stream's first page has no `worker-start` step: up to `startPages` older pages are read, once, for the newest.
+    func backfillStarts(_ client: Int, _ key: String, _ page: ChatPage) {
+        guard let o = open[client]?[key], o.starts.isEmpty, !o.backfilled, page.hasOlder, var cursor = page.oldest else { return }
+        open[client]?[key]?.backfilled = true
+        Task { @MainActor [weak self] in
+            for _ in 0..<Self.startPages {
+                guard let older = try? await o.target.port.chatHistory(o.target.sessionId, before: cursor, limit: 100) else { return }
+                if older.items.contains(where: { $0.workerStart != nil }) { self?.noteStarts(client, key, older.items, older: true); return }
+                guard older.hasOlder, let c = older.oldest else { return }
+                cursor = c
+            }
+        }
+    }
+
     /// A new board: every open chat's workers again (their states, and the cards they open), at the board's pace.
     public func boardChanged() {
         for (client, chats) in open { for key in chats.keys { refreshWorkers(client, key) } }
@@ -419,7 +457,7 @@ public final class ChatHub {
         Task { @MainActor [weak self] in
             var list: [SubagentVM]?
             do {
-                let workers = try await o.target.port.chatWorkers(o.target.sessionId)
+                let workers = try await o.target.port.chatWorkers(o.target.sessionId, started: o.starts)
                 list = subagentWorkers(await self?.placed(workers, chatHost: h.machine, snap) ?? workers, host: h.machine, snap, opens: opens)
             } catch where workersUnsupported(error) {
                 self?.open[client]?[key]?.dispatches = false
@@ -431,6 +469,10 @@ public final class ChatHub {
             guard let self, self.open[client]?[key] != nil else { return }
             self.open[client]?[key]?.readingWorkers = false
             if let list { self.sendWorkers(client, key, list) }
+            if self.open[client]?[key]?.rereadWorkers == true {
+                self.open[client]?[key]?.rereadWorkers = false
+                self.refreshWorkers(client, key)
+            }
         }
     }
 
