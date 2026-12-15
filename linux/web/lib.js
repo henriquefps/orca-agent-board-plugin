@@ -108,30 +108,84 @@ export function safeHref(url) {
   return /^(https?:\/\/|mailto:)[^\s<>"']+$/i.test(u) ? u : null
 }
 
-/** Inline Markdown on one escaped-later piece of text: code spans, links, bold, italic, strikethrough, bare URLs. */
-function inline(src) {
+/** Inline Markdown on one escaped-later piece of text: code spans, links, bold, italic, strikethrough, bare URLs, and
+ *  the file paths `o.files` knows (each path seen goes to `o.found`). */
+function inline(src, o) {
   const out = []
   // Code spans first: their text is shown as written.
   const parts = String(src).split(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/)
   for (let i = 0; i < parts.length; i += 3) {
-    out.push(spans(parts[i]))
-    if (i + 2 < parts.length) out.push(`<code>${escapeHtml(parts[i + 2].replace(/^ (.*) $/, '$1'))}</code>`)
+    out.push(spans(parts[i], o))
+    if (i + 2 < parts.length) {
+      const code = parts[i + 2].replace(/^ (.*) $/, '$1')
+      const p = codePath(code)
+      if (p) o?.found?.add(p)
+      const f = p && o?.files?.get(p)
+      out.push(f ? fileLink(f, p, `<code>${escapeHtml(code)}</code>`) : `<code>${escapeHtml(code)}</code>`)
+    }
   }
   return out.join('')
 }
 
-function spans(text) {
+// MARK: File paths an agent cites (docs/phone.md, "Files in the chat")
+
+const SEG = String.raw`[\p{L}\p{N}_.@+%~=#$-]+`
+const EXT = String.raw`\.[A-Za-z0-9]{0,9}[A-Za-z][A-Za-z0-9]{0,9}`
+const LINE = String.raw`(?::\d+(?::\d+)?)?`
+/** A path in plain text: absolute (two parts at least), `~/…`, a Windows drive, or relative with a folder and an
+ *  extension; never inside a URL or a longer word. */
+const TEXT_PATH = new RegExp(String.raw`(?<![\p{L}\p{N}_./\\:~@-])((?:(?:~|[A-Za-z]:)[\\/]${SEG}(?:[\\/]${SEG})*|/${SEG}(?:/${SEG})+|(?:\.{1,2}/)?${SEG}(?:/${SEG})*/${SEG}${EXT}))(${LINE})`, 'gu')
+/** A whole code span that is a path: as above, spaces allowed in absolute ones, or a bare file name with an extension. */
+const CODE_PATH = new RegExp(String.raw`^(?:(?:~|[A-Za-z]:)[\\/][^\n\0]*|/[^\n\0]*[^/\s]|(?:\.{1,2}/)?(?:${SEG}/)*${SEG}${EXT})${LINE}$`, 'u')
+const LINE_SUFFIX = /:\d+(?::\d+)?$/
+const HAS_EXT = new RegExp(`${EXT}$`)
+
+/** The path a code span names (without a `:line:column` suffix), or null. */
+export function codePath(code) {
+  const c = String(code ?? '').trim()
+  if (!c || c.length > 1024 || c.includes('://') || /^[-$>#|]/.test(c) || !CODE_PATH.test(c)) return null
+  const p = c.replace(LINE_SUFFIX, '')
+  return p.startsWith('/') && !p.slice(1).includes('/') && !HAS_EXT.test(p) ? null : p
+}
+
+/** The paths in a message (inline code and plain text, not fenced blocks or links' URLs), each once, in order. */
+export function filePaths(text) {
+  const found = new Set()
+  markdown(text, { found })
+  return [...found]
+}
+
+const fileLink = (f, path, inner) =>
+  `<button type="button" class="flink" data-c="file" data-t="${escapeHtml(f.token)}" data-path="${escapeHtml(path)}">${inner}</button>`
+
+function spans(text, o) {
   // Links before escaping (their URL is checked), everything else escaped.
   const re = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
   let html = '', last = 0, m
   while ((m = re.exec(text))) {
-    html += emphasis(escapeHtml(text.slice(last, m.index)))
+    html += paths(text.slice(last, m.index), o)
     const label = m[3] ?? m[1], href = safeHref(m[3] ?? m[2])
     const shown = emphasis(escapeHtml(m[0].startsWith('!') && label === '' ? (m[2] || '') : label))
     html += href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${shown}</a>` : shown
     last = re.lastIndex
   }
-  return html + emphasis(escapeHtml(text.slice(last)))
+  return html + paths(text.slice(last), o)
+}
+
+/** Escaped text with its emphasis, and the known paths in it as links: a path is swapped for a mark before the
+ *  emphasis runs (so an underscore in a path never turns into italics), then for its link. */
+function paths(text, o) {
+  const links = []
+  const marked = text.replace(TEXT_PATH, (m, p, line) => {
+    const path = p.replace(/\.+$/, '') // a sentence's full stop is not the path's
+    if (!/^(?:~|[A-Za-z]:)?[\\/]/.test(path) && !HAS_EXT.test(path)) return m
+    o?.found?.add(path)
+    const f = o?.files?.get(path)
+    if (!f) return m
+    links.push(fileLink(f, path, escapeHtml(path + line)))
+    return `\uE000${links.length - 1}\uE001${p.slice(path.length)}`
+  })
+  return emphasis(escapeHtml(marked)).replace(/\uE000(\d+)\uE001/g, (_, i) => links[+i])
 }
 
 const emphasis = (s) => s
@@ -145,9 +199,10 @@ const LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
 
 /** Markdown to HTML for the chat, from untrusted text: everything is escaped, nothing the text holds becomes a tag or
  *  an attribute (raw HTML shows as text), links are http(s)/mailto only. Fenced code, headings, lists (nested by
- *  indentation), quotes, tables (in a box that scrolls sideways), rules and paragraphs. */
-export function markdown(src) {
-  const lines = String(src ?? '').replace(/\r\n?/g, '\n').split('\n')
+ *  indentation), quotes, tables (in a box that scrolls sideways), rules and paragraphs. `o.files` (a Map of path to
+ *  `{token}`) turns those paths into file links; `o.found` (a Set) collects every path the text cites. */
+export function markdown(src, o) {
+  const lines = String(src ?? '').replace(/[\uE000\uE001]/g, '').replace(/\r\n?/g, '\n').split('\n')
   const out = []
   let i = 0
   while (i < lines.length) {
@@ -163,12 +218,12 @@ export function markdown(src) {
     }
     if (!line.trim()) { i++; continue }
     const h = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/)
-    if (h) { out.push(`<p class="h h${h[1].length}">${inline(h[2])}</p>`); i++; continue }
+    if (h) { out.push(`<p class="h h${h[1].length}">${inline(h[2], o)}</p>`); i++; continue }
     if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push('<hr>'); i++; continue }
     if (/^\s{0,3}>/.test(line)) {
       const q = []
       while (i < lines.length && /^\s{0,3}>/.test(lines[i])) q.push(lines[i++].replace(/^\s{0,3}> ?/, ''))
-      out.push(`<blockquote>${markdown(q.join('\n'))}</blockquote>`)
+      out.push(`<blockquote>${markdown(q.join('\n'), o)}</blockquote>`)
       continue
     }
     if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
@@ -177,7 +232,7 @@ export function markdown(src) {
       i += 2
       const rows = []
       while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(cells(lines[i++]))
-      const td = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${inline(c)}</${tag}>`
+      const td = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${inline(c, o)}</${tag}>`
       out.push(`<div class="table"><table><thead><tr>${head.map((c, k) => td('th', c, k)).join('')}</tr></thead><tbody>${
         rows.map((r) => `<tr>${head.map((_, k) => td('td', r[k] ?? '', k)).join('')}</tr>`).join('')}</tbody></table></div>`)
       continue
@@ -202,14 +257,14 @@ export function markdown(src) {
       const tag = ordered ? 'ol' : 'ul'
       out.push(`<${tag}${ordered && start !== 1 ? ` start="${start}"` : ''}>${items.map((it) => {
         const [first, ...rest] = it
-        return `<li>${inline(first)}${rest.length ? markdown(rest.join('\n')) : ''}</li>`
+        return `<li>${inline(first, o)}${rest.length ? markdown(rest.join('\n'), o) : ''}</li>`
       }).join('')}</${tag}>`)
       continue
     }
     const para = []
     while (i < lines.length && lines[i].trim() && !/^\s{0,3}(`{3,}|~{3,}|#{1,6}\s|>)/.test(lines[i]) && !LIST.test(lines[i]) &&
            !(lines[i].includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]))) para.push(lines[i++])
-    out.push(`<p>${para.map(inline).join('<br>')}</p>`)
+    out.push(`<p>${para.map((l) => inline(l, o)).join('<br>')}</p>`)
   }
   return out.join('')
 }
@@ -502,6 +557,20 @@ export const wantsExpand = (contentHeight, lineHeight, padding = 0, lines = 3) =
 
 /** The editor's box over the visual viewport (what the on-screen keyboard leaves), in whole px. */
 export const editorBox = (vv) => ({ top: Math.round(vv?.offsetTop || 0), height: Math.round(vv?.height || 0) })
+
+// MARK: The file viewer's image (viewer.js): a scale `s` (1 to 6), then a translation in px, from the stage's corner.
+
+/** `st` zoomed to `s` about the point `at` of a w×h stage (that point stays under the finger), kept covering the stage. */
+export function viewerZoom(st, s, at, w, h) {
+  const k = Math.min(6, Math.max(1, s))
+  const cx = (at.x - st.x) / st.s, cy = (at.y - st.y) / st.s
+  return viewerClamp({ s: k, x: at.x - cx * k, y: at.y - cy * k }, w, h)
+}
+
+/** `st` moved by dx, dy, kept covering the stage (an unzoomed image doesn't move). */
+export const viewerPan = (st, dx, dy, w, h) => viewerClamp({ s: st.s, x: st.x + dx, y: st.y + dy }, w, h)
+
+export const viewerClamp = (st, w, h) => ({ s: st.s, x: Math.min(0, Math.max(w - w * st.s, st.x)), y: Math.min(0, Math.max(h - h * st.s, st.y)) })
 
 /** `#settings` → `{ screen: null }`, `#settings/<screen>` → `{ screen }`, anything else null. */
 export function settingsOfHash(hash) {

@@ -395,3 +395,51 @@ test('offline label: how long ago the saved copy is from', () => {
   assert.equal(offlineLabel(t, 0, 3 * 1440 * min), 'Offline · saved 3 d ago')
   assert.equal(offlineLabel(t, 10, 0), 'Offline · saved just now', 'a clock behind the save is never negative')
 })
+
+// MARK: Files the agent cites
+
+import { codePath, filePaths, viewerPan, viewerZoom } from './lib.js'
+
+test('filePaths finds what an agent cites, and nothing else', () => {
+  const msg = [
+    'The screenshot is at `/Users/someone/Desktop/review.png` and the DMG in `mac/dist/Orca-Agents-0.12.0-mac.dmg`.',
+    'Saved to ~/Downloads/report.pdf. Also C:\\Users\\me\\out.txt and src/app.ts:12:3, then `README.md`; `ls notes/a.txt` is a command.',
+    'Not these: https://example.com/a/b.png, [docs](https://example.com/x.md), and/or, e.g. Node.js 0.12.0, a/b, /usr, `ls -la /tmp`,',
+    '`$HOME/x.txt`, word/path, `profiles[0]`, http://host/~/a.png.',
+    '```', '/tmp/inside/a-fence.txt', '```',
+    '- a list: `/tmp/x.log` and **bold ~/b/c.md**',
+    '> quoted: ./scripts/run.sh',
+    '| table | `cell/in/table.csv` |', '|---|---|',
+  ].join('\n')
+  assert.deepEqual(filePaths(msg), [
+    '/Users/someone/Desktop/review.png', 'mac/dist/Orca-Agents-0.12.0-mac.dmg', '~/Downloads/report.pdf', 'C:\\Users\\me\\out.txt',
+    'src/app.ts', 'README.md', '/tmp/x.log', '~/b/c.md', './scripts/run.sh', 'cell/in/table.csv',
+  ])
+  assert.deepEqual(filePaths('/a/b and /a/b again, `/a/b`'), ['/a/b'])
+  assert.equal(codePath('/tmp/out.log:42'), '/tmp/out.log')
+  assert.equal(codePath('/usr'), null)
+  assert.equal(codePath('-n foo.txt'), null)
+  assert.equal(codePath('https://x/y.png'), null)
+})
+
+test('cited files the engine knows become links; the text stays escaped', () => {
+  const files = new Map([['~/Downloads/a_b_c.png', { token: 'tok"1' }], ['/tmp/<x>.txt', { token: 't2' }], ['src/app.ts', { token: 't3' }]])
+  const html = markdown('See ~/Downloads/a_b_c.png. And `/tmp/<x>.txt`, *src/app.ts:4* and ~/Downloads/missing.png', { files })
+  assert.equal(html, '<p>See <button type="button" class="flink" data-c="file" data-t="tok&quot;1" data-path="~/Downloads/a_b_c.png">~/Downloads/a_b_c.png</button>. ' +
+    'And <button type="button" class="flink" data-c="file" data-t="t2" data-path="/tmp/&lt;x&gt;.txt"><code>/tmp/&lt;x&gt;.txt</code></button>, ' +
+    '<em><button type="button" class="flink" data-c="file" data-t="t3" data-path="src/app.ts">src/app.ts:4</button></em> and ~/Downloads/missing.png</p>')
+  // The marks used for the swap can't be smuggled in by the text.
+  assert.equal(markdown('\uE0000\uE001 x', { files }), '<p>0 x</p>')
+  // Without `files`, nothing changes.
+  assert.equal(markdown('Saved to ~/Downloads/a_b_c.png'), '<p>Saved to ~/Downloads/a_b_c.png</p>')
+})
+
+test('the viewer zooms about the finger and never shows past the image', () => {
+  const w = 400, h = 300
+  const z = viewerZoom({ s: 1, x: 0, y: 0 }, 2, { x: 100, y: 100 }, w, h)
+  assert.deepEqual(z, { s: 2, x: -100, y: -100 })
+  assert.deepEqual(viewerZoom(z, 20, { x: 0, y: 0 }, w, h).s, 6)
+  assert.deepEqual(viewerZoom(z, 0.5, { x: 0, y: 0 }, w, h), { s: 1, x: 0, y: 0 })
+  assert.deepEqual(viewerPan(z, 500, -1000, w, h), { s: 2, x: 0, y: -300 })
+  assert.deepEqual(viewerPan({ s: 1, x: 0, y: 0 }, 50, 50, w, h), { s: 1, x: 0, y: 0 })
+})

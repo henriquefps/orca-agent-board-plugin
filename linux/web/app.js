@@ -452,10 +452,7 @@ function syncReply(card, c) {
   if (!box) { box = makeReply(c.id); card.append(box); card._reply = box }
   const d = c.draft
   const ta = box._ta
-  if (box._rev !== d.rev) {
-    box._rev = d.rev; ta.value = d.text || ''
-    if (box._pick) { box._pick = false; ta.focus(); ta.select() }
-  }
+  if (box._rev !== d.rev) { box._rev = d.rev; ta.value = d.text || '' }
   ta.placeholder = d.placeholder || ''
   ta.disabled = !d.editable
   const ghost = box._ghost
@@ -815,13 +812,7 @@ document.addEventListener('click', async (e) => {
     case 'ws-open-id': closeSheet(); return openOrca(findWs(d.ws)?.mobile)
     case 'reply': wantFocus.add(item.id); return act('reply.open', { agentId: item.id, prefill: !!item.suggestion })
     case 'reply-id': closeSheet(); wantFocus.add(d.id); return act('reply.open', { agentId: d.id })
-    case 'ghost': { // the field takes the suggestion, focused and selected like a prefill
-      const box = card._reply
-      box._pick = true
-      const r = await act('reply.acceptGhost', { agentId: item.id })
-      if (!r.result?.accepted) box._pick = false
-      return
-    }
+    case 'ghost': return act('reply.acceptGhost', { agentId: item.id })
     case 'reply-cancel': return act('reply.cancel', { agentId: item.id })
     case 'reply-send': return sendReply(card._reply, item.id)
     case 'mark-read': closeSheet(); return act('agent.markRead', { workspaceId: d.ws })

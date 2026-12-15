@@ -9,6 +9,7 @@ import OrcaLink
 // - `GET /chat/visual?key=<card>&file=<name.html>&dark=1`: a `::orca-visual` page, its local images inlined, for a
 //   sandboxed iframe (`sandbox` in its own CSP too, so it never runs with the board's origin).
 // - `GET /chat/image?key=<card>&path=<host path>`: an image attached to a message.
+// - `GET /chat/file?t=<token>[&dl=1]`: a file the chat cites, by the token `chat.files` gave (ChatFiles.swift).
 // The GETs refuse requests another site starts (`Sec-Fetch-Site`), so a page elsewhere can't make the owner's browser
 // fetch them.
 
@@ -93,6 +94,10 @@ extension Server {
             return Site.forbidden()
         }
         let (path, q) = ChatRoutes.query(uri)
+        if path == "/chat/file" {
+            guard method == .GET || method == .HEAD else { return Site.Response(status: .methodNotAllowed, type: "text/plain; charset=utf-8", body: Data()) }
+            return await chatFile(q, headers: headers)
+        }
         guard let key = q["key"] else { return text(.badRequest, "key is missing") }
         let target: ChatTarget
         do { target = try await engine.chatTarget(key) } catch let e as IntentError { return text(.notFound, e.message) } catch { return text(.notFound, "\(error)") }

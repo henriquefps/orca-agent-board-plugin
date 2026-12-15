@@ -4,8 +4,9 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, agentRow, applyFrame, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, markdown, offlineLabel, pruneDrafts, restoreChat, saveDraft, splitVisuals, wantsExpand } from './lib.js'
+import { addOlder, agentRow, applyFrame, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, restoreChat, saveDraft, splitVisuals, wantsExpand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
+import { closeViewer, initViewer, openViewer } from './viewer.js'
 
 /** What app.js lends: the connection, strings, icons, toasts, sheets, the board's cards and Orca mobile. */
 let ui = null
@@ -21,6 +22,7 @@ const icon = (...a) => ui.icon(...a)
 
 export function initChat(u) {
   ui = u
+  initViewer(u)
   // An image that can't load (offline, a saved chat) shows the image placeholder, never a broken image.
   addEventListener('error', (e) => {
     const img = e.target
@@ -43,10 +45,11 @@ export const chatKey = () => C?.key ?? null
 export function showChat(key) {
   if (C?.key === key) return
   closeEditor(true)
+  closeViewer(true)
   if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true); closeStream(C.key) }
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false,
-        openedAt: Date.now(), savedAt: 0, live: false, restoring: null }
+        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set() }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
     if (C?.key !== key || C.loaded || !sv?.items?.length) return
@@ -94,6 +97,7 @@ async function open() {
 export function hideChat() {
   if (!C) return
   closeEditor(true)
+  closeViewer(true)
   keepDraft(C.key, $('#chat-text')?.value || '', true)
   keepChat(true)
   closeStream(C.key)
@@ -194,6 +198,13 @@ function build() {
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage() } })
   for (const id of ['chat-photos', 'chat-files']) $(`#${id}`, v).addEventListener('change', (e) => { pick([...e.target.files]); e.target.value = '' })
   v.addEventListener('click', onClick)
+  // A long press on a file link (Android's context menu gesture) offers Download and Copy path.
+  v.addEventListener('contextmenu', (e) => {
+    const b = e.target.closest('.rows [data-c="file"]')
+    if (!b) return
+    e.preventDefault()
+    fileSheet(b.dataset.path)
+  })
   v.addEventListener('input', onAnswerInput)
   return v
 }
@@ -229,6 +240,7 @@ function render(scrollTo) {
     : !C.live ? `<div class="empty reconnecting" data-saved="updating">${icon('circle-notch', 'spin')}<span>${esc(t('Updating…'))}</span></div>` : ''
   const rows = chatRows(items)
   syncRows($('.rows', v), rows)
+  askFiles(rows)
   drawComposer(status)
   if (scrollTo === 'bottom' || (atBottom && scrollTo !== 'keep')) scroll.scrollTop = scroll.scrollHeight
 }
@@ -305,7 +317,7 @@ function agentHtml(r) {
   let h = `<button class="agent-head" data-c="agent" data-row="${esc(r.id)}" aria-expanded="${open}">${senderMark(a)}
     <span class="at"><span class="title">${esc(m.title)}</span><span class="meta">${meta.map((x, i) => `<span${i === 0 && type ? ' class="type"' : ''}>${esc(x)}</span>`).join('')}</span></span>
     <span class="time">${esc(clock(r.item.at))}</span>${icon(open ? 'caret-down' : 'caret-right', 'dim')}</button>`
-  if (open) h += `<div class="agent-body">${m.body.trim() ? `<div class="md">${markdown(m.body)}</div>` : `<div class="dim small">${esc(t('No text.'))}</div>`}</div>`
+  if (open) h += `<div class="agent-body">${m.body.trim() ? `<div class="md">${markdown(m.body, { files: C.files })}</div>` : `<div class="dim small">${esc(t('No text.'))}</div>`}</div>`
   return h
 }
 
@@ -316,7 +328,7 @@ function replyHtml(it, live) {
     ? `<figure class="visual off">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="dim small">${icon('image')}${esc(t('Shows once the chat is connected.'))}</div></figure>`
     : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<iframe sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
         src="/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(p.visual)}&dark=${dark}"></iframe></figure>`
-    : `<div class="md">${markdown(p.text)}</div>`).join('')
+    : `<div class="md">${markdown(p.text, { files: C.files })}</div>`).join('')
   return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}`
 }
 
@@ -329,7 +341,7 @@ function stepsHtml(r) {
   h += '<div class="steps">'
   for (const s of r.items) {
     if (s.kind === 'message') {
-      h += `<div class="step msg ${s.role === 'reasoning' ? 'dim' : ''}">${s.role === 'reasoning' ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}<div class="md">${markdown(s.text || '')}</div></div>`
+      h += `<div class="step msg ${s.role === 'reasoning' ? 'dim' : ''}">${s.role === 'reasoning' ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}<div class="md">${markdown(s.text || '', { files: C.files })}</div></div>`
       continue
     }
     const shown = C.tools.has(s.id)
@@ -397,7 +409,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
   const sugg = ui.cardOf(C.key)?.suggestion
-  $('.sugg-row', v).innerHTML = sugg && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg" data-text="${esc(sugg)}">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
+  $('.sugg-row', v).innerHTML = sugg && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
   const o = C.options
   const mode = o?.permissionMode
   $('.chips', v).innerHTML = o ? [
@@ -645,6 +657,7 @@ export async function chatAct(act, d) {
     case 'chat-plan': ui.closeSheet(); await setOption('interactionMode', C.options?.plan ? 'default' : 'plan'); return true
     case 'chat-set': ui.closeSheet(); await setOption(d.k, d.v); return true
     case 'chat-orca': ui.closeSheet(); ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile); return true
+    case 'chat-file-dl': ui.closeSheet(); await downloadFile(d.path); return true
   }
   return false
 }
@@ -678,6 +691,7 @@ async function onClick(e) {
       return render('keep')
     }
     case 'files': return filesSheet(d.row)
+    case 'file': return openFile(d.path)
     case 'approve': {
       b.disabled = true
       const r = await ui.send('chat.approve', { key: C.key, itemId: d.item, rev: +d.rev, optionId: d.opt })
@@ -713,7 +727,12 @@ async function onClick(e) {
       return
     }
     case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a?.url) URL.revokeObjectURL(a.url); return drawComposer() }
-    case 'sugg': return fillSuggestion($('#chat-text'), d.text)
+    case 'sugg': {
+      const ta = $('#chat-text')
+      ta.value = ui.cardOf(C.key)?.suggestion || ''
+      grow(ta); ta.focus(); ta.select(); drawComposer()
+      return
+    }
     case 'send': return sendMessage()
     case 'expand': return openEditor()
     case 'collapse': return closeEditor()
@@ -721,18 +740,6 @@ async function onClick(e) {
     case 'model': return modelSheet()
     case 'plan': return setOption('interactionMode', 'default')
   }
-}
-
-/** The chip's text (what the tap showed, not what the board says by now) goes into the field, selected so typing replaces
- *  it. The field is focused first so the keyboard hears the change, and a keyboard that wipes it as it opens (it did on
- *  the phone) is answered once with the same text. */
-function fillSuggestion(ta, text) {
-  const fill = () => { ta.value = text; grow(ta); ta.select(); drawComposer(); keepDraft(C?.key, text) }
-  ta.focus()
-  fill()
-  const again = () => { if (C && !ta.value && document.activeElement === ta) fill() }
-  setTimeout(again, 250)
-  window.visualViewport?.addEventListener('resize', () => setTimeout(again, 50), { once: true })
 }
 
 function onAnswerInput(e) {
@@ -748,3 +755,92 @@ function onAnswerInput(e) {
     btn.disabled = !(it?.questions || []).every((q) => { const x = st.get(q.id); return x && (x.ids.size || x.other.trim()) })
   }
 }
+
+// MARK: Files the agent cites (docs/phone.md, "Files in the chat"). Each message's paths go to the engine once, when
+// the message is whole; the ones that exist on the chat's computer become links (a token each, never a path to read).
+// Nothing from the files is kept on the phone.
+
+/** The texts the person can see that may cite files: replies, other agents' messages and, in an open steps row, the
+ *  agent's intermediate messages. A live reply waits until it is whole. */
+function citingTexts(rows) {
+  const out = []
+  for (const r of rows) {
+    if (r.kind === 'reply' && !r.live) out.push(r.item)
+    else if (r.kind === 'agent') out.push({ id: r.id, text: agentRow(r.item, r.agent).body })
+    else if (r.kind === 'steps' && C.open.has(r.id)) for (const s of r.items) if (s.kind === 'message' && s.text) out.push(s)
+  }
+  return out
+}
+
+async function askFiles(rows) {
+  // Only on a live stream: a saved chat read offline keeps its paths as text until it is connected.
+  if (!C?.live || !C.header || !ui.connected()) return
+  const ask = new Set()
+  for (const it of citingTexts(rows)) {
+    const mark = `${it.id}:${(it.text || '').length}`
+    if (C.asked.has(mark)) continue
+    C.asked.add(mark)
+    for (const p of filePaths(it.text)) if (!C.files.has(p) && !C.missing.has(p)) ask.add(p)
+  }
+  if (ask.size) await resolveFiles([...ask])
+}
+
+/** Asks the engine about `paths`; known ones become links. Returns whether any did. */
+async function resolveFiles(paths) {
+  const key = C.key
+  const found = []
+  for (let i = 0; i < paths.length; i += 40) {
+    const r = await ui.send('chat.files', { key, paths: paths.slice(i, i + 40) }, { quietly: true })
+    if (C?.key !== key || !r.ok) return false
+    for (const f of r.result.files || []) {
+      if (f.exists && f.token) { C.files.set(f.path, { ...f, at: Date.now() }); C.missing.delete(f.path); found.push(f.path) }
+      else C.missing.add(f.path)
+    }
+  }
+  if (found.length) render('keep')
+  return found.length > 0
+}
+
+/** The file's link info, asked again when its token may have lapsed (the engine keeps one 15 minutes past its use). */
+async function fileOf(path) {
+  const f = C.files.get(path)
+  if (f && Date.now() - f.at < 10 * 60 * 1000) return f
+  C.files.delete(path)
+  await resolveFiles([path])
+  return C.files.get(path) || null
+}
+
+const fileUrl = (f, download) => `/chat/file?t=${encodeURIComponent(f.token)}${download ? '&dl=1' : ''}`
+
+async function openFile(path) {
+  const f = await fileOf(path)
+  if (!f) return ui.toast(t('The file is no longer there.'), 'danger')
+  f.at = Date.now()
+  if (f.kind === 'pdf') return void window.open(fileUrl(f), '_blank', 'noopener')
+  if (f.kind === 'other') return downloadFile(path)
+  openViewer({ ...f, path, url: fileUrl(f), more: () => fileSheet(path) })
+}
+
+async function downloadFile(path) {
+  const f = await fileOf(path)
+  if (!f) return ui.toast(t('The file is no longer there.'), 'danger')
+  const a = document.createElement('a')
+  a.href = fileUrl(f, true)
+  a.download = f.name || ''
+  document.body.append(a)
+  a.click()
+  a.remove()
+}
+
+function fileSheet(path) {
+  const f = C.files.get(path)
+  ui.openSheet(f?.name || path, (box) => {
+    box.insertAdjacentHTML('beforeend', ui.group([
+      ui.row(t('Download'), { icon: 'download-simple', act: 'chat-file-dl', data: { path } }),
+      ui.row(t('Copy path'), { icon: 'copy', act: 'copy', data: { text: path } }),
+    ]))
+  }, null, f?.size != null ? fileSize(f.size) : '')
+}
+
+/** "512 B", "1.4 MB". */
+const fileSize = (n) => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`

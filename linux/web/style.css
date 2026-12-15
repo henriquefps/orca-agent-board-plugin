@@ -449,3 +449,26 @@ pre.diff { margin: 0; padding: 8px 0; overflow-x: auto; font: 0.75rem/1.5 var(--
 pre.diff span { display: block; padding: 0 12px; min-width: max-content; }
 pre.diff span.add { background: color-mix(in srgb, var(--passing) 14%, transparent); color: inherit; font-size: inherit; }
 pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparent); color: inherit; font-size: inherit; }
+
+/* Files the agent cites (chat.js, viewer.js): a link in the text, and the full-screen viewer over the chat. */
+.md .flink { display: inline; padding: 0; margin: 0; border: 0; background: none; font: inherit; color: var(--unread); text-align: inherit;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere;
+  -webkit-touch-callout: none; user-select: none; }
+.md .flink code { color: inherit; }
+.viewer { position: fixed; inset: 0; z-index: 7; display: flex; flex-direction: column; background: var(--bg); padding-top: env(safe-area-inset-top); }
+.viewer.v-image, .viewer.v-video { background: #000; color: #fff; }
+.vhead { display: flex; align-items: center; gap: 4px; padding: 4px 6px; min-height: 3.25rem; }
+.vhead .icon-btn { width: 2.75rem; height: 2.75rem; flex: none; color: inherit; }
+.vhead .vt { flex: 1; min-width: 0; }
+.vhead .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vhead .sub { font-size: 0.75rem; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+.vbody { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
+.viewer .stage { flex: 1; min-height: 0; overflow: hidden; position: relative; touch-action: none; opacity: calc(1 - var(--drop, 0) * .5); }
+.viewer .stage img { width: 100%; height: 100%; object-fit: contain; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none; display: block; }
+.viewer video { flex: 1; min-height: 0; width: 100%; background: #000; }
+.viewer .audio { flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.viewer .audio audio { width: 100%; max-width: 480px; }
+.viewer .text { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px 24px; }
+.viewer .text pre.code { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.8125rem/1.5 var(--mono); }
+.viewer .text .md { max-width: 760px; margin: 0 auto; }
+.viewer .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 16px; text-align: center; color: var(--muted-fg); }

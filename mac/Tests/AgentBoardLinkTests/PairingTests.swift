@@ -196,7 +196,7 @@ import OrcaLink
         opts.connectTimeout = 1
         let l = HostLink(target: t, store: store, options: opts, backoff: Backoff(baseMs: 100, maxMs: 400, jitter: 0)) { _, e in ev.add(e) }
         await l.start()
-        for _ in 0..<300 where ev.phases.filter({ if case .waiting = $0 { true } else { false } }).count < 3 {
+        for _ in 0..<60 where ev.phases.filter({ if case .waiting = $0 { true } else { false } }).count < 3 {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         let waits = ev.phases.compactMap { p -> Int? in if case .waiting(_, let ms, _) = p { ms } else { nil } }

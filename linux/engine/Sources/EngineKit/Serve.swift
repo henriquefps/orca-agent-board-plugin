@@ -4,6 +4,7 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 import NIOWebSocket
+import OrcaLink
 
 // `agent-board-engine --serve <port>`: the board for a phone. The engine serves the PWA (`linux/web`) and a
 // WebSocket at `/ws` that carries the stdio protocol's messages and a subset of its intents, on 127.0.0.1 only;
@@ -114,6 +115,11 @@ public struct Site: Sendable {
         public var status: HTTPResponseStatus; public var type: String; public var body: Data
         /// Replaces the page's Content-Security-Policy (a chat visual's own).
         public var csp: String? = nil
+        /// More headers, replacing the defaults of the same name (a file's `Cache-Control`, `Content-Range`…).
+        public var extra: [(String, String)] = []
+        /// A body written as it is read (a chat's file): `length` bytes in all, `body` unused.
+        public var stream: (@Sendable () -> AsyncThrowingStream<Data, Error>)? = nil
+        public var length: Int64 = 0
         public init(status: HTTPResponseStatus, type: String, body: Data, csp: String? = nil) { self.status = status; self.type = type; self.body = body; self.csp = csp }
     }
 
@@ -390,18 +396,40 @@ final class PageHandler: ChannelInboundHandler, RemovableChannelHandler {
     func write(_ context: ChannelHandlerContext, _ h: HTTPRequestHead, _ r: Site.Response) {
         var headers = HTTPHeaders()
         headers.add(name: "Content-Type", value: r.type)
-        headers.add(name: "Content-Length", value: "\(r.body.count)")
+        headers.add(name: "Content-Length", value: "\(r.stream == nil ? Int64(r.body.count) : r.length)")
         headers.add(name: "Cache-Control", value: "no-cache")
         headers.add(name: "X-Content-Type-Options", value: "nosniff")
         headers.add(name: "Referrer-Policy", value: "no-referrer")
         headers.add(name: "Content-Security-Policy", value: r.csp ?? "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        for (k, v) in r.extra { headers.replaceOrAdd(name: k, value: v) }
         if !h.isKeepAlive { headers.add(name: "Connection", value: "close") }
         context.write(wrapOutboundOut(.head(HTTPResponseHead(version: h.version, status: r.status, headers: headers))), promise: nil)
+        if let stream = r.stream, h.method != .HEAD, r.length > 0 { return writeStream(context, h, stream) }
         if h.method != .HEAD && !r.body.isEmpty {
             context.write(wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(bytes: r.body)))), promise: nil)
         }
         let keep = h.isKeepAlive
         context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { _ in if !keep { context.close(promise: nil) } }
+    }
+}
+
+extension PageHandler {
+    /// The body as the stream gives it, each part written before the next is read; an error or a browser that left
+    /// (a video seeking elsewhere) closes the connection, which ends the reads.
+    func writeStream(_ context: ChannelHandlerContext, _ h: HTTPRequestHead, _ stream: @escaping @Sendable () -> AsyncThrowingStream<Data, Error>) {
+        let loop = context.eventLoop
+        let keep = h.isKeepAlive
+        Task {
+            do {
+                for try await part in stream() {
+                    try await loop.flatSubmit { context.writeAndFlush(self.wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(bytes: part))))) }.get()
+                }
+                loop.execute { context.writeAndFlush(self.wrapOutboundOut(.end(nil))).whenComplete { _ in if !keep { context.close(promise: nil) } } }
+            } catch {
+                if let e = error as? RPCError { log("serve: chat file stopped (\(e.code))") }
+                loop.execute { context.close(promise: nil) }
+            }
+        }
     }
 }
 

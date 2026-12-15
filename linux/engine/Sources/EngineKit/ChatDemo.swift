@@ -1,7 +1,7 @@
 import Foundation
 import OrcaLink
 
-/// `--demo`: one invented chat behind every card (a fix, its steps, a reply with code and a table, then a turn that
+/// `--demo`: one invented chat behind every card (a fix, its steps, a reply with code, a table and file paths, then a turn that
 /// waits on a permission and a question, with a queued message), in the host's journal shape so it goes through the
 /// same parsing as a real chat. Writes are accepted and a sent message joins the transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
@@ -53,7 +53,15 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     | `ProfileList.swift` | Guards the empty list before reading the first profile | +4 −1 |
     | `ProfileListTests.swift` | Three new tests: empty, one profile, a removed selection | +38 |
 
-    The tests pass. Want me to open a pull request?
+    The tests pass. What I looked at:
+
+    - the empty state: `docs/screenshots/profiles-empty.png`
+    - a walkthrough: `~/Downloads/profiles-walkthrough.webm`
+    - the report, in ~/Downloads/profiles-report.pdf
+    - the plan: notes/profiles-plan.md
+    - the crash log `/tmp/profiles-crash.log`, gone since the fix
+
+    Want me to open a pull request?
     """
 
     var items: [[String: Any]] {
@@ -160,4 +168,15 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
     public func chatCreate(worktree: String, agent: String) async throws -> String { UUID().uuidString.lowercased() }
     public func chatAgents() async throws -> [String] { ["claude"] }
+
+    public func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution { DemoFiles.resolve(pathText) }
+    public func fileStat(_ source: FileSource) async throws -> FileStat {
+        guard let d = DemoFiles.file(source) else { throw RPCError(code: "not_found", message: "No such file.") }
+        return FileStat(size: Int64(d.count))
+    }
+    public func fileChunk(_ source: FileSource, offset: Int64, length: Int) async throws -> FileChunk {
+        guard let d = DemoFiles.file(source) else { throw RPCError(code: "not_found", message: "No such file.") }
+        let a = Int(min(Int64(d.count), offset)), b = min(d.count, a + length)
+        return FileChunk(data: d.subdata(in: a..<b), eof: b >= d.count)
+    }
 }

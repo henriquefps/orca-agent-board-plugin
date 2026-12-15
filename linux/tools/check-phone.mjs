@@ -2,9 +2,9 @@
 // no horizontal overflow in List, Projects and Runs (360 and 390 px, light and dark, with worst-case data added on top
 // of the demo board), Settings (its list and screens: overflow, Back order, the list's scroll), the grouped sheets (group
 // and body colours differ), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the
-// toast under the header and its swipe, other agents' messages as rows that open, the suggested reply filling the field; with a shots dir, its screenshots), and
-// what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat read offline,
-// Settings › Clear saved data). Needs Playwright (`npm i playwright` somewhere, then
+// toast under the header and its swipe, other agents' messages as rows that open, cited files as links that open in the
+// viewer; with a shots dir, its screenshots), and what the phone keeps (the saved board while the engine answers and when
+// it is stopped, a saved chat read offline, Settings › Clear saved data). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -346,6 +346,64 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   }
   await page.tap('#chat .row.r-agent [data-c="agent"]'); await page.waitForTimeout(300)
   ok(!(await agents())[0].open, `${tag}: another tap closes it`)
+  // Files the reply cites: the ones on the computer are links (the demo's image, video, PDF and text file), the missing
+  // one stays text. The image opens full screen and zooms with a double tap; the text file in a scrollable view; the
+  // video seeks; a long press offers Download and Copy path. Back closes each, and the chat stays.
+  await page.waitForSelector('#chat .flink', { timeout: 5000 }).catch(() => {})
+  const links = await page.evaluate(() => [...document.querySelectorAll('#chat .row.r-reply .flink')].map((b) => b.dataset.path))
+  ok(links.join(',') === 'docs/screenshots/profiles-empty.png,~/Downloads/profiles-walkthrough.webm,~/Downloads/profiles-report.pdf,notes/profiles-plan.md' &&
+    await page.evaluate(() => [...document.querySelectorAll('#chat .row.r-reply code')].some((c) => c.textContent === '/tmp/profiles-crash.log' && !c.closest('.flink'))),
+    `${tag}: cited files are links, a missing one stays text (${links.join(', ')})`)
+  const wideFiles = await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); return s.scrollWidth <= s.clientWidth })
+  ok(wideFiles, `${tag}: file links don't widen the chat`)
+  if (shots && width === 390) {
+    await page.evaluate(() => document.querySelector('#chat .flink').closest('ul').scrollIntoView({ block: 'center' }))
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: `${shots}/phone-chat-files-${dark ? 'dark' : 'light'}.png` })
+  }
+  const viewer = () => page.evaluate(() => { const v = document.querySelector('.viewer'); if (!v) return null
+    const img = v.querySelector('img'), r = v.getBoundingClientRect()
+    return { kind: v.className, w: r.width, vw: innerWidth, img: img?.naturalWidth || 0, zoom: img?.style.transform || '', text: v.querySelector('.text')?.textContent || '',
+      video: v.querySelector('video') ? { rs: v.querySelector('video').readyState } : null } })
+  await page.tap('#chat .flink[data-path$=".png"]')
+  await page.waitForFunction(() => document.querySelector('.viewer img')?.complete && document.querySelector('.viewer img').naturalWidth > 0, null, { timeout: 5000 }).catch(() => {})
+  let vw = await viewer()
+  ok(vw?.kind.includes('v-image') && vw.img === 480 && vw.w === vw.vw, `${tag}: an image opens full screen (${vw?.img} px wide)`)
+  const stage = await page.evaluate(() => { const r = document.querySelector('.viewer .stage').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+  await page.touchscreen.tap(stage.x, stage.y); await page.waitForTimeout(80); await page.touchscreen.tap(stage.x, stage.y); await page.waitForTimeout(400)
+  vw = await viewer()
+  ok(/scale\(2\.5\)/.test(vw?.zoom || ''), `${tag}: a double tap zooms the image (${vw?.zoom})`)
+  await page.touchscreen.tap(stage.x, stage.y); await page.waitForTimeout(80); await page.touchscreen.tap(stage.x, stage.y); await page.waitForTimeout(400)
+  if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-file-image-${dark ? 'dark' : 'light'}.png` })
+  await page.goBack(); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => !document.querySelector('.viewer') && !document.querySelector('#chat').hidden && location.hash.startsWith('#chat=')), `${tag}: Back closes the image and stays in the chat`)
+  await page.tap('#chat .flink[data-path$=".md"]')
+  await page.waitForFunction(() => document.querySelector('.viewer .text .md'), null, { timeout: 5000 }).catch(() => {})
+  vw = await viewer()
+  ok(vw?.kind.includes('v-text') && vw.text.includes('Guard the first profile'), `${tag}: a text file opens in the text view, its Markdown drawn`)
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${tag}: the text view doesn't scroll sideways`)
+  if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-file-text-${dark ? 'dark' : 'light'}.png` })
+  // ⋯ in the viewer: the file's sheet over it; Back closes the sheet and keeps the viewer, Back again closes the viewer.
+  await page.tap('.viewer [data-v="more"]'); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => !document.querySelector('#sheet-layer').hidden && !!document.querySelector('.sheet [data-act="chat-file-dl"]') && !!document.querySelector('.sheet [data-act="copy"]')),
+    `${tag}: the viewer's ⋯ offers Download and Copy path`)
+  await page.goBack(); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => document.querySelector('#sheet-layer').hidden && !!document.querySelector('.viewer')), `${tag}: Back closes the sheet and keeps the viewer`)
+  await page.goBack(); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => !document.querySelector('.viewer') && !document.querySelector('#chat').hidden), `${tag}: Back again closes the viewer`)
+  if (width === 390) {
+    await page.tap('#chat .flink[data-path$=".webm"]')
+    await page.waitForFunction(() => document.querySelector('.viewer video')?.readyState >= 1, null, { timeout: 5000 }).catch(() => {})
+    const seek = await page.evaluate(async () => { const v = document.querySelector('.viewer video'); v.muted = true; v.currentTime = 3
+      await new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 3000) }); return { t: v.currentTime, d: v.duration, err: v.error?.code || 0 } })
+    ok(seek.d === 4 && seek.t >= 2.9 && !seek.err, `${tag}: a video plays and seeks (${seek.t.toFixed(1)} of ${seek.d} s)`)
+    await page.goBack(); await page.waitForTimeout(300)
+  }
+  // A long press on a link (Android's context menu): Download and Copy path.
+  await page.evaluate(() => document.querySelector('#chat .flink[data-path$=".pdf"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+  await page.waitForTimeout(300)
+  ok(await page.evaluate(() => document.querySelector('.sheet h2')?.textContent === 'profiles-report.pdf' && !!document.querySelector('.sheet [data-act="chat-file-dl"]')), `${tag}: a long press offers Download and Copy path`)
+  await page.goBack(); await page.waitForTimeout(300)
   // The full-screen editor: the expand button shows once the text passes 3 lines; the editor opens with the same text and
   // caret; Back closes it and keeps the text; Send from it clears the draft.
   const expand = () => page.evaluate(() => { const b = document.querySelector('#chat [data-c="expand"]'); const r = b.getBoundingClientRect(); return { shown: !b.hidden && r.width > 0, w: r.width, h: r.height } })
@@ -433,51 +491,6 @@ for (const dark of [false, true]) {
   if (shots) await page.screenshot({ path: `${shots}/phone-chat-ended-${dark ? 'dark' : 'light'}.png` })
   await page.click('#chat [data-c="retry"]'); await page.waitForTimeout(800)
   ok(await page.evaluate(() => !document.querySelector('#chat .banner.error') && !document.querySelector('#chat .reconnecting')) && await rows() > 0, `${tag}: Try again opens the chat again`)
-  await ctx.close()
-}
-// The suggested reply fills the field and keeps it selected: the chat's chip, a card's Reply button (prefill) and the
-// ghost `↳` in an empty reply field. The demo's chats all wait on a prompt (no chip then), so the page sees them answered.
-for (const dark of [false, true]) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' })
-  const page = await ctx.newPage()
-  const walk = (o, f) => { if (Array.isArray(o)) o.forEach((x) => walk(x, f)); else if (o && typeof o === 'object') { f(o); Object.values(o).forEach((x) => walk(x, f)) } }
-  await page.routeWebSocket(/\/ws$/, (ws) => {
-    const server = ws.connectToServer()
-    server.onMessage((m) => { let j; try { j = JSON.parse(m) } catch { return ws.send(m) }
-      if (j.type === 'chat.frame') walk(j, (o) => { if (o.resolution === 'pending') o.resolution = 'answered' })
-      if (j.type === 'state') walk(j.board, (c) => { if (c.kind === 'card' && c.id.endsWith('c-price')) c.suggestion = 'Ship it, then ↳ check the price' })
-      ws.send(JSON.stringify(j)) })
-    ws.onMessage((m) => server.send(m))
-  })
-  await page.goto(base, { waitUntil: 'networkidle' })
-  await page.evaluate(() => localStorage.removeItem('ab.chat-drafts'))
-  await page.waitForSelector('#items > *', { timeout: 15000 })
-  const tag = `suggested reply ${dark ? 'dark' : 'light'}`
-  const field = (sel) => page.evaluate((sel) => { const f = document.querySelector(sel); return { v: f.value, sel: f.value.length > 0 && f.selectionStart === 0 && f.selectionEnd === f.value.length, focus: document.activeElement === f } }, sel)
-  // 1. The chat's chip
-  await page.evaluate(() => document.querySelector('.card[data-id$="c-price"] .title').click())
-  await page.waitForSelector('#chat .sugg', { timeout: 10000 })
-  await page.tap('#chat .sugg'); await page.waitForTimeout(500)
-  let f = await field('#chat-text')
-  ok(f.v === 'Ship it, then ↳ check the price' && f.sel && f.focus, `${tag}: the chat's chip fills the field, selected and focused`)
-  ok(await page.evaluate(() => !document.querySelector('#chat .sugg') && !document.querySelector('#chat [data-c="send"]').disabled), `${tag}: the chip goes and Send is on`)
-  await page.keyboard.type('x'); await page.waitForTimeout(100)
-  ok(await page.evaluate(() => document.querySelector('#chat-text').value === 'x'), `${tag}: typing replaces the selected suggestion`)
-  await page.evaluate(() => { document.querySelector('#chat-text').value = ''; localStorage.removeItem('ab.chat-drafts') })
-  await page.goBack(); await page.waitForTimeout(500)
-  if (dark) { await ctx.close(); continue } // the card's Reply is there only while the demo's chat is unread: one pass
-  // 2. The card's Reply button: prefill, all selected.
-  const card = '.card[data-id$="b-res-plans"]', own = 'Go with the middle plan and draft the migration steps'
-  await page.waitForSelector(`${card} [data-act="reply"]`, { timeout: 10000 })
-  await page.tap(`${card} [data-act="reply"]`); await page.waitForTimeout(600)
-  f = await field(`${card} .reply textarea`)
-  ok(f.v === own && f.sel && f.focus, `${tag}: the card's Reply fills the field, selected and focused`)
-  // 3. The ghost in an empty field.
-  await page.fill(`${card} .reply textarea`, ''); await page.waitForTimeout(500)
-  await page.waitForSelector(`${card} .ghost:not(.hide)`, { timeout: 5000 })
-  await page.tap(`${card} .ghost`); await page.waitForTimeout(600)
-  f = await field(`${card} .reply textarea`)
-  ok(f.v === own && f.sel, `${tag}: the ghost fills the empty field, selected`)
   await ctx.close()
 }
 // What the phone keeps (saved.js): the last board shows at once with "Updating…" while the engine answers, and with

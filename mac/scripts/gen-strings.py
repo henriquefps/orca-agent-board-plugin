@@ -412,6 +412,10 @@ PT.update({
 "This computer's Orca takes no attachments from paired devices.": "O Orca deste computador não aceita anexos de dispositivos pareados.",
 "Waiting for you": "Esperando por você", "Worked for %@": "Trabalhou por %@", "Working": "Trabalhando", "Working for %@": "Trabalhando há %@",
 "%d file changed": "%d arquivo alterado", "%d files changed": "%d arquivos alterados", "%d step": "%d passo", "%d steps": "%d passos",
+# Files the chat cites (linux/web/chat.js, viewer.js, the engine's ChatFiles.swift).
+"Close": "Fechar", "Copy path": "Copiar caminho", "Download": "Baixar", "The file is no longer there.": "O arquivo não está mais lá.",
+"This file is too large to show here.": "Este arquivo é grande demais para mostrar aqui.",
+"This link has expired: open the chat again.": "Este link expirou: abra o chat de novo.",
 })
 # The phone's Settings screens and grouped sheets (linux/web/settings.js, push.js, app.js, chat.js).
 PT.update({

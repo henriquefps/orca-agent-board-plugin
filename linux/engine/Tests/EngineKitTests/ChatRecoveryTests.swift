@@ -61,6 +61,9 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
     func chatCreate(worktree: String, agent: String) async throws -> String { "" }
     func chatAgents() async throws -> [String] { [] }
+    func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution { throw RPCError(code: "method_not_found", message: "") }
+    func fileStat(_ source: FileSource) async throws -> FileStat { throw RPCError(code: "method_not_found", message: "") }
+    func fileChunk(_ source: FileSource, offset: Int64, length: Int) async throws -> FileChunk { throw RPCError(code: "method_not_found", message: "") }
 }
 
 /// A chat's stream the host ends (another reader's unsubscribe, a reconnect, a refused frame) opens again by itself.
