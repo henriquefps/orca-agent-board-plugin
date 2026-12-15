@@ -55,29 +55,46 @@ public struct DebounceWindow: Equatable, Sendable {
     }
 }
 
+/// Where `Debouncer` reads the time and waits; tests supply their own so they advance time explicitly.
+public protocol DebounceClock: Sendable {
+    func nowMs() -> Int64
+    /// Returns once `nowMs() >= ms`, or throws when the task is cancelled.
+    func sleep(untilMs ms: Int64) async throws
+}
+
+public struct SystemDebounceClock: DebounceClock {
+    public init() {}
+    public func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+    public func sleep(untilMs ms: Int64) async throws {
+        let wait = max(0, ms - nowMs())
+        try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+    }
+}
+
 /// Drives a `DebounceWindow` with real time: `signal(key)` from any thread; `fire` runs on the main actor with the
 /// keys that changed.
 public final class Debouncer: @unchecked Sendable {
     private let lock = NSLock()
     private var window: DebounceWindow
     private var timer: Task<Void, Never>?
+    private let clock: DebounceClock
     private let fire: @Sendable (Set<String>) async -> Void
 
-    public init(quietMs: Int64 = 400, maxWaitMs: Int64 = 1_500, fire: @escaping @Sendable (Set<String>) async -> Void) {
+    public init(quietMs: Int64 = 400, maxWaitMs: Int64 = 1_500, clock: DebounceClock = SystemDebounceClock(),
+                fire: @escaping @Sendable (Set<String>) async -> Void) {
         window = DebounceWindow(quietMs: quietMs, maxWaitMs: maxWaitMs)
+        self.clock = clock
         self.fire = fire
     }
 
-    static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
-
     public func signal(_ key: String) {
         lock.lock()
-        window.add(key, at: Self.nowMs())
-        let due = window.dueAt ?? Self.nowMs()
+        let now = clock.nowMs()
+        window.add(key, at: now)
+        let due = window.dueAt ?? now
         timer?.cancel()
-        timer = Task { [weak self] in
-            let wait = max(0, due - Self.nowMs())
-            try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+        timer = Task { [weak self, clock] in
+            try? await clock.sleep(untilMs: due)
             if Task.isCancelled { return }
             await self?.flush()
         }
@@ -85,7 +102,7 @@ public final class Debouncer: @unchecked Sendable {
     }
 
     private func flush() async {
-        let keys = lock.withLock { window.take(at: Self.nowMs() + 1) }
+        let keys = lock.withLock { window.take(at: clock.nowMs() + 1) }
         if let keys, !keys.isEmpty { await fire(keys) }
     }
 }
