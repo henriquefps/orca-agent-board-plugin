@@ -556,17 +556,26 @@ export function changedFiles(items) {
 export const DRAFT_MAX_AGE = 30 * 24 * 3600 * 1000 // ms
 export const DRAFT_MAX = 50
 
-/** `drafts` ({ [chat key]: { text, at } }) without the entries older than 30 days, and without the oldest beyond 50. */
+/** What a draft keeps of an attachment: its host reference (the file is already on the chat's computer), never bytes. */
+const draftAttachment = (a) => (a && typeof a.path === 'string' && a.path && typeof a.name === 'string' ? { path: a.path, name: a.name, image: !!a.image } : null)
+
+/** The attachments a draft keeps from the composer's: the ones uploaded (`state` 'ready'); one still uploading is dropped. */
+export const draftAttachments = (attach) => (attach || []).filter((a) => a?.state === 'ready').map(draftAttachment).filter(Boolean)
+
+/** `drafts` ({ [chat key]: { text, at, attach? } }) without the entries older than 30 days or holding nothing, and
+ *  without the oldest beyond 50. */
 export function pruneDrafts(drafts, now = Date.now()) {
-  const live = Object.entries(drafts || {}).filter(([, d]) => d && typeof d.text === 'string' && d.text !== '' && now - d.at <= DRAFT_MAX_AGE)
+  const live = Object.entries(drafts || {}).filter(([, d]) => d && typeof d.text === 'string' && (d.text !== '' || (Array.isArray(d.attach) && d.attach.length)) && now - d.at <= DRAFT_MAX_AGE)
   live.sort((a, b) => b[1].at - a[1].at)
   return Object.fromEntries(live.slice(0, DRAFT_MAX))
 }
 
-/** A copy of `drafts` with `key`'s text saved; empty text removes the entry. Always pruned. */
-export function saveDraft(drafts, key, text, now = Date.now()) {
+/** A copy of `drafts` with `key`'s text and attachments saved (`attach`: host references, see draftAttachments); with
+ *  neither, the entry is removed. Always pruned. */
+export function saveDraft(drafts, key, text, now = Date.now(), attach = []) {
   const next = { ...drafts }
-  if (text) next[key] = { text, at: now }; else delete next[key]
+  const att = (attach || []).map(draftAttachment).filter(Boolean)
+  if (text || att.length) next[key] = { text: text || '', at: now, ...(att.length ? { attach: att } : {}) }; else delete next[key]
   return pruneDrafts(next, now)
 }
 
@@ -574,6 +583,12 @@ export function saveDraft(drafts, key, text, now = Date.now()) {
 export const draftOf = (drafts, key, now = Date.now()) => {
   const d = drafts?.[key]
   return d && typeof d.text === 'string' && now - d.at <= DRAFT_MAX_AGE ? d.text : ''
+}
+
+/** `key`'s saved attachments: `[{path, name, image}]`, or []. */
+export const draftAttachOf = (drafts, key, now = Date.now()) => {
+  const d = drafts?.[key]
+  return d && Array.isArray(d.attach) && now - d.at <= DRAFT_MAX_AGE ? d.attach.map(draftAttachment).filter(Boolean) : []
 }
 
 // MARK: Kept on the phone (saved.js stores the last board and the recent chats; these decide what and when)
@@ -704,3 +719,49 @@ export function settingsOfHash(hash) {
   const m = String(hash || '').match(/^#settings(?:\/([\w-]+))?\/?$/)
   return m ? { screen: m[1] || null } : null
 }
+
+// MARK: Pending sends: a message shows in the transcript the moment Send is tapped, dimmed, until the host's copy arrives.
+
+/** Orca's reference to a file in a message (`@path`, quoted when the path has spaces). Mirrors the engine's fileReference. */
+export const fileRef = (path) => (!/\s/.test(path) && !path.includes('@') && !/^["']/.test(path) ? `@${path}` : path.includes('"') ? `@'${path}'` : `@"${path}"`)
+
+/** The message the engine sends for `text` and the picked files (the same text the host echoes back). */
+export const sentText = (text, files = []) => files.length ? (text.trim() ? `${text}\n` : '') + files.map(fileRef).join(' ') : text
+
+/** A send in flight: what Send took (`text`, `files`, `images`, the `attach` objects to give back on failure) and the
+ *  user messages and queued ids the chat held then (`known`), so only a newer copy settles it. */
+export function newPending(id, chat, { text, files = [], images = [], attach = [] }, now = Date.now()) {
+  const known = new Set([...chat.items.values()].filter((it) => it.kind === 'message' && it.role === 'user').map((it) => it.id))
+  for (const q of chat.queued || []) known.add(q.id)
+  return { id, text, files, images, attach, known, at: now, state: 'sending' }
+}
+
+/** The transcript item that shows a pending send (it sorts after everything the host holds). */
+export const pendingItem = (p, n = 0) => ({ id: p.id, kind: 'message', role: 'user', text: sentText(p.text, p.files), images: p.images, pending: p.state, seq: Number.MAX_SAFE_INTEGER, idx: n, at: p.at })
+
+const same = (sent, got) => {
+  const a = String(sent).trim(), b = String(got ?? '').trim()
+  return a === b || (!!a && b.startsWith(a))
+}
+
+/** The pendings still waiting once `chat`'s items and queue are read: each sending one is settled by the first newer
+ *  user message (or queued one) that carries its text (a send of files only, or of images the host accepted: any newer one); a failed one stays. */
+export const PENDING_TTL = 120_000 // ms an accepted send waits for its copy before the dimmed one goes away
+export function settlePending(pending, chat, now = Date.now()) {
+  const taken = new Set()
+  const fresh = [...chat.items.values(), ...(chat.queued || [])].filter((it) => (it.kind === 'message' ? it.role === 'user' : !it.kind))
+  return pending.filter((p) => {
+    if (p.state !== 'sending') return true
+    if (p.ok && now - p.at > PENDING_TTL) return false
+    const hit = fresh.find((it) => !p.known.has(it.id) && !taken.has(it.id) && (!p.text.trim() || same(p.text, it.text) || (p.ok && p.images.length)))
+    if (hit) taken.add(hit.id)
+    return !hit
+  })
+}
+
+/** After a failed send: put the text back when the field is empty (`restore`), otherwise the failure stays on the
+ *  transcript with a Restore button (`keep`), so what was typed since is never overwritten. */
+export const failedSend = (field) => (String(field ?? '').trim() ? 'keep' : 'restore')
+
+/** The field after Restore: the failed text first, then what was typed meanwhile. */
+export const restoredText = (failed, field) => (String(field ?? '').trim() ? `${failed}\n${field}` : failed)

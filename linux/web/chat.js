@@ -4,7 +4,7 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -50,7 +50,7 @@ export function showChat(key) {
   selected = held = ''
   disarmClear()
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
-        open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false,
+        open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [] }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
@@ -68,7 +68,10 @@ export function showChat(key) {
   $('.rows', v).replaceChildren()
   $('.rows', v)._keyed = new Map()
   const ta0 = $('#chat-text')
-  ta0.value = draftOf(loadDrafts(), key)
+  const drafts = loadDrafts()
+  ta0.value = draftOf(drafts, key)
+  // Attachments kept with the draft are already on the chat's computer: ready again, the thumbnail read from there.
+  C.attach = draftAttachOf(drafts, key).map((a) => ({ name: a.name, image: a.image, state: 'ready', path: a.path, url: a.image ? imageUrl(a.path) : null, restored: true }))
   grow(ta0)
   if (ta0.value) ta0.setSelectionRange(ta0.value.length, ta0.value.length)
   render()
@@ -125,6 +128,7 @@ export function chatRedraw() { if (C) render() }
 export function chatLine(m) {
   if (m.type !== 'chat.frame' || !C || m.key !== C.key) return
   applyFrame(C, m)
+  if (C.pending.length) C.pending = settlePending(C.pending, C)
   if (C.ended) C.error = t('The chat\'s stream ended.')
   if (m.tasks || m.workers) redrawSubagentsSheet()
   if (C.reconnecting || C.ended) return render()
@@ -212,6 +216,15 @@ function build() {
     $('.jump', v).classList.toggle('hide', scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 300)
     if (scroll.scrollTop < 400) loadOlder()
   }, { passive: true })
+  // A kept attachment whose thumbnail the computer can no longer read is gone there: drop it from the draft.
+  $('.attached', v).addEventListener('error', (e) => {
+    const i = +e.target.closest?.('.att')?.dataset.i, a = C?.attach[i]
+    if (!a?.restored || e.target.tagName !== 'IMG') return
+    C.attach.splice(i, 1)
+    keepDraft(C.key, ta.value, true)
+    ui.toast(t('%@ is no longer on the computer.', a.name), 'danger')
+    drawComposer()
+  }, true)
   ta.addEventListener('input', () => { grow(ta); drawComposer(); keepDraft(C?.key, ta.value) })
   $('#editor-text', v).addEventListener('input', (e) => { ta.value = e.target.value; grow(ta); marks(e.target); drawComposer(); keepDraft(C?.key, ta.value) })
   for (const x of v.querySelectorAll('textarea#chat-text, textarea#editor-text')) x.addEventListener('scroll', () => { x.previousElementSibling.scrollTop = x.scrollTop }, { passive: true })
@@ -277,6 +290,7 @@ function render(scrollTo) {
   const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
   const items = [...C.items.values()]
   const status = chatStatus(items, C.working)
+  const shown = C.pending.filter((p) => !p.queued || p.state === 'failed').map(pendingItem)
   const h = C.header
   $('.title', v).textContent = h?.title || t('Chat')
   const where = h ? [h.workspace, h.branch, h.machine].filter(Boolean).join(' · ') : ''
@@ -291,7 +305,7 @@ function render(scrollTo) {
     : !C.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
     : !C.live && ui.offline() ? `<div class="empty reconnecting" data-saved="offline">${icon('wifi-slash')}<span>${esc(offlineLabel(t, C.savedAt))}</span></div>`
     : !C.live ? `<div class="empty reconnecting" data-saved="updating">${icon('circle-notch', 'spin')}<span>${esc(t('Updating…'))}</span></div>` : ''
-  const rows = chatRows(items)
+  const rows = chatRows([...items, ...shown])
   syncRows($('.rows', v), rows)
   // A chat with nothing in it yet: the agent's mark and "Start a chat with Claude", centred above the composer.
   const blank = $('.blank', v), empty = C.loaded && !C.error && !C.reconnecting && !C.hasOlder && !rows.length
@@ -349,7 +363,9 @@ function rowHtml(r) {
 function userHtml(it) {
   const imgs = (it.images || []).map((p) => /^https?:/i.test(p) ? '' : `<img alt="" loading="lazy" src="/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(p)}">`).join('')
   const { text, attachments } = userParts(it)
-  return `<div class="bubble">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text)}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}</div>`
+  const mark = it.pending === 'failed' ? `<div class="unsent c-failed">${icon('warning-circle')}<span>${esc(t('Not sent'))}</span><button class="btn" data-c="restore" data-id="${esc(it.id)}">${esc(t('Restore'))}</button><button class="icon-btn" data-c="dismiss" data-id="${esc(it.id)}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></div>`
+    : it.pending ? `<span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span>` : ''
+  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text)}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}</div>`
 }
 
 const userParts = (it) => splitAttachments(it.text, t('Pasted text'))
@@ -487,7 +503,11 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   ta.placeholder = t('Ask anything')
   $('.queued', v).innerHTML = C.queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + C.queued.map((q) => `<div class="q"><span class="grow">${esc(q.text)}</span>
     <button class="icon-btn" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${esc(t('Delete'))}">${icon('trash')}</button></div>`).join('') : ''
-  $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
+  // A send the host has not taken yet, while the agent is busy: in the list at once, dimmed, with a clock.
+  const waiting = C.pending.filter((p) => p.queued && p.state === 'sending')
+  if (waiting.length) $('.queued', v).innerHTML = (C.queued.length ? $('.queued', v).innerHTML : `<div class="eyebrow">${esc(t('Queued'))}</div>`) +
+    waiting.map((p) => `<div class="q sending"><span class="grow">${esc(p.text.trim() || p.files.map((f) => f.split(/[\\/]/).at(-1)).join(', '))}</span><span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span></div>`).join('')
+  $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}" data-i="${i}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
   const qr = $('.quote-row', v), qh = quoting() ? `<button class="quote-bar" data-c="quote" data-keep aria-label="${esc(t('Quote'))}">${icon('quotes')}<span class="qt">${esc(quoting().replace(/\s+/g, ' '))}</span><span class="pill">${esc(t('Quote'))}</span></button>` : ''
   if (qr._html !== qh) { qr.innerHTML = qh; qr._html = qh }
@@ -504,7 +524,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   drawSubagentsPill(v)
   syncOpen()
   const uploading = C.attach.some((a) => a.state === 'uploading')
-  const off = C.sending || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
+  const off = uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
   // Working with nothing to send, the composer's Send is Stop (same size and place), as in Orca mobile.
   const stop = status === 'working' && !ta.value.trim() && !C.attach.length
   const sb = $('.cfield .send', v)
@@ -531,29 +551,49 @@ async function loadOptions() {
   if (C?.key === key && r.ok) { C.options = r.result; drawComposer() }
 }
 
+/** Send empties the field at once and the message shows in the transcript (or the Queued list, when the agent is busy)
+ *  as a dimmed bubble until the host's copy arrives (settlePending). A refused send gives the text and files back. */
 async function sendMessage() {
   const ta = $('#chat-text')
   const ready = C.attach.filter((a) => a.state === 'ready')
-  if (C.sending || (!ta.value.trim() && !ready.length)) return
-  C.sending = true
-  drawComposer()
-  const r = await ui.send('chat.send', { key: C.key, text: ta.value, images: ready.filter((a) => a.image).map((a) => a.path), files: ready.filter((a) => !a.image).map((a) => a.path) })
-  if (!C) return
-  C.sending = false
+  if (!ta.value.trim() && !ready.length) return
+  const key = C.key
+  const p = newPending(`pending:${++C.pendingN}`, C, { text: ta.value, files: ready.filter((a) => !a.image).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
+  p.queued = chatStatus([...C.items.values()], C.working) !== 'done'
+  C.pending.push(p)
+  C.suggestion = null // it answers the turn before; the stream's next frame says so too
+  ta.value = ''
+  C.attach = C.attach.filter((a) => !ready.includes(a))
+  keepDraft(key, '', true)
+  grow(ta)
+  $('#editor-text').value = ''
+  closeEditor()
+  render('bottom')
+  const r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files })
+  if (!C || C.key !== key) { if (!r.ok && !draftOf(loadDrafts(), key)) keepDraft(key, p.text, true); return }
   if (r.ok) {
-    ta.value = ''
-    C.suggestion = null // it answered the turn before; the stream's next frame says so too
-    keepDraft(C.key, '', true)
-    grow(ta)
-    $('#editor-text').value = ''
-    closeEditor()
-    for (const a of C.attach) if (a.url) URL.revokeObjectURL(a.url)
-    C.attach = []
-    render('bottom')
+    p.ok = true
+    for (const a of p.attach) if (a.url) URL.revokeObjectURL(a.url)
+    p.attach = []
+    C.pending = settlePending(C.pending, C)
   } else {
     if (r.error && r.error.code !== 'offline') ui.toast(r.error.message, 'danger')
-    drawComposer()
+    p.state = 'failed'
+    if (failedSend(ta.value) === 'restore') restorePending(p.id)
   }
+  render()
+}
+
+/** Gives a failed send's text and files back to the composer (the text before anything typed since). */
+function restorePending(id) {
+  const p = C.pending.find((x) => x.id === id)
+  if (!p) return
+  C.pending = C.pending.filter((x) => x !== p)
+  const ta = $('#chat-text')
+  ta.value = restoredText(p.text, ta.value)
+  C.attach.unshift(...p.attach)
+  keepDraft(C.key, ta.value, true)
+  grow(ta)
 }
 
 // MARK: Subagents: what this chat started that runs elsewhere (its Orca workers, and its own subagent calls still
@@ -736,7 +776,8 @@ function loadDrafts() { try { return pruneDrafts(JSON.parse(localStorage.getItem
 /** Saves `text` as `key`'s draft (debounced; `now` writes at once, and an empty text clears it). */
 function keepDraft(key, text, now = false) {
   clearTimeout(draftTimer)
-  const write = () => { try { const d = saveDraft(loadDrafts(), key, text); Object.keys(d).length ? localStorage.setItem(DRAFTS, JSON.stringify(d)) : localStorage.removeItem(DRAFTS) } catch {} }
+  const attach = C?.key === key ? draftAttachments(C.attach) : []
+  const write = () => { try { const d = saveDraft(loadDrafts(), key, text, Date.now(), attach); Object.keys(d).length ? localStorage.setItem(DRAFTS, JSON.stringify(d)) : localStorage.removeItem(DRAFTS) } catch {} }
   if (now) write(); else draftTimer = setTimeout(write, 400)
 }
 addEventListener('pagehide', () => { if (C) { clearTimeout(draftTimer); keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true) } })
@@ -754,6 +795,7 @@ async function pick(files) {
       if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`)
       a.path = (await r.json()).path
       a.state = 'ready'
+      if (C) keepDraft(C.key, $('#chat-text').value)
     } catch (e) {
       a.state = 'failed'
       ui.toast(t('Could not upload %@: %@', a.name, e.message), 'danger')
@@ -942,13 +984,15 @@ async function onClick(e) {
       if (!r.ok) { b.disabled = false; ui.toast(r.error?.message || t('Not connected'), 'danger') }
       return
     }
+    case 'restore': restorePending(d.id); return render()
+    case 'dismiss': C.pending = C.pending.filter((p) => p.id !== d.id); return render()
     case 'unqueue': {
       const r = await ui.send('chat.queue.delete', { key: C.key, messageId: d.id })
       if (!r.ok) ui.toast(r.error?.message || t('Not connected'), 'danger')
       else { C.queued = C.queued.filter((q) => q.id !== d.id); drawComposer() }
       return
     }
-    case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a?.url) URL.revokeObjectURL(a.url); return drawComposer() }
+    case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a?.url) URL.revokeObjectURL(a.url); keepDraft(C.key, $('#chat-text').value); return drawComposer() }
     case 'sugg': return fillSuggestion($('#chat-text'), d.text)
     case 'send': return sendMessage()
     case 'quote': return quote()
