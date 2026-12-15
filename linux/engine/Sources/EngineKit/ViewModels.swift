@@ -462,7 +462,7 @@ public enum ViewModels {
         let draft = i.replies[a.id]
         let mark = i.replyMarks[a.id].flatMap { $0.visible(now: i.now) ? $0 : nil }
         let action = draft == nil && mark == nil ? replyAffordance(a, w) : .none
-        let current = i.suggestions.suggestion(a.orcaSessionId)
+        let current = i.suggestions.suggestion(for: a)
         return CardVM(
             id: a.id, workspaceId: w.id, title: m.title, status: m.status.rawValue, emphasis: cardEmphasis(f, a, w).rawValue,
             statusLabel: m.statusLabel, strong: m.strong, homeChat: m.homeChat, forked: m.forked, time: m.time, message: m.message,
@@ -801,7 +801,7 @@ public enum ViewModels {
                     key: e.id, kind: "agent", title: i.pendingTitles[a.id]?.title ?? a.title ?? a.prompt ?? L("(untitled)"),
                     detail: w.floating ? e.project : "\(e.project) / \(w.name)", host: w.host, time: ago(a.updatedAt, now: i.now),
                     status: status.rawValue, strong: status != .done, section: section, sectionLabel: sectionLabel, avatar: av,
-                    agentId: a.id, workspaceId: w.id, sessionRef: orcaSessionRef(a), suggestion: i.suggestions.suggestion(a.orcaSessionId)?.text)
+                    agentId: a.id, workspaceId: w.id, sessionRef: orcaSessionRef(a), suggestion: i.suggestions.suggestion(for: a)?.text)
             }
             let project = e.kind == .project
             let branch = shortBranch(w.branch)

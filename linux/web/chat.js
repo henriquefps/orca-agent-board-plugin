@@ -4,7 +4,7 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitVisuals, subagents, wantsExpand } from './lib.js'
+import { addOlder, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitVisuals, subagents, suggestionChip, wantsExpand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -473,8 +473,8 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
   const qr = $('.quote-row', v), qh = quoting() ? `<button class="quote-bar" data-c="quote" data-keep aria-label="${esc(t('Quote'))}">${icon('quotes')}<span class="qt">${esc(quoting().replace(/\s+/g, ' '))}</span><span class="pill">${esc(t('Quote'))}</span></button>` : ''
   if (qr._html !== qh) { qr.innerHTML = qh; qr._html = qh }
-  const sugg = ui.cardOf(C.key)?.suggestion
-  $('.sugg-row', v).innerHTML = sugg && !qh && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg" data-text="${esc(sugg)}">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
+  const sugg = suggestionChip(C, ui.cardOf(C.key)?.suggestion, ta.value, status)
+  $('.sugg-row', v).innerHTML = sugg && !qh ? `<button class="sugg" data-c="sugg" data-text="${esc(sugg)}">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
   const o = C.options
   const mode = o?.permissionMode
   // One chip in the toolbar: model · effort, the permission mode's shield and Plan first's bulb; the sheet holds them all.
@@ -514,6 +514,7 @@ async function sendMessage() {
   C.sending = false
   if (r.ok) {
     ta.value = ''
+    C.suggestion = null // it answered the turn before; the stream's next frame says so too
     keepDraft(C.key, '', true)
     grow(ta)
     $('#editor-text').value = ''

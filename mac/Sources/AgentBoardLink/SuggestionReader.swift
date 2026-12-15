@@ -7,6 +7,7 @@ import OrcaLink
 public struct SuggestionFrame: Equatable, Sendable {
     public var change: SuggestionChange
     public var working: Bool?
+    public init(change: SuggestionChange = .unchanged, working: Bool? = nil) { self.change = change; self.working = working }
 
     /// Frames: a `snapshot` first, then `batch` frames; `promptSuggestion: {id, text}` sets it, `null` clears it.
     /// `working` sits on the frame, or inside `batch`, `snapshot` or `page`. A frame without either says nothing.
@@ -58,7 +59,7 @@ public enum SuggestionEvent: Equatable, Sendable {
     /// A frame changed the suggestion or the working state. `latencyMs`: for a new suggestion, how long after the
     /// turn ended on this subscription it arrived (nil when the turn's end was not seen).
     case frame(SuggestionChange, working: Bool?, latencyMs: Int?)
-    /// The subscription ended (removed, socket closed, refused): its suggestion can no longer be kept fresh.
+    /// The subscription ended (removed, socket closed, refused). The suggestion stays as the host left it.
     case ended
 }
 

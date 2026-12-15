@@ -62,9 +62,13 @@ final class BoardStore: ObservableObject {
     var closing: ClosingRun? { close.run }
 
     /// The open reply fields, their marks and what a send does next (Core's `ReplyController`).
-    private(set) lazy var reply = ReplyController(
-        sender: { [unowned self] in self.replySender() }, refresh: { [weak self] in await self?.refresh() },
-        onChange: { [weak self] in self?.objectWillChange.send() })
+    private(set) lazy var reply: ReplyController = {
+        let r = ReplyController(
+            sender: { [unowned self] in self.replySender() }, refresh: { [weak self] in await self?.refresh() },
+            onChange: { [weak self] in self?.objectWillChange.send() })
+        r.onSent = { [weak self] a in if let self, !Self.demo, let sid = a.orcaSessionId { self.feed.sent(sid) } }
+        return r
+    }()
     var replies: [String: ReplyDraft] { reply.drafts }
     var replyFocus: ReplyFocus? { reply.focus }
     private var replyRunner: CliRunner?

@@ -71,9 +71,13 @@ public final class Engine {
     private var replyRunner: CliRunner?
 
     /// The reply fields and what a send does next (Core's `ReplyController`).
-    public private(set) lazy var reply = ReplyController(
-        sender: { [unowned self] in self.replySender() }, refresh: { [weak self] in await self?.refresh() },
-        onChange: { [weak self] in self?.changed() })
+    public private(set) lazy var reply: ReplyController = {
+        let r = ReplyController(
+            sender: { [unowned self] in self.replySender() }, refresh: { [weak self] in await self?.refresh() },
+            onChange: { [weak self] in self?.changed() })
+        r.onSent = { [weak self] a in if let sid = a.orcaSessionId { self?.feed?.sent(sid) } }
+        return r
+    }()
     /// Orca's suggested replies over OrcaLink (none without links; demo data has a fixed book).
     private lazy var feed: SuggestionFeed? = {
         guard let links = opts.links, !opts.demo else { return nil }
@@ -419,10 +423,14 @@ public final class Engine {
         return CliReplySender(runner: r)
     }
 
-    /// The chat's current suggestion.
+    /// The chat's current suggestion (none while it works or is blocked on a prompt).
     func suggestion(for a: BoardAgent) -> PromptSuggestion? {
-        opts.demo ? demoSuggestions(now: 0).suggestion(a.orcaSessionId) : feed?.suggestion(for: a)
+        opts.demo ? demoSuggestions(now: 0).suggestion(for: a) : feed?.suggestion(for: a)
     }
+
+    /// The phone's open chat: what its stream says about the suggestion, and the messages the person sends from it.
+    func chatSuggestion(_ sessionRef: String, _ c: SuggestionChange, working: Bool?) { feed?.note(sessionRef, c, working: working) }
+    func chatSent(_ sessionRef: String) { feed?.sent(sessionRef) }
 
     /// The chat streams follow the board's own chats (the host picker and the filters, not the search), as on the Mac.
     func syncSuggestions() {

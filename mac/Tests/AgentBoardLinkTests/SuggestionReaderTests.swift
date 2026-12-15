@@ -185,3 +185,51 @@ private func until(_ cond: () -> Bool) async {
         r.stopAll()
     }
 }
+
+/// The board's book keeps what it received after its chat stops being followed (read, idle): only the host's null, a
+/// new turn or a send drops it, as Orca's composer.
+@MainActor @Suite struct SuggestionFeedTests {
+    private func chat(_ id: String, _ state: AgentState = .done, unread: Bool = false) -> BoardAgent {
+        BoardAgent(id: "w|\(id)", orcaSessionId: "orca_session_id:s-\(id)", kind: .chat, agent: "claude", state: state, title: id,
+                   updatedAt: 1_000, unread: unread)
+    }
+    private func visible(_ agents: [BoardAgent]) -> [VisibleWorkspace] {
+        let w = BoardWorkspace(id: "Local|a", host: "Local", name: "a", agents: agents)
+        var s = BoardSnapshot(); s.workspaces = [w]; s.hosts = ["Local"]
+        var f = Filters(); f.hideIdle = false; f.hideChildren = false
+        return visibleWorkspaces(s, family([w]), BoardQuery(filters: f, now: 2_000))
+    }
+
+    @Test func aSuggestionOutlivesItsSubscription() {
+        let feed = SuggestionFeed(links: LinkManager()) { _ in }
+        var changes = 0
+        feed.onChange = { changes += 1 }
+        feed.note("orca_session_id:s-a", .set(id: "p1", text: "Ship it"), working: false)
+        feed.note("s-b", .set(id: "p2", text: "Merge it"), working: false)
+        #expect(changes == 2)
+        // The chat is read: no longer a target. Its suggestion stays; a chat gone from the board loses its own.
+        feed.sync(visible([chat("a")]), pinned: [], now: 2_000)
+        #expect(feed.suggestion(for: chat("a"))?.text == "Ship it")
+        #expect(feed.book.suggestion("s-b") == nil)
+        feed.sync(visible([chat("a")]), pinned: [], now: 3_000_000)
+        #expect(feed.suggestion(for: chat("a"))?.id == "p1", "still there long after the 10 minutes")
+        #expect(feed.suggestion(for: chat("a", .working)) == nil, "never shown while the chat works")
+    }
+
+    @Test func aSendANewTurnOrTheHostDropsIt() {
+        let feed = SuggestionFeed(links: LinkManager()) { _ in }
+        feed.note("s-a", .set(id: "p1", text: "Ship it"), working: false)
+        feed.sent("orca_session_id:s-a")
+        #expect(feed.book.suggestion("s-a") == nil)
+        feed.note("s-a", .set(id: "p1", text: "Ship it"), working: false)
+        feed.note("s-a", .unchanged, working: true)
+        #expect(feed.book.suggestion("s-a") == nil, "the chat works again")
+        feed.note("s-a", .set(id: "p1", text: "Ship it"), working: false)
+        feed.note("s-a", .cleared, working: nil)
+        #expect(feed.book.suggestion("s-a") == nil, "the host cleared it")
+        feed.note("s-a", .set(id: "p2", text: "Merge it"), working: false)
+        let w = BoardWorkspace(id: "Local|a", host: "Local", name: "a", agents: [chat("a", .working)])
+        feed.dropWorking([w], readStartedAt: Int64(Date().timeIntervalSince1970 * 1000) + 1_000)
+        #expect(feed.book.suggestion("s-a") == nil, "a board read sees it working")
+    }
+}

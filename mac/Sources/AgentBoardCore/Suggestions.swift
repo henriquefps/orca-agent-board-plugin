@@ -81,13 +81,25 @@ public enum SuggestionChange: Equatable, Sendable {
     case set(id: String, text: String)
 }
 
-/// The board's suggestions by session id, with the rules that keep them fresh: a `null` or a new turn drops one;
-/// a subscription that ends drops its chat's (without a reader nobody would see the next turn start).
+/// The board's suggestions by session id, with the rules that keep them fresh: the host's `null`, a new turn (a frame
+/// or a board read that sees the chat working) or a message the person sends drops one. A suggestion outlives its
+/// subscription: the chat stays as the host left it until one of those happens (the board unsubscribes a chat once it
+/// is read, and Orca's composer keeps showing its suggestion).
 public struct SuggestionBook: Equatable, Sendable {
     public private(set) var bySession: [String: PromptSuggestion] = [:]
     public init() {}
 
     public func suggestion(_ sessionId: String?) -> PromptSuggestion? { sessionId.flatMap { bySession[bareSessionId($0)] } }
+
+    /// The suggestion to show for this chat now: none while it works or is blocked on a prompt (it answers an earlier
+    /// turn), as Orca's composer.
+    public func suggestion(for a: BoardAgent) -> PromptSuggestion? {
+        a.state == .working || isWaiting(a) ? nil : suggestion(a.orcaSessionId)
+    }
+
+    /// The person sent the chat a message: its suggestion answered the turn before. True when one was dropped.
+    @discardableResult
+    public mutating func drop(_ sessionId: String) -> Bool { bySession.removeValue(forKey: bareSessionId(sessionId)) != nil }
 
     /// Applies a frame's change; true when the book changed.
     @discardableResult
@@ -107,7 +119,7 @@ public struct SuggestionBook: Equatable, Sendable {
         return bySession[sid] != before
     }
 
-    /// Keeps only these sessions (the others' subscriptions ended); true when something was dropped.
+    /// Keeps only these sessions (the chats on the board); true when something was dropped.
     @discardableResult
     public mutating func keep(_ sessions: Set<String>) -> Bool {
         let n = bySession.count

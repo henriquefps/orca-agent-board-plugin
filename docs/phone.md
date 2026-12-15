@@ -68,8 +68,11 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   messages show above the box, each with a delete button. What you type is kept as a draft per chat in the phone's
   `localStorage`: it comes back (caret at the end) when you reopen the chat, switch chats, reload or close the app,
   and is cleared once the message is sent or queued (a failed send keeps it). Drafts older than 30 days are dropped
-  and only the 50 most recent are kept. Attachments picked but not sent are not kept. Orca's suggested reply (the card's ↳ line) shows as a line that fills
-  the field. The model chip shows the model and its reasoning effort ("Opus 5.5 · High"), the permission mode's
+  and only the 50 most recent are kept. Attachments picked but not sent are not kept. Orca's suggested reply shows as a `↳` line above the field
+  whenever the field is empty and the chat is idle (not working, no pending approval or question), as Orca's composer:
+  a tap fills the field, selected, and the line is back each time the field is empty again, until Orca clears or
+  replaces the suggestion. It comes on the open chat's own stream (`chat.frame {suggestion}`); a host that doesn't send
+  it there falls back to the card's ↳ line. The model chip shows the model and its reasoning effort ("Opus 5.5 · High"), the permission mode's
   shield and, while it is on, Plan first's bulb; a tap opens the sheet with the model, the effort, the permission mode
   and Plan first. The effort lists only the levels the current model offers, and is hidden when the host or the
   model offers none.
@@ -377,7 +380,10 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   Queueing (`agent-session.queued-messages.v2`), attachments (`agent-session.attachments.phone.v1`), full items,
   commands, permission modes and structured answers (`agent-session.question-answers.v1`) each follow their own
   capability; the reply's live text needs `agent-session.live-text-viewer.v1` (the stream says it is a shown viewer),
-  else a reply appears when it is saved. Visuals have no capability: a host without them answers an error and the
+  else a reply appears when it is saved. The suggested reply needs `agent-session.prompt-suggestions.v1`: the open
+  chat's stream asks for it (`promptSuggestion` on its frames, parsed by the board's `SuggestionFrame`), and the engine
+  puts the current one on every `chat.frame` page and batch (`null` for none; absent where the host doesn't offer
+  it). It also tells the board, so the card keeps it after the chat is read. Visuals have no capability: a host without them answers an error and the
   frame stays empty. A missing chat opens Orca mobile.
 - **One stream per open chat:** `chat.open` subscribes; `chat.close` or the browser leaving (20 s after the app is
   hidden) unsubscribes that stream only. Every `agentSession.unsubscribe` the engine sends names its own subscription

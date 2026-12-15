@@ -313,7 +313,12 @@ for (const dark of [false, true]) {
     const server = ws.connectToServer()
     server.onMessage((m) => { let j; try { j = JSON.parse(m) } catch { return ws.send(m) }
       if (j.type === 'chat.frame') walk(j, (o) => { if (o.resolution === 'pending') o.resolution = 'answered' })
-      if (j.type === 'state') walk(j.board, (c) => { if (c.kind === 'card' && c.id.endsWith('c-main-new')) c.suggestion = 'Merge the cart totals first' })
+      // The chip shows only while the chat is idle: the stream says so, with the host's suggestion.
+      if (j.type === 'chat.frame' && (j.page || j.items)) {
+        if (j.page) j.page.working = false
+        if (j.working != null) j.working = false
+        j.suggestion = { id: 'demo-sugg', text: 'Merge the cart totals first' }
+      }
       ws.send(JSON.stringify(j)) })
     ws.onMessage((m) => server.send(m))
   })
@@ -728,7 +733,9 @@ for (const dark of [false, true]) {
   await ctx.close()
 }
 // The suggested reply fills the field and keeps it selected: the chat's chip, a card's Reply button (prefill) and the
-// ghost `↳` in an empty reply field. The demo's chats all wait on a prompt (no chip then), so the page sees them answered.
+// ghost `↳` in an empty reply field. The demo's chats all work and wait on a prompt (no chip then), so the page sees
+// them answered and idle, with a suggestion on the chat's own stream (the host's `promptSuggestion`). The chip comes
+// back every time the field is empty again, as Orca's composer.
 for (const dark of [false, true]) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' })
   const page = await ctx.newPage()
@@ -736,8 +743,12 @@ for (const dark of [false, true]) {
   await page.routeWebSocket(/\/ws$/, (ws) => {
     const server = ws.connectToServer()
     server.onMessage((m) => { let j; try { j = JSON.parse(m) } catch { return ws.send(m) }
-      if (j.type === 'chat.frame') walk(j, (o) => { if (o.resolution === 'pending') o.resolution = 'answered' })
-      if (j.type === 'state') walk(j.board, (c) => { if (c.kind === 'card' && c.id.endsWith('c-price')) c.suggestion = 'Ship it, then ↳ check the price' })
+      if (j.type === 'chat.frame' && j.key.endsWith('c-price') && (j.page || j.items)) {
+        walk(j, (o) => { if (o.resolution === 'pending') o.resolution = 'answered' })
+        if (j.page) j.page.working = false
+        if (j.working != null) j.working = false
+        j.suggestion = { id: 'demo-sugg', text: 'Ship it, then ↳ check the price' }
+      }
       ws.send(JSON.stringify(j)) })
     ws.onMessage((m) => server.send(m))
   })
@@ -755,6 +766,13 @@ for (const dark of [false, true]) {
   ok(await page.evaluate(() => !document.querySelector('#chat .sugg') && !document.querySelector('#chat [data-c="send"]').disabled), `${tag}: the chip goes and Send is on`)
   await page.keyboard.type('x'); await page.waitForTimeout(100)
   ok(await page.evaluate(() => document.querySelector('#chat-text').value === 'x'), `${tag}: typing replaces the selected suggestion`)
+  await page.keyboard.press('Backspace'); await page.waitForTimeout(200)
+  ok(await page.evaluate(() => document.querySelector('#chat .sugg span')?.textContent === 'Ship it, then ↳ check the price'), `${tag}: the field is empty again: the chip is back`)
+  await page.tap('#chat .sugg'); await page.waitForTimeout(500)
+  f = await field('#chat-text')
+  ok(f.v === 'Ship it, then ↳ check the price' && f.sel, `${tag}: the chip fills the field a second time`)
+  await page.keyboard.press('Backspace'); await page.waitForTimeout(200)
+  ok(await page.evaluate(() => !!document.querySelector('#chat .sugg')), `${tag}: and comes back once more after the chat was marked read`)
   await page.evaluate(() => { document.querySelector('#chat-text').value = ''; localStorage.removeItem('ab.chat-drafts') })
   await page.goBack(); await page.waitForTimeout(500)
   if (dark) { await ctx.close(); continue } // the card's Reply is there only while the demo's chat is unread: one pass
