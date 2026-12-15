@@ -82,6 +82,18 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Permissions and questions:** a permission card shows what the agent asks to run, with its options (Allow, Allow
   for this session, Deny). A question card shows each question with its options, and a free-text field when the
   question takes one; **Send answer** sends them. Nothing is sent without a tap.
+- **Files the agent cites:** a path in a reply or another agent's message (in `code` or plain text: absolute,
+  `~/…`, a Windows drive, or relative to the chat's folder with an extension, like `docs/shot.png`) is a link when
+  the file is on the chat's computer, inside the workspace or anywhere else on it (Downloads included); a path that
+  isn't there stays text. A tap opens an image full screen (pinch or double tap to zoom, drag to pan, a swipe down or
+  Back closes), a video or a sound in the player (it seeks), a PDF in a new tab, a text, code or Markdown file in a
+  scrollable view; anything else downloads with its name. A long press on the link, or **⋯** in the viewer, offers
+  **Download** and **Copy path**. Orca on that computer decides what may be read (see Files in the chat below); the
+  phone keeps nothing of these files.
+
+  | A reply's file links (light) | (dark) | An image (light) | A text file (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-files-light.png) | ![](screenshots/phone-chat-files-dark.png) | ![](screenshots/phone-file-image-light.png) | ![](screenshots/phone-file-text-dark.png) |
 - **Visuals and images:** a reply's `::orca-visual` page shows inline in a sandboxed frame (its own scripts run, it
   never reaches the board), sized to its content; photos you attached show in your message.
 - **Settings › Tapping a card opens:** Chat (Orca Agents' chat, the default) or Orca mobile. A card's **⋯** always has
@@ -107,7 +119,8 @@ The app opens at once and reads without a connection, from what it keeps in the 
   when it closes. Reopening one shows it at once and fills in what arrived since: the engine joins its first page to
   what the phone has, as when a stream reconnects. Offline, the chat reads with "Offline · saved …"; the composer keeps
   the draft, and Send says it needs a connection.
-- **Text only:** messages, steps and prompts. No images, attachments, visual pages, tool output or diffs: a photo
+- **Text only:** messages, steps and prompts. No images, attachments, visual pages, cited files (or their links:
+  a saved chat shows the paths as text until it is connected), tool output or diffs: a photo
   that can't load shows the image placeholder, a visual shows its title and "Shows once the chat is connected.",
   and a step's output is fetched with **Show full output** once connected.
 - **Dropped:** a chat not opened for 30 days, a chat whose card is no longer on the board (checked when the board
@@ -321,8 +334,9 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
 - **WebSocket messages** (each with an `id`, answered by a `reply`): `chat.open {key}` (the card id; the header and
   its capabilities), `chat.close`, `chat.older {key, cursor}`, `chat.send {key, text, images, files}`, `chat.cancel`,
   `chat.queue.delete {messageId}`, `chat.approve {itemId, rev, optionId}`, `chat.answer {itemId, rev, answers}`,
-  `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}` and
-  `chat.create {workspaceId}`. `chat.open` may name the item ids the browser already shows (`known`: its saved copy,
+  `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}`,
+  `chat.create {workspaceId}` and `chat.files {key, paths}` (`{files: [{path, exists, kind, size, name, token}]}`).
+  `chat.open` may name the item ids the browser already shows (`known`: its saved copy,
   or what it had before the connection dropped); the stream's first page then joins them as a reconnect does (the
   page plus the history in between as one batch, or the whole page when history doesn't reach them). Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
   working}` (update), `{key, reconnecting}` (the stream ended and is opening again) and `{key, ended}` (every try
@@ -331,7 +345,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
   HTML for an `<iframe sandbox="allow-scripts">`, with `sandbox` in its own CSP too; its local images inlined, and
-  then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=` (an attached image).
+  then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=` (an attached image) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
+  chat).
 - **Other agents' messages:** Orca sends them as `role: user` messages; the host marks them with the message body's
   `from` (`kind: agent`, its `senders` with their saved name, agent kind and bot avatar, and `orchestration`: a
   `mail-notice` whose mails carry UTF-16 ranges of their subject, body and payload in the text, or a `task`) or
@@ -341,11 +356,38 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   can't be read, still gets the row when the text starts with Orca's mail header (`──── From: … (address) (type)
   ────`, `Subject: …`, the body up to `[Reply: …]` or the rule): `parseMail()` reads it. Anything else stays your
   bubble.
+- **Files in the chat** (`linux/engine/Sources/EngineKit/ChatFiles.swift`, `mac/Sources/OrcaLink/FileLinks.swift`), the
+  way Orca mobile opens a path a chat cites, over the same paired channel (never SSH, never the engine reading a disk):
+  - The browser finds the paths in a message (`filePaths()` in `lib.js`, the same scan `markdown()` uses to draw them:
+    inline code and plain text, not fenced blocks or URLs) once the message is whole, and sends them in one
+    `chat.files {key, paths}` (at most 40, each once per chat).
+  - The engine resolves each with `files.resolveTerminalPath {worktree, pathText, crossWorkspace: true,
+    nativeChatContext: {tabId: structured-agent-session-<session>, sessionId}}`, Orca mobile's params for a chat. A
+    workspace file comes back as `worktree-file` (read with `files.stat`/`files.readChunk`, in its own workspace); a
+    file outside as `absolute-file` with a grant for this client (`files.statTerminalArtifact`,
+    `files.readTerminalArtifactChunk`). Orca decides: it refuses `~/` on SSH and WSL workspaces, and an SSH
+    workspace's files aren't read through `files.readChunk`, so those paths stay text. A host without the methods
+    (`method_not_found`) keeps every path as text.
+  - Each existing file gets an opaque token (16 random bytes) that maps on the engine to the card, its host, the chat
+    and the resolution; it lasts 15 minutes past its last use. Answers are reused for a minute. The browser asks again
+    for a token older than 10 minutes before opening it.
+  - `GET /chat/file?t=<token>[&dl=1]` (same login and `Sec-Fetch-Site` checks as the other routes) streams the file
+    from its host in 512 KiB reads, each read only once the previous part is written; `Range` (one range: `a-b`, `a-`,
+    `-n`) answers 206 and 416, so a video seeks. A grant that lapsed (`terminal_file_grant_*`) is resolved again once.
+  - What the response says: `Content-Type` from a fixed list by extension (images, video, audio, PDF; text and code
+    as `text/plain; charset=utf-8`, HTML, XML and SVG source included), `X-Content-Type-Options: nosniff`,
+    `Cache-Control: no-store`, and `Content-Security-Policy: sandbox; default-src 'none'` on everything but an inline
+    PDF (the browser's viewer, which a sandbox blocks). Unknown types, `dl=1`, an SVG opened as a page, a text file
+    whose first bytes hold a NUL, and files past the inline cap (text 2 MB, images 40 MB, PDF 100 MB; video and audio
+    stream at any size) come as `Content-Disposition: attachment`. File contents and paths never reach the log.
+  - The phone draws a known path as a link button (never an `href` to the path), keeps the answers in memory for the
+    open chat only, and the service worker never caches `/chat/`.
+  - `--demo`'s reply cites an invented image, a video, a PDF, a text file and a missing one (`ChatDemoFiles.swift`).
 - **Untrusted text:** agent text goes through `markdown()` in `lib.js`, which escapes everything and writes only its
   own tags; links are http(s) or mailto. Its tests feed it `<script>`, `onerror=`, `javascript:` links and more, and
   check every tag and attribute in the output.
 - **Logs** say when a chat opens or closes and a failed call's error code; never message text.
-- `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps, a reply with code and a table, a
+- `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps, a reply with code, a table and file paths, a
   worker's report and a script's status (other agents' mail), a permission, a question and a queued message. Writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
@@ -418,7 +460,7 @@ node --test linux/web                                                           
 
 - `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets and their grouped rows
   `row()`/`group()`, the `#chat=` and `#settings` routes), `settings.js` (the Settings list and screens),
-  `chat.js` (the chat view), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
+  `chat.js` (the chat view), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `saved.js` (the last board and the recent chats in IndexedDB
   `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `style.css`, `sw.js`
@@ -431,10 +473,12 @@ node --test linux/web                                                           
   the body's, light and dark; the routes: a screen opens focused on its title, Back goes screen → list → board and
   the list keeps its scroll, a link to a screen, an unknown screen), the sheet drag (60% closes, 15% snaps back, a
   fast 15% flick closes), and the chat (no sideways scroll at 360 and 390 px, light and dark; Back closes a sheet,
-  then the chat; other agents' messages are closed one-line rows that open and close on a tap, nothing under 12 px),
-  and what the phone keeps (its proxy can answer 502 as `tailscale serve` does with the engine stopped: the saved
-  board shows with Updating… and then Offline, a chat opened before reads offline and Send says it needs a
-  connection, Clear saved data empties both).
+  then the chat; other agents' messages are closed one-line rows that open and close on a tap, nothing under 12 px; the
+  reply's cited files are links and the missing one text, the image opens full screen and zooms on a double tap, the
+  text file in the text view, the video seeks, a long press and the viewer's ⋯ offer Download and Copy path, Back
+  closes a sheet over the viewer, then the viewer), and what the phone keeps (its proxy can answer 502 as `tailscale
+  serve` does with the engine stopped: the saved board shows with Updating… and then Offline, a chat opened before
+  reads offline and Send says it needs a connection, Clear saved data empties both).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.

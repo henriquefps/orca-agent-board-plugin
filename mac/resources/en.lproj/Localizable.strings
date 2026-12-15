@@ -561,6 +561,12 @@
 "%d files changed" = "%d files changed";
 "%d step" = "%d step";
 "%d steps" = "%d steps";
+"Close" = "Close";
+"Copy path" = "Copy path";
+"Download" = "Download";
+"The file is no longer there." = "The file is no longer there.";
+"This file is too large to show here." = "This file is too large to show here.";
+"This link has expired: open the chat again." = "This link has expired: open the chat again.";
 "%d of %d" = "%d of %d";
 "%d machine" = "%d machine";
 "None" = "None";

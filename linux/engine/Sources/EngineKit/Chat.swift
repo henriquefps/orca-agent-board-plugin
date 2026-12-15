@@ -37,6 +37,10 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatAttachment(path: String) async throws -> (data: Data, mime: String)?
     func chatCreate(worktree: String, agent: String) async throws -> String
     func chatAgents() async throws -> [String]
+    /// A path the chat cites, resolved on its host (`files.resolveTerminalPath`), and the reads of what it resolved to.
+    func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution
+    func fileStat(_ source: FileSource) async throws -> FileStat
+    func fileChunk(_ source: FileSource, offset: Int64, length: Int) async throws -> FileChunk
 }
 
 extension OrcaLinkConnection: ChatPort {
@@ -164,6 +168,8 @@ public final class ChatHub {
     /// At most this many ids of `chat.open {known}` are read.
     static let maxKnown = 1000
     var gens = 0
+    /// Files the chats cite: their tokens (`chat.files`, `/chat/file`).
+    public let fileLinks = ChatFileLinks()
 
     public init(engine: Engine, deliver: @escaping (Int, String) -> Void) { self.engine = engine; self.deliver = deliver }
 
@@ -198,6 +204,7 @@ public final class ChatHub {
         let key = try Engine.str(m, "key")
         if type == "chat.open" { return try await openChat(client, key, known: Set((m["known"]?.strings ?? []).prefix(Self.maxKnown))) }
         if type == "chat.close" { await close(client, key); return .object([:]) }
+        if type == "chat.files" { return try await files(client, key, m) }
         // Every other message needs the chat open: its port and the fence it last saw.
         guard let o = open[client]?[key] else { throw IntentError.notFound(L("This chat is not open.")) }
         let port = o.target.port, sid = o.target.sessionId, fence = o.fence
