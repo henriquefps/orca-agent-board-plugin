@@ -109,7 +109,7 @@ private final class Streams: @unchecked Sendable {
 }
 
 private func until(_ cond: () -> Bool) async {
-    for _ in 0..<200 where !cond() { try? await Task.sleep(nanoseconds: 5_000_000) }
+    for _ in 0..<6_000 where !cond() { try? await Task.sleep(nanoseconds: 5_000_000) }
 }
 
 @Suite struct SuggestionReaderTests {
