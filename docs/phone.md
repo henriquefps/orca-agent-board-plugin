@@ -77,6 +77,27 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 
   ![The composer with the expand button](screenshots/phone-composer-expand-light.png)
   ![The full-screen editor, dark](screenshots/phone-editor-dark.png)
+- **Quote:** selecting text in a message (Android's handles) shows a bar above the field, as in Orca: the quote mark,
+  the selection on one line and **Quote**. Its tap adds the selection to the end of the message as a Markdown quote,
+  every line starting with `> `, after a blank line, with an empty line below where the caret waits; the draft is
+  saved and the selection cleared. Only text in the transcript counts (not the header, the field or a sheet); the
+  bar replaces the suggested reply while it shows and goes away when the selection does. The full-screen editor
+  covers the transcript, so quoting happens from the composer.
+- **Quote lines in the field:** lines starting with `>` show muted with a rule, as quotes read in the chat, in the
+  composer and the editor. A backdrop the field's size draws the text while the field's own letters are transparent,
+  so typing, the keyboard, its composing underline, selection and scrolling stay the native field's.
+- **Copy all and Clear:** once the field has grown enough to leave room above + and Send (about 4 lines), Copy all
+  (copies the whole text, "Copied") shows above + and Clear above Send; both are in the editor's top bar too. Clear's
+  first tap turns it red ("Tap again to clear"); a second within 3 s empties the field and the draft, and
+  attachments stay.
+
+  | Quote bar (light) | Quote bar (dark) | A quote in the field (light) | A quote in the field (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-quote-bar-light.png) | ![](screenshots/phone-quote-bar-dark.png) | ![](screenshots/phone-quote-composer-light.png) | ![](screenshots/phone-quote-composer-dark.png) |
+
+  | Copy all and Clear, armed (light) | (dark) | The editor (light) | The editor (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-composer-tools-light.png) | ![](screenshots/phone-composer-tools-dark.png) | ![](screenshots/phone-quote-editor-light.png) | ![](screenshots/phone-quote-editor-dark.png) |
 - **+:** Photos and Files (the phone's picker; photos show a preview while they upload to the chat's computer),
   Commands and skills (the chat's `/` list; a tap puts `/<name>` in the field) and Plan first.
 - **Permissions and questions:** a permission card shows what the agent asks to run, with its options (Allow, Allow

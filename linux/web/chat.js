@@ -4,7 +4,7 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, agentRow, applyFrame, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, restoreChat, saveDraft, splitVisuals, wantsExpand } from './lib.js'
+import { addOlder, agentRow, appendQuote, applyFrame, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, splitVisuals, wantsExpand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -47,6 +47,8 @@ export function showChat(key) {
   closeEditor(true)
   closeViewer(true)
   if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true); closeStream(C.key) }
+  selected = held = ''
+  disarmClear()
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, sending: false,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set() }
@@ -164,10 +166,14 @@ function build() {
       <div class="queued"></div>
       <div class="cstatus"></div>
       <div class="attached"></div>
+      <div class="quote-row"></div>
       <div class="sugg-row"></div>
       <div class="cfield">
+        <button class="icon-btn tool copy-all" data-c="copy-all" data-keep hidden aria-label="${esc(t('Copy all'))}">${icon('copy')}</button>
+        <button class="icon-btn tool" data-c="clear" data-keep hidden aria-label="${esc(t('Clear message'))}">${icon('trash')}</button>
         <button class="icon-btn" data-c="plus" aria-label="${esc(t('Attach'))}">${icon('plus')}</button>
         <div class="tawrap">
+          <div class="ta-marks" aria-hidden="true"></div>
           <textarea id="chat-text" rows="1" enterkeyhint="enter" autocomplete="off"></textarea>
           <button class="icon-btn expand" data-c="expand" hidden aria-label="${esc(t('Expand message'))}">${icon('arrows-out-simple')}</button>
         </div>
@@ -181,8 +187,10 @@ function build() {
       <header class="chat-head">
         <button class="icon-btn" data-c="collapse" aria-label="${esc(t('Collapse message'))}">${icon('arrows-in-simple')}</button>
         <div class="ct"><div class="title"></div></div>
+        <button class="icon-btn" data-c="copy-all" data-keep aria-label="${esc(t('Copy all'))}">${icon('copy')}</button>
+        <button class="icon-btn" data-c="clear" data-keep aria-label="${esc(t('Clear message'))}">${icon('trash')}</button>
       </header>
-      <textarea id="editor-text" enterkeyhint="enter" autocomplete="off"></textarea>
+      <div class="edwrap"><div class="ta-marks" aria-hidden="true"></div><textarea id="editor-text" enterkeyhint="enter" autocomplete="off"></textarea></div>
       <footer class="ed-foot">
         <div class="meta"></div>
         <button class="send" data-c="send" aria-label="${esc(t('Send'))}">${icon('paper-plane-right')}</button>
@@ -194,7 +202,11 @@ function build() {
     if (scroll.scrollTop < 400) loadOlder()
   }, { passive: true })
   ta.addEventListener('input', () => { grow(ta); drawComposer(); keepDraft(C?.key, ta.value) })
-  $('#editor-text', v).addEventListener('input', (e) => { ta.value = e.target.value; grow(ta); drawComposer(); keepDraft(C?.key, ta.value) })
+  $('#editor-text', v).addEventListener('input', (e) => { ta.value = e.target.value; grow(ta); marks(e.target); drawComposer(); keepDraft(C?.key, ta.value) })
+  for (const x of v.querySelectorAll('textarea#chat-text, textarea#editor-text')) x.addEventListener('scroll', () => { x.previousElementSibling.scrollTop = x.scrollTop }, { passive: true })
+  // Copy, Clear and Quote keep the field's focus (and the keyboard) and the transcript's selection while tapped.
+  v.addEventListener('mousedown', (e) => { if (e.target.closest('[data-keep]')) e.preventDefault() })
+  v.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-c="quote"]')) holdQuote() })
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage() } })
   for (const id of ['chat-photos', 'chat-files']) $(`#${id}`, v).addEventListener('change', (e) => { pick([...e.target.files]); e.target.value = '' })
   v.addEventListener('click', onClick)
@@ -215,6 +227,28 @@ const grow = (ta) => {
   const cs = getComputedStyle(ta)
   const btn = $('#chat [data-c="expand"]')
   if (btn) btn.hidden = !wantsExpand(ta.scrollHeight, parseFloat(cs.lineHeight), parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom))
+  marks(ta)
+  // Copy all and Clear, in the room the grown field leaves above + and above Send (both 44 px, so from about 4 lines).
+  const room = ta.value !== '' && ta.offsetHeight >= 2 * 44 + 4
+  for (const b of document.querySelectorAll('#chat .cfield .tool')) b.hidden = !room
+  for (const b of document.querySelectorAll('#chat .editor [data-keep]')) b.hidden = !ta.value
+  if (!ta.value) disarmClear()
+}
+
+/** Lines starting with `>` show as quotes: a backdrop behind the field draws the text (quote lines muted, with a
+ *  rule) while the field's own glyphs are transparent; typing, the keyboard, selection and the caret stay the
+ *  field's. With no quote line the field draws its text as usual. */
+function marks(ta) {
+  const box = ta.previousElementSibling
+  if (!box?.classList.contains('ta-marks')) return
+  const html = quoteMarks(ta.value)
+  ta.parentElement.classList.toggle('marked', !!html)
+  if (!html) { if (box._html) { box.innerHTML = ''; box._html = '' } return }
+  const cs = getComputedStyle(ta)
+  for (const p of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+    'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textIndent', 'whiteSpace', 'overflowWrap', 'wordBreak']) box.style[p] = cs[p]
+  if (box._html !== html) { box.innerHTML = html; box._html = html }
+  box.scrollTop = ta.scrollTop
 }
 
 function render(scrollTo) {
@@ -408,8 +442,10 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
     : ''
   $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
+  const qr = $('.quote-row', v), qh = quoting() ? `<button class="quote-bar" data-c="quote" data-keep aria-label="${esc(t('Quote'))}">${icon('quotes')}<span class="qt">${esc(quoting().replace(/\s+/g, ' '))}</span><span class="pill">${esc(t('Quote'))}</span></button>` : ''
+  if (qr._html !== qh) { qr.innerHTML = qh; qr._html = qh }
   const sugg = ui.cardOf(C.key)?.suggestion
-  $('.sugg-row', v).innerHTML = sugg && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
+  $('.sugg-row', v).innerHTML = sugg && !qh && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
   const o = C.options
   const mode = o?.permissionMode
   $('.chips', v).innerHTML = o ? [
@@ -476,6 +512,7 @@ function openEditor() {
   editorEntry = true
   ed.hidden = false
   fitEditor()
+  marks(et)
   drawEditorMeta()
   et.focus({ preventScroll: true })
   et.setSelectionRange(ta.selectionStart, ta.selectionEnd)
@@ -522,6 +559,70 @@ addEventListener('popstate', () => { if (editorEntry) { editorEntry = false; clo
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#chat .editor')?.hidden) { e.preventDefault(); closeEditor() } })
 window.visualViewport?.addEventListener('resize', fitEditor)
 window.visualViewport?.addEventListener('scroll', fitEditor)
+
+// MARK: Quote: text selected in the transcript (Android's handles) offers a bar above the field; its tap appends the
+// text to the message as a Markdown quote (lib.js appendQuote), as Orca's Quote does.
+
+let selected = '', held = '', heldTimer = 0
+/** The text the bar offers: the transcript's selection, or the one a tap on the bar is taking. */
+const quoting = () => held || selected
+
+document.addEventListener('selectionchange', () => {
+  if (!C) return
+  const s = getSelection(), rows = $('#chat .rows')
+  const r = s && !s.isCollapsed && s.rangeCount ? s.getRangeAt(0) : null
+  const text = r && rows?.contains(r.commonAncestorContainer) && $('#chat .editor').hidden ? s.toString().trim() : ''
+  if (text === selected) return
+  selected = text
+  drawComposer()
+})
+
+/** A finger on the bar: the tap that follows may clear the selection before its click, so the text is kept for it. */
+function holdQuote() {
+  held = quoting()
+  clearTimeout(heldTimer)
+  heldTimer = setTimeout(() => { held = ''; if (C) drawComposer() }, 800)
+}
+
+function quote() {
+  const ta = $('#chat-text'), r = appendQuote(ta.value, quoting())
+  held = selected = ''
+  clearTimeout(heldTimer)
+  getSelection()?.removeAllRanges()
+  if (!r) return drawComposer()
+  ta.value = r.text
+  grow(ta)
+  drawComposer()
+  keepDraft(C.key, ta.value)
+  ta.focus({ preventScroll: true })
+  ta.setSelectionRange(r.caret, r.caret)
+  ta.scrollTop = ta.scrollHeight
+}
+
+// MARK: Clear: the first tap arms it (red, "Tap again to clear"), a second within 3 s empties the field and the
+// draft; attachments stay.
+
+let armedTimer = 0
+function clearTap() {
+  if (!armedTimer) {
+    for (const b of document.querySelectorAll('#chat [data-c="clear"]')) { b.classList.add('armed'); b.setAttribute('aria-label', t('Tap again to clear')); b.title = t('Tap again to clear') }
+    armedTimer = setTimeout(disarmClear, 3000)
+    return
+  }
+  disarmClear()
+  const ta = $('#chat-text'), et = $('#editor-text')
+  ta.value = ''
+  if (!$('#chat .editor').hidden) { et.value = ''; marks(et) }
+  grow(ta)
+  drawComposer()
+  keepDraft(C.key, '', true)
+}
+
+function disarmClear() {
+  clearTimeout(armedTimer)
+  armedTimer = 0
+  for (const b of document.querySelectorAll('#chat [data-c="clear"].armed')) { b.classList.remove('armed'); b.setAttribute('aria-label', t('Clear message')); b.removeAttribute('title') }
+}
 
 // MARK: Drafts: the composer's text per chat in localStorage (attachments are not kept)
 
@@ -734,6 +835,13 @@ async function onClick(e) {
       return
     }
     case 'send': return sendMessage()
+    case 'quote': return quote()
+    case 'copy-all': {
+      const text = $('#chat-text').value
+      if (text) navigator.clipboard?.writeText(text).then(() => ui.toast(t('Copied'), 'success', 2))
+      return
+    }
+    case 'clear': return clearTap()
     case 'expand': return openEditor()
     case 'collapse': return closeEditor()
     case 'plus': return attachSheet()

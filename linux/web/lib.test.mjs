@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DRAFT_MAX, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { DRAFT_MAX, appendQuote, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -442,4 +442,34 @@ test('the viewer zooms about the finger and never shows past the image', () => {
   assert.deepEqual(viewerZoom(z, 0.5, { x: 0, y: 0 }, w, h), { s: 1, x: 0, y: 0 })
   assert.deepEqual(viewerPan(z, 500, -1000, w, h), { s: 2, x: 0, y: -300 })
   assert.deepEqual(viewerPan({ s: 1, x: 0, y: 0 }, 50, 50, w, h), { s: 1, x: 0, y: 0 })
+})
+
+test('appendQuote: the selection after the draft as a Markdown quote, then an empty line for the caret', () => {
+  assert.deepEqual(appendQuote('', '  hello  '), appendQuote('', 'hello'))
+  assert.deepEqual(appendQuote('', 'hello'), { text: '> hello\n\n', caret: 9 })
+  assert.deepEqual(appendQuote('Look:', 'a\nb'), { text: 'Look:\n\n> a\n> b\n\n', caret: 16 })
+  // Trailing blanks of the draft are dropped, so there is exactly one blank line before the quote.
+  assert.equal(appendQuote('Look:\n\n\n  ', 'a').text, 'Look:\n\n> a\n\n')
+  assert.equal(appendQuote('Look:\n', 'a').text, 'Look:\n\n> a\n\n')
+  // A blank line inside the selection stays in the quote; CRLF and Unicode separators are line breaks too.
+  assert.equal(appendQuote('', 'one\n\ntwo').text, '> one\n>\n> two\n\n')
+  assert.equal(appendQuote('', 'a\r\nb\u2028c').text, '> a\n> b\n> c\n\n')
+  // A second quote goes after the first.
+  assert.equal(appendQuote(appendQuote('', 'a').text + 'why?', 'b').text, '> a\n\nwhy?\n\n> b\n\n')
+  // Nothing selected (or only spaces): nothing to quote.
+  assert.equal(appendQuote('x', '   \n '), null)
+  assert.equal(appendQuote('x', undefined), null)
+  // A long quote is kept whole.
+  const long = 'word '.repeat(2000).trim()
+  assert.equal(appendQuote('', long).text, `> ${long}\n\n`)
+})
+
+test('isQuoteLine and quoteMarks: the backdrop marks quote lines and keeps every line', () => {
+  assert.ok(isQuoteLine('> a') && isQuoteLine('>') && isQuoteLine('   >a') && isQuoteLine('>> nested'))
+  assert.ok(!isQuoteLine('a > b') && !isQuoteLine('    > code') && !isQuoteLine('') && !isQuoteLine('\t> a'))
+  assert.equal(quoteMarks('no quote here\nat all'), null)
+  assert.equal(quoteMarks(''), null)
+  assert.equal(quoteMarks('Look:\n\n> a <b>\n\n'), '<div>Look:</div><div><br></div><div class="q">&gt; a &lt;b&gt;</div><div><br></div><div><br></div>')
+  // One div per line of the field, including the last empty one the caret sits on.
+  assert.equal(quoteMarks('> x\n').split('<div').length - 1, 2)
 })

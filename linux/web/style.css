@@ -408,7 +408,22 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .att.failed { border-color: color-mix(in srgb, var(--failed) 55%, transparent); }
 .sugg-row .sugg { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; color: var(--muted-fg); font-style: italic; min-height: 2.25rem; padding: 0 6px; }
 .sugg-row .sugg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cfield { display: flex; align-items: flex-end; gap: 6px; }
+.cfield { display: flex; align-items: flex-end; gap: 6px; position: relative; }
+/* Copy all and Clear: in the grown field's empty corners, above + and above Send; out of the flow, so the field
+   never moves when they show. Clear's first tap arms it. */
+.cfield .tool { position: absolute; top: 0; }
+.cfield .copy-all { left: 0; }
+.cfield .tool[data-c="clear"] { right: 0; }
+.cfield .tool[hidden], .editor [data-keep][hidden] { display: none; }
+[data-c="clear"].armed { color: var(--failed); background: color-mix(in srgb, var(--failed) 14%, transparent); }
+/* The quote bar: the transcript's selected text on one line and Quote, above the field (as Orca's). */
+.quote-bar {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 2.75rem; padding: 4px 4px 4px 12px; text-align: left;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--muted-fg);
+}
+.quote-bar .qt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
+.quote-bar .pill { flex: none; height: 2.25rem; padding: 0 14px; border-radius: 999px; background: var(--muted); color: var(--fg); font-weight: 600; display: inline-flex; align-items: center; }
+.quote-bar:active .pill { background: var(--accent); }
 .cfield textarea { flex: 1; min-width: 0; min-height: 2.75rem; max-height: 10rem; }
 .cfield .icon-btn { width: 2.75rem; height: 2.75rem; flex: none; }
 .cfield .send {
@@ -423,6 +438,13 @@ pre.code code { background: none; padding: 0; font: inherit; }
 /* The full-screen editor (chat.js): over the chat, as tall as the visual viewport (the keyboard's room is left out). */
 .tawrap { position: relative; flex: 1; min-width: 0; display: flex; }
 .tawrap textarea { padding-right: 2.75rem; }
+/* Quote lines in the field (chat.js marks): a backdrop with the same box and font draws the text; the field's glyphs
+   are transparent while its caret, selection and composing underline stay its own. */
+.tawrap textarea, .edwrap textarea { position: relative; scrollbar-width: none; }
+.ta-marks { display: none; position: absolute; inset: 0; overflow: hidden; pointer-events: none; border: 1px solid transparent; color: var(--fg); }
+.marked > .ta-marks { display: block; }
+.tawrap.marked > textarea, .edwrap.marked > textarea { -webkit-text-fill-color: transparent; background: transparent; caret-color: var(--fg); }
+.ta-marks .q { color: var(--muted-fg); margin-left: -8px; padding-left: 8px; box-shadow: inset 3px 0 var(--accent); }
 .cfield .tawrap .expand { position: absolute; top: 0; right: 0; width: 2.75rem; height: 2.75rem; }
 .cfield .expand[hidden] { display: none; }
 .editor {
@@ -430,9 +452,10 @@ pre.code code { background: none; padding: 0; font: inherit; }
   padding-top: env(safe-area-inset-top);
 }
 .editor[hidden] { display: none; }
+.edwrap { flex: 1; min-height: 0; width: 100%; max-width: 760px; margin: 0 auto; position: relative; display: flex; }
 .editor textarea {
   flex: 1; min-height: 0; width: 100%; border: 0; background: var(--bg); padding: 14px 16px; font-size: 16px; line-height: 1.45;
-  outline: none; resize: none; overscroll-behavior: contain; max-width: 760px; margin: 0 auto;
+  outline: none; resize: none; overscroll-behavior: contain;
 }
 .ed-foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px); border-top: 1px solid var(--border); }
 .ed-foot .meta { flex: 1; min-width: 0; display: flex; gap: 6px; overflow: hidden; }

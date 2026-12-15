@@ -3,8 +3,9 @@
 // of the demo board), Settings (its list and screens: overflow, Back order, the list's scroll), the grouped sheets (group
 // and body colours differ), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the
 // toast under the header and its swipe, other agents' messages as rows that open, cited files as links that open in the
-// viewer; with a shots dir, its screenshots), and what the phone keeps (the saved board while the engine answers and when
-// it is stopped, a saved chat read offline, Settings › Clear saved data). Needs Playwright (`npm i playwright` somewhere, then
+// viewer, quoting a selection, quote lines in the field, Copy all and Clear; with a shots dir, its screenshots), and what
+// the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat read offline, Settings ›
+// Clear saved data). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -466,6 +467,77 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.click('#sheet-layer', { position: { x: 10, y: 10 } }); await page.waitForTimeout(400)
   await page.goBack(); await page.waitForTimeout(400)
   ok(await page.evaluate(() => !location.hash && document.querySelector('#chat').hidden), 'a sheet closed by a tap leaves no extra Back step')
+  await ctx.close()
+}
+// Quote: text selected in a message offers a bar above the field (not text in the header or the field); its tap appends
+// the text as `> ` lines plus an empty line, caret there, draft saved, the selection gone. Quote lines show muted
+// with a rule (a backdrop the same size as the field). Copy all and Clear sit in the grown field's corners: Copy
+// copies, Clear needs a second tap within 3 s and keeps the attachments.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark })
+  const tag = `quote ${dark ? 'dark' : 'light'}`, m = dark ? 'dark' : 'light'
+  await openChat(page)
+  await page.fill('#chat-text', 'What about this?'); await page.waitForTimeout(200)
+  const select = (sel) => page.evaluate((sel) => { const e = document.querySelector(sel); e.scrollIntoView({ block: 'center' }); const r = document.createRange(); r.selectNodeContents(e); getSelection().removeAllRanges(); getSelection().addRange(r); return getSelection().toString().trim() }, sel)
+  const bar = () => page.evaluate(() => { const b = document.querySelector('#chat .quote-bar'); if (!b) return null; const r = b.getBoundingClientRect(), f = document.querySelector('#chat .cfield').getBoundingClientRect()
+    return { text: b.querySelector('.qt').textContent, label: b.querySelector('.pill').textContent, h: r.height, above: r.bottom <= f.top, oneLine: b.querySelector('.qt').getBoundingClientRect().height < 24, sugg: !!document.querySelector('#chat .sugg-row .sugg') } })
+  await select('#chat .chat-head .title'); await page.waitForTimeout(200)
+  ok(await bar() === null, `${tag}: a selection in the header offers no quote`)
+  const picked = await select('#chat .row.r-reply .md p'); await page.waitForTimeout(200)
+  const b = await bar()
+  ok(!!b && b.text === picked.replace(/\s+/g, ' ') && b.above && b.oneLine && b.h >= 44 && !b.sugg && /^(Quote|Citar)$/.test(b.label),
+    `${tag}: a selection in a message shows the quote bar above the field, one line, ${b?.h}px, label "${b?.label}"`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-quote-bar-${m}.png` })
+  await page.tap('#chat [data-c="quote"]'); await page.waitForTimeout(700)
+  const q = await page.evaluate(() => { const t = document.querySelector('#chat-text'), box = t.previousElementSibling, lines = [...box.children]
+    return { v: t.value, caret: t.selectionStart, end: t.selectionEnd, focus: document.activeElement === t, bar: !!document.querySelector('#chat .quote-bar'), sel: getSelection().toString(),
+      draft: JSON.parse(localStorage.getItem('ab.chat-drafts') || '{}'), marked: t.parentElement.classList.contains('marked'), fill: getComputedStyle(t).webkitTextFillColor,
+      same: box.scrollHeight === t.scrollHeight && box.clientWidth === t.clientWidth, quoteColor: getComputedStyle(lines.find((l) => l.className === 'q')).color, plainColor: getComputedStyle(lines[0]).color } })
+  ok(q.v === `What about this?\n\n> ${picked}\n\n` && q.caret === q.v.length && q.end === q.v.length && q.focus,
+    `${tag}: Quote appends "> …" and an empty line after the text, caret at the end, field focused (${JSON.stringify(q.v.slice(-24))})`)
+  ok(!q.bar && !q.sel && Object.values(q.draft).some((d) => d.text === q.v), `${tag}: the bar and the selection are gone, the draft is saved`)
+  ok(q.marked && q.fill === 'rgba(0, 0, 0, 0)' && q.same && q.quoteColor !== q.plainColor, `${tag}: the quote line is muted (${q.quoteColor} vs ${q.plainColor}) on a backdrop the field's size`)
+  await page.keyboard.type('Why?'); await page.waitForTimeout(200)
+  if (shots) await page.screenshot({ path: `${shots}/phone-quote-composer-${m}.png` })
+  // Copy all and Clear: hidden for a short text, in the corners above + and Send once the field has grown.
+  const tools = () => page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), shown = (s) => !document.querySelector(s).hidden
+    const c = r('#chat .cfield [data-c="copy-all"]'), x = r('#chat .cfield [data-c="clear"]'), t = r('#chat-text'), p = r('#chat [data-c="plus"]'), s = r('#chat .cfield [data-c="send"]')
+    return { copy: shown('#chat .cfield [data-c="copy-all"]'), clear: shown('#chat .cfield [data-c="clear"]'), size: [c.width, c.height, x.width, x.height], tw: Math.round(t.width), tl: Math.round(t.left),
+      clearOfField: c.right <= t.left && x.left >= t.right && c.bottom <= p.top && x.bottom <= s.top } })
+  await page.fill('#chat-text', 'short'); await page.waitForTimeout(200)
+  const t0 = await tools()
+  ok(!t0.copy && !t0.clear, `${tag}: Copy all and Clear are hidden while the field is one line`)
+  const long = Array.from({ length: 6 }, (_, i) => i % 2 ? `> quoted line ${i}, long enough to wrap onto the next line` : `line ${i}`).join('\n')
+  await page.fill('#chat-text', long); await page.waitForTimeout(200)
+  const t1 = await tools()
+  ok(t1.copy && t1.clear && t1.size.every((n) => n >= 44) && t1.clearOfField && t1.tw === t0.tw && t1.tl === t0.tl,
+    `${tag}: Copy all and Clear show above + and Send, 44 px, the field does not move (${t0.tw} = ${t1.tw})`)
+  await page.tap('#chat .cfield [data-c="copy-all"]'); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => navigator.clipboard.readText()) === long && await page.evaluate(() => !document.querySelector('#toast').hidden), `${tag}: Copy all copies the whole text and says so`)
+  await page.evaluate(() => { document.querySelector('#toast').hidden = true })
+  const clear = () => page.evaluate(() => { const b = document.querySelector('#chat .cfield [data-c="clear"]'); return { armed: b.classList.contains('armed'), label: b.getAttribute('aria-label'), v: document.querySelector('#chat-text').value, color: getComputedStyle(b).color } })
+  const c0 = await clear()
+  await page.tap('#chat .cfield [data-c="clear"]'); await page.waitForTimeout(200)
+  const c1 = await clear()
+  ok(c1.armed && c1.v === long && c1.label !== c0.label && c1.color !== c0.color, `${tag}: the first tap on Clear arms it (red, "${c1.label}") and keeps the text`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-composer-tools-${m}.png` })
+  await page.waitForTimeout(3300)
+  ok(!(await clear()).armed && (await clear()).label === c0.label, `${tag}: Clear disarms after 3 s`)
+  await page.tap('#chat .cfield [data-c="clear"]'); await page.waitForTimeout(200)
+  await page.tap('#chat .cfield [data-c="clear"]'); await page.waitForTimeout(600)
+  ok(await page.evaluate(() => document.querySelector('#chat-text').value === '' && !localStorage.getItem('ab.chat-drafts') && document.querySelector('#chat .cfield [data-c="clear"]').hidden),
+    `${tag}: a second tap within 3 s clears the field and the draft`)
+  // The full-screen editor: quote lines drawn the same way, Copy all and Clear in its top bar.
+  await page.fill('#chat-text', long); await page.waitForTimeout(200)
+  await page.tap('#chat [data-c="expand"]'); await page.waitForTimeout(400)
+  const ed = await page.evaluate(() => { const t = document.querySelector('#editor-text'), box = t.previousElementSibling, r = (s) => document.querySelector(s).getBoundingClientRect()
+    return { marked: t.parentElement.classList.contains('marked') && box.scrollHeight === t.scrollHeight && !!box.querySelector('.q'), tools: ['copy-all', 'clear'].every((c) => { const x = r(`#chat .editor [data-c="${c}"]`); return x.width >= 44 && x.height >= 44 }) } })
+  ok(ed.marked && ed.tools, `${tag}: the editor shows quote lines and has Copy all and Clear in its top bar`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-quote-editor-${m}.png` })
+  await page.tap('#chat .editor [data-c="clear"]'); await page.waitForTimeout(150)
+  await page.tap('#chat .editor [data-c="clear"]'); await page.waitForTimeout(600)
+  ok(await page.evaluate(() => document.querySelector('#editor-text').value === '' && document.querySelector('#chat-text').value === '' && !localStorage.getItem('ab.chat-drafts')), `${tag}: Clear in the editor clears it, the field and the draft`)
+  await page.goBack(); await page.waitForTimeout(300)
   await ctx.close()
 }
 // A stream the host ends: the chat stays on screen with a quiet Reconnecting line while the engine opens it again; when

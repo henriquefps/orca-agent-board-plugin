@@ -459,6 +459,10 @@ PT.update({
 "Saved data cleared from this phone.": "Dados salvos removidos deste celular.",
 "Image": "Imagem", "Shows once the chat is connected.": "Aparece quando o chat estiver conectado.",
 })
+# The chat's composer: quoting the transcript, Copy all and Clear (linux/web/chat.js).
+PT.update({
+"Quote": "Citar", "Copy all": "Copiar tudo", "Copied": "Copiado", "Clear message": "Limpar mensagem", "Tap again to clear": "Toque de novo para limpar",
+})
 used = set()
 # The Linux engine reads the same strings (linux/engine).
 for f in glob.glob("Sources/**/*.swift", recursive=True) + glob.glob("../linux/engine/Sources/**/*.swift", recursive=True):
