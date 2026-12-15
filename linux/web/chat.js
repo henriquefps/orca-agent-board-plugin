@@ -406,7 +406,8 @@ function replyHtml(it, live) {
     : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<iframe sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
         src="/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(p.visual)}&dark=${dark}"></iframe></figure>`
     : `<div class="md">${markdown(p.text, { files: C.files })}</div>`).join('')
-  return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}`
+  return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}
+    ${!live && (it.text || '').trim() ? `<div class="reply-acts"><button class="icon-btn" data-c="copy-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Copy'))}">${icon('copy')}</button></div>` : ''}`
 }
 
 function stepsHtml(r) {
@@ -881,6 +882,22 @@ async function onClick(e) {
     case 'orca': return ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile)
     case 'steps': case 'agent': if (C.open.has(d.row)) C.open.delete(d.row); else C.open.add(d.row); return render('keep')
     case 'tool': if (C.tools.has(d.item)) C.tools.delete(d.item); else C.tools.add(d.item); return render('keep')
+    case 'copy-reply': {
+      let it = C.items.get(d.item)
+      // A cut message is fetched whole first, so the clipboard never holds half a reply.
+      if (it?.truncated) {
+        const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
+        if (r.ok && r.result.kind === 'message') { it = { ...r.result, truncated: false }; C.items.set(it.id, it) }
+      }
+      try {
+        if (!it?.text || it.truncated) throw new Error('no text')
+        await navigator.clipboard.writeText(it.text)
+      } catch { return ui.toast(t("Couldn't copy"), 'danger', 2) }
+      ui.toast(t('Copied'), 'success', 2)
+      b.innerHTML = icon('check')
+      setTimeout(() => { if (b.isConnected) b.innerHTML = icon('copy') }, 1500)
+      return
+    }
     case 'full': {
       const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
       if (!r.ok) return ui.toast(r.error?.message || t('Not connected'), 'danger')
