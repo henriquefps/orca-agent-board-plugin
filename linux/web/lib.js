@@ -304,6 +304,8 @@ export function applyFrame(chat, f) {
   chat.reconnecting = !!f.reconnecting
   chat.ended = !!f.ended
   if (f.reconnecting || f.ended) return chat
+  // The engine sends the chat's current suggested reply on every frame when the host carries it in the stream.
+  if ('suggestion' in f) { chat.suggests = true; chat.suggestion = f.suggestion?.text ? f.suggestion : null }
   if (f.tasks) chat.tasks = f.tasks
   if (f.workers) chat.workers = f.workers
   if (f.page) {
@@ -354,6 +356,14 @@ export function addOlder(chat, page) {
 }
 
 /** What the chat waits on: `waiting` (a prompt is pending), `working`, or `done`. */
+/** The suggested reply the chat's `↳` chip shows, or null: only in an empty field of an idle chat (not working, no
+ *  pending approval or question), as Orca's composer. The chat's own stream says which (`chat.suggestion`, kept until
+ *  the host clears or replaces it); the board card's is the fallback for hosts that don't send it in the stream. */
+export function suggestionChip(chat, cardSuggestion, text, status = chatStatus([...chat.items.values()], chat.working)) {
+  if (text || status !== 'done') return null
+  return (chat.suggests ? chat.suggestion?.text : cardSuggestion) || null
+}
+
 export function chatStatus(items, working) {
   for (const it of items) if ((it.kind === 'approval' || it.kind === 'question') && it.resolution === 'pending') return 'waiting'
   return working ? 'working' : 'done'
@@ -592,6 +602,39 @@ export function viewerZoom(st, s, at, w, h) {
 export const viewerPan = (st, dx, dy, w, h) => viewerClamp({ s: st.s, x: st.x + dx, y: st.y + dy }, w, h)
 
 export const viewerClamp = (st, w, h) => ({ s: st.s, x: Math.min(0, Math.max(w - w * st.s, st.x)), y: Math.min(0, Math.max(h - h * st.s, st.y)) })
+
+// MARK: The composer's two states (as Orca mobile's): collapsed, one row (+, the field, Send), while it is empty and
+// unfocused; expanded, the field over a toolbar (+, the model chip, Copy all, Clear, Send), while it is focused or
+// holds anything (text, attachments, a quote on offer).
+
+/** Whether the composer shows expanded. */
+export const composerOpen = ({ focused = false, text = '', attachments = 0, quoting = false } = {}) =>
+  !!(focused || text || attachments > 0 || quoting)
+
+// MARK: Quotes in the composer (as Orca's Quote: the selected text after the draft, every line `> `)
+
+/** `selected` appended to `draft` as a Markdown quote: a blank line after the draft's text (its trailing blanks
+ *  dropped), every line prefixed with `> ` (a blank line is `>`), then an empty line for the caret, so what is typed
+ *  next is not part of the quote. Returns the new text and the caret (its end); null when nothing is selected. */
+export function appendQuote(draft, selected) {
+  const sel = String(selected ?? '').trim()
+  if (!sel) return null
+  const quote = sel.split(/\r\n|[\r\n\u2028\u2029]/).map((l) => (l.trim() ? `> ${l}` : '>')).join('\n') + '\n\n'
+  const kept = String(draft ?? '').trimEnd()
+  const text = kept ? `${kept}\n\n${quote}` : quote
+  return { text, caret: text.length }
+}
+
+/** Whether a line of the composer reads as a quote (Markdown's `>`, up to 3 spaces in). */
+export const isQuoteLine = (line) => /^ {0,3}>/.test(line)
+
+/** The composer's backdrop: the text one line per `div`, quote lines marked, so it wraps as the field does; null
+ *  when no line is a quote (the field then draws its own text). */
+export function quoteMarks(text) {
+  const lines = String(text ?? '').split('\n')
+  if (!lines.some(isQuoteLine)) return null
+  return lines.map((l) => `<div${isQuoteLine(l) ? ' class="q"' : ''}>${l ? escapeHtml(l) : '<br>'}</div>`).join('')
+}
 
 /** `#settings` → `{ screen: null }`, `#settings/<screen>` → `{ screen }`, anything else null. */
 export function settingsOfHash(hash) {

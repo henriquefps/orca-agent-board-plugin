@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -444,6 +444,47 @@ test('the viewer zooms about the finger and never shows past the image', () => {
   assert.deepEqual(viewerPan({ s: 1, x: 0, y: 0 }, 50, 50, w, h), { s: 1, x: 0, y: 0 })
 })
 
+test('appendQuote: the selection after the draft as a Markdown quote, then an empty line for the caret', () => {
+  assert.deepEqual(appendQuote('', '  hello  '), appendQuote('', 'hello'))
+  assert.deepEqual(appendQuote('', 'hello'), { text: '> hello\n\n', caret: 9 })
+  assert.deepEqual(appendQuote('Look:', 'a\nb'), { text: 'Look:\n\n> a\n> b\n\n', caret: 16 })
+  // Trailing blanks of the draft are dropped, so there is exactly one blank line before the quote.
+  assert.equal(appendQuote('Look:\n\n\n  ', 'a').text, 'Look:\n\n> a\n\n')
+  assert.equal(appendQuote('Look:\n', 'a').text, 'Look:\n\n> a\n\n')
+  // A blank line inside the selection stays in the quote; CRLF and Unicode separators are line breaks too.
+  assert.equal(appendQuote('', 'one\n\ntwo').text, '> one\n>\n> two\n\n')
+  assert.equal(appendQuote('', 'a\r\nb\u2028c').text, '> a\n> b\n> c\n\n')
+  // A second quote goes after the first.
+  assert.equal(appendQuote(appendQuote('', 'a').text + 'why?', 'b').text, '> a\n\nwhy?\n\n> b\n\n')
+  // Nothing selected (or only spaces): nothing to quote.
+  assert.equal(appendQuote('x', '   \n '), null)
+  assert.equal(appendQuote('x', undefined), null)
+  // A long quote is kept whole.
+  const long = 'word '.repeat(2000).trim()
+  assert.equal(appendQuote('', long).text, `> ${long}\n\n`)
+})
+
+test('isQuoteLine and quoteMarks: the backdrop marks quote lines and keeps every line', () => {
+  assert.ok(isQuoteLine('> a') && isQuoteLine('>') && isQuoteLine('   >a') && isQuoteLine('>> nested'))
+  assert.ok(!isQuoteLine('a > b') && !isQuoteLine('    > code') && !isQuoteLine('') && !isQuoteLine('\t> a'))
+  assert.equal(quoteMarks('no quote here\nat all'), null)
+  assert.equal(quoteMarks(''), null)
+  assert.equal(quoteMarks('Look:\n\n> a <b>\n\n'), '<div>Look:</div><div><br></div><div class="q">&gt; a &lt;b&gt;</div><div><br></div><div><br></div>')
+  // One div per line of the field, including the last empty one the caret sits on.
+  assert.equal(quoteMarks('> x\n').split('<div').length - 1, 2)
+})
+
+test('composerOpen: collapsed only while empty and unfocused', () => {
+  assert.equal(composerOpen({}), false)
+  assert.equal(composerOpen({ focused: false, text: '', attachments: 0, quoting: false }), false)
+  assert.equal(composerOpen({ focused: true }), true)
+  // It stays expanded after the field loses focus while it holds anything.
+  assert.equal(composerOpen({ text: 'a' }), true)
+  assert.equal(composerOpen({ text: ' ' }), true)
+  assert.equal(composerOpen({ attachments: 1 }), true)
+  assert.equal(composerOpen({ quoting: true }), true)
+})
+
 test('subagents: counting and order', () => {
   const now = 1_000_000_000
   const tasks = [{ id: 'a1', kind: 'agent', title: 'Explore', state: 'working', startedAt: now - 60_000 },
@@ -477,4 +518,38 @@ test('subagents: frames keep the last tasks and workers', () => {
   assert.equal(c.tasks.length, 0)
   applyFrame(c, { reconnecting: true, workers: [] })
   assert.equal(c.workers.length, 1, 'a reconnecting line changes nothing')
+})
+
+import { suggestionChip } from './lib.js'
+
+test('suggestionChip: the chat stream\'s suggestion in an empty field of an idle chat, every time the field empties', () => {
+  const chat = { items: new Map(), working: false }
+  applyFrame(chat, { page: { items: [], working: false }, suggestion: { id: 's1', text: 'Ship it' } })
+  assert.equal(suggestionChip(chat, null, ''), 'Ship it')
+  assert.equal(suggestionChip(chat, null, 'Ship it'), null, 'applied: the field has text, no chip')
+  assert.equal(suggestionChip(chat, null, ''), 'Ship it', 'the field emptied again: the chip is back')
+  applyFrame(chat, { items: [] }) // a frame without the field (a host that doesn't send it) keeps it
+  assert.equal(suggestionChip(chat, null, ''), 'Ship it')
+  applyFrame(chat, { items: [], suggestion: { id: 's2', text: 'Merge it' } })
+  assert.equal(suggestionChip(chat, 'from the card', ''), 'Merge it', 'replaced; the stream wins over the card')
+  // Working, or blocked on a prompt: none.
+  applyFrame(chat, { items: [], working: true, suggestion: { id: 's2', text: 'Merge it' } })
+  assert.equal(suggestionChip(chat, null, ''), null)
+  applyFrame(chat, { items: [{ id: 'p', kind: 'approval', resolution: 'pending', rev: 1 }], working: false, suggestion: { id: 's2', text: 'Merge it' } })
+  assert.equal(suggestionChip(chat, null, ''), null)
+  applyFrame(chat, { items: [{ id: 'p', kind: 'approval', resolution: 'allowed', rev: 2 }], suggestion: { id: 's2', text: 'Merge it' } })
+  assert.equal(suggestionChip(chat, null, ''), 'Merge it')
+  // The host clears it.
+  applyFrame(chat, { items: [], suggestion: null })
+  assert.equal(suggestionChip(chat, 'from the card', ''), null, 'the stream says none: the card is not asked')
+})
+
+test('suggestionChip: the board card is the fallback when the chat stream carries none', () => {
+  const chat = { items: new Map(), working: false }
+  applyFrame(chat, { page: { items: [], working: false } })
+  assert.equal(suggestionChip(chat, 'Ship it', ''), 'Ship it')
+  assert.equal(suggestionChip(chat, 'Ship it', 'x'), null)
+  assert.equal(suggestionChip(chat, undefined, ''), null)
+  chat.working = true
+  assert.equal(suggestionChip(chat, 'Ship it', ''), null)
 })

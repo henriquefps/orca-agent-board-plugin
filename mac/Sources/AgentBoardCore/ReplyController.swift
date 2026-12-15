@@ -71,6 +71,8 @@ public final class ReplyController {
     public var refresh: () async -> Void
     /// Called after every change.
     public var onChange: () -> Void
+    /// Called when a chat took a reply (sent or queued): its suggestion answered the turn before.
+    public var onSent: (BoardAgent) -> Void = { _ in }
     public var clock: () -> Int64
 
     public init(sender: @escaping () -> ReplySending?, refresh: @escaping () async -> Void = {}, onChange: @escaping () -> Void = {},
@@ -172,6 +174,7 @@ public final class ReplyController {
             drafts[a.id] = nil
             titles[a.id] = nil
             if focus?.id == a.id { focus = nil }
+            onSent(a)
             let mark = ReplyMark(at: clock(), queued: queued, requestId: rid)
             marks[a.id] = mark
             if !queued { expireMark(a.id, mark) }

@@ -16,8 +16,8 @@ public final class SuggestionFeed {
 
     public init(links: LinkManager, log: @escaping (String) -> Void) { self.links = links; self.log = log }
 
-    /// The chat's current suggestion.
-    public func suggestion(for a: BoardAgent) -> PromptSuggestion? { book.suggestion(a.orcaSessionId) }
+    /// The chat's current suggestion (none while it works or is blocked on a prompt).
+    public func suggestion(for a: BoardAgent) -> PromptSuggestion? { book.suggestion(for: a) }
 
     /// Open chat streams right now (for the log and checks).
     public var streams: Int { reader?.count ?? 0 }
@@ -32,21 +32,34 @@ public final class SuggestionFeed {
         if book.dropWorking(workspaces, readStartedAt: readStartedAt) { onChange() }
     }
 
+    /// The person sent the chat a message (a reply field, the phone's chat): its suggestion answered the turn before.
+    public func sent(_ sessionId: String) {
+        if book.drop(sessionId) { log("suggestion on \(bareSessionId(sessionId).prefix(8)) dropped: a message was sent"); onChange() }
+    }
+
+    /// A frame of another stream of the chat (the phone's open chat) said something about its suggestion.
+    public func note(_ sessionId: String, _ c: SuggestionChange, working: Bool?) {
+        if c == .unchanged && working != true { return }
+        if book.apply(sessionId, c, working: working, now: Int64(Date().timeIntervalSince1970 * 1000)) { onChange() }
+    }
+
     /// Makes the chat streams match the policy, whether the board window shows or not (0.9.1: always on, so a
     /// suggestion is ready when the person looks): only chats on hosts whose OrcaLink advertises the capability;
     /// working chats, and chats that need the person or are done and unread within 10 minutes; chats with an open
-    /// reply field (`pinned`) first; at most 12, newest first. Everything else is unsubscribed. `visible`: the board's
-    /// own chats (the host picker and the filters, not the search text).
+    /// reply field (`pinned`) first; at most 12, newest first. Everything else is unsubscribed; a suggestion already
+    /// received stays (`SuggestionBook`) while its chat is on the board. `visible`: the board's own chats (the host
+    /// picker and the filters, not the search text).
     public func sync(_ visible: [VisibleWorkspace], pinned: Set<String>, now: Int64) {
         let capable = Set(links.all.filter(\.suggestionsReady).map(\.label))
         let targets = suggestionTargets(visible, capable: capable, pinned: pinned, now: now)
+        let onBoard = Set(visible.flatMap(\.agents).compactMap { $0.orcaSessionId.map(bareSessionId) })
+        if book.keep(onBoard) { onChange() }
         if reader == nil && targets.isEmpty { return }
         let r = reader ?? SuggestionReader(links: links) { [weak self] t, e in
             Task { @MainActor in self?.event(t, e) }
         }
         reader = r
         r.set(targets)
-        if book.keep(Set(targets.map(\.sessionId))) { onChange() }
         if targets.count != wanted {
             wanted = targets.count
             let hosts = Set(targets.map(\.host)).sorted().joined(separator: ", ")
@@ -72,7 +85,7 @@ public final class SuggestionFeed {
                 log("suggestion on \(t.host) \(t.sessionId.prefix(8)): \(redactedSuggestion(s.text))\(latency.map { ", \($0) ms after the turn ended" } ?? ", cached by the host")")
             }
         case .ended:
-            changed = book.apply(t.sessionId, .cleared, now: now)
+            changed = false // the chat stays as the host left it: a new turn, a send or the host's null drops it
         }
         if changed {
             if before != nil, book.suggestion(t.sessionId) == nil { log("suggestion on \(t.host) \(t.sessionId.prefix(8)) dropped") }

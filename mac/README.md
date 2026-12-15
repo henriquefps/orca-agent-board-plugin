@@ -375,10 +375,11 @@ always (no setting since 0.9.1), on machines connected over OrcaLink:
   A click opens the reply field with the text, all selected, so typing replaces it.
 - **In the reply field:** when the field is empty, the suggestion is ghost text; **Tab** takes it. Enter sends,
   as always; nothing is sent without Send or Enter, through the same `orca agent send` (never `--now`).
-- **Needs-you cards** (blocked on a prompt) keep **Answer in Orca**; their suggestion shows only inside the
-  Reply… field, with the queue note.
+- **Only for an idle chat:** a chat that is working or blocked on a prompt shows no suggestion (needs-you cards keep
+  **Answer in Orca**), as Orca's composer.
 - **Quick switcher:** a row with a suggestion shows it as a second muted line.
-- **Never stale:** a suggestion goes away when Orca clears it or the chat starts a new turn. If that happens while
+- **Kept until it is answered:** a suggestion stays after you read the chat, as in Orca's composer, and goes away
+  when Orca clears or replaces it, the chat starts a new turn, or you send the chat a message. If that happens while
   the field holds the untouched suggestion, the field says **Outdated** and won't send it until you edit or clear it.
 
 **What it costs.** Orca only makes a suggestion for a turn that ends while some reader (its window, the phone app,
@@ -391,7 +392,7 @@ ready when you look, and keeps the cost bounded:
 - only chats that are working (so the board is attached when the turn ends), and chats that need you or finished
   unread within the last 10 minutes (to pick up the suggestion Orca keeps);
 - only chats the board shows (machine picker, profile and filters), at most 12, newest first; a chat with an open reply field
-  comes first. Everything else is unsubscribed.
+  comes first. Everything else is unsubscribed; a suggestion already received stays on its card.
 
 A machine without OrcaLink or without the capability shows no suggestions; a note in Settings › Connection says
 which machines give them. Suggestion text stays in memory: the log only has its first two words and length.
