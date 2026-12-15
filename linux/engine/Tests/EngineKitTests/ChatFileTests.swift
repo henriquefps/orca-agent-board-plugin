@@ -102,6 +102,22 @@ extension ChatTests {
         #expect(await s.chatHTTP(method: .GET, uri: "/chat/file?t=\(token)", headers: Self.mine, body: Data(), owner: "me@example.com").status == .notFound)
     }
 
+    /// The phone opens every file from the board's own page (`same-origin`). A request that arrives without that page
+    /// (`none`: a tab an installed app opened outside itself; `cross-site`; `same-site`) is refused, token or not.
+    @Test func fileRouteAcceptsOnlyTheBoardsOwnPage() async throws {
+        let (_, s) = await served()
+        let (_, f) = try await askFiles(s, ["~/Downloads/profiles-report.pdf"])
+        let token = try #require(f["~/Downloads/profiles-report.pdf"]?["token"]?.string)
+        func status(_ site: String?, _ uri: String) async -> HTTPResponseStatus {
+            var h = Self.mine
+            if let site { h.replaceOrAdd(name: "Sec-Fetch-Site", value: site) } else { h.remove(name: "Sec-Fetch-Site") }
+            return await s.chatHTTP(method: .GET, uri: uri, headers: h, body: Data(), owner: "me@example.com").status
+        }
+        #expect(await status("same-origin", "/chat/file?t=\(token)&dl=1") == .ok)
+        for site in ["none", "cross-site", "same-site"] { #expect(await status(site, "/chat/file?t=\(token)&dl=1") == .forbidden) }
+        #expect(await status("same-origin", "/chat/file") == .notFound)
+    }
+
     @Test func aLapsedGrantIsResolvedAgainOnce() async throws {
         let (e, s) = await served()
         let host = LapsingGrants()

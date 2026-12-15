@@ -400,6 +400,13 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     ok(seek.d === 4 && seek.t >= 2.9 && !seek.err, `${tag}: a video plays and seeks (${seek.t.toFixed(1)} of ${seek.d} s)`)
     await page.goBack(); await page.waitForTimeout(300)
   }
+  // A PDF downloads from the page itself (a same-origin request, no new tab) with its name.
+  {
+    const pages = page.context().pages().length
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.evaluate(() => document.querySelector('#chat .flink[data-path$=".pdf"]').click())])
+    ok(dl?.suggestedFilename() === 'profiles-report.pdf' && page.context().pages().length === pages, `${tag}: a PDF downloads with its name, in no new tab (${dl?.suggestedFilename()})`)
+    await page.waitForTimeout(200)
+  }
   // A long press on a link (Android's context menu): Download and Copy path.
   await page.evaluate(() => document.querySelector('#chat .flink[data-path$=".pdf"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
   await page.waitForTimeout(300)

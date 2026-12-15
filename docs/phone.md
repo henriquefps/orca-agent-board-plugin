@@ -86,8 +86,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   `~/…`, a Windows drive, or relative to the chat's folder with an extension, like `docs/shot.png`) is a link when
   the file is on the chat's computer, inside the workspace or anywhere else on it (Downloads included); a path that
   isn't there stays text. A tap opens an image full screen (pinch or double tap to zoom, drag to pan, a swipe down or
-  Back closes), a video or a sound in the player (it seeks), a PDF in a new tab, a text, code or Markdown file in a
-  scrollable view; anything else downloads with its name. A long press on the link, or **⋯** in the viewer, offers
+  Back closes), a video or a sound in the player (it seeks), a text, code or Markdown file in a
+  scrollable view; a PDF and anything else download with their name (the phone offers to open them). A long press on the link, or **⋯** in the viewer, offers
   **Download** and **Copy path**. Orca on that computer decides what may be read (see Files in the chat below); the
   phone keeps nothing of these files.
 
@@ -371,7 +371,9 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   - Each existing file gets an opaque token (16 random bytes) that maps on the engine to the card, its host, the chat
     and the resolution; it lasts 15 minutes past its last use. Answers are reused for a minute. The browser asks again
     for a token older than 10 minutes before opening it.
-  - `GET /chat/file?t=<token>[&dl=1]` (same login and `Sec-Fetch-Site` checks as the other routes) streams the file
+  - `GET /chat/file?t=<token>[&dl=1]` (same login and `Sec-Fetch-Site` checks as the other routes: only `same-origin`, so
+    the phone starts every open from the board's own page, a PDF as a download, never in a new tab, which an installed
+    app opens outside itself and the engine answers 403) streams the file
     from its host in 512 KiB reads, each read only once the previous part is written; `Range` (one range: `a-b`, `a-`,
     `-n`) answers 206 and 416, so a video seeks. A grant that lapsed (`terminal_file_grant_*`) is resolved again once.
   - What the response says: `Content-Type` from a fixed list by extension (images, video, audio, PDF; text and code

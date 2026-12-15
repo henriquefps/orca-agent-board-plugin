@@ -823,8 +823,9 @@ async function openFile(path) {
   const f = await fileOf(path)
   if (!f) return ui.toast(t('The file is no longer there.'), 'danger')
   f.at = Date.now()
-  if (f.kind === 'pdf') return void window.open(fileUrl(f), '_blank', 'noopener')
-  if (f.kind === 'other') return downloadFile(path)
+  // A PDF downloads from this page (a same-origin request) and the phone opens it: a new tab from an installed app opens
+  // outside it, where the request isn't the board's own and the engine refuses it.
+  if (f.kind === 'pdf' || f.kind === 'other') return downloadFile(path)
   openViewer({ ...f, path, url: fileUrl(f), more: () => fileSheet(path) })
 }
 
