@@ -558,6 +558,12 @@
 "The change is cut here; Orca on the computer has it whole." = "The change is cut here; Orca on the computer has it whole.";
 "The chat's stream ended." = "The chat's stream ended.";
 "Reconnecting…" = "Reconnecting…";
+"%d subagent running" = "%d subagent running";
+"%d subagents running" = "%d subagents running";
+"Subagent" = "Subagent";
+"In this chat" = "In this chat";
+"Done recently" = "Done recently";
+"Nothing running now." = "Nothing running now.";
 "Try again" = "Try again";
 "Thinking" = "Thinking";
 "This chat has no commands." = "This chat has no commands.";

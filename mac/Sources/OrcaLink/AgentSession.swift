@@ -747,8 +747,11 @@ public struct ChatPage: Codable, Equatable, Sendable {
     public var queued: [ChatQueued]?
     /// A turn is running.
     public var working: Bool
+    /// The background roster (in-session subagents, the worker dock's revision); nil when the page did not say.
+    public var tasks: ChatTasks?
     public init(_ j: LinkJSON) {
         items = j["items"].array.map(ChatItem.init)
+        tasks = ChatTasks(frame: j)
         working = j["working"].isTrue
         fence = j["fence"].isNull ? nil : j["fence"].int
         hasOlder = j["hasOlder"].isTrue
@@ -761,8 +764,8 @@ public struct ChatPage: Codable, Equatable, Sendable {
 public enum ChatFrame: Equatable, Sendable {
     /// The first page (or, after `reset`, a fresh one): replace everything.
     case page(ChatPage)
-    /// Items' current states and removals since the last frame; `queued` and `working` nil when unchanged.
-    case batch(items: [ChatItem], removed: [String], fence: Int64?, queued: [ChatQueued]?, working: Bool?)
+    /// Items' current states and removals since the last frame; `queued`, `working` and `tasks` nil when unchanged.
+    case batch(items: [ChatItem], removed: [String], fence: Int64?, queued: [ChatQueued]?, working: Bool?, tasks: ChatTasks? = nil)
     case end
     case other
 
@@ -772,11 +775,13 @@ public enum ChatFrame: Equatable, Sendable {
             var p = ChatPage(f["page"])
             if !f["fence"].isNull { p.fence = f["fence"].int }
             if let q = Self.queued(f) { p.queued = q }
+            if let t = ChatTasks(frame: f) { p.tasks = t }
             self = .page(p)
         case "batch":
             let b = f["batch"]
             self = .batch(items: b["items"].array.map(ChatItem.init), removed: b["removedItemIds"].array.compactMap(\.optString),
-                          fence: f["fence"].isNull ? nil : f["fence"].int, queued: Self.queued(f), working: f["working"].optBool)
+                          fence: f["fence"].isNull ? nil : f["fence"].int, queued: Self.queued(f), working: f["working"].optBool,
+                          tasks: ChatTasks(frame: f))
         case "end": self = .end
         default: self = .other
         }

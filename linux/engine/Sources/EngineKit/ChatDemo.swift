@@ -3,7 +3,7 @@ import OrcaLink
 
 /// `--demo`: one invented chat behind every card (a fix, its steps, a reply with code, a table and file paths, then a turn that
 /// waits on a permission and a question, with a queued message), in the host's journal shape so it goes through the
-/// same parsing as a real chat. Writes are accepted and a sent message joins the transcript; nothing leaves the engine.
+/// same parsing as a real chat. "Checkout redesign" also has subagents running: an in-session one and two workers. Writes are accepted and a sent message joins the transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
     public static let shared = DemoChat()
     private let lock = NSLock()
@@ -104,9 +104,36 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         return base + lock.withLock { sent }
     }
 
-    var page: [String: Any] {
-        ["items": items, "fence": 1, "hasOlder": false, "working": true,
+    func page(_ sessionId: String) -> [String: Any] {
+        var p: [String: Any] = ["items": items, "fence": 1, "hasOlder": false, "working": true,
          "queuedMessages": [["messageId": "qm1", "body": ["kind": "message", "role": "user", "blocks": [["type": "text", "text": "Also mention the crash in the changelog."]]]]]]
+        if sessionId == Self.coordinator {
+            p["backgroundTasks"] = ["state": "monitoring", "workerDock": ["revision": "1", "open": true],
+                                    "tasks": [["id": "demo-task-1", "kind": "agent", "description": "Find every caller of the old checkout API",
+                                               "state": "working", "startedAt": Self.now() - 3 * 60_000],
+                                              ["id": "demo-task-2", "kind": "command", "description": "npm run dev"]]]
+        }
+        return p
+    }
+
+    /// The demo chat that coordinates workers: "Checkout redesign", whose children are on both machines.
+    static let coordinator = "c-main-new"
+    static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// "Checkout redesign" dispatched two workers that run (one on the build server, waiting for its person) and one
+    /// that finished a few minutes ago; every other demo chat dispatched none.
+    public func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] {
+        guard sessionId == Self.coordinator else { return [] }
+        let now = Self.now(), m: Int64 = 60_000
+        let rows: [[String: Any]] = [
+            ["dispatchId": "ctx_demo_cart", "title": "Cart totals", "agent": "claude", "state": "working", "activity": "working", "host": "local",
+             "worktreeId": "repo-shop::/home/dev/code/web-shop-cart", "chatSessionId": "c-cart", "startedAt": now - 20 * m],
+            ["dispatchId": "ctx_demo_pay", "title": "Payment step", "agent": "claude", "state": "working", "activity": "blocked", "host": "remote",
+             "hostEnvironmentId": "env-1", "worktreeId": "repo-b-shop::/srv/work/payment-step", "chatSessionId": "c-pay", "startedAt": now - 48 * m],
+            ["dispatchId": "ctx_demo_copy", "title": "Copy for the empty cart", "agent": "codex", "state": "completed", "host": "local",
+             "startedAt": now - 30 * m, "settledAt": now - 6 * m],
+        ]
+        return rows.map { ChatWorker(LinkJSON($0)) }
     }
 
     public func supports(_ capability: String) -> Bool { true }
@@ -114,7 +141,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     public func chatStream(_ sessionId: String) -> ChatStream {
         let id = UUID()
         let frames = AsyncThrowingStream<ChatFrame, Error> { cont in
-            cont.yield(.page(ChatPage(LinkJSON(page))))
+            cont.yield(.page(ChatPage(LinkJSON(page(sessionId)))))
             lock.withLock { sinks[id] = cont }
         }
         return ChatStream(frames: frames, stop: { [weak self] in
