@@ -68,10 +68,21 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   Copy all and Clear (with text) and Send. It stays open when the focus leaves while it holds something, and closes
   only when empty and unfocused (lib.js `composerOpen`). The transcript stays at the latest while the box opens,
   closes or grows and while the keyboard opens. A message sent while the agent waits on a prompt is queued: queued
-  messages show above the box, each with a delete button. What you type is kept as a draft per chat in the phone's
+  messages show above the box, each with a delete button. **Send empties the field at once** (and its draft, and
+  closes the open box): the message shows in the transcript right away as a dimmed bubble with a small clock, or in
+  Queued with the clock while the agent is busy, without waiting for the computer to take it. When the computer's copy
+  arrives it replaces the dimmed one (lib.js `settlePending`: the first newer message with the same text; an accepted
+  send nobody echoes within 2 minutes just loses its dimmed copy). If the computer refuses the send, the dimmed bubble
+  goes, the text and attachments come back into the field and the error toast shows; if you typed something new
+  meanwhile, that stays and the bubble stays too, as "Not sent" with **Restore** (puts the failed text before what you
+  typed, with its attachments) and a remove button. What you type is kept as a draft per chat in the phone's
   `localStorage`: it comes back (caret at the end) when you reopen the chat, switch chats, reload or close the app,
-  and is cleared once the message is sent or queued (a failed send keeps it). Drafts older than 30 days are dropped
-  and only the 50 most recent are kept. Attachments picked but not sent are not kept. Orca's suggested reply shows as a `↳` line above the field
+  and is cleared once you tap Send. Attachments already uploaded are kept with the draft as their reference on the
+  computer (path, name, whether it is an image; never the file), and come back ready with the thumbnail read again
+  from the computer; one still uploading when you leave is dropped, and one the computer no longer has is dropped
+  with a toast. Removing an attachment, Send and a refused-then-restored send update the draft; Clear empties the
+  text and the draft's text, and the attachments stay in the field and the draft. Drafts older than 30 days are
+  dropped and only the 50 most recent are kept. Orca's suggested reply shows as a `↳` line above the field
   whenever the field is empty and the chat is idle (not working, no pending approval or question), as Orca's composer:
   a tap fills the field, selected, and the line is back each time the field is empty again, until Orca clears or
   replaces the suggestion. It comes on the open chat's own stream (`chat.frame {suggestion}`); a host that doesn't send

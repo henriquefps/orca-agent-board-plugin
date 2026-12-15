@@ -74,7 +74,7 @@ test('machinesLabel and shortCount', () => {
 
 // MARK: The chat
 
-import { addOlder, applyFrame, changedFiles, chatRows, chatStatus, duration, markdown, safeHref, splitVisuals } from './lib.js'
+import { addOlder, applyFrame, draftAttachOf, pruneDrafts, draftAttachments, failedSend, fileRef, newPending, pendingItem, restoredText, sentText, settlePending, PENDING_TTL, changedFiles, chatRows, chatStatus, duration, markdown, safeHref, splitVisuals } from './lib.js'
 
 test('markdown never lets HTML through', () => {
   const bad = [
@@ -603,4 +603,55 @@ test('splitAttachments', () => {
   assert.equal(r.text, 'use `@/tmp/a.txt` and')
   assert.deepEqual(r.attachments.map((a) => a.path), ['/tmp/b.txt'])
   assert.deepEqual(splitAttachments(null), { text: '', attachments: [] })
+})
+
+test('pending sends: shown at once, settled by the host\'s copy, failures give the text back', () => {
+  const user = (id, text, seq) => ({ id, kind: 'message', role: 'user', text, seq, rev: 1 })
+  const chat = { items: new Map([['u1', user('u1', 'hello', 1)]]), queued: [{ id: 'q0', text: 'old' }] }
+  const p = newPending('pending:1', chat, { text: 'hello', files: ['/tmp/a b.txt'], images: [] }, 1000)
+  assert.equal(sentText('hello', ['/tmp/x.txt', '/tmp/a b.txt']), 'hello\n@/tmp/x.txt @"/tmp/a b.txt"')
+  assert.equal(fileRef('/tmp/a "b".txt'), "@'/tmp/a \"b\".txt'")
+  const it = pendingItem(p)
+  assert.equal(it.role, 'user'); assert.equal(it.pending, 'sending'); assert.ok(it.seq > 1e12)
+  // the old identical message and the old queued entry never settle it
+  assert.deepEqual(settlePending([p], chat), [p])
+  chat.items.set('u2', user('u2', 'hello\n@"/tmp/a b.txt"', 2))
+  assert.deepEqual(settlePending([p], chat), [])
+  // one copy settles one send
+  const a = newPending('pending:2', { items: new Map(), queued: [] }, { text: 'same' }), b = newPending('pending:3', { items: new Map(), queued: [] }, { text: 'same' })
+  const c2 = { items: new Map([['n1', user('n1', 'same', 3)]]), queued: [] }
+  assert.deepEqual(settlePending([a, b], c2), [b])
+  // a queued copy settles it too
+  assert.deepEqual(settlePending([a], { items: new Map(), queued: [{ id: 'q1', text: 'same' }] }), [])
+  // files only: any newer message; images the host accepted: any newer message
+  const f = newPending('pending:4', { items: new Map(), queued: [] }, { text: '', files: ['/x/y.png'] })
+  assert.deepEqual(settlePending([f], c2), [])
+  const im = newPending('pending:5', { items: new Map(), queued: [] }, { text: 'look', images: ['/i.png'] })
+  assert.equal(settlePending([im], c2).length, 1); im.ok = true
+  assert.equal(settlePending([im], c2).length, 0)
+  // a failed one stays; an accepted one nobody echoes goes after the wait
+  const bad = { ...a, state: 'failed' }
+  assert.deepEqual(settlePending([bad], { items: new Map(), queued: [] }), [bad])
+  const lost = { ...a, ok: true, at: 0 }
+  assert.deepEqual(settlePending([lost], { items: new Map(), queued: [] }, PENDING_TTL + 1), [])
+  // failure: empty field gets the text back; a new text is kept and the old one offered
+  assert.equal(failedSend('  '), 'restore'); assert.equal(failedSend('new'), 'keep')
+  assert.equal(restoredText('old', ''), 'old'); assert.equal(restoredText('old', 'new'), 'old\nnew')
+})
+
+test('drafts keep the ready attachments\' host references, never bytes', () => {
+  const att = [{ name: 'a.png', image: true, state: 'ready', path: '/store/a.png', url: 'blob:x', file: 'BYTES' }, { name: 'b.txt', state: 'uploading', path: null }, { name: 'c.txt', state: 'failed', path: null }]
+  assert.deepEqual(draftAttachments(att), [{ path: '/store/a.png', name: 'a.png', image: true }])
+  const d = saveDraft({}, 'k', '', 1000, draftAttachments(att))
+  assert.deepEqual(d.k, { text: '', at: 1000, attach: [{ path: '/store/a.png', name: 'a.png', image: true }] })
+  assert.ok(!JSON.stringify(d).includes('BYTES') && !JSON.stringify(d).includes('blob:'))
+  assert.equal(draftOf(d, 'k', 2000), '')
+  assert.deepEqual(draftAttachOf(d, 'k', 2000), d.k.attach)
+  assert.deepEqual(Object.keys(pruneDrafts(d, 2000)), ['k'])
+  // text only keeps the old shape; nothing at all removes the entry; old drafts and entries without a path expire or drop
+  assert.deepEqual(saveDraft({}, 'k', 'hi', 5).k, { text: 'hi', at: 5 })
+  assert.deepEqual(saveDraft(d, 'k', '', 3000, []), {})
+  assert.deepEqual(saveDraft({}, 'k', '', 1, [{ name: 'x' }]), {})
+  assert.deepEqual(draftAttachOf(d, 'k', 1000 + 31 * 24 * 3600 * 1000), [])
+  assert.deepEqual(draftAttachOf({ k: { text: '', at: 1, attach: 'bad' } }, 'k', 2), [])
 })

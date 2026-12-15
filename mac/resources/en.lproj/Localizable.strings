@@ -642,6 +642,10 @@
 "Copied" = "Copied";
 "Clear message" = "Clear message";
 "Tap again to clear" = "Tap again to clear";
+"Not sent" = "Not sent";
+"%@ is no longer on the computer." = "%@ is no longer on the computer.";
+"Restore" = "Restore";
+"Sending" = "Sending";
 "Ask anything" = "Ask anything";
 "Start a chat with %@" = "Start a chat with %@";
 "Start a chat" = "Start a chat";
