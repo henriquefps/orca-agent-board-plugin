@@ -397,7 +397,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
   const sugg = ui.cardOf(C.key)?.suggestion
-  $('.sugg-row', v).innerHTML = sugg && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
+  $('.sugg-row', v).innerHTML = sugg && !ta.value && status !== 'waiting' ? `<button class="sugg" data-c="sugg" data-text="${esc(sugg)}">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
   const o = C.options
   const mode = o?.permissionMode
   $('.chips', v).innerHTML = o ? [
@@ -713,12 +713,7 @@ async function onClick(e) {
       return
     }
     case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a?.url) URL.revokeObjectURL(a.url); return drawComposer() }
-    case 'sugg': {
-      const ta = $('#chat-text')
-      ta.value = ui.cardOf(C.key)?.suggestion || ''
-      grow(ta); ta.focus(); ta.select(); drawComposer()
-      return
-    }
+    case 'sugg': return fillSuggestion($('#chat-text'), d.text)
     case 'send': return sendMessage()
     case 'expand': return openEditor()
     case 'collapse': return closeEditor()
@@ -726,6 +721,18 @@ async function onClick(e) {
     case 'model': return modelSheet()
     case 'plan': return setOption('interactionMode', 'default')
   }
+}
+
+/** The chip's text (what the tap showed, not what the board says by now) goes into the field, selected so typing replaces
+ *  it. The field is focused first so the keyboard hears the change, and a keyboard that wipes it as it opens (it did on
+ *  the phone) is answered once with the same text. */
+function fillSuggestion(ta, text) {
+  const fill = () => { ta.value = text; grow(ta); ta.select(); drawComposer(); keepDraft(C?.key, text) }
+  ta.focus()
+  fill()
+  const again = () => { if (C && !ta.value && document.activeElement === ta) fill() }
+  setTimeout(again, 250)
+  window.visualViewport?.addEventListener('resize', () => setTimeout(again, 50), { once: true })
 }
 
 function onAnswerInput(e) {
