@@ -57,6 +57,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   steps" (or "Working for 2m 3s" with a spinner). A tap lists each call with one line (its command, file or pattern);
   a call's tap shows its output, and **Show full output** fetches it whole.
 - **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
+- **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard.
 - **Live:** the reply's text grows while the agent writes it; **Stop** under the transcript ends the turn. The ↓
   button jumps to the latest when you have scrolled up.
 - **Composer:** one rounded box, as in Orca mobile. Empty and unfocused, it is one row: **+**, the field ("Ask

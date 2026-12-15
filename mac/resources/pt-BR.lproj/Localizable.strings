@@ -636,6 +636,8 @@
 "Pasted text" = "Texto colado";
 "Shows once the chat is connected." = "Aparece quando o chat estiver conectado.";
 "Quote" = "Citar";
+"Copy" = "Copiar";
+"Couldn't copy" = "Não foi possível copiar";
 "Copy all" = "Copiar tudo";
 "Copied" = "Copiado";
 "Clear message" = "Limpar mensagem";
