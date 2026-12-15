@@ -74,6 +74,14 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
         if let workersError { throw workersError }
         return workers
     }
+    /// What `orchestration.workerShow` answers by Dispatch (nil: this machine doesn't run it).
+    var homes: [String: ChatWorkerHome] = [:]
+    private var _homeReads = 0
+    var homeReads: Int { lock.withLock { _homeReads } }
+    func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome? {
+        lock.withLock { _homeReads += 1 }
+        return homes[dispatchId]
+    }
 }
 
 /// A chat's stream the host ends (another reader's unsubscribe, a reconnect, a refused frame) opens again by itself.

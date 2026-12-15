@@ -8,11 +8,17 @@ extension ChatMethod {
     /// The workers a chat dispatched, newest 50, from the host that runs the chat. No capability: an older host
     /// answers `method_not_found` and the board falls back to the chat's child workspaces.
     public static let sessionWorkers = "orchestration.sessionWorkers"
+    /// A Run's workers, with `includeRemote` those it sent to a paired server; and its Tasks (their titles).
+    public static let workerList = "orchestration.workerList"
+    public static let taskList = "orchestration.taskList"
+    /// One Dispatch as the machine that runs it sees it: its worktree and its chat.
+    public static let workerShow = "orchestration.workerShow"
 }
 
 /// One worker a chat dispatched (`OrchestrationSessionWorker`).
 public struct ChatWorker: Codable, Equatable, Sendable {
     public var dispatchId: String
+    public var runId: String?
     /// The task's title, else its display name.
     public var title: String
     /// `claude`, `codex`…; nil when the host never named one.
@@ -36,6 +42,7 @@ public struct ChatWorker: Codable, Equatable, Sendable {
 
     public init(_ j: LinkJSON) {
         dispatchId = j["dispatchId"].string
+        runId = j["runId"].optString
         title = j["title"].optString ?? j["dispatchId"].string
         agent = j["agent"].optString
         state = j["state"].optString ?? "unverifiable"
@@ -47,6 +54,12 @@ public struct ChatWorker: Codable, Equatable, Sendable {
         chatSessionId = j["chatSessionId"].optString
         startedAt = j["startedAt"].int
         settledAt = j["settledAt"].isNull ? nil : j["settledAt"].int
+    }
+
+    public init(dispatchId: String, runId: String?, title: String, state: String, host: String, hostEnvironmentId: String?, startedAt: Int64) {
+        self.dispatchId = dispatchId; self.runId = runId; self.title = title; self.state = state; self.host = host
+        self.hostEnvironmentId = hostEnvironmentId; self.startedAt = startedAt
+        agent = nil; activity = nil; pendingQuestion = false; worktreeId = nil; chatSessionId = nil; settledAt = nil
     }
 
     /// Its Dispatch is open, or out of contact and so possibly open (Orca's `sessionWorkerIsRunning`).
@@ -97,9 +110,87 @@ public struct ChatTasks: Codable, Equatable, Sendable {
     }
 }
 
-extension OrcaLinkConnection {
-    /// The workers chat `sessionId` dispatched, newest first as the host lists them.
-    public func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] {
-        try await call(ChatMethod.sessionWorkers, params: ["session": sessionId], timeout: 20)["workers"].array.map(ChatWorker.init)
+/// Where a worker runs, as its own machine says (`orchestration.workerShow`).
+public struct ChatWorkerHome: Equatable, Sendable {
+    public var worktreeId: String?
+    /// Its chat's session id, when it runs in a structured chat.
+    public var chatSessionId: String?
+    public var agent: String?
+    public init(worktreeId: String?, chatSessionId: String?, agent: String?) {
+        self.worktreeId = worktreeId; self.chatSessionId = chatSessionId; self.agent = agent
     }
+}
+
+extension OrcaLinkConnection {
+    /// The workers chat `sessionId` dispatched, newest first as the host lists them. The host lists only the
+    /// Dispatches it runs (`dispatch_contexts`), not those it sent to a paired server (`remote_dispatches`): those
+    /// that are still open come from the Runs of the listed ones (`chatRunRemoteWorkers`), first.
+    public func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] {
+        let listed = try await call(ChatMethod.sessionWorkers, params: ["session": sessionId], timeout: 20)["workers"].array.map(ChatWorker.init)
+        let remote = (try? await chatRunRemoteWorkers(runs: chatRuns(listed), known: Set(listed.map(\.dispatchId)))) ?? []
+        return remote + listed
+    }
+
+    /// The open Dispatches the chat's Runs sent to a paired server and the host left out of its list, newest first:
+    /// a Run's workers with `includeRemote` (rows with a `server`), titled by its Tasks.
+    func chatRunRemoteWorkers(runs: [String], known: Set<String>) async throws -> [ChatWorker] {
+        var out: [ChatWorker] = []
+        for run in runs {
+            let rows = try await call(ChatMethod.workerList, params: ["run": run, "includeRemote": true, "limit": 100], timeout: 20)["workers"].array
+            if !rows.contains(where: { runRemoteWorker($0, known: known) }) { continue }
+            let tasks = (try? await call(ChatMethod.taskList, params: ["run": run, "brief": true], timeout: 20)["tasks"].array) ?? []
+            out += runRemoteWorkers(run: run, rows: rows, tasks: tasks, known: known)
+        }
+        return out.sorted { $0.startedAt > $1.startedAt }
+    }
+
+    /// Where Dispatch `dispatchId` runs, when this machine runs it; nil when it doesn't know it.
+    public func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome? {
+        let w: LinkJSON
+        do { w = try await call(ChatMethod.workerShow, params: ["dispatch": dispatchId], timeout: 20)["worker"] } catch let e as RPCError where e.code == "dispatch_not_found" { return nil }
+        if w.isNull { return nil }
+        return ChatWorkerHome(show: w)
+    }
+}
+
+extension ChatWorkerHome {
+    /// `worker-show`'s `worker`: its worktree, its agent's chat (the agent terminal effect's session) and agent.
+    public init(show w: LinkJSON) {
+        worktreeId = w["worktreeId"].optString
+        chatSessionId = w["effects"].array.first { $0["kind"].string == "terminal" && $0["role"].string == "agent" }?["sessionId"].optString
+        agent = w["startOptions"]["agent"].optString
+    }
+}
+
+/// A Run's worker row (`orchestration.workerList` with `includeRemote`) that is an open Dispatch on a paired server
+/// the chat's list left out.
+func runRemoteWorker(_ r: LinkJSON, known: Set<String>) -> Bool {
+    !r["server"].isNull && ["pending", "dispatched"].contains(r["dispatchStatus"].string) && !known.contains(r["dispatchId"].string)
+}
+
+/// Those rows as workers, titled and dated by their Tasks (`orchestration.taskList`).
+func runRemoteWorkers(run: String, rows: [LinkJSON], tasks: [LinkJSON], known: Set<String>) -> [ChatWorker] {
+    let byId = Dictionary(tasks.map { ($0["id"].string, $0) }, uniquingKeysWith: { a, _ in a })
+    return rows.filter { runRemoteWorker($0, known: known) }.map { r in
+        let t = byId[r["taskId"].string] ?? LinkJSON(nil)
+        return ChatWorker(dispatchId: r["dispatchId"].string, runId: run,
+                          title: t["task_title"].optString ?? t["display_name"].optString ?? r["dispatchId"].string,
+                          state: "working", host: "remote", hostEnvironmentId: r["server"]["environmentId"].optString,
+                          startedAt: orcaEpochMs(t["created_at"].string))
+    }
+}
+
+/// The Runs of the chat's listed workers, newest first (at most 2: the one it coordinates now, and the one before).
+func chatRuns(_ listed: [ChatWorker]) -> [String] {
+    var runs: [String] = []
+    for w in listed { if let r = w.runId, !runs.contains(r) { runs.append(r) }; if runs.count == 2 { break } }
+    return runs
+}
+
+/// `2026-12-15 02:30:37` (UTC, Orca's SQLite form) as epoch ms; 0 when it isn't one.
+func orcaEpochMs(_ s: String) -> Int64 {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime]
+    let iso = s.replacingOccurrences(of: " ", with: "T")
+    return f.date(from: iso.hasSuffix("Z") ? iso : iso + "Z").map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
 }
