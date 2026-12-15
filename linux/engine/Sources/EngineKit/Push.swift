@@ -127,12 +127,13 @@ public final class PushCenter {
         subscribers = file.load()
     }
 
-    /// A new snapshot: one push per card that changed into a kind, to each phone that wants that kind.
-    public func observe(_ snap: BoardSnapshot) {
+    /// A new snapshot: one push per card that changed into a kind, to each phone that wants it (its kinds, which chats
+    /// and, when it asks, the board's `profiles`).
+    public func observe(_ snap: BoardSnapshot, profiles: [BoardProfile] = []) {
         let notes = watch.update(snap)
         guard vapid != nil else { return }
         for n in notes {
-            for s in subscribers where s.prefs.wants(n.kind) {
+            for s in subscribers where s.prefs.wants(n, profiles: profiles) {
                 send(s, payload: Self.payload(n), urgency: n.kind == .needsYou ? .high : .normal, topic: WebPushRequest.topic(n.cardId))
             }
         }
