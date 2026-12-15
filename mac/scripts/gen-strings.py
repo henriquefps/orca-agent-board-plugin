@@ -469,7 +469,7 @@ PT.update({
 "The last board, the recent chats and your drafts are removed from this phone. Unsent drafts are lost; the chats stay on the computer.":
     "O último quadro, os chats recentes e seus rascunhos são removidos deste celular. Rascunhos não enviados se perdem; os chats continuam no computador.",
 "Saved data cleared from this phone.": "Dados salvos removidos deste celular.",
-"Image": "Imagem", "Shows once the chat is connected.": "Aparece quando o chat estiver conectado.",
+"Image": "Imagem", "Pasted text": "Texto colado", "Shows once the chat is connected.": "Aparece quando o chat estiver conectado.",
 })
 # The chat's composer: quoting the transcript, Copy all and Clear (linux/web/chat.js).
 PT.update({
