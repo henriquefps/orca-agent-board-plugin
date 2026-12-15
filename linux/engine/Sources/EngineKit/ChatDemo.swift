@@ -122,7 +122,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
 
     /// "Checkout redesign" dispatched two workers that run (one on the build server, waiting for its person) and one
     /// that finished a few minutes ago; every other demo chat dispatched none.
-    public func chatWorkers(_ sessionId: String) async throws -> [ChatWorker] {
+    public func chatWorkers(_ sessionId: String, started: [ChatStart] = []) async throws -> [ChatWorker] {
         guard sessionId == Self.coordinator else { return [] }
         let now = Self.now(), m: Int64 = 60_000
         let rows: [[String: Any]] = [

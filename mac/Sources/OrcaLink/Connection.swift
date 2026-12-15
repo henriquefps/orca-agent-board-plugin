@@ -103,6 +103,8 @@ public final class OrcaLinkConnection: @unchecked Sendable {
     private var transport: SocketTransport?
     private var state: State = .connecting
     private let router = RPCRouter()
+    /// The Runs of the workers a chat started (`startedRuns`).
+    let startRuns = RunMemo()
     private var connectContinuation: CheckedContinuation<Void, Error>?
     private var pingTimer: DispatchSourceTimer?
     private var lastHeard = Date()

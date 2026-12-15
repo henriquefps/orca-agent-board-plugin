@@ -15,7 +15,7 @@ extension ChatTests {
 
     @Test func workersArePlacedOnTheBoard() async throws {
         let snap = demoSnapshot(now: Self.now)
-        let ws = try await DemoChat.shared.chatWorkers("c-main-new")
+        let ws = try await DemoChat.shared.chatWorkers("c-main-new", started: [])
         let vms = subagentWorkers(ws, host: LOCAL_HOST, snap)
         let cart = try #require(vms.first { $0.title == "Cart totals" })
         #expect(cart.state == "working" && cart.machine == LOCAL_HOST && cart.key?.hasSuffix("c-cart") == true && cart.kind == "worker")
@@ -107,10 +107,13 @@ extension ChatTests {
     @Test func aWorkerOnAPairedServerIsPlacedByTheMachineThatRunsIt() async throws {
         let host = FakeChatHost()
         host.snapshots = [FakeChatHost.page(["m1"])]
-        host.workers = [ChatWorker(dispatchId: "ctx_r", runId: "run_1", title: "Remote work", state: "working", host: "remote",
-                                   hostEnvironmentId: "env-elsewhere", startedAt: 5)]
         host.homes["ctx_r"] = ChatWorkerHome(worktreeId: "repo-shop::/home/dev/code/web-shop-cart", chatSessionId: nil, agent: "codex")
         let (s, ch, id, _) = try await openOnFake(host)
+        _ = try await lines(ch, wait: 300_000_000)
+        // Started after the chat opened: its frame can't land among the lines the open read.
+        host.workers = [ChatWorker(dispatchId: "ctx_r", runId: "run_1", title: "Remote work", state: "working", host: "remote",
+                                   hostEnvironmentId: "env-elsewhere", startedAt: 5)]
+        s.chats.boardChanged()
         let got = try await lines(ch) { ls in self.frames(ls).contains { $0["workers"] != nil } }
         let w = try #require(frames(got).first { $0["workers"] != nil }?["workers"]?.array?.first)
         #expect(w["title"]?.string == "Remote work" && w["state"]?.string == "working" && w["agent"]?.string == "codex")
@@ -119,6 +122,52 @@ extension ChatTests {
         s.chats.boardChanged()
         _ = try await lines(ch, wait: 300_000_000)
         #expect(host.homeReads == asked, "placed once")
+        s.closed(id)
+    }
+
+    // A chat whose workers all run on a paired server: its host lists none, so the workers its own `worker-start`
+    // calls printed go to the read, and a new one reads the workers again.
+    @Test func aWorkerStartInTheChatReadsTheWorkersWithIt() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        let (s, ch, id, _) = try await openOnFake(host)
+        _ = try await lines(ch, wait: 300_000_000)
+        #expect(host.started.isEmpty)
+        let reads = host.workerReads
+        let start = ChatItem(LinkJSON(["itemId": "t1", "sequence": 2, "body": [
+            "kind": "tool-call", "name": "Bash", "input": ["command": "orca orchestration worker-start --on build-box --json"],
+            "output": ["head": #"{"ok":true,"result":{"dispatchId":"ctx_9a","taskId":"task_1","runId":"run_7b","state":"ready"}}"#],
+        ]] as [String: Any]))
+        host.workers = [ChatWorker(dispatchId: "ctx_9a", runId: "run_7b", title: "Remote work", state: "working", host: "remote",
+                                   hostEnvironmentId: "env-elsewhere", startedAt: 5)]
+        host.emit(0, .batch(items: [start], removed: [], fence: 2, queued: nil, working: nil))
+        let got = try await lines(ch) { ls in self.frames(ls).contains { $0["workers"] != nil } }
+        #expect(host.workerReads == reads + 1)
+        #expect(host.started == [ChatStart(dispatchId: "ctx_9a", runId: "run_7b")])
+        #expect(frames(got).first { $0["workers"] != nil }?["workers"]?.array?.first?["title"]?.string == "Remote work")
+        // The same item again (its later revision) is no new start.
+        host.emit(0, .batch(items: [start], removed: [], fence: 3, queued: nil, working: nil))
+        _ = try await lines(ch, wait: 300_000_000)
+        #expect(host.workerReads == reads + 1)
+        s.closed(id)
+    }
+
+    // The start is older than the stream's first page: older history is read once for it.
+    @Test func aWorkerStartOlderThanTheFirstPageIsFound() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m5", "m6"], hasOlder: true, oldest: 5)]
+        let start: [String: Any] = ["itemId": "t1", "sequence": 1, "body": [
+            "kind": "tool-call", "name": "Bash", "input": ["command": "orca orchestration worker-start --on build-box"],
+            "output": ["head": "Worker ctx_4c [ready] for task_2"],
+        ] as [String: Any]]
+        host.older[5] = ChatPage(LinkJSON(["items": [start], "hasOlder": true, "window": ["oldest": ["epoch": "e", "sequence": 1]]] as [String: Any]))
+        let (s, ch, id, _) = try await openOnFake(host)
+        _ = try await lines(ch, wait: 500_000_000)
+        #expect(host.started == [ChatStart(dispatchId: "ctx_4c", runId: nil)])
+        #expect(host.historyReads == 1, "it stops at the page that has one")
+        s.chats.boardChanged()
+        _ = try await lines(ch, wait: 300_000_000)
+        #expect(host.historyReads == 1, "read once")
         s.closed(id)
     }
 }
