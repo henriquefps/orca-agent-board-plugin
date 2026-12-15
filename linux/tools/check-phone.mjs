@@ -3,10 +3,10 @@
 // of the demo board), Settings (its list and screens: overflow, Back order, the list's scroll), the grouped sheets (group
 // and body colours differ), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the
 // toast under the header and its swipe, other agents' messages as rows that open, the suggested reply filling the field,
-// cited files as links that open in the viewer,
-// the subagents pill and its sheet; with a shots dir, its screenshots), and what the phone keeps (the saved
-// board while the engine answers and when it is stopped, a saved chat read offline, Settings › Clear saved data). Needs
-// Playwright (`npm i playwright` somewhere, then
+// cited files as links that open in the viewer, the subagents pill and its sheet, quoting a selection, quote lines in
+// the field, Copy all and Clear, the composer's two states and an empty chat's blank slate; with a shots dir, its
+// screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
+// read offline, Settings › Clear saved data). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -256,6 +256,7 @@ if (shots) for (const dark of [false, true]) {
 // The drag: a scripted touch drag on a tall sheet (the chat's model sheet).
 async function tallSheet(page) {
   await openChat(page)
+  await page.focus('#chat-text'); await page.waitForTimeout(200) // the chip is in the open composer's toolbar
   await page.click('#chat .chips [data-c="model"]')
   await page.waitForTimeout(300)
 }
@@ -378,6 +379,7 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(await page.evaluate(() => document.querySelector('#toast').hidden), `${tag}: opening a chat shows no toast`)
   // The demo's model has five effort levels, strongest first from the host; the chip and the sheet show them weakest first.
   ok(await page.evaluate(() => document.querySelector('#chat [data-c="model"]')?.textContent.trim() === 'Opus 5.5 · High'), `${tag}: the model chip shows the effort`)
+  await page.focus('#chat-text'); await page.waitForTimeout(200)
   await page.click('#chat .chips [data-c="model"]'); await page.waitForTimeout(400)
   const eff = await page.evaluate(() => [...document.querySelectorAll('.sheet [data-act="chat-set"]')].filter((b) => b.dataset.k === 'effort').map((b) => b.textContent.trim()))
   ok(eff.join(',') === 'Low,Medium,High,Extra high,Max', `${tag}: the sheet lists the model's effort levels (${eff.join(', ')})`)
@@ -506,7 +508,7 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   // caret; Back closes it and keeps the text; Send from it clears the draft.
   const expand = () => page.evaluate(() => { const b = document.querySelector('#chat [data-c="expand"]'); const r = b.getBoundingClientRect(); return { shown: !b.hidden && r.width > 0, w: r.width, h: r.height } })
   await page.fill('#chat-text', 'short'); await page.waitForTimeout(200)
-  const fieldBox = () => page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const t = r('#chat-text'); return { w: Math.round(t.width), left: Math.round(t.left - r('#chat [data-c="plus"]').right), right: Math.round(r('#chat .cfield [data-c="send"]').left - t.right) } })
+  const fieldBox = () => page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const t = r('#chat-text'), b = r('#chat .cfield'); return { w: Math.round(t.width), left: Math.round(t.left - b.left), right: Math.round(b.right - t.right) } })
   const fieldShort = await fieldBox()
   ok(!(await expand()).shown, `${tag}: the expand button is hidden for short text`)
   const longText = Array.from({ length: 12 }, (_, i) => `line ${i + 1} of a long message`).join('\n')
@@ -515,7 +517,7 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(eb.shown && eb.w >= 44 && eb.h >= 44, `${tag}: the expand button shows after long text (${eb.w}x${eb.h})`)
   const fieldLong = await fieldBox()
   ok(fieldLong.w === fieldShort.w && fieldLong.left === fieldShort.left && fieldLong.right === fieldShort.right && fieldLong.right <= 8 && fieldLong.left <= 8,
-    `${tag}: the field keeps its full width, + to Send, with the expand button (${fieldShort.w} px without, ${fieldLong.w} px with)`)
+    `${tag}: the field keeps the composer's full width with the expand button (${fieldShort.w} px without, ${fieldLong.w} px with)`)
   ok(await page.evaluate(() => { const b = document.querySelector('#chat [data-c="expand"]').getBoundingClientRect(), t = document.querySelector('#chat-text').getBoundingClientRect(); return b.right <= t.right + 1 && b.top >= t.top - 1 && parseFloat(getComputedStyle(document.querySelector('#chat-text')).paddingRight) >= 44 }), `${tag}: the expand button sits inside the field's top-right corner and the text is padded clear of it`)
   if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-composer-expand-${dark ? 'dark' : 'light'}.png` })
   await page.evaluate(() => document.querySelector('#chat-text').setSelectionRange(10, 25))
@@ -564,6 +566,140 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.click('#sheet-layer', { position: { x: 10, y: 10 } }); await page.waitForTimeout(400)
   await page.goBack(); await page.waitForTimeout(400)
   ok(await page.evaluate(() => !location.hash && document.querySelector('#chat').hidden), 'a sheet closed by a tap leaves no extra Back step')
+  await ctx.close()
+}
+// Quote: text selected in a message offers a bar above the field (not text in the header or the field); its tap appends
+// the text as `> ` lines plus an empty line, caret there, draft saved, the selection gone. Quote lines show muted
+// with a rule (a backdrop the same size as the field). Copy all and Clear sit in the grown field's corners: Copy
+// copies, Clear needs a second tap within 3 s and keeps the attachments.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark })
+  const tag = `quote ${dark ? 'dark' : 'light'}`, m = dark ? 'dark' : 'light'
+  await openChat(page)
+  await page.fill('#chat-text', 'What about this?'); await page.waitForTimeout(200)
+  const select = (sel) => page.evaluate((sel) => { const e = document.querySelector(sel); e.scrollIntoView({ block: 'center' }); const r = document.createRange(); r.selectNodeContents(e); getSelection().removeAllRanges(); getSelection().addRange(r); return getSelection().toString().trim() }, sel)
+  const bar = () => page.evaluate(() => { const b = document.querySelector('#chat .quote-bar'); if (!b) return null; const r = b.getBoundingClientRect(), f = document.querySelector('#chat .cfield').getBoundingClientRect()
+    return { text: b.querySelector('.qt').textContent, label: b.querySelector('.pill').textContent, h: r.height, above: r.bottom <= f.top, oneLine: b.querySelector('.qt').getBoundingClientRect().height < 24, sugg: !!document.querySelector('#chat .sugg-row .sugg') } })
+  await select('#chat .chat-head .title'); await page.waitForTimeout(200)
+  ok(await bar() === null, `${tag}: a selection in the header offers no quote`)
+  const picked = await select('#chat .row.r-reply .md p'); await page.waitForTimeout(200)
+  const b = await bar()
+  ok(!!b && b.text === picked.replace(/\s+/g, ' ') && b.above && b.oneLine && b.h >= 44 && !b.sugg && /^(Quote|Citar)$/.test(b.label),
+    `${tag}: a selection in a message shows the quote bar above the field, one line, ${b?.h}px, label "${b?.label}"`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-quote-bar-${m}.png` })
+  await page.tap('#chat [data-c="quote"]'); await page.waitForTimeout(700)
+  const q = await page.evaluate(() => { const t = document.querySelector('#chat-text'), box = t.previousElementSibling, lines = [...box.children]
+    return { v: t.value, caret: t.selectionStart, end: t.selectionEnd, focus: document.activeElement === t, bar: !!document.querySelector('#chat .quote-bar'), sel: getSelection().toString(),
+      draft: JSON.parse(localStorage.getItem('ab.chat-drafts') || '{}'), marked: t.parentElement.classList.contains('marked'), fill: getComputedStyle(t).webkitTextFillColor,
+      same: box.scrollHeight === t.scrollHeight && box.clientWidth === t.clientWidth, quoteColor: getComputedStyle(lines.find((l) => l.className === 'q')).color, plainColor: getComputedStyle(lines[0]).color } })
+  ok(q.v === `What about this?\n\n> ${picked}\n\n` && q.caret === q.v.length && q.end === q.v.length && q.focus,
+    `${tag}: Quote appends "> …" and an empty line after the text, caret at the end, field focused (${JSON.stringify(q.v.slice(-24))})`)
+  ok(!q.bar && !q.sel && Object.values(q.draft).some((d) => d.text === q.v), `${tag}: the bar and the selection are gone, the draft is saved`)
+  ok(q.marked && q.fill === 'rgba(0, 0, 0, 0)' && q.same && q.quoteColor !== q.plainColor, `${tag}: the quote line is muted (${q.quoteColor} vs ${q.plainColor}) on a backdrop the field's size`)
+  await page.keyboard.type('Why?'); await page.waitForTimeout(200)
+  if (shots) await page.screenshot({ path: `${shots}/phone-quote-composer-${m}.png` })
+  // Copy all and Clear: in the toolbar under the field, between the model chip and Send, from the first character.
+  const tools = () => page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), shown = (s) => r(s).width > 0
+    const c = r('#chat .cfield [data-c="copy-all"]'), x = r('#chat .cfield [data-c="clear"]'), t = r('#chat-text'), s = r('#chat .cfield [data-c="send"]'), m = r('#chat .cfield [data-c="model"]')
+    return { copy: shown('#chat .cfield [data-c="copy-all"]'), clear: shown('#chat .cfield [data-c="clear"]'), size: [c.width, c.height, x.width, x.height],
+      inToolbar: c.top >= t.bottom - 1 && x.top >= t.bottom - 1 && c.left >= m.right && c.right <= x.left && x.right <= s.left } })
+  await page.fill('#chat-text', ''); await page.waitForTimeout(200)
+  const t0 = await tools()
+  ok(!t0.copy && !t0.clear, `${tag}: Copy all and Clear are hidden while the field is empty`)
+  await page.fill('#chat-text', 'short'); await page.waitForTimeout(200)
+  const t1 = await tools()
+  ok(t1.copy && t1.clear && t1.size.every((n) => n >= 44) && t1.inToolbar, `${tag}: Copy all and Clear show in the toolbar from the first line, 44 px, between the chip and Send`)
+  const long = Array.from({ length: 6 }, (_, i) => i % 2 ? `> quoted line ${i}, long enough to wrap onto the next line` : `line ${i}`).join('\n')
+  await page.fill('#chat-text', long); await page.waitForTimeout(200)
+  await page.tap('#chat .cfield [data-c="copy-all"]'); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => navigator.clipboard.readText()) === long && await page.evaluate(() => !document.querySelector('#toast').hidden), `${tag}: Copy all copies the whole text and says so`)
+  await page.evaluate(() => { document.querySelector('#toast').hidden = true })
+  const clear = () => page.evaluate(() => { const b = document.querySelector('#chat .cfield [data-c="clear"]'); return { armed: b.classList.contains('armed'), label: b.getAttribute('aria-label'), v: document.querySelector('#chat-text').value, color: getComputedStyle(b).color } })
+  const c0 = await clear()
+  await page.tap('#chat .cfield [data-c="clear"]'); await page.waitForTimeout(200)
+  const c1 = await clear()
+  ok(c1.armed && c1.v === long && c1.label !== c0.label && c1.color !== c0.color, `${tag}: the first tap on Clear arms it (red, "${c1.label}") and keeps the text`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-composer-tools-${m}.png` })
+  await page.waitForTimeout(3300)
+  ok(!(await clear()).armed && (await clear()).label === c0.label, `${tag}: Clear disarms after 3 s`)
+  await page.tap('#chat .cfield [data-c="clear"]'); await page.waitForTimeout(200)
+  await page.tap('#chat .cfield [data-c="clear"]'); await page.waitForTimeout(600)
+  ok(await page.evaluate(() => document.querySelector('#chat-text').value === '' && !localStorage.getItem('ab.chat-drafts') && document.querySelector('#chat .cfield [data-c="clear"]').hidden),
+    `${tag}: a second tap within 3 s clears the field and the draft`)
+  // The full-screen editor: quote lines drawn the same way, Copy all and Clear in its top bar.
+  await page.fill('#chat-text', long); await page.waitForTimeout(200)
+  await page.tap('#chat [data-c="expand"]'); await page.waitForTimeout(400)
+  const ed = await page.evaluate(() => { const t = document.querySelector('#editor-text'), box = t.previousElementSibling, r = (s) => document.querySelector(s).getBoundingClientRect()
+    return { marked: t.parentElement.classList.contains('marked') && box.scrollHeight === t.scrollHeight && !!box.querySelector('.q'), tools: ['copy-all', 'clear'].every((c) => { const x = r(`#chat .editor [data-c="${c}"]`); return x.width >= 44 && x.height >= 44 }) } })
+  ok(ed.marked && ed.tools, `${tag}: the editor shows quote lines and has Copy all and Clear in its top bar`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-quote-editor-${m}.png` })
+  await page.tap('#chat .editor [data-c="clear"]'); await page.waitForTimeout(150)
+  await page.tap('#chat .editor [data-c="clear"]'); await page.waitForTimeout(600)
+  ok(await page.evaluate(() => document.querySelector('#editor-text').value === '' && document.querySelector('#chat-text').value === '' && !localStorage.getItem('ab.chat-drafts')), `${tag}: Clear in the editor clears it, the field and the draft`)
+  await page.goBack(); await page.waitForTimeout(300)
+  await ctx.close()
+}
+// The composer (as Orca mobile's): collapsed to one row (+, the field, Send) while empty and unfocused; open on focus
+// (the field on top at full width, a toolbar under it with +, the model chip, Send); still open with text after the
+// focus leaves; the field grows to its max height, then scrolls. A chat with no messages shows a blank slate.
+for (const dark of [false, true]) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' })
+  const page = await ctx.newPage()
+  let empty = false
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((m) => { let j; try { j = JSON.parse(m) } catch { return ws.send(m) }
+      if (empty && j.type === 'chat.frame') { if (j.page) Object.assign(j.page, { items: [], queued: [], hasOlder: false, working: false }); else { j.items = []; delete j.queued } }
+      ws.send(JSON.stringify(j)) })
+    // Opening a chat marks its workspace read; here it doesn't, so the later checks still find the demo's unread cards.
+    ws.onMessage((m) => { if (!String(m).includes('"agent.markRead"')) server.send(m) })
+  })
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.waitForSelector('#items > *', { timeout: 15000 })
+  const tag = `composer ${dark ? 'dark' : 'light'}`, m = dark ? 'dark' : 'light'
+  // The blank slate: a demo chat with nothing in it (its frames emptied on the way to the page).
+  empty = true
+  await page.evaluate(() => [...document.querySelectorAll('.card')].find((c) => c._item?.chat).querySelector('.title').click())
+  await page.waitForTimeout(1200)
+  const blank = () => page.evaluate(() => { const e = document.querySelector('#chat .blank'), r = e.getBoundingClientRect(), s = document.querySelector('#chat .chat-scroll').getBoundingClientRect(), mark = e.querySelector('.amark')?.getBoundingClientRect(), bt = e.querySelector('.bt')?.getBoundingClientRect()
+    return { shown: !e.hidden && r.height > 0, text: e.querySelector('.bt')?.textContent.trim(), centred: !!mark && Math.abs((mark.top + bt.bottom) / 2 - (s.top + s.bottom) / 2) < 24 && Math.abs(mark.left + mark.width / 2 - (s.left + s.width / 2)) < 2, rows: document.querySelectorAll('#chat .rows > .row').length } })
+  let b = await blank()
+  ok(b.shown && b.rows === 0 && /^(Start a chat with Claude|Inicie um chat com Claude)$/.test(b.text) && b.centred, `${tag}: an empty chat shows the agent's mark and "${b.text}", centred`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-blank-${m}.png` })
+  await page.setViewportSize({ width: 390, height: 460 }); await page.waitForTimeout(400) // the keyboard takes the bottom
+  b = await blank()
+  ok(b.shown && b.centred, `${tag}: with the keyboard open the blank slate stays centred above the composer`)
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.click('#chat [data-c="back"]'); await page.waitForTimeout(400)
+  empty = false
+  await page.evaluate(() => new Promise((done) => { const r = indexedDB.deleteDatabase('agent-board'); r.onsuccess = r.onerror = r.onblocked = () => done() }))
+  await openChat(page)
+  const state = () => page.evaluate(() => { const box = document.querySelector('#chat .cfield'), r = (s) => document.querySelector(s).getBoundingClientRect(), t = r('#chat-text'), b = r('#chat .cfield'), p = r('#chat [data-c="plus"]'), s = r('#chat .cfield [data-c="send"]'), c = r('#chat .cfield [data-c="model"]')
+    return { open: box.classList.contains('open'), oneRow: Math.abs(p.top - t.top) < 12 && Math.abs(s.top - t.top) < 12 && t.left > p.right && t.right < s.left, chip: c.width > 0,
+      fieldOnTop: t.bottom <= p.top + 1 && t.bottom <= s.top + 1 && t.left - b.left <= 8 && b.right - t.right <= 8, chipRow: Math.abs(c.top + c.height / 2 - (p.top + p.height / 2)) < 4,
+      noChipsBelow: !document.querySelector('#chat .composer > .chips'), sizes: [p.width, p.height, s.width, s.height, c.height].every((n) => n >= 44) } })
+  let st = await state()
+  ok(!st.open && st.oneRow && !st.chip && st.noChipsBelow, `${tag}: empty and unfocused, one row: +, the field, Send; no chips row`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-composer-collapsed-${m}.png` })
+  await page.focus('#chat-text'); await page.waitForTimeout(300)
+  st = await state()
+  ok(st.open && st.fieldOnTop && st.chip && st.chipRow && st.sizes, `${tag}: focused, it opens: the field on top at full width, +, the model chip and Send under it, 44 px targets`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-composer-open-${m}.png` })
+  await page.click('#chat .cfield [data-c="model"]'); await page.waitForTimeout(400)
+  const sheet = await page.evaluate(() => [...document.querySelectorAll('.sheet [data-act="chat-set"], .sheet [data-act="chat-plan"]')].map((b) => b.dataset.k || 'plan'))
+  ok(sheet.includes('model') && sheet.includes('effort') && sheet.includes('permissionMode') && sheet.includes('plan'), `${tag}: the model chip opens the sheet with model, effort, permissions and Plan first (${[...new Set(sheet)].join(', ')})`)
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(!(await state()).open, `${tag}: empty and unfocused again, it collapses`)
+  const long = Array.from({ length: 30 }, (_, i) => `line ${i + 1} of a long message`).join('\n')
+  await page.fill('#chat-text', long); await page.waitForTimeout(300)
+  await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(400)
+  st = await state()
+  const f = await page.evaluate(() => { const t = document.querySelector('#chat-text'), cs = getComputedStyle(t); return { h: t.offsetHeight, max: parseFloat(cs.maxHeight), scrolls: t.scrollHeight > t.clientHeight } })
+  ok(st.open && st.fieldOnTop, `${tag}: with text, it stays open after the focus leaves`)
+  ok(f.h <= f.max && f.h >= f.max - 2 && f.scrolls, `${tag}: a long text grows the field to its max height (${f.h} of ${f.max} px), then it scrolls inside`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-composer-grown-${m}.png` })
+  await page.fill('#chat-text', ''); await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(600)
+  await page.setViewportSize({ width: 390, height: 800 })
   await ctx.close()
 }
 // A stream the host ends: the chat stays on screen with a quiet Reconnecting line while the engine opens it again; when

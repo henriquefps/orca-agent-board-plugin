@@ -59,15 +59,28 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
 - **Live:** the reply's text grows while the agent writes it; **Stop** under the transcript ends the turn. The ↓
   button jumps to the latest when you have scrolled up.
-- **Composer:** the field and Send. A message sent while the agent waits on a prompt is queued: queued messages show
-  above the field, each with a delete button. What you type is kept as a draft per chat in the phone's
+- **Composer:** one rounded box, as in Orca mobile. Empty and unfocused, it is one row: **+**, the field ("Ask
+  anything") and Send. Focused, or holding text, attachments or a quote on offer, it opens: the field on top at full
+  width (it grows with the text up to 15rem, then scrolls inside) and a toolbar under it with **+**, the model chip,
+  Copy all and Clear (with text) and Send. It stays open when the focus leaves while it holds something, and closes
+  only when empty and unfocused (lib.js `composerOpen`). The transcript stays at the latest while the box opens,
+  closes or grows and while the keyboard opens. A message sent while the agent waits on a prompt is queued: queued
+  messages show above the box, each with a delete button. What you type is kept as a draft per chat in the phone's
   `localStorage`: it comes back (caret at the end) when you reopen the chat, switch chats, reload or close the app,
   and is cleared once the message is sent or queued (a failed send keeps it). Drafts older than 30 days are dropped
   and only the 50 most recent are kept. Attachments picked but not sent are not kept. Orca's suggested reply (the card's ↳ line) shows as a line that fills
-  the field. Chips under the field switch the model, its reasoning effort ("Opus 5.5 · High") and the permission mode;
-  **Plan first** shows there while it is on. The effort lists only the levels the current model offers, and is
-  hidden when the host or the model offers none.
-- **Full-screen editor:** once the text passes 3 lines, an expand button (⤢, 44×44) appears beside Send. It opens
+  the field. The model chip shows the model and its reasoning effort ("Opus 5.5 · High"), the permission mode's
+  shield and, while it is on, Plan first's bulb; a tap opens the sheet with the model, the effort, the permission mode
+  and Plan first. The effort lists only the levels the current model offers, and is hidden when the host or the
+  model offers none.
+
+  | Collapsed (light) | Open (dark) | Grown, scrolling (dark) | An empty chat (light) |
+  |---|---|---|---|
+  | ![](screenshots/phone-composer-collapsed-light.png) | ![](screenshots/phone-composer-open-dark.png) | ![](screenshots/phone-composer-grown-dark.png) | ![](screenshots/phone-chat-blank-light.png) |
+- **An empty chat** (a new one, or one with no messages yet) shows the agent's mark and "Start a chat with Claude"
+  (the agent's name for Codex and the others), centred in the room above the composer, also with the keyboard open.
+  Not while loading or on an error.
+- **Full-screen editor:** once the text passes 3 lines, an expand button (⤢, 44×44) appears in the field's top-right corner. It opens
   an editor over the chat: a top bar with a collapse button and the chat's title, the text filling the screen
   (it scrolls on its own and sits above the on-screen keyboard, sized from `visualViewport`), and Send at the bottom
   with the model chip and the attachments count when they fit. It opens with the composer's text and selection,
@@ -77,6 +90,27 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 
   ![The composer with the expand button](screenshots/phone-composer-expand-light.png)
   ![The full-screen editor, dark](screenshots/phone-editor-dark.png)
+- **Quote:** selecting text in a message (Android's handles) shows a bar above the field, as in Orca: the quote mark,
+  the selection on one line and **Quote**. Its tap adds the selection to the end of the message as a Markdown quote,
+  every line starting with `> `, after a blank line, with an empty line below where the caret waits; the draft is
+  saved and the selection cleared. Only text in the transcript counts (not the header, the field or a sheet); the
+  bar replaces the suggested reply while it shows and goes away when the selection does. The full-screen editor
+  covers the transcript, so quoting happens from the composer.
+- **Quote lines in the field:** lines starting with `>` show muted with a rule, as quotes read in the chat, in the
+  composer and the editor. A backdrop the field's size draws the text while the field's own letters are transparent,
+  so typing, the keyboard, its composing underline, selection and scrolling stay the native field's.
+- **Copy all and Clear:** in the open composer's toolbar, between the model chip and Send, while the field has text:
+  Copy all copies the whole text ("Copied"); both are in the editor's top bar too. Clear's
+  first tap turns it red ("Tap again to clear"); a second within 3 s empties the field and the draft, and
+  attachments stay.
+
+  | Quote bar (light) | Quote bar (dark) | A quote in the field (light) | A quote in the field (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-quote-bar-light.png) | ![](screenshots/phone-quote-bar-dark.png) | ![](screenshots/phone-quote-composer-light.png) | ![](screenshots/phone-quote-composer-dark.png) |
+
+  | Copy all and Clear, armed (light) | (dark) | The editor (light) | The editor (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-composer-tools-light.png) | ![](screenshots/phone-composer-tools-dark.png) | ![](screenshots/phone-quote-editor-light.png) | ![](screenshots/phone-quote-editor-dark.png) |
 - **Subagents:** while work this chat started runs in other agents, a pill over the composer, centred, says how many
   ("3 running", with a spinner; a raised hand when one of them waits for you). It counts the Orca workers the chat
   dispatched (each usually in its own child workspace, often on another machine) and the agent's own subagent calls

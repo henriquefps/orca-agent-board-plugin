@@ -593,6 +593,39 @@ export const viewerPan = (st, dx, dy, w, h) => viewerClamp({ s: st.s, x: st.x + 
 
 export const viewerClamp = (st, w, h) => ({ s: st.s, x: Math.min(0, Math.max(w - w * st.s, st.x)), y: Math.min(0, Math.max(h - h * st.s, st.y)) })
 
+// MARK: The composer's two states (as Orca mobile's): collapsed, one row (+, the field, Send), while it is empty and
+// unfocused; expanded, the field over a toolbar (+, the model chip, Copy all, Clear, Send), while it is focused or
+// holds anything (text, attachments, a quote on offer).
+
+/** Whether the composer shows expanded. */
+export const composerOpen = ({ focused = false, text = '', attachments = 0, quoting = false } = {}) =>
+  !!(focused || text || attachments > 0 || quoting)
+
+// MARK: Quotes in the composer (as Orca's Quote: the selected text after the draft, every line `> `)
+
+/** `selected` appended to `draft` as a Markdown quote: a blank line after the draft's text (its trailing blanks
+ *  dropped), every line prefixed with `> ` (a blank line is `>`), then an empty line for the caret, so what is typed
+ *  next is not part of the quote. Returns the new text and the caret (its end); null when nothing is selected. */
+export function appendQuote(draft, selected) {
+  const sel = String(selected ?? '').trim()
+  if (!sel) return null
+  const quote = sel.split(/\r\n|[\r\n\u2028\u2029]/).map((l) => (l.trim() ? `> ${l}` : '>')).join('\n') + '\n\n'
+  const kept = String(draft ?? '').trimEnd()
+  const text = kept ? `${kept}\n\n${quote}` : quote
+  return { text, caret: text.length }
+}
+
+/** Whether a line of the composer reads as a quote (Markdown's `>`, up to 3 spaces in). */
+export const isQuoteLine = (line) => /^ {0,3}>/.test(line)
+
+/** The composer's backdrop: the text one line per `div`, quote lines marked, so it wraps as the field does; null
+ *  when no line is a quote (the field then draws its own text). */
+export function quoteMarks(text) {
+  const lines = String(text ?? '').split('\n')
+  if (!lines.some(isQuoteLine)) return null
+  return lines.map((l) => `<div${isQuoteLine(l) ? ' class="q"' : ''}>${l ? escapeHtml(l) : '<br>'}</div>`).join('')
+}
+
 /** `#settings` → `{ screen: null }`, `#settings/<screen>` → `{ screen }`, anything else null. */
 export function settingsOfHash(hash) {
   const m = String(hash || '').match(/^#settings(?:\/([\w-]+))?\/?$/)
