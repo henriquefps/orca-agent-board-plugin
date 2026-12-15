@@ -6,7 +6,17 @@ serves the protocol. A daily Orca automation on the Linux computer that serves t
 
 - **Precheck** (`linux/tools/orca-watch/precheck.sh`, cheap, no agent): fetches Orca's upstream in Orca's clone and
   exits 0 (run) when there is a newer mobile tag or a protocol commit since the last finished run, else 1 (skip).
-- **Run:** an agent in a fresh worktree of this repository follows the runbook below.
+- **Run:** the Orca Watch bot on that computer starts a new chat, which makes a fresh worktree of this repository and
+  follows the runbook below. Being a chat, each run opens in the phone's chat like any other.
+
+The automation, on that computer:
+
+```sh
+orca automations create --name "Orca watch: follow Orca mobile" --bot "Orca Watch" --agent claude \
+  --trigger "FREQ=DAILY;BYHOUR=4;BYMINUTE=0" --timezone <IANA zone> \
+  --precheck ~/orca/projects/orca-agent-board-plugin/linux/tools/orca-watch/precheck.sh --precheck-timeout 120 \
+  --prompt "Unattended run: follow docs/orca-watch.md of ~/orca/projects/orca-agent-board-plugin, from step 0 to the end, without asking questions. Orca released something new since the last finished run (the precheck said so). Big features get a proposal only, never an implementation. When done, send the phone notice as the runbook says."
+```
 
 ## The precheck
 
@@ -36,8 +46,21 @@ linux/tools/orca-watch/precheck.sh --paths    # the protocol paths it watches
 
 ## Runbook (for the agent that runs unattended)
 
-You run in a fresh worktree of this repository, with nobody watching. Work through these steps in order. Never ask
-a question: when something is unclear, leave the PR open and say so in it and in the notice.
+You run in a chat of the Orca Watch bot, with nobody watching. Work through these steps in order. Never ask a
+question: when something is unclear, leave the PR open and say so in it and in the notice.
+
+### 0. Make your worktree
+
+The bot starts in its own folder. Work in a fresh worktree of this repository, made from the current `main`:
+
+```sh
+cd ~/orca/projects/orca-agent-board-plugin && git pull --ff-only -q
+W=$(orca worktree create --repo path:$PWD --name orca-watch-$(date +%Y%m%d) --base-branch main --setup skip \
+  --no-parent --json | jq -r .result.worktree.path)
+cd "$W"
+```
+
+Run every later step from `$W`. If `git pull --ff-only` refuses, go on from the checkout's `main` and say so in step 7.
 
 ### 1. Read what is new
 
@@ -156,6 +179,8 @@ One short line, with the PR (or issue) link:
 ~/.local/libexec/agent-board/agent-board-engine --push-notice --title "Orca watch" \
   --body "<shipped X | left PR open: why | proposed Y | nothing to do>" --url "<PR or issue https link>"
 ```
+
+Then remove your worktree, unless it holds a PR left open: `orca worktree rm --worktree "path:$W" --force`.
 
 ### 8. Rules
 
