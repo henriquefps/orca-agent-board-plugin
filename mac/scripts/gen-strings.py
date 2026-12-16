@@ -493,7 +493,7 @@ PT.update({
 "Waiting on you": "Esperando por você", "For your information": "Para você saber", "Decisions": "Decisões", "Plans": "Planos",
 "Answered": "Respondido", "Not answered": "Sem resposta", "Archived": "Arquivado", "plan": "plano",
 "Archive": "Arquivar", "Unarchive": "Desarquivar", "Back in the inbox": "De volta à caixa de entrada",
-"Sent": "Enviada", "Go ahead": "Pode seguir", "See more": "Ver mais", "See less": "Ver menos", "action": "ação",
+"Sent": "Enviada", "Go ahead": "Pode seguir", "action": "ação",
 "Nothing here yet: each conversation shows once it ends a turn.": "Nada aqui ainda: cada conversa aparece quando termina um turno.",
 "Nothing here yet: each conversation on main shows once it ends a turn.": "Nada aqui ainda: cada conversa na main aparece quando termina um turno.",
 "This row is no longer in the inbox.": "Esta linha não está mais na caixa de entrada.",

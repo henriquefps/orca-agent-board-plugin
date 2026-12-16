@@ -7,7 +7,7 @@
 // the field, Copy all and Clear, the composer's two states and an empty chat's blank slate; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
 // read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's tap
-// opening the chat at the message or the whole message in place, the AI card at the end of the chat with See more and
+// opening the chat at the message or the whole message in place, the AI card at the end of the chat with its whole summary and
 // Go ahead, Archive, the AI summaries, Settings › Inbox's AI switch and AI costs; with a shots dir, the Inbox's, the
 // chat card's and AI costs' screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
@@ -947,7 +947,7 @@ engineDown = false
 // The bottom bar and the Inbox (the demo's rows: every state, an answered and an archived one): no sideways scroll on
 // the list (360 and 390 px, light and dark); the tab stays per phone; the badge counts what waits on you; there is no
 // detail screen: a row's tap opens the chat at the message and Back returns to the Inbox, a row whose agent is gone opens
-// its whole message in place; the chat shows the row's AI card after its last message (See more, Go ahead), and Go ahead
+// its whole message in place; the chat shows the row's AI card after its last message (the whole summary, Go ahead), and Go ahead
 // answers it, so the card goes; ⋯ › Archive moves a row under Archived and back.
 for (const dark of [false, true]) for (const width of [360, 390]) {
   const { ctx, page } = await open(browser, { width, dark })
@@ -1004,21 +1004,18 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(!gone.hash && gone.open === 'true' && gone.md && gone.over, `${tag}: a row with no chat opens its whole message in place (${JSON.stringify(gone)})`)
   await titled('Move images to the new CDN'); await page.waitForTimeout(300)
   ok(await page.locator(`${rowOf('Move images to the new CDN')}[aria-expanded="false"] .imsg`).count() === 1, `${tag}: a second tap closes it`)
-  // The AI card at the end of the chat: the state pill, the summary clamped with See more, after the last message.
+  // The AI card at the end of the chat: the state pill, the whole summary, after the last message.
   await titled('Webhook retries')
   await page.waitForSelector('#chat .ib-card:not([hidden]) .ibc', { timeout: 10000 }); await page.waitForTimeout(600)
   const card = await page.evaluate(() => { const c = document.querySelector('#chat .ib-card'), sc = document.querySelector('#chat .chat-scroll'), s = c.querySelector('.ibc-sum')
     const last = document.querySelector('#chat .rows').lastElementChild
     return { after: !!c.previousElementSibling?.classList.contains('rows') && c.getBoundingClientRect().top >= last.getBoundingClientRect().bottom - 1,
       action: /^(action|ação)$/.test(c.querySelector('.ipill').textContent.trim()), sum: !!s?.querySelector('.isum-ic'),
-      clamped: !!s && s.scrollHeight > s.clientHeight + 1, more: !c.querySelector('.ibc-more').hidden, bottom: Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight),
+      whole: !!s && s.scrollHeight <= s.clientHeight + 1 && !c.querySelector('.ibc-more, [data-c="card-more"]'), bottom: Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight),
       over: sc.scrollWidth <= sc.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth } })
-  ok(card.after && card.action && card.sum && card.clamped && card.more, `${tag}: the chat ends with the row's AI card: action, the summary clamped, See more (${JSON.stringify(card)})`)
+  ok(card.after && card.action && card.sum && card.whole, `${tag}: the chat ends with the row's AI card: action, the whole summary, no clamp or See more (${JSON.stringify(card)})`)
   ok(card.bottom < 80, `${tag}: the chat stays scrolled to the bottom, card included (${card.bottom})`)
   ok(card.over, `${tag}: the chat with its card has no sideways scroll`)
-  await page.click('#chat [data-c="card-more"]'); await page.waitForTimeout(300)
-  ok(await page.evaluate(() => { const s = document.querySelector('#chat .ibc-sum'); return s.classList.contains('open') && s.scrollHeight <= s.clientHeight + 1 && document.querySelector('#chat [data-c="card-more"]').getAttribute('aria-expanded') === 'true' }),
-    `${tag}: See more opens the summary in place`)
   await page.goBack(); await page.waitForTimeout(500)
   if (dark && width === 390) { // the last round: Go ahead answers the row, so its card goes
     await titled('Port the CSV importer')

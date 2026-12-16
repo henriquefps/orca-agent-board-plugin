@@ -603,17 +603,15 @@ html.tab-inbox #ib-top { background: var(--group-back); }
 .iacts { display: flex; align-items: center; min-width: 0; margin-bottom: -6px; }
 .iacts .quiet { min-height: 2.25rem; }
 
-/* The Inbox's card at the end of a chat (chat.js): the row's state, its summary (four lines, See more) and Go ahead. */
+/* The Inbox's card at the end of a chat (chat.js): the row's state, its whole summary and Go ahead. */
 .ib-card[hidden] { display: none; }
 .ibc { display: grid; gap: 6px; margin: 14px 0 4px; padding: 11px 14px 8px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--group); min-width: 0;
   user-select: none; -webkit-user-select: none; }
 .ibc.small { padding-bottom: 11px; }
 .ibc-head { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; }
 .ibc-head .time { font: 0.75rem var(--mono); color: var(--muted-fg); }
-.ibc-sum { color: var(--muted-fg); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.ibc-sum.open { display: block; }
-.ibc-more, .ibc .igo { justify-self: start; min-height: 2.25rem; }
-.ibc-more[hidden] { display: none; }
+.ibc-sum { color: var(--muted-fg); overflow-wrap: anywhere; }
+.ibc .igo { justify-self: start; min-height: 2.25rem; }
 
 /* Settings › Inbox › AI costs (settings.js): the last 30 days as bars stacked by provider, a tap shows a day. */
 .cchart { padding: 12px 14px 10px; display: grid; gap: 8px; }

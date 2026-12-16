@@ -40,7 +40,7 @@ Demo data (`agent-board-engine --serve <port> --demo`). Using it on the phone: [
   screen of its own for a row: the chat is where the person reads and answers.
 - **The AI card in the chat:** while a chat's row is not answered and the chat is not working, the chat ends with a
   card after the agent's last message (opened from the Inbox or from the board): the state pill, the age, the summary
-  with its sparkle (clamped to four lines; See more opens it in place) and Go ahead when the row offers it; with no
+  with its sparkle (the whole summary, never clamped) and Go ahead when the row offers it; with no
   summary (a short message, AI off) only the pill row, small. It is not a message: never copied, quoted or queued, and
   the transcript stays at the bottom under it. It follows the row's `inbox` lines live and goes once the row is
   answered or the chat works again.
@@ -119,7 +119,7 @@ for rows stored before this rule.
   the same card in the same read; the note carries the row (`inbox`) and whether its chat opens on the phone
   (`chat`): a tap opens the chat (`#chat=<cardId>`), else the Inbox tab (`#inbox`).
 - **Demo data:** `--demo` has invented rows on the demo board's chats (memory only): a decision, a plan, an `action`
-  turn with a long summary (See more), a question a plain yes answers (Go ahead), a blocked turn, a finished one under
+  turn with a long summary (shown whole in the card), a question a plain yes answers (Go ahead), a blocked turn, a finished one under
   For your information with earlier turn ends, a finished one whose agent is gone (no chat: it opens in place),
   answered ones and an archived one; Settings shows invented counts and AI costs a month and a half of invented calls
   (3 on an older Jev with no price, so last month shows "unknown").

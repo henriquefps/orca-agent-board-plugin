@@ -123,7 +123,7 @@ import Testing
         let rows = Inbox.demoRows(demoSnapshot(now: NOW), now: NOW)
         let turns = rows.flatMap(\.turns)
         #expect(Set(turns.map(\.state)).isSuperset(of: [.decision, .plan, .question, .action, .blocked, .finished]))
-        // A long summary (the phone's See more), a go-ahead, and a row whose agent is gone (no chat).
+        // A long summary (shown whole in the phone's card), a go-ahead, and a row whose agent is gone (no chat).
         #expect(turns.contains { ($0.summary?.count ?? 0) > 250 } && rows.contains { $0.turns.first?.goAhead == true && $0.turns.first?.waiting == true })
         #expect(rows.contains { r in !r.cardId.isEmpty && findAgent(id: r.cardId, in: demoSnapshot(now: NOW)) == nil })
         #expect(rows.contains { $0.archivedAt != nil })
