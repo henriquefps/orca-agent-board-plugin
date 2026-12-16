@@ -4,9 +4,9 @@ The phone has two tabs in a bottom bar: **Agents** (the board as it is) and **In
 each piece of work stand"; the inbox answers "what needs me now", so moving between many projects costs less
 attention. Phone first; the desktop apps get it later, from the same engine.
 
-| Inbox (light) | (dark) | A row's detail (light) | (dark) | Settings › Inbox |
-|---|---|---|---|---|
-| ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-detail-light.png) | ![](screenshots/phone-inbox-detail-dark.png) | ![](screenshots/phone-inbox-settings-light.png) |
+| Inbox (light) | (dark) | A row's detail (light) | (dark) | Settings › Inbox | AI costs |
+|---|---|---|---|---|---|
+| ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-detail-light.png) | ![](screenshots/phone-inbox-detail-dark.png) | ![](screenshots/phone-inbox-settings-light.png) | ![](screenshots/phone-ai-costs-light.png) |
 
 | Answered row (light) | (dark) |
 |---|---|
@@ -74,7 +74,8 @@ machine, title, the profile member key, `archivedAt`, and its turn ends newest f
 when, the state, whether it waits on you, `answeredAt`, the item id when known, the AI analysis's `summary` and
 `options`, and a decision record (what the person answered, clipped to 240 characters, and the delay) for stage 3;
 nothing reads it yet. A row untouched for 30 days is dropped. `settings.json` holds All branches, the AI switch (`ai`)
-and today's counts (`day`, `analysed`, `failed`). Nothing about the inbox reaches the log but the two switches and the
+today's counts (`day`, `analysed`, `failed`) and the monthly limit (`limit`, `limitOff`, `limitOverride`); `costs/`
+holds the AI analysis's [costs](#costs). Nothing about the inbox reaches the log but the two switches and the
 analyses' timings and HTTP statuses (`inbox: analysed 1 (Jev 0.3 s, Haiku 2.1 s)`, `Jev failed: HTTP 429`); never
 message text, summaries, options or prompts.
 
@@ -93,18 +94,21 @@ message text, summaries, options or prompts.
   `client.hello`) has every row of the browser's profile; then only the rows that changed and the keys that left
   (a profile change counts), or the settings when they changed. A row: `key`, `cardId`, `title`, `project`,
   `workspace`, `branch`, `machine`, `archived`, `chat` (it opens in the phone's chat), `mobile` (Orca mobile's
-  link), `count` (its turn ends), `working` (the board shows the conversation working now) and `turn`, the newest (`id`, `text`, `at`, `state`, `waiting`, `answeredAt`,
-  `itemId`, `summary`, `options`). `ai`: `{on, missing, analysed, failed}` (the switch, the env keys missing,
-  today's counts).
+  link), `count` (its turn ends), `working` (the board shows the conversation working now) and `turn`, the newest
+  (`id`, `text`, `at`, `state`, `waiting`, `answeredAt`, `itemId`, `summary`, `options`). `ai`: `{on, missing,
+  analysed, failed, usd, unknown, limit, offByLimit}` (the switch, the env keys missing, todays counts, todays
+  spend and calls of unknown cost, the monthly limit and whether it turned the switch off).
 - **Intents:** `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.turns {row}` (every turn end the row keeps,
-  newest first), `inbox.setAllBranches {on}` and `inbox.setAI {on}`. The detail's reply is the chat's own `chat.send {key: cardId,
+  newest first), `inbox.setAllBranches {on}`, `inbox.setAI {on}`,
+  `inbox.costs {period}` (the AI costs page's totals, see [Costs](#costs)) and `inbox.setLimit {usd}` (null: none). The detail's reply is the chat's own `chat.send {key: cardId,
   text}`; for a chat the browser has not open, the engine reads its fence from the newest page first.
 - **Notifications:** a row entering *Waiting on you* sends a note under the phone's **Needs you** pref (and its
   Which chats and profile choices). A phone that gets it does not also get the board's needs-you or failed note for
   the same card in the same read; the note carries the row (`inbox`) and a tap opens `#inbox=<row key>`.
 - **Demo data:** `--demo` has invented rows on the demo board's chats (memory only): a decision and a plan with
-  summaries and reply buttons, an answered decision that had options, a blocked turn, finished ones with earlier turn ends, answered ones and an archived
-  one; Settings shows invented counts.
+  summaries and reply buttons, an answered decision that had options, a blocked turn, finished ones with earlier
+  turn ends, answered ones and an archived one; Settings shows invented counts and AI costs a month and a half of
+  invented calls (3 on an older Jev with no price, so last month shows "unknown").
 
 ### AI analysis
 
@@ -145,7 +149,41 @@ The analyses spend paid API tokens, so a switch in Settings (Inbox › AI analys
 any moment, for every phone (it lives in `inbox/settings.json` on the computer). While off, the inbox keeps working
 without AI: new turn ends get the states above and no summary, and nothing is sent to the models, not even what was
 queued. Turned back on, the next turn ends are analysed; nothing is backfilled, and what arrived while it was off
-stays as it came. Under the switch, a quiet line counts today's analyses and failed calls (numbers only).
+stays as it came. Under the switch, today's line ("Today US$0.0123 · 14 analysed", and the failed calls when there
+are any) opens the AI costs page ([Costs](#costs)); the [monthly limit](#costs) can turn the switch off by itself.
+
+### Costs
+
+The person pays the calls with their own keys, so the engine records what each one costs
+(`linux/engine/Sources/EngineKit/InboxCosts.swift`) and the phone shows it (Settings › Inbox › AI costs,
+[phone.md](phone.md#settings)).
+
+- **What is recorded:** one record per call the API answered with usage, successful or not (an answer not in the
+  asked shape is billed all the same): the time, the provider (`typesafe` or `anthropic`), the model, the input and
+  output tokens (Anthropic's cache read and write tokens when there are any), the cost in USD, the row's project,
+  whether it worked, and a random id shared by the calls of one analysis (it counts analyses). Never any text. A call
+  that got no answer (an HTTP error, a timeout) has no usage and is not billed: it counts only in today's failed calls.
+- **Where:** `~/.config/agent-board/inbox/costs/` (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`),
+  appended; files older than 13 months are deleted. The engine keeps this month's and last month's records in memory.
+- **Prices** (`InboxPrices`, one table with the date and the source in a comment), USD per million tokens, checked
+  2026-12-16:
+
+  | Model | Input | Output | Cache read | Cache write | Source |
+  |---|---|---|---|---|---|
+  | `jev-1.14.0` | 0.042 | free | | | https://docs.typesafe.ai/models |
+  | `claude-haiku-5-5` | 0.10 | 0.50 | 0.01 | 0.125 | https://platform.claude.com/docs/en/about-claude/pricing |
+
+  Haiku's prices are those for prompts up to 100K tokens, which the inbox's never reach. A model missing from the
+  table records its tokens with the cost unknown: the page shows those calls as "unknown", never a guess.
+- **The page's totals** (`inbox.costs {period}`, computed by the engine, never raw records): today, the last 7 days,
+  this month and last month (spend and calls of unknown cost); the last 30 days by provider; and for the chosen period
+  (`7d`, `month`, `lastMonth`) its calls, failed calls, analyses, average per analysis, and its split by model and by
+  project. Days and months are the computer's local time.
+- **Monthly limit** (optional, USD, empty by default; `inbox/settings.json`): when this month's spend reaches it, the
+  engine turns the AI analysis off by itself, logs it, and the switch says "Off: monthly limit of US$X reached".
+  Turned back on by hand, it stays on for the rest of the month, until a new limit is set (a limit the spend has
+  already reached turns it off again; a higher one lifts the off). A new month turns back on what the limit turned
+  off.
 
 ### Decisions
 
@@ -156,5 +194,6 @@ approve plans in this project"); nothing reads them yet.
 
 1. **Inbox without AI** (done): the bottom bar, the store, one row per conversation, the states from Orca, answered
    by itself, profiles and chips, the link to the chat, notifications.
-2. **AI analysis** (done): Jev's states, Haiku's summaries and reply buttons, and the switch.
+2. **AI analysis** (done): Jev's states, Haiku's summaries and reply buttons, the switch, and each call's cost with
+   the AI costs page and a monthly limit.
 3. **Suggestions** from the decisions.

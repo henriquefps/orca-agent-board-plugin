@@ -22,14 +22,17 @@ public struct InboxAIInput: Sendable, Equatable {
 public struct InboxJudgment: Sendable, Equatable {
     public var state: InboxState
     public var waits: Double
-    public init(state: InboxState, waits: Double) { self.state = state; self.waits = waits }
+    /// What the call used (InboxCosts.swift).
+    public var usage: InboxUsage?
+    public init(state: InboxState, waits: Double, usage: InboxUsage? = nil) { self.state = state; self.waits = waits; self.usage = usage }
 }
 
 /// Haiku's summary (at most two short lines, in the message's language) and the replies the agent offered (0-4).
 public struct InboxSummary: Sendable, Equatable {
     public var summary: String
     public var options: [String]
-    public init(summary: String, options: [String]) { self.summary = summary; self.options = options }
+    public var usage: InboxUsage?
+    public init(summary: String, options: [String], usage: InboxUsage? = nil) { self.summary = summary; self.options = options; self.usage = usage }
 }
 
 public protocol InboxClassifier: Sendable { func classify(_ input: InboxAIInput) async throws -> InboxJudgment }
@@ -38,6 +41,15 @@ public protocol InboxSummarizer: Sendable { func summarize(_ input: InboxAIInput
 /// A failed call: an HTTP status, no answer, or an answer that is not the one asked for. Never message text.
 public struct InboxAIError: Error, CustomStringConvertible {
     public var description: String
+    /// What the call used when the API answered (an answer not in the asked shape is still billed).
+    public var usage: InboxUsage?
+    public init(description: String, usage: InboxUsage? = nil) { self.description = description; self.usage = usage }
+
+    /// `parse(data)` with the answer's usage on the result or on the error.
+    static func withUsage<T>(_ d: Data, provider: String, model: String, _ parse: (Data) throws -> T, set: (inout T, InboxUsage?) -> Void) throws -> T {
+        let u = InboxUsage.parse(d, provider: provider, model: model)
+        do { var v = try parse(d); set(&v, u); return v } catch var e as InboxAIError { e.usage = u; throw e }
+    }
 }
 
 public enum InboxAI {
@@ -101,7 +113,8 @@ struct JevClassifier: InboxClassifier {
     let key: String
 
     func classify(_ i: InboxAIInput) async throws -> InboxJudgment {
-        try Self.parse(try await InboxAI.post("https://api.typesafe.ai/v1/systemone", headers: ["authorization": "Bearer \(key)"], body: Self.body(i)))
+        let d = try await InboxAI.post("https://api.typesafe.ai/v1/systemone", headers: ["authorization": "Bearer \(key)"], body: Self.body(i))
+        return try InboxAIError.withUsage(d, provider: "typesafe", model: Self.model, Self.parse) { $0.usage = $1 }
     }
 
     static func body(_ i: InboxAIInput) -> [String: Any] {
@@ -151,8 +164,8 @@ struct HaikuSummarizer: InboxSummarizer {
     let key: String
 
     func summarize(_ i: InboxAIInput) async throws -> InboxSummary {
-        try Self.parse(try await InboxAI.post("https://api.anthropic.com/v1/messages",
-                                              headers: ["x-api-key": key, "anthropic-version": "2026-10-21"], body: Self.body(i)))
+        let d = try await InboxAI.post("https://api.anthropic.com/v1/messages", headers: ["x-api-key": key, "anthropic-version": "2026-10-21"], body: Self.body(i))
+        return try InboxAIError.withUsage(d, provider: "anthropic", model: Self.model, Self.parse) { $0.usage = $1 }
     }
 
     static func body(_ i: InboxAIInput) -> [String: Any] {

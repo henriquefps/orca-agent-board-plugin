@@ -307,7 +307,8 @@ public final class Server {
     }
 
     /// `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.turns {row}` (every turn end the row keeps),
-    /// `inbox.setAllBranches {on}` and `inbox.setAI {on}`; nil when the row is gone.
+    /// `inbox.setAllBranches {on}`, `inbox.setAI {on}`, `inbox.costs {period}` (the AI costs page's totals, computed
+    /// here: `7d`, `month` or `lastMonth`) and `inbox.setLimit {usd}` (null: none); nil when the row is gone.
     func inboxIntent(_ inbox: Inbox, _ type: String, _ m: WireValue) -> WireValue? {
         let key = m["row"]?.string ?? ""
         switch type {
@@ -320,6 +321,13 @@ public final class Server {
             return .object([:])
         case "inbox.setAI":
             inbox.setAI(m["on"]?.bool ?? false)
+            return .object([:])
+        case "inbox.costs":
+            var r = wire(inbox.costs.summary(period: m["period"]?.string ?? "month", now: inbox.clock()))
+            if case .object(var o) = r { o["limit"] = inbox.monthlyLimit.map(WireValue.double) ?? .null; r = .object(o) }
+            return r
+        case "inbox.setLimit":
+            inbox.setLimit(m["usd"]?.double)
             return .object([:])
         default: return nil
         }
@@ -338,10 +346,13 @@ public final class Server {
         let first = full || c.inbox == nil
         let changed = now.keys.filter { first || c.inbox?[$0] != now[$0] }.sorted()
         let removed = first ? [] : (c.inbox ?? [:]).keys.filter { now[$0] == nil }.sorted()
-        // The AI analysis: the switch, the keys missing (none: it can't run) and today's analyses and failed calls.
-        let today = inbox.todayCounts
+        // The AI analysis: the switch, the keys missing (none: it can't run), today's analyses, failed calls and spend
+        // (and calls of unknown cost), and the monthly limit (whether it turned the switch off).
+        let today = inbox.todayCounts, spent = inbox.costs.total(from: InboxCosts.dayStart(inbox.clock(), back: 0))
         let ai = WireValue.object(["on": .bool(inbox.aiSetting), "missing": .array(inbox.missingKeys.map(WireValue.string)),
-                                   "analysed": .int(Int64(today.analysed)), "failed": .int(Int64(today.failed))])
+                                   "analysed": .int(Int64(today.analysed)), "failed": .int(Int64(today.failed)),
+                                   "usd": .double(spent.usd), "unknown": .int(Int64(spent.unknown)),
+                                   "limit": inbox.monthlyLimit.map(WireValue.double) ?? .null, "offByLimit": .bool(inbox.offByLimit)])
         let settings = WireValue.object(["allBranches": .bool(inbox.allBranches), "ai": ai])
         guard first || !changed.isEmpty || !removed.isEmpty || c.inboxSettings != settings else { return }
         c.inbox = now
