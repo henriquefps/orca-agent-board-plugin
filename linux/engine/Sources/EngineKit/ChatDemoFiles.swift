@@ -21,6 +21,8 @@ enum DemoFiles {
     static let attachedPlan = #"C:\Users\me\AppData\Roaming\orca\agent-session-attachments\0b1c2d3e-0000-4000-a000-000000000002\Profile plan 2026-12-14.md"#
     /// Attached too, but gone from the host: its chip stays a plain one.
     static let attachedGone = "/home/me/.config/orca/agent-session-attachments/0b1c2d3e-0000-4000-a000-000000000003/crash.log"
+    /// A voice note with a long name: its chip must shrink inside the bubble (gone from the host too).
+    static let attachedLong = "/home/me/.config/orca/agent-session-attachments/0b1c2d3e-0000-4000-a000-000000000004/WhatsApp Audio 2026-12-15 at 20.09.03.opus"
 
     /// Where a demo file lives: `~/…` under the demo home, a workspace file under the demo workspace, an absolute path as is.
     static func absolute(_ path: String, _ f: File) -> String {

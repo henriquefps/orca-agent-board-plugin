@@ -478,8 +478,11 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   const chips = await page.evaluate(() => { const b = document.querySelector('#chat .bubble .sent-files')?.closest('.bubble')
     return b && { text: b.querySelector('.md')?.textContent || '', chips: [...b.querySelectorAll('.chip-file')].map((c) => ({ name: c.textContent.trim(), button: c.tagName === 'BUTTON' })) } })
   ok(chips && !chips.text.includes('@') && !chips.text.includes('agent-session-attachments') && chips.text.endsWith('Screenshot and plan:') &&
-    JSON.stringify(chips.chips) === JSON.stringify([{ name: 'Crash screenshot.png', button: true }, { name: 'Profile plan 2026-12-14.md', button: true }, { name: 'crash.log', button: false }]),
+    JSON.stringify(chips.chips) === JSON.stringify([{ name: 'Crash screenshot.png', button: true }, { name: 'Profile plan 2026-12-14.md', button: true }, { name: 'crash.log', button: false }, { name: 'WhatsApp Audio 2026-12-15 at 20.09.03.opus', button: false }]),
     `${tag}: attachments are chips under the text, the missing file a plain chip (${JSON.stringify(chips)})`)
+  const fit = await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'), b = document.querySelector('#chat .bubble .sent-files').closest('.bubble')
+    return { sw: s.scrollWidth, cw: s.clientWidth, bubble: b.getBoundingClientRect().right <= s.getBoundingClientRect().right + 1 } })
+  ok(fit.sw <= fit.cw && fit.bubble, `${tag}: a long attachment name stays inside the bubble (${fit.sw} <= ${fit.cw})`)
   if (shots && width === 390) {
     await page.evaluate(() => document.querySelector('#chat .bubble .sent-files').closest('.bubble').scrollIntoView({ block: 'center' }))
     await page.waitForTimeout(200)
