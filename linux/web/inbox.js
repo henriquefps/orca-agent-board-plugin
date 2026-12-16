@@ -1,12 +1,14 @@
 // The phone's Inbox (docs/inbox.md, docs/phone.md "The Inbox"): the second tab, what waits on you across every
 // conversation on main. The engine keeps the rows (one per conversation, its turn ends newest first) and sends them as
 // `inbox` lines (all of them, then the rows that changed); this page groups and filters them (lib.js `inboxView`), and
-// shows a row's detail at `#inbox=<row key>`. Answered is the engine's: a message of yours after the turn end.
+// shows a row's detail at `#inbox=<row key>`. Answered is the engine's: a message of yours after the turn end. With the
+// AI analysis, a long message shows its summary (marked with a sparkle) and the replies the agent offered are buttons that
+// fill the reply field (the detail's, or the chat's composer from the list) without sending.
 import { applyInbox, inboxAge, inboxView, markdown, plainText, waitsOnYou } from './lib.js'
 
 let ui = null
 const rows = new Map()
-const I = { loaded: false, allBranches: false, open: null, earlier: null, expanded: new Set() }
+const I = { loaded: false, allBranches: false, ai: null, open: null, earlier: null, expanded: new Set() }
 const $ = (sel, el = document) => el.querySelector(sel)
 
 /** What app.js lends: send, strings, icons, toasts, sheets, grouped rows, the chat's routes and the tab store. */
@@ -17,10 +19,13 @@ export function inboxLine(m) {
   applyInbox(rows, m)
   I.loaded = true
   I.allBranches = !!m.allBranches
+  I.ai = m.ai || null
   if (I.open && (m.full || (m.rows || []).some((r) => r.key === I.open))) { if (rows.get(I.open)?.count !== I.earlier?.count) loadEarlier(); drawDetail() }
 }
 
 export const inboxBranches = () => I.allBranches
+/** The AI analysis: `{on, missing, analysed, failed}` (today's counts), or null before the first line. */
+export const inboxAI = () => I.ai
 export const inboxRow = (key) => rows.get(key)
 /** The badge: rows waiting on you (the board's profile). */
 export const inboxWaiting = () => [...rows.values()].filter(waitsOnYou).length
@@ -39,6 +44,13 @@ function pill(turn) {
   const [ic, tone, label] = STATE[turn.state] || STATE.finished
   return `<span class="ipill ${tone}">${ui.icon(ic)}${ui.esc(ui.t(label))}</span>`
 }
+
+/** The summary, marked as one, or nothing. */
+const summary = (turn) => turn.summary ? `${ui.icon('sparkle', 'isum-ic')}<span class="sr-only">${ui.esc(ui.t('Summary'))}: </span>` : ''
+
+/** The replies the agent offered, as buttons (only where a reply can be sent). */
+const options = (r) => r.chat && r.turn.options?.length
+  ? `<div class="iopts">${r.turn.options.map((o) => `<button class="sugg" data-act="ib-option" data-text="${ui.esc(o)}">↳ <span>${ui.esc(o)}</span></button>`).join('')}</div>` : ''
 
 const when = (turn) => `${turn.answeredAt ? ui.icon('check', 'c-passing') : ''}<span class="time">${ui.esc(inboxAge(ui.t, turn.at))}</span>`
 
@@ -73,11 +85,12 @@ export function renderInbox() {
 
 function rowHtml(r) {
   const { esc, icon, t } = ui
-  const text = plainText(r.turn.text)
+  const text = r.turn.summary || plainText(r.turn.text)
   return `<div class="irow ${waitsOnYou(r) ? 'waits' : ''}" data-row="${esc(r.key)}" data-act="ib-open">
     <div class="ir1">${pill(r.turn)}<span class="ititle">${esc(r.title)}</span>${when(r.turn)}</div>
     <div class="iwhere">${esc([r.project, r.branch].filter(Boolean).join(' · '))}</div>
-    ${text ? `<div class="imsg">${esc(text)}</div>` : ''}
+    ${text ? `<div class="imsg ${r.turn.summary ? 'isum' : ''}">${summary(r.turn)}${esc(text)}</div>` : ''}
+    ${options(r)}
     <div class="iacts">${r.chat ? `<button class="quiet" data-act="ib-reply">${icon('arrow-bend-up-left')}${esc(t('Reply'))}</button>` : ''}
       <button class="quiet" data-act="ib-chat">${icon('chat-circle')}${esc(t('Open chat'))}</button><span class="grow"></span>
       <button class="icon-btn more" data-act="ib-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button></div></div>`
@@ -126,10 +139,20 @@ function rowMenu(r) {
   ])), null, [r.project, r.branch, r.machine].filter(Boolean).join(' · '))
 }
 
-/** Opens the row's conversation: the phone's chat at the message (`focus`: the composer, for a reply), else Orca mobile. */
-function openConversation(r, focus = false) {
-  if (r.chat) return ui.openChat(r.cardId, { at: r.turn.itemId || null, focus })
+/** Opens the row's conversation: the phone's chat at the message (`focus`: the composer, for a reply; `fill`: a reply
+ *  put in it, not sent), else Orca mobile. */
+function openConversation(r, focus = false, fill = null) {
+  if (r.chat) return ui.openChat(r.cardId, { at: r.turn.itemId || null, focus, fill })
   ui.openOrca(r.mobile)
+}
+
+/** An offered reply: into the detail's reply field when the row is open, else the chat's composer. Never sent. */
+function optionReply(r, text) {
+  const ta = inboxRowOpen() && $('#ib-text', view)
+  if (!ta) return openConversation(r, true, text)
+  ta.value = text
+  ta.focus()
+  ta.select()
 }
 
 /** The Inbox's taps (`data-act` starting with `ib-`); true when handled. */
@@ -139,6 +162,7 @@ export async function inboxAct(act, d, target) {
     case 'ib-chip': ui.store.set('inboxChip', ui.store.get('inboxChip', null) === d.chip ? null : d.chip); renderInbox(); return true
     case 'ib-open': if (r && !target.closest('.irow')?._swiped) ui.goInbox(r.key); return true
     case 'ib-reply': if (r) openConversation(r, true); return true
+    case 'ib-option': if (r) optionReply(r, d.text); return true
     case 'ib-chat': ui.closeSheet(); if (r) ui.whenSettled(() => openConversation(r)); return true
     case 'ib-orca': ui.closeSheet(); if (r) ui.openOrca(r.mobile); return true
     case 'ib-menu': if (r) rowMenu(r); return true
@@ -207,6 +231,7 @@ function drawDetail(first = false) {
   const turn = r.turn
   const earlier = I.earlier?.turns || []
   $('.ib-msg', body).innerHTML = `<div class="ihead">${pill(turn)}${when(turn)}${turn.answeredAt ? `<span class="dim">${esc(t('Answered'))}</span>` : ''}</div>
+    ${turn.summary ? `<div class="list isum-box"><div class="imsg isum">${summary(turn)}${esc(turn.summary)}</div>${options(r)}</div>` : options(r)}
     <div class="list imain"><div class="md">${turn.text ? markdown(turn.text) : `<span class="dim">${esc(t('No text.'))}</span>`}</div></div>`
   $('.ireply', body).hidden = !r.chat
   $('.ib-rest', body).innerHTML = `<div class="acts ib-acts"><button class="btn" data-act="ib-chat">${icon('chat-circle')}${esc(t('Open conversation'))}</button>

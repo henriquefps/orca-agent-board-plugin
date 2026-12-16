@@ -76,8 +76,8 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
 ## Inbox (phone first)
 
 A second tab, Inbox: every orchestrator's turn ends in one place, what waits on you first, with optional AI
-states and summaries that can be switched off. Design and stages in [inbox.md](inbox.md). Stage 1 (the tab without
-AI) is done; next, the AI analysis.
+states and summaries that can be switched off. Design and stages in [inbox.md](inbox.md). Stages 1 (the tab) and 2
+(the AI analysis) are done; next, suggestions from the decisions.
 
 ## Later
 

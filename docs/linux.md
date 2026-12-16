@@ -251,6 +251,7 @@ linux/install.sh
   |---|---|
   | `~/.local/bin/agent-board` | the app |
   | `~/.local/libexec/agent-board/agent-board-engine` | the engine the app starts |
+  | `~/.local/libexec/agent-board/agent-board-serve.sh` | starts the phone's engine, through `skv run` when skv has the Inbox's AI keys |
   | `~/.local/share/applications/dev.hfps.agent-board.desktop` | the menu entry (actions: Quick switcher, Settings) |
   | `~/.local/share/icons/hicolor/scalable/apps/dev.hfps.agent-board.svg` | the Mac app's icon |
   | `~/.local/share/knotifications6/agent-board.notifyrc` | the notification event (System Settings › Notifications › Orca Agents) |

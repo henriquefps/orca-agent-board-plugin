@@ -10,7 +10,8 @@ After=graphical-session.target
 [Service]
 # AGENT_BOARD_OWNER (your Tailscale login) and AGENT_BOARD_PORT.
 EnvironmentFile=%h/.config/agent-board/serve.env
-ExecStart=@PREFIX@/libexec/agent-board/agent-board-engine --serve ${AGENT_BOARD_PORT}
+# Through agent-board-serve.sh: the Inbox's AI keys from skv when it has them (docs/inbox.md).
+ExecStart=@PREFIX@/libexec/agent-board/agent-board-serve.sh --serve ${AGENT_BOARD_PORT}
 Restart=on-failure
 RestartSec=10
 

@@ -142,6 +142,14 @@ public final class PushCenter {
         }
     }
 
+    /// An Inbox row the AI analysis moved into Waiting on you, after its snapshot: to each phone that wants it.
+    public func notify(_ n: PushNote, profiles: [BoardProfile] = []) {
+        guard vapid != nil else { return }
+        for s in subscribers where s.prefs.wants(n, profiles: profiles) {
+            send(s, payload: Self.payload(n), urgency: .high, topic: WebPushRequest.topic(n.cardId))
+        }
+    }
+
     /// What the service worker reads (`push-sw.js`): no tokens, paths or links, only the card's text and id, and the
     /// Inbox row a tap opens.
     static func payload(_ n: PushNote) -> Data {
