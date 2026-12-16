@@ -804,12 +804,20 @@ export function applyInbox(rows, m) {
   return rows
 }
 
-/** The chips, in order: Waiting on you, Decisions, Plans, Finished, Answered, Archived. */
-export const INBOX_CHIPS = ['waiting', 'decision', 'plan', 'finished', 'answered', 'archived']
+/** The chips, in order: Waiting on you, Not answered, Decisions, Plans, Finished, Archived. */
+export const INBOX_CHIPS = ['waiting', 'unanswered', 'decision', 'plan', 'finished', 'archived']
 /** A row in Waiting on you: its newest turn end waits on the person and nothing of theirs followed it. */
 export const waitsOnYou = (r) => !r.archived && !!r.turn?.waiting && !r.turn.answeredAt
-const CHIP_MATCH = { waiting: waitsOnYou, decision: (r) => r.turn.state === 'decision', plan: (r) => r.turn.state === 'plan',
-  finished: (r) => r.turn.state === 'finished', answered: (r) => !!r.turn.answeredAt }
+// An answered decision is no longer a decision to make: Decisions, Plans and Finished count only unanswered rows.
+const open = (f) => (r) => !r.turn.answeredAt && f(r)
+const CHIP_MATCH = { waiting: waitsOnYou, unanswered: open(() => true), decision: open((r) => r.turn.state === 'decision'),
+  plan: open((r) => r.turn.state === 'plan'), finished: open((r) => r.turn.state === 'finished') }
+
+/** The state a row's turn end shows: the AI/Orca state, or, once answered, `answered` (`working` when the board shows
+ *  the conversation going again). The old state stays in the data. */
+export const inboxShownState = (turn, working = false) => turn.answeredAt ? (working ? 'working' : 'answered') : turn.state
+/** The reply options a row offers: none once answered (they are stale). */
+export const inboxOptions = (turn) => turn.answeredAt ? [] : turn.options || []
 
 /** What the Inbox shows: its chips (only those with rows, `on` the picked one), its groups (Waiting on you and For
  *  your information, or the picked chip's rows; newest first, archived rows only under Archived) and the badge's count. */

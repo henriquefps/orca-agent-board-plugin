@@ -43,14 +43,14 @@ chat, a row's detail and Settings cover the whole screen, without the bar.
   decision, a plan, a question or an approval, a failed, interrupted or blocked turn) and *For your information*
   (finished), newest first.
 - **Header:** the profile picker (the board's: picking one here picks it there too) and Settings; under them the
-  chips: Waiting on you · N, Decisions, Plans, Finished, Answered and Archived, each with its count and shown only
-  when it has rows (Decisions and Plans come from the AI analysis). A tap filters the list to that chip; another tap
+  chips: Waiting on you · N, Not answered, Decisions, Plans, Finished and Archived, each with its count and shown only
+  when it has rows (Decisions and Plans come from the AI analysis, and count only rows not answered yet). A tap filters the list to that chip; another tap
   clears it.
 - **A row:** the state, the conversation's title and age; the project and branch; the message's first three lines as
   plain text, or, for a long message the AI analysis summarized, its summary after a sparkle (read out as "Summary");
   the replies the agent offered as buttons (↳ Shared vault, ↳ Per-service stores), where a tap opens the chat with
   that reply in its composer, not sent, as the chat's suggested reply does; **Reply** (the chat with its composer
-  focused), **Open chat** (the chat at that message) and **⋯** (Open conversation, Open in Orca mobile, Archive). A row a message of yours answered shows a check by its age and leaves
+  focused), **Open chat** (the chat at that message) and **⋯** (Open conversation, Open in Orca mobile, Archive). A row a message of yours answered shows an *Answered* pill (*Working* while the conversation runs again) instead of its old state, with no reply buttons and its text dimmed, and leaves
   *Waiting on you* by itself: from here, the board, the chat, Orca or Orca mobile. Nothing is marked by hand.
 - **Archive:** a swipe to the left past a third of the row, or ⋯ › Archive. The row moves under the Archived chip,
   and comes back when the conversation ends another turn (or with ⋯ › Unarchive).

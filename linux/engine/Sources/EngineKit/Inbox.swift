@@ -531,6 +531,8 @@ public struct InboxRowVM: Encodable, Equatable {
     var mobile: MobileVM?
     /// How many turn ends the row holds (`inbox.turns` reads them).
     var count: Int
+    /// The board shows the conversation working right now (an answered row then says "Working").
+    var working: Bool
     /// The newest.
     var turn: InboxTurnVM
 }
@@ -543,7 +545,8 @@ extension Engine {
         let chat = found.map { a, w in inputs.mobileLinks && structuredSessionId(a) != nil && ViewModels.linked(w, inputs) } ?? false
         return InboxRowVM(key: r.key, cardId: r.cardId, title: r.title, project: r.project, workspace: r.workspace, branch: r.branch,
                           machine: r.machine, archived: r.archivedAt != nil, chat: chat || (opts.demo && found != nil),
-                          mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, inputs) }, count: r.turns.count, turn: InboxTurnVM(top))
+                          mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, inputs) }, count: r.turns.count,
+                          working: found?.0.state == .working, turn: InboxTurnVM(top))
     }
 }
 
@@ -569,7 +572,7 @@ extension Inbox {
                 (130, .question, true, 125, "Should the order summary stay visible on every step, or only on the last one?"),
             ]),
             ("b-res-plans", false, nil, [
-                (35, .finished, false, 20, "The middle plan wins on egress; the cheapest one has no backups below the paid tier.\n\n| Plan | Egress | Backups |\n|---|---|---|\n| Small | 1 TB | paid |\n| Medium | 5 TB | daily |\n| Large | 20 TB | hourly |"),
+                (35, .decision, true, 20, "The middle plan wins on egress; the cheapest one has no backups below the paid tier.\n\n| Plan | Egress | Backups |\n|---|---|---|\n| Small | 1 TB | paid |\n| Medium | 5 TB | daily |\n| Large | 20 TB | hourly |\n\nWhich plan should I set up?"),
             ]),
             ("b-res-survey", false, nil, [
                 (6, .plan, true, nil, "Here is how I would run the survey from here:\n\n1. Send the five product questions to the 40 customers who opted in, this Thursday.\n2. Close it after a week and send one reminder on Monday.\n3. Group the open answers by theme and write a one-page summary with quotes.\n\nThe company-size question stays out, as you said. Should I start with step 1, or run a pilot with five customers first?"),
@@ -583,6 +586,7 @@ extension Inbox {
         let ai: [String: (summary: String, options: [String]?)] = [
             "I moved signing": ("Signing uses the new keys behind a flag.\nShared vault or one store per service?", ["Shared vault", "Per-service stores"]),
             "Here is how I": ("Plan: five questions Thursday, a reminder Monday.\nStart now, or a pilot with five first?", ["Start with step 1", "Pilot with five first"]),
+            "The middle plan": ("Medium wins on egress; Small has no backups below the paid tier.\nWhich plan should I set up?", ["Medium", "Small"]),
             "Fixed. `ProfileList`": ("Fixed the crash on an empty profile list; three new tests pass.", nil),
         ]
         var out: [InboxRow] = []
