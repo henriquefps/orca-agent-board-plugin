@@ -19,8 +19,10 @@ runs on a paired server.
   quick switcher (⌥Space), keyboard navigation, pull request status and closing merged worktrees.
 - **[Orca Agents for Linux](docs/linux.md)**: the same board as a KDE Plasma app, with a tray item and a global
   quick switcher.
-- **[Orca Agents for the phone](docs/phone.md)**: the board as an installable web app on Android, served by the
-  Linux board's computer over Tailscale; a card opens its chat in Orca mobile, and replies work from the card.
+- **[Orca Agents for the phone](docs/phone.md)**: an installable web app on Android, served by the Linux board's
+  computer over Tailscale. The board plus its own chat for Orca's structured chats (attachments, queued messages,
+  Send now), notifications when an agent needs you, and an Inbox of every conversation's last turn, with an optional
+  AI tag and summary. Agents in a terminal open in Orca mobile.
 - **[The Orca plugin](plugin/README.md)**: the same board in Orca's right sidebar, on macOS, Windows and Linux.
   It stays in maintenance. Install it with `orca plugin install henriquefps/orca-agent-board-plugin`.
 
