@@ -7,16 +7,9 @@ import OrcaLink
 // read from the chat over OrcaLink when the machine is connected (else the board's preview stays). A row is kept in
 // `~/.config/agent-board/inbox/` (0700), one 0600 file per row, written atomically. Logs never carry message text.
 
-/// What a turn end asks of the person. Without AI only `question`, `blocked` and `finished`; `decision` and `plan`
-/// come from the AI analysis (InboxAI.swift).
-public enum InboxState: String, Codable, Sendable { case decision, plan, question, blocked, finished }
-
-/// What the person answered to a turn end, and how long after it (for stage 3's suggestions; nothing reads it yet).
-public struct InboxDecision: Codable, Equatable, Sendable {
-    /// Their message (clipped); empty when the board's reply field sent it.
-    public var answer: String
-    public var delayMs: Int64
-}
+/// What a turn end asks of the person. Without AI only `question`, `blocked` and `finished`; `decision`, `plan` and
+/// `action` (the person has to do something themselves) come from the AI analysis (InboxAI.swift).
+public enum InboxState: String, Codable, Sendable { case decision, plan, question, action, blocked, finished }
 
 public struct InboxTurn: Codable, Equatable, Sendable {
     /// Unique in its row (a hash of what the board showed).
@@ -25,7 +18,6 @@ public struct InboxTurn: Codable, Equatable, Sendable {
     /// When the turn ended (the host's clock, ms).
     public var at: Int64
     public var state: InboxState
-    public var waiting: Bool
     public var answeredAt: Int64?
     /// The chat item of the message, once read from the chat (the phone opens the chat at it).
     public var itemId: String?
@@ -36,10 +28,12 @@ public struct InboxTurn: Codable, Equatable, Sendable {
     /// A short hash of the conversation's last prompt and of the board's preview when the turn ended.
     public var prompt: String?
     public var preview: String?
-    public var decision: InboxDecision?
-    /// The AI analysis's summary of a long message (at most two lines) and the replies the agent offered.
+    /// The AI analysis's summary of a long message: what the conversation is about and what it needs now.
     public var summary: String?
-    public var options: [String]?
+    /// The AI analysis says a plain "go ahead" answers it (the phone offers that button while it waits).
+    public var goAhead: Bool?
+    /// It waits on the person: every state but finished, with or without AI (one rule decides the group).
+    public var waiting: Bool { state != .finished }
 }
 
 public struct InboxRow: Codable, Equatable, Sendable {
@@ -65,10 +59,10 @@ public struct InboxRow: Codable, Equatable, Sendable {
 
 /// Without AI: the state from what Orca says. A prompt (approval or question) is a question; a failed, interrupted or
 /// blocked turn is blocked; both wait on the person. The AI analysis refines it later (`decideTurn`).
-public func classifyTurn(_ a: BoardAgent, text: String) -> (state: InboxState, waiting: Bool) {
-    if a.state == .waiting { return (.question, true) }
-    if a.state == .blocked || isFailed(a) { return (.blocked, true) }
-    return (.finished, false)
+public func classifyTurn(_ a: BoardAgent) -> InboxState {
+    if a.state == .waiting { return .question }
+    if a.state == .blocked || isFailed(a) { return .blocked }
+    return .finished
 }
 
 /// The conversations the inbox follows: the default branch's (main checkouts, `main`/`master`), the floating
@@ -223,10 +217,11 @@ public final class Inbox {
                     row.archivedAt = nil
                     row.touchedAt = now
                     if baseline, turn.waiting, now - turn.at < Self.notifyWithinMs { out.notes.append(note(row, turn, group: pushGroup(w))) }
-                    // Analysed once the whole text is known: only turn ends seen after the first read, while it's on.
-                    let analyse = baseline && aiOn
-                    if readWhole != nil, let sid = structuredSessionId(a) { fetchWhole(key, turnId: turn.id, machine: w.host, sessionId: sid, analyse: analyse) }
-                    else if analyse { self.analyse(key, turnId: turn.id) }
+                    // Analysed once the whole text is known: only turn ends seen after the first read, while it's on. The
+                    // person's last prompt goes along in memory only (Haiku's context), never into the store.
+                    let ask = baseline && aiOn ? String((a.prompt ?? "").prefix(InboxAI.promptChars)) : nil
+                    if readWhole != nil, let sid = structuredSessionId(a) { fetchWhole(key, turnId: turn.id, machine: w.host, sessionId: sid, analyse: ask) }
+                    else if let ask { analyse(key, turnId: turn.id, prompt: ask) }
                 }
                 guard had != nil || !row.turns.isEmpty, had != row else { continue }
                 rows[key] = row
@@ -248,10 +243,10 @@ public final class Inbox {
         row.seen = seen
         let text = a.last ?? ""
         guard now - a.updatedAt < Self.keepMs, !text.isEmpty || isWaiting(a) else { return nil }
-        let (state, waiting) = classifyTurn(a, text: text)
+        let state = classifyTurn(a)
         let preview = inboxHash(text)
         if let top = row.turns.first, top.preview == preview, top.state == state { return nil }
-        return InboxTurn(id: inboxHash(seen), text: text, at: a.updatedAt, state: state, waiting: waiting,
+        return InboxTurn(id: inboxHash(seen), text: text, at: a.updatedAt, state: state,
                          onPrompt: isWaiting(a), prompt: a.prompt.map(inboxHash), preview: preview)
     }
 
@@ -266,21 +261,18 @@ public final class Inbox {
         else if p == nil && top.prompt == nil { answered = a.state == .working }
         else { answered = p != top.prompt && !isAgentMail(a.prompt) }
         guard answered else { return false }
-        markAnswered(&row, answer: top.onPrompt || p == top.prompt ? "" : String((a.prompt ?? "").prefix(240)), now: now)
+        markAnswered(&row, now: now)
         return true
     }
 
-    func markAnswered(_ row: inout InboxRow, answer: String, now: Int64) {
-        for i in row.turns.indices where row.turns[i].answeredAt == nil {
-            row.turns[i].answeredAt = now
-            row.turns[i].decision = InboxDecision(answer: answer, delayMs: max(0, now - row.turns[i].at))
-        }
+    func markAnswered(_ row: inout InboxRow, now: Int64) {
+        for i in row.turns.indices where row.turns[i].answeredAt == nil { row.turns[i].answeredAt = now }
     }
 
-    /// The person sent the conversation a message from the phone or the board (`text` nil when the board's reply field did).
-    public func sent(cardId: String, text: String?, now: Int64) {
+    /// The person sent the conversation a message from the phone or the board.
+    public func sent(cardId: String, now: Int64) {
         guard var row = rows.values.first(where: { $0.cardId == cardId }), row.turns.contains(where: { $0.answeredAt == nil }) else { return }
-        markAnswered(&row, answer: String((text ?? "").prefix(240)), now: now)
+        markAnswered(&row, now: now)
         row.touchedAt = now
         rows[row.key] = row
         save([row.key])
@@ -374,8 +366,8 @@ public final class Inbox {
     }
 
     /// The message's whole text from the chat, in place of the board's preview (when the machine is on OrcaLink); then
-    /// the analysis, on the whole text or on the preview when none came.
-    func fetchWhole(_ key: String, turnId: String, machine: String, sessionId: String, analyse: Bool = false) {
+    /// the analysis (`analyse`: the person's prompt), on the whole text or on the preview when none came.
+    func fetchWhole(_ key: String, turnId: String, machine: String, sessionId: String, analyse: String? = nil) {
         guard let readWhole else { return }
         Task { @MainActor [weak self] in
             let got = await readWhole(machine, sessionId)
@@ -387,15 +379,15 @@ public final class Inbox {
                 self.rows[key] = row
                 self.save([key])
             }
-            if analyse { self.analyse(key, turnId: turnId) }
+            if let analyse { self.analyse(key, turnId: turnId, prompt: analyse) }
         }
     }
 
     // MARK: The AI analysis
 
     /// Queues one analysis of a turn end; at most `InboxAI.maxRunning` run at once.
-    func analyse(_ key: String, turnId: String) {
-        aiQueue.append { [weak self] in await self?.runAnalysis(key, turnId: turnId) }
+    func analyse(_ key: String, turnId: String, prompt: String = "") {
+        aiQueue.append { [weak self] in await self?.runAnalysis(key, turnId: turnId, prompt: prompt) }
         pump()
     }
 
@@ -412,11 +404,11 @@ public final class Inbox {
     }
 
     /// Jev's state (any message) and Haiku's summary (a long one), side by side; a failed call leaves what was there.
-    func runAnalysis(_ key: String, turnId: String) async {
+    func runAnalysis(_ key: String, turnId: String, prompt: String = "") async {
         guard aiOn, let row = rows[key], let at = row.turns.firstIndex(where: { $0.id == turnId }) else { return }
         let turn = row.turns[at]
         let input = InboxAIInput(message: turn.text, earlier: row.turns[(at + 1)...].prefix(InboxAI.earlierTurns).map { String($0.text.prefix(InboxAI.earlierChars)) },
-                                 project: row.project)
+                                 project: row.project, title: row.title, prompt: prompt)
         let classifier = self.classifier, summarizer = turn.text.count > InboxAI.summarizeOver ? self.summarizer : nil
         guard classifier != nil || summarizer != nil else { return } // only Haiku's key, and a short message
         async let jev = Self.timed(classifier.map { c in { @Sendable in try await c.classify(input) } })
@@ -433,13 +425,15 @@ public final class Inbox {
         guard var row = rows[key], let i = row.turns.firstIndex(where: { $0.id == turnId }) else { return }
         if let judgment = j.value {
             let was = row.turns[i].waiting
-            (row.turns[i].state, row.turns[i].waiting) = decideTurn(row.turns[i], judgment)
+            row.turns[i].state = decideTurn(row.turns[i], judgment)
+            // A pending approval or question has its own buttons in the chat: no Go ahead there.
+            row.turns[i].goAhead = row.turns[i].waiting && !row.turns[i].onPrompt && judgment.goAhead >= InboxAI.goAheadFrom ? true : nil
             let t = row.turns[i]
             if !was, t.waiting, t.answeredAt == nil, i == 0, clock() - t.at < Self.notifyWithinMs {
                 onNote(note(row, t, group: groups[key] ?? .topLevel))
             }
         }
-        if let s = h.value { row.turns[i].summary = s.summary; row.turns[i].options = s.options.isEmpty ? nil : s.options }
+        if let s = h.value { row.turns[i].summary = s.summary }
         rows[key] = row
         save([key])
     }
@@ -510,10 +504,10 @@ public struct InboxTurnVM: Encodable, Equatable {
     var answeredAt: Int64?
     var itemId: String?
     var summary: String?
-    var options: [String]?
+    var goAhead: Bool?
     init(_ t: InboxTurn) {
         id = t.id; text = t.text; at = t.at; state = t.state.rawValue; waiting = t.waiting; answeredAt = t.answeredAt; itemId = t.itemId
-        summary = t.summary; options = t.options
+        summary = t.summary; goAhead = t.goAhead
     }
 }
 
@@ -529,8 +523,6 @@ public struct InboxRowVM: Encodable, Equatable {
     /// The card opens in the phone's chat (`chat.open`, `chat.send`); else `mobile` opens it in Orca mobile.
     var chat: Bool
     var mobile: MobileVM?
-    /// How many turn ends the row holds (`inbox.turns` reads them).
-    var count: Int
     /// The board shows the conversation working right now (an answered row then says "Working").
     var working: Bool
     /// The newest.
@@ -542,66 +534,88 @@ extension Engine {
     func inboxRowVM(_ r: InboxRow) -> InboxRowVM? {
         guard let top = r.turns.first else { return nil }
         let found = findAgent(id: r.cardId, in: inputs.snapshot)
-        let chat = found.map { a, w in inputs.mobileLinks && structuredSessionId(a) != nil && ViewModels.linked(w, inputs) } ?? false
         return InboxRowVM(key: r.key, cardId: r.cardId, title: r.title, project: r.project, workspace: r.workspace, branch: r.branch,
-                          machine: r.machine, archived: r.archivedAt != nil, chat: chat || (opts.demo && found != nil),
-                          mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, inputs) }, count: r.turns.count,
+                          machine: r.machine, archived: r.archivedAt != nil, chat: phoneChat(found),
+                          mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, inputs) },
                           working: found?.0.state == .working, turn: InboxTurnVM(top))
     }
+
+    /// The card's chat opens in the phone's chat (a structured chat on a linked machine; every demo card).
+    func phoneChat(_ found: (BoardAgent, BoardWorkspace)?) -> Bool {
+        guard let (a, w) = found else { return false }
+        return opts.demo || (inputs.mobileLinks && structuredSessionId(a) != nil && ViewModels.linked(w, inputs))
+    }
+    func phoneChat(cardId: String) -> Bool { phoneChat(findAgent(id: cardId, in: inputs.snapshot)) }
 }
 
 // MARK: Demo data
 
 extension Inbox {
     /// `--demo`: rows on the demo board's chats covering every state, answered and archived ones included, with the AI
-    /// analysis's summaries and reply buttons on the long ones.
+    /// analysis's summaries (a long one), a go-ahead, and a row whose agent is gone (no chat: it opens in place).
     static func demoRows(_ snap: BoardSnapshot, now: Int64) -> [InboxRow] {
         let m: Int64 = 60_000
-        typealias T = (ago: Int64, state: InboxState, waiting: Bool, answered: Int64?, text: String)
+        typealias T = (ago: Int64, state: InboxState, answered: Int64?, text: String)
         let specs: [(session: String, archived: Bool, item: String?, turns: [T])] = [
             ("c-keys", false, nil, [
-                (2, .decision, true, nil, "I moved signing to the new keys behind a flag; nothing uses them yet. Before I wire the rotation, the keys need a home, and the two stores we have pull in different directions:\n\n- **Shared vault**: one rotation job and one audit log, but every service can read every key.\n- **Per-service stores**: a leaked key only exposes its own service, but that is five rotation jobs to keep alive.\n\nWhich one should the new keys go to?"),
-                (95, .finished, false, 80, "I listed every service that signs with the old key: `payments`, `refunds`, `webhooks`, `ledger` and `exports`."),
+                (2, .decision, nil, "I moved signing to the new keys behind a flag; nothing uses them yet. Before I wire the rotation, the keys need a home, and the two stores we have pull in different directions:\n\n- **Shared vault**: one rotation job and one audit log, but every service can read every key.\n- **Per-service stores**: a leaked key only exposes its own service, but that is five rotation jobs to keep alive.\n\nWhich one should the new keys go to?"),
+                (95, .finished, 80, "I listed every service that signs with the old key: `payments`, `refunds`, `webhooks`, `ledger` and `exports`."),
+            ]),
+            ("c-hooks", false, nil, [
+                (8, .action, nil, "Retries are in: a failed delivery is tried again after 1, 5 and 30 minutes, then lands in the dead-letter list with its last error.\n\nI can't check the signature end to end from here. In the payment provider's dashboard, add the endpoint `https://shop.example.com/hooks/payments` with the new signing secret, then send a test event. Tell me when it's done and I'll read the logs."),
+            ]),
+            ("c-legacy", false, nil, [
+                (15, .question, nil, "The CSV importer is ported and its 42 tests pass. PR #71 is ready: should I merge it?"),
             ]),
             ("b-res-limits", false, nil, [
-                (12, .blocked, true, nil, "Interrupted: the rate-limit endpoint answered **429** three times in a row, so I stopped before the limits table was complete.\n\nRetry in an hour, or should I use the documented limits instead?"),
+                (12, .blocked, nil, "Interrupted: the rate-limit endpoint answered **429** three times in a row, so I stopped before the limits table was complete.\n\nRetry in an hour, or should I use the documented limits instead?"),
             ]),
             ("c-main-new", false, "a1", [
-                (4, .finished, false, nil, DemoChat.reply),
-                (60, .finished, false, 45, "I split the checkout into three steps: **cart**, **shipping** and **payment**. The payment step goes to a worker on the build server."),
-                (130, .question, true, 125, "Should the order summary stay visible on every step, or only on the last one?"),
+                (4, .finished, nil, DemoChat.reply),
+                (60, .finished, 45, "I split the checkout into three steps: **cart**, **shipping** and **payment**. The payment step goes to a worker on the build server."),
+                (130, .question, 125, "Should the order summary stay visible on every step, or only on the last one?"),
             ]),
             ("b-res-plans", false, nil, [
-                (35, .decision, true, 20, "The middle plan wins on egress; the cheapest one has no backups below the paid tier.\n\n| Plan | Egress | Backups |\n|---|---|---|\n| Small | 1 TB | paid |\n| Medium | 5 TB | daily |\n| Large | 20 TB | hourly |\n\nWhich plan should I set up?"),
+                (35, .decision, 20, "The middle plan wins on egress; the cheapest one has no backups below the paid tier.\n\n| Plan | Egress | Backups |\n|---|---|---|\n| Small | 1 TB | paid |\n| Medium | 5 TB | daily |\n| Large | 20 TB | hourly |\n\nWhich plan should I set up?"),
             ]),
             ("b-res-survey", false, nil, [
-                (6, .plan, true, nil, "Here is how I would run the survey from here:\n\n1. Send the five product questions to the 40 customers who opted in, this Thursday.\n2. Close it after a week and send one reminder on Monday.\n3. Group the open answers by theme and write a one-page summary with quotes.\n\nThe company-size question stays out, as you said. Should I start with step 1, or run a pilot with five customers first?"),
-                (90, .question, true, 70, "Draft ready. Should the survey ask for the company size, or keep it to the five product questions?"),
+                (6, .plan, nil, "Here is how I would run the survey from here:\n\n1. Send the five product questions to the 40 customers who opted in, this Thursday.\n2. Close it after a week and send one reminder on Monday.\n3. Group the open answers by theme and write a one-page summary with quotes.\n\nThe company-size question stays out, as you said. Should I start with step 1, or run a pilot with five customers first?"),
+                (90, .question, 70, "Draft ready. Should the survey ask for the company size, or keep it to the five product questions?"),
             ]),
             ("c-main-old", true, nil, [
-                (300, .finished, false, nil, "Removed the unused feature flags and their dead branches; the build is 4% smaller."),
+                (300, .finished, nil, "Removed the unused feature flags and their dead branches; the build is 4% smaller."),
             ]),
         ]
-        // What the AI analysis wrote for the long ones (the text's first line names the turn).
-        let ai: [String: (summary: String, options: [String]?)] = [
-            "I moved signing": ("Signing uses the new keys behind a flag.\nShared vault or one store per service?", ["Shared vault", "Per-service stores"]),
-            "Here is how I": ("Plan: five questions Thursday, a reminder Monday.\nStart now, or a pilot with five first?", ["Start with step 1", "Pilot with five first"]),
-            "The middle plan": ("Medium wins on egress; Small has no backups below the paid tier.\nWhich plan should I set up?", ["Medium", "Small"]),
-            "Fixed. `ProfileList`": ("Fixed the crash on an empty profile list; three new tests pass.", nil),
+        // What the AI analysis wrote (the text's first words name the turn), and the turns a plain yes answers.
+        let ai: [String: String] = [
+            "I moved signing": "You asked to rotate the signing keys: the new keys work behind a flag, and it needs you to pick where they live, a shared vault or one store per service.",
+            "Retries are in": "You asked for webhook retries: they are in, and a failed delivery now ends in a dead-letter list. To finish, the agent needs you to add the new endpoint in the payment provider's dashboard with the new signing secret, send a test event and tell it, so it can check the signature end to end in the logs.",
+            "Here is how I": "The onboarding survey's plan is ready: five questions on Thursday, a reminder on Monday. Start now, or a pilot with five customers first?",
+            "The middle plan": "You asked which hosting plan to pick: Medium wins on egress and Small has no backups. It needs your choice.",
+            "Fixed. `ProfileList`": "Finished fixing the crash on an empty profile list; three new tests pass. Details in the chat.",
+            "Every product image": "Finished moving the product images to the new CDN: pages load faster and the old bucket can go next week.",
         ]
+        let goAhead = ["The CSV importer"]
+        func turns(_ ts: [T], item: String?) -> [InboxTurn] {
+            ts.enumerated().map { i, t in
+                InboxTurn(id: "\(now - t.ago * m)", text: t.text, at: now - t.ago * m, state: t.state, answeredAt: t.answered.map { now - $0 * m },
+                          itemId: i == 0 ? item : nil, whole: true, summary: ai.first { t.text.hasPrefix($0.key) }?.value,
+                          goAhead: goAhead.contains { t.text.hasPrefix($0) } ? true : nil)
+            }
+        }
         var out: [InboxRow] = []
         for s in specs {
             guard let w = snap.workspaces.first(where: { $0.agents.contains { $0.orcaSessionId == s.session } }),
                   let a = w.agents.first(where: { $0.orcaSessionId == s.session }) else { continue }
-            let turns = s.turns.enumerated().map { i, t in
-                let a = ai.first { t.text.hasPrefix($0.key) }?.value
-                return InboxTurn(id: "\(now - t.ago * m)", text: t.text, at: now - t.ago * m, state: t.state, waiting: t.waiting,
-                                 answeredAt: t.answered.map { now - $0 * m }, itemId: i == 0 ? s.item : nil, whole: true,
-                                 summary: a?.summary, options: a?.options)
-            }
             out.append(InboxRow(key: key(w, a), cardId: a.id, title: a.title ?? "", project: project(w, snap), workspace: w.name,
                                 branch: w.branch, machine: w.host, member: profileMemberKey(w), archivedAt: s.archived ? now - 200 * m : nil,
-                                touchedAt: now, turns: turns, seen: "demo"))
+                                touchedAt: now, turns: turns(s.turns, item: s.item), seen: "demo"))
+        }
+        // A conversation whose agent is gone from the board: no chat to open, the row shows the message in place.
+        if let w = snap.workspaces.first(where: { $0.agents.contains { $0.orcaSessionId == "c-main-new" } }) {
+            out.append(InboxRow(key: "\(w.host)|c-gone", cardId: "demo-gone", title: "Move images to the new CDN", project: project(w, snap),
+                                workspace: w.name, branch: w.branch, machine: w.host, member: profileMemberKey(w), touchedAt: now,
+                                turns: turns([(50, .finished, nil, "Every product image now loads from the new CDN:\n\n- **Product pages** load about 40% faster on a phone.\n- **Thumbnails** are resized at the edge, so the build no longer makes them.\n- The **old bucket** stays read-only for a week, then it can go.\n\nNothing else to do on your side.")], item: nil), seen: "demo"))
         }
         return out
     }

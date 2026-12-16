@@ -181,11 +181,12 @@ export async function refreshPush() {
   if (sub) post('/push/subscribe', { subscription: sub.toJSON(), prefs: savedPrefs() }).catch(() => {})
 }
 
-/** A tap on a notification while the app is open: the service worker asks for the card's chat. */
+/** A tap on a notification while the app is open: the service worker asks for the card's chat, or the Inbox tab. */
 export function listenForOpen() {
   navigator.serviceWorker?.addEventListener('message', (e) => {
-    if ((e.data?.type !== 'open-chat' && e.data?.type !== 'open-inbox') || !e.data.id) return
-    const hash = (e.data.type === 'open-inbox' ? '#inbox=' : '#chat=') + encodeURIComponent(e.data.id)
+    const inbox = e.data?.type === 'open-inbox'
+    if (!inbox && (e.data?.type !== 'open-chat' || !e.data.id)) return
+    const hash = inbox ? '#inbox' : '#chat=' + encodeURIComponent(e.data.id)
     if (location.hash === hash) dispatchEvent(new HashChangeEvent('hashchange'))
     else location.hash = hash
   })

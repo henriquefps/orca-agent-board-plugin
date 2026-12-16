@@ -6,9 +6,10 @@
 // cited files as links that open in the viewer, the subagents pill and its sheet, quoting a selection, quote lines in
 // the field, Copy all and Clear, the composer's two states and an empty chat's blank slate; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
-// read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's detail,
-// Back, Open at the message, Reply, Archive, the AI summaries and reply buttons, Settings › Inbox's AI switch and AI
-// costs; with a shots dir, the Inbox's and AI costs' screenshots). Needs Playwright (`npm i playwright` somewhere, then
+// read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's tap
+// opening the chat at the message or the whole message in place, the AI card at the end of the chat with See more and
+// Go ahead, Archive, the AI summaries, Settings › Inbox's AI switch and AI costs; with a shots dir, the Inbox's, the
+// chat card's and AI costs' screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -256,7 +257,7 @@ if (shots) for (const dark of [false, true]) {
 }
 
 // Screenshots (with a shots dir), before any check sends the demo chats a message: the board with the bottom bar
-// (List light, Projects dark), the Inbox and a row's detail, light and dark.
+// (List light, Projects dark), the Inbox and a chat with its AI card, light and dark.
 if (shots) for (const dark of [false, true]) {
   const { ctx, page } = await open(browser, { width: 390, dark })
   const m = dark ? 'dark' : 'light'
@@ -269,9 +270,9 @@ if (shots) for (const dark of [false, true]) {
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${shots}/phone-inbox-answered-${m}.png` })
   await page.evaluate(() => scrollTo(0, 0))
-  await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === 'Rotate the signing keys').querySelector('.ititle').click())
-  await page.waitForTimeout(800)
-  await page.screenshot({ path: `${shots}/phone-inbox-detail-${m}.png` })
+  await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === 'Webhook retries').querySelector('.ititle').click())
+  await page.waitForSelector('#chat .ib-card:not([hidden]) .ibc', { timeout: 10000 }); await page.waitForTimeout(800)
+  await page.screenshot({ path: `${shots}/phone-inbox-card-${m}.png` })
   await page.goto(`${base}/#settings/inbox`); await page.waitForSelector('#settings [data-act="inbox-ai"]'); await page.waitForTimeout(500)
   await page.screenshot({ path: `${shots}/phone-inbox-settings-${m}.png` })
   // AI costs (the demo's invented month): the top with the chart, then the split by model and project.
@@ -944,9 +945,10 @@ for (const dark of [false, true]) {
 engineDown = false
 
 // The bottom bar and the Inbox (the demo's rows: every state, an answered and an archived one): no sideways scroll on
-// the list and a row's detail (360 and 390 px, light and dark); the tab stays per phone; the badge counts what waits on
-// you; a row opens its detail at #inbox=<key>, Back returns to the list; Open goes to the chat at the message and Back
-// returns to the Inbox, not the board; ⋯ › Archive moves a row under Archived and back; the detail's reply sends.
+// the list (360 and 390 px, light and dark); the tab stays per phone; the badge counts what waits on you; there is no
+// detail screen: a row's tap opens the chat at the message and Back returns to the Inbox, a row whose agent is gone opens
+// its whole message in place; the chat shows the row's AI card after its last message (See more, Go ahead), and Go ahead
+// answers it, so the card goes; ⋯ › Archive moves a row under Archived and back.
 for (const dark of [false, true]) for (const width of [360, 390]) {
   const { ctx, page } = await open(browser, { width, dark })
   const tag = `inbox ${width}px ${dark ? 'dark' : 'light'}`
@@ -957,57 +959,78 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     groups: [...document.querySelectorAll('#ib-body .eyebrow')].length, rows: document.querySelectorAll('#ib-body .irow').length,
     waits: document.querySelectorAll('#ib-body .irow.waits').length, badge: document.querySelector('#tabs .badge').textContent,
     chips: [...document.querySelectorAll('#ib-chips [data-chip]')].map((c) => c.dataset.chip),
+    // One state decides the group: no finished pill under Waiting on you.
+    finishedWaiting: [...document.querySelectorAll('#ib-body section:first-child .irow .ipill')].some((p) => /^(finished|terminou)$/.test(p.textContent.trim())),
     over: document.documentElement.scrollWidth <= document.documentElement.clientWidth }))
   ok(list.shown && list.groups === 2 && list.rows >= 4, `${tag}: the Inbox shows Waiting on you and For your information (${list.rows} rows)`)
   ok(list.waits > 0 && String(list.waits) === list.badge, `${tag}: the badge counts the rows waiting on you (${list.badge})`)
+  ok(!list.finishedWaiting, `${tag}: no finished row under Waiting on you`)
   // (the chat checks above answer the signing-keys decision, so Decisions may be gone by now)
   ok(list.chips.filter((c) => c !== 'decision').join() === 'waiting,unanswered,plan,finished,archived', `${tag}: only the chips with rows (${list.chips.join()})`)
-  // An answered row has no old state and no reply buttons; its text stays, dimmed.
-  const ans = await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].filter((r) => r.querySelector('.ipill .ph-check, .ipill')?.textContent.trim() === 'Answered' || r.querySelector('.ipill')?.textContent.trim() === 'Respondido')
-    .map((r) => ({ opts: r.querySelectorAll('[data-act="ib-option"]').length, dim: !!r.querySelector('.imsg.dim') })))
-  ok(ans.length > 0 && ans.every((a) => a.opts === 0 && a.dim), `${tag}: an answered row shows "Answered", its text dimmed and no reply buttons (${JSON.stringify(ans)})`)
+  // An answered row has no old state and no Go ahead; its text stays, dimmed. No row has Reply or Open chat.
+  const ans = await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].filter((r) => ['Answered', 'Respondido'].includes(r.querySelector('.ipill')?.textContent.trim()))
+    .map((r) => ({ go: r.querySelectorAll('[data-act="ib-go"]').length, dim: !!r.querySelector('.imsg.dim') })))
+  ok(ans.length > 0 && ans.every((a) => a.go === 0 && a.dim), `${tag}: an answered row shows "Answered", its text dimmed and no Go ahead (${JSON.stringify(ans)})`)
+  ok(await page.evaluate(() => !document.querySelector('#ib-body [data-act="ib-reply"], #ib-body [data-act="ib-chat"], #ib-body [data-act="ib-option"]')), `${tag}: rows have no Reply, Open chat or reply buttons`)
   ok(list.over, `${tag}: no sideways scroll`)
   // The tab stays on this phone.
   await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#ib-body .irow')
   ok(await page.evaluate(() => document.documentElement.classList.contains('tab-inbox')), `${tag}: the open tab stays after a reload`)
-  // A row's detail, and Back.
+  const rowOf = (title) => `#ib-body .irow:has(.ititle:text-is("${title}"))`
   const titled = (title) => page.evaluate((x) => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === x).querySelector('.ititle').click(), title)
-  await titled('Checkout redesign'); await page.waitForTimeout(700)
-  const det = await page.evaluate(() => ({ hash: location.hash, md: !!document.querySelector('#ib-detail .imain .md .table code'), reply: !document.querySelector('#ib-detail .ireply').hidden,
-    earlier: document.querySelectorAll('#ib-detail .irow.early').length, over: document.querySelector('#ib-detail .set-scroll').scrollWidth <= document.querySelector('#ib-detail .set-scroll').clientWidth }))
-  ok(det.hash.startsWith('#inbox=') && det.md && det.reply && det.earlier > 0, `${tag}: a row opens its detail: the message as Markdown, a reply field, earlier turn ends (${JSON.stringify(det)})`)
-  ok(det.over, `${tag}: the detail has no sideways scroll`)
-  await page.goBack(); await page.waitForTimeout(400)
-  ok(await page.evaluate(() => !location.hash && document.querySelector('#ib-detail').hidden && !!document.querySelector('#ib-body .irow')), `${tag}: Back returns to the Inbox`)
-  // Open: the chat at the row's message, Back to the Inbox.
-  await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === 'Checkout redesign').querySelector('[data-act="ib-chat"]').click())
+  // A long message's summary, marked as one; Go ahead on the row a plain yes answers.
+  ok(await page.locator(`${rowOf('Draft the onboarding survey')} .imsg.isum .isum-ic`).count() === 1, `${tag}: a long message shows its summary`)
+  ok(await page.locator(`${rowOf('Port the CSV importer')} [data-act="ib-go"]`).count() === 1, `${tag}: the row a plain yes answers offers Go ahead`)
+  // A row's tap: the chat at the row's message (no detail screen), Back to the Inbox.
+  await titled('Checkout redesign')
   await page.waitForSelector('#chat .row.r-reply', { timeout: 10000 }); await page.waitForTimeout(800)
   const at = await page.evaluate(() => { const sc = document.querySelector('#chat .chat-scroll'), r = document.querySelector('#chat [data-row="a1"]')
-    return { hash: location.hash, top: Math.round(r.getBoundingClientRect().top - sc.getBoundingClientRect().top), bottom: sc.scrollHeight - sc.scrollTop - sc.clientHeight } })
-  ok(at.hash.startsWith('#chat=') && at.top >= 0 && at.top < 40 && at.bottom > 40, `${tag}: Open shows the chat at the row's message (${JSON.stringify(at)})`)
+    return { hash: location.hash, detail: !!document.querySelector('#ib-detail'), top: Math.round(r.getBoundingClientRect().top - sc.getBoundingClientRect().top), bottom: sc.scrollHeight - sc.scrollTop - sc.clientHeight } })
+  ok(at.hash.startsWith('#chat=') && !at.detail && at.top >= 0 && at.top < 40 && at.bottom > 40, `${tag}: a row's tap opens the chat at the row's message (${JSON.stringify(at)})`)
   await page.goBack(); await page.waitForTimeout(500)
   ok(await page.evaluate(() => !location.hash && document.querySelector('#chat').hidden && getComputedStyle(document.querySelector('#inbox')).display !== 'none'), `${tag}: Back from the chat returns to the Inbox`)
-  // Reply: the chat with its composer focused.
-  await page.evaluate(() => document.querySelector('#ib-body .irow [data-act="ib-reply"]').click())
-  await page.waitForSelector('#chat .row.r-reply', { timeout: 10000 }); await page.waitForTimeout(300)
-  ok(await page.evaluate(() => document.activeElement?.id === 'chat-text'), `${tag}: Reply opens the chat with the composer focused`)
+  // No detail screen: an old #inbox=<key> link opens nothing over the tab; #inbox (a note whose chat is not on the phone)
+  // opens the Inbox tab.
+  await page.evaluate(() => { location.hash = '#inbox=' + encodeURIComponent('Local|c-keys') }); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => !document.querySelector('#ib-detail') && document.querySelector('#chat').hidden), `${tag}: no detail screen route`)
+  await page.goBack(); await page.waitForTimeout(300)
+  await page.tap('#tabs [data-tab="agents"]'); await page.waitForTimeout(300)
+  await page.evaluate(() => { location.hash = '#inbox' }); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => !location.hash && document.documentElement.classList.contains('tab-inbox')), `${tag}: #inbox opens the Inbox tab`)
+  // A row whose agent is gone: the whole message in place, and closed again.
+  await titled('Move images to the new CDN'); await page.waitForTimeout(300)
+  const gone = await page.evaluate(() => { const r = [...document.querySelectorAll('#ib-body .irow')].find((x) => x.querySelector('.ititle').textContent === 'Move images to the new CDN')
+    return { hash: location.hash, open: r.getAttribute('aria-expanded'), md: !!r.querySelector('.imd li strong'), over: document.documentElement.scrollWidth <= document.documentElement.clientWidth } })
+  ok(!gone.hash && gone.open === 'true' && gone.md && gone.over, `${tag}: a row with no chat opens its whole message in place (${JSON.stringify(gone)})`)
+  await titled('Move images to the new CDN'); await page.waitForTimeout(300)
+  ok(await page.locator(`${rowOf('Move images to the new CDN')}[aria-expanded="false"] .imsg`).count() === 1, `${tag}: a second tap closes it`)
+  // The AI card at the end of the chat: the state pill, the summary clamped with See more, after the last message.
+  await titled('Webhook retries')
+  await page.waitForSelector('#chat .ib-card:not([hidden]) .ibc', { timeout: 10000 }); await page.waitForTimeout(600)
+  const card = await page.evaluate(() => { const c = document.querySelector('#chat .ib-card'), sc = document.querySelector('#chat .chat-scroll'), s = c.querySelector('.ibc-sum')
+    const last = document.querySelector('#chat .rows').lastElementChild
+    return { after: !!c.previousElementSibling?.classList.contains('rows') && c.getBoundingClientRect().top >= last.getBoundingClientRect().bottom - 1,
+      action: /^(action|ação)$/.test(c.querySelector('.ipill').textContent.trim()), sum: !!s?.querySelector('.isum-ic'),
+      clamped: !!s && s.scrollHeight > s.clientHeight + 1, more: !c.querySelector('.ibc-more').hidden, bottom: Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight),
+      over: sc.scrollWidth <= sc.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth } })
+  ok(card.after && card.action && card.sum && card.clamped && card.more, `${tag}: the chat ends with the row's AI card: action, the summary clamped, See more (${JSON.stringify(card)})`)
+  ok(card.bottom < 80, `${tag}: the chat stays scrolled to the bottom, card included (${card.bottom})`)
+  ok(card.over, `${tag}: the chat with its card has no sideways scroll`)
+  await page.click('#chat [data-c="card-more"]'); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => { const s = document.querySelector('#chat .ibc-sum'); return s.classList.contains('open') && s.scrollHeight <= s.clientHeight + 1 && document.querySelector('#chat [data-c="card-more"]').getAttribute('aria-expanded') === 'true' }),
+    `${tag}: See more opens the summary in place`)
   await page.goBack(); await page.waitForTimeout(500)
-  // The AI analysis: a summary marked as one, the offered replies as buttons; one fills the chat's composer, unsent.
-  const ai = await page.evaluate(() => { const r = [...document.querySelectorAll('#ib-body .irow')].find((x) => x.querySelector('.ititle').textContent === 'Draft the onboarding survey')
-    return { sum: !!r.querySelector('.imsg.isum .isum-ic'), opts: [...r.querySelectorAll('[data-act="ib-option"]')].map((b) => b.dataset.text) } })
-  ok(ai.sum && ai.opts.join() === 'Start with step 1,Pilot with five first', `${tag}: a long message shows its summary and the offered replies (${JSON.stringify(ai)})`)
-  await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((x) => x.querySelector('.ititle').textContent === 'Draft the onboarding survey').querySelector('[data-act="ib-option"]').click())
-  await page.waitForSelector('#chat:not([hidden])', { timeout: 10000 }); await page.waitForTimeout(600)
-  ok(await page.evaluate(() => document.querySelector('#chat-text').value === 'Start with step 1' && location.hash.startsWith('#chat=')), `${tag}: a reply button fills the chat's composer without sending`)
-  await page.evaluate(() => { const ta = document.querySelector('#chat-text'); ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true })) })
-  await page.goBack(); await page.waitForTimeout(500)
-  // In the detail, the summary sits above the whole message and a reply button fills its reply field.
-  await titled('Draft the onboarding survey'); await page.waitForTimeout(600)
-  await page.evaluate(() => document.querySelector('#ib-detail .isum-box [data-act="ib-option"]:last-child').click())
-  ok(await page.evaluate(() => !!document.querySelector('#ib-detail .isum-box + .imain') && document.querySelector('#ib-text').value === 'Pilot with five first'),
-    `${tag}: the detail shows the summary above the message, and a reply button fills its reply field`)
-  await page.evaluate(() => { document.querySelector('#ib-text').value = '' })
-  await page.goBack(); await page.waitForTimeout(400)
+  if (dark && width === 390) { // the last round: Go ahead answers the row, so its card goes
+    await titled('Port the CSV importer')
+    await page.waitForSelector('#chat .ib-card:not([hidden]) [data-c="go-ahead"]', { timeout: 10000 })
+    ok(await page.evaluate(() => document.querySelector('#chat .ibc').classList.contains('small')), `${tag}: a card with no summary is the pill row only`)
+    await page.click('#chat [data-c="go-ahead"]')
+    await page.waitForSelector('#chat .ib-card[hidden]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    ok(await page.evaluate(() => document.querySelector('#chat .ib-card').hidden && [...document.querySelectorAll('#chat .row.r-user, #chat .queued .q')].some((r) => /Go ahead|Pode seguir/.test(r.textContent))),
+      `${tag}: Go ahead sends it and the card goes`)
+    await page.goBack(); await page.waitForTimeout(500)
+    ok(await page.locator(`${rowOf('Port the CSV importer')} [data-act="ib-go"]`).count() === 0, `${tag}: the answered row no longer offers Go ahead`)
+  }
   // ⋯ › Archive, then back from Archived.
   const first = await page.evaluate(() => document.querySelector('#ib-body .irow').dataset.row)
   await page.evaluate(() => document.querySelector('#ib-body .irow [data-act="ib-menu"]').click()); await page.waitForTimeout(300)
@@ -1038,13 +1061,6 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     await page.click('#settings .pane:not([hidden]) [data-act="set-back"]'); await page.waitForTimeout(400)
     ok(await page.evaluate(() => location.hash === '#settings/inbox'), `${tag}: Back from AI costs returns to Settings › Inbox`)
     await page.goto(`${base}/`); await page.waitForSelector('#ib-body .irow')
-  }
-  if (dark && width === 390) { // the last round: a send adds a message to the demo chat
-    await page.evaluate(() => document.querySelector('#ib-body .irow.waits .ititle').click()); await page.waitForTimeout(600)
-    await page.fill('#ib-text', 'The shared vault.')
-    await page.click('#ib-detail [data-act="ib-send"]'); await page.waitForTimeout(800)
-    ok(await page.evaluate(() => document.querySelector('#ib-text').value === '' && !document.querySelector('#toast').hidden), `${tag}: the detail's reply sends and says so`)
-    await page.goBack(); await page.waitForTimeout(400)
   }
   await page.tap('#tabs [data-tab="agents"]'); await page.waitForTimeout(300)
   ok(await page.evaluate(() => !!document.querySelector('#items .card') && getComputedStyle(document.querySelector('#board')).display !== 'none'), `${tag}: Agents shows the board again`)

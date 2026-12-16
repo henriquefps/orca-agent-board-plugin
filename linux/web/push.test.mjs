@@ -73,12 +73,14 @@ test('service worker: tag per card, the chat address, skipped on an open chat', 
   assert.equal(ctx.onChat([win('#chat=' + encodeURIComponent(id), 'hidden')], id), false)
   assert.equal(ctx.onChat([win('')], id), false)
   assert.equal(ctx.onChat([win('#chat=x')], ''), false)
-  // An Inbox row's note: its own tag stays the card's (it replaces the board's), a tap opens the row.
+  // An Inbox row's note: its own tag stays the card's (it replaces the board's), a tap opens the chat, or the Inbox
+  // tab when the chat does not open on the phone.
   const row = 'Mac Mini|s1'
-  assert.equal(ctx.notificationOf({ id, inbox: row }).at(1).data.inbox, row)
+  assert.equal(ctx.notificationOf({ id, inbox: row, chat: true }).at(1).data.tab, '')
+  assert.equal(ctx.notificationOf({ id, inbox: row, chat: false }).at(1).data.tab, 'inbox')
   assert.equal(ctx.notificationOf({ id, inbox: row }).at(1).tag, 'card:' + id)
-  assert.equal(ctx.chatPath(id, row), '/#inbox=Mac%20Mini%7Cs1')
-  assert.equal(ctx.onChat([win('#inbox=' + encodeURIComponent(row))], id, row), true)
+  assert.equal(ctx.chatPath(id, 'inbox'), '/#inbox')
+  assert.equal(ctx.onChat([win('#inbox')], id), false)
 })
 
 test('service worker: a notice opens its https url, nothing else', async () => {

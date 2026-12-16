@@ -306,16 +306,13 @@ public final class Server {
         engine.applyView(base)
     }
 
-    /// `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.turns {row}` (every turn end the row keeps),
-    /// `inbox.setAllBranches {on}`, `inbox.setAI {on}`, `inbox.costs {period}` (the AI costs page's totals, computed
+    /// `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.setAllBranches {on}`, `inbox.setAI {on}`, `inbox.costs {period}` (the AI costs page's totals, computed
     /// here: `7d`, `month` or `lastMonth`) and `inbox.setLimit {usd}` (null: none); nil when the row is gone.
     func inboxIntent(_ inbox: Inbox, _ type: String, _ m: WireValue) -> WireValue? {
         let key = m["row"]?.string ?? ""
         switch type {
         case "inbox.archive", "inbox.unarchive":
             return inbox.archive(key, on: type == "inbox.archive", now: Engine.clock) ? .object([:]) : nil
-        case "inbox.turns":
-            return inbox.rows[key].map { wire(["turns": $0.turns.map(InboxTurnVM.init)]) }
         case "inbox.setAllBranches":
             inbox.setAllBranches(m["on"]?.bool ?? false)
             return .object([:])

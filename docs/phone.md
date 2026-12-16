@@ -29,38 +29,43 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 
 ### The Inbox
 
-| The Inbox (light) | (dark) | A row's detail (light) | (dark) |
+| The Inbox (light) | (dark) | The AI card in the chat (light) | (dark) |
 |---|---|---|---|
-| ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-detail-light.png) | ![](screenshots/phone-inbox-detail-dark.png) |
+| ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-card-light.png) | ![](screenshots/phone-inbox-card-dark.png) |
 
 The bottom bar's second tab (design and the engine's side: [inbox.md](inbox.md)). The bar sits at the bottom of the
 screen, over both tabs, with an icon and a label each; the Inbox's badge counts the rows waiting on you. The open tab
 is kept on this phone, and each tab comes back where it was scrolled; a tap on the open tab scrolls it to the top. A
-chat, a row's detail and Settings cover the whole screen, without the bar.
+chat and Settings cover the whole screen, without the bar.
 
 - **One row per conversation** on the default branch (main checkouts, the floating workspace and the bots; Settings ›
   Inbox › All branches adds every workspace), holding the conversation's last turn end. Groups: *Waiting on you* (a
-  decision, a plan, a question or an approval, a failed, interrupted or blocked turn) and *For your information*
-  (finished), newest first.
+  decision, a plan, a question or an approval, something for you to do yourself, a failed, interrupted or blocked
+  turn: every state but finished) and *For your information* (finished), newest first.
 - **Header:** the profile picker (the board's: picking one here picks it there too) and Settings; under them the
   chips: Waiting on you · N, Not answered, Decisions, Plans, Finished and Archived, each with its count and shown only
   when it has rows (Decisions and Plans come from the AI analysis, and count only rows not answered yet). A tap filters the list to that chip; another tap
   clears it.
-- **A row:** the state, the conversation's title and age; the project and branch; the message's first three lines as
-  plain text, or, for a long message the AI analysis summarized, its summary after a sparkle (read out as "Summary");
-  the replies the agent offered as buttons (↳ Shared vault, ↳ Per-service stores), where a tap opens the chat with
-  that reply in its composer, not sent, as the chat's suggested reply does; **Reply** (the chat with its composer
-  focused), **Open chat** (the chat at that message) and **⋯** (Open conversation, Open in Orca mobile, Archive). A row a message of yours answered shows an *Answered* pill (*Working* while the conversation runs again) instead of its old state, with no reply buttons and its text dimmed, and leaves
-  *Waiting on you* by itself: from here, the board, the chat, Orca or Orca mobile. Nothing is marked by hand.
+- **A row:** the state (decision, plan, question, action, blocked, finished), the conversation's title, age and **⋯**
+  (Open in Orca mobile, Archive); the project and branch; the message's first three lines as plain text, or, for a
+  long message the AI analysis summarized, its summary after a sparkle (read out as "Summary"): what the conversation
+  is about and what it needs from you. When the AI analysis says a plain yes answers the turn, **Go ahead** ("Pode
+  seguir") sends that to the chat, with a toast. A row a message of yours answered shows an *Answered* pill
+  (*Working* while the conversation runs again) instead of its old state, with no Go ahead and its text dimmed, and
+  leaves *Waiting on you* by itself: from here, the board, the chat, Orca or Orca mobile. Nothing is marked by hand.
+- **A tap on a row** opens the conversation: the phone's chat at that message, else Orca mobile; a conversation whose
+  agent is gone opens its whole message in place (Markdown), and a second tap closes it.
 - **Archive:** a swipe to the left past a third of the row, or ⋯ › Archive. The row moves under the Archived chip,
   and comes back when the conversation ends another turn (or with ⋯ › Unarchive).
-- **A row's detail** (`#inbox=<row>`, a tap on the row): the state and age, the summary with the offered replies
-  (a tap puts one in the reply field below, not sent), the whole message as the chat draws it (Markdown), a reply field whose Send goes to the chat as the chat's own Send does, **Open conversation**,
-  **Archive**, and the conversation's earlier turn ends under *Earlier* (a tap shows one whole). A conversation that
-  only opens in Orca mobile has no reply field. Back returns to the Inbox where it was.
-- **Back from a chat** opened from the Inbox (or from a row's detail) returns there, not to the board.
+- **The AI card in the chat:** a chat whose Inbox row is not answered yet, while it is not working, ends with a card
+  after the agent's last message, opened from the Inbox or from the board: the state pill and age, the summary with
+  its sparkle (four lines; **See more** opens the rest in place) and Go ahead when the row offers it; without a
+  summary it is the pill row alone. It is no message: it is never copied, quoted or queued, and the transcript stays
+  scrolled to the bottom under it. It goes once you answer (Go ahead or any message) or the chat works again, and
+  follows the row live.
+- **Back from a chat** opened from the Inbox returns there, not to the board.
 - **Notifications:** a row entering *Waiting on you* notifies under **Needs you** (see Notifications); its tap opens
-  the row's detail.
+  the chat, or the Inbox tab when the chat does not open on the phone.
 
 ### The chat
 
@@ -334,7 +339,8 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
 - **One per change:** a card notifies when it enters one of these states, never again for the same state. A newer
   notification of the same card replaces the older one. Needs you arrives with high priority.
 - **The Inbox:** a conversation the Inbox follows notifies when its row enters *Waiting on you*, under Needs you
-  (and Which chats), instead of the card's own needs-you or failed note for that turn; a tap opens the row. A turn end
+  (and Which chats), instead of the card's own needs-you or failed note for that turn; a tap opens the chat (the Inbox
+  tab when the chat does not open on the phone). A turn end
   the AI analysis moves into *Waiting on you* notifies a few seconds later, when its answer arrives.
 - **Look:** the Orca Agents glyph in the status bar and the notification's small-icon circle
   (`linux/web/icons/badge-96.png`, made by `linux/tools/make-badge.sh`), the app icon on the right.
@@ -657,7 +663,7 @@ node --test linux/web                                                           
 
 - `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets and their grouped rows
   `row()`/`group()`, the `#chat=` and `#settings` routes), `settings.js` (the Settings list and screens),
-  `chat.js` (the chat view), `inbox.js` (the Inbox tab and a row's detail), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
+  `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `saved.js` (the last board and the recent chats in IndexedDB
   `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `style.css`, `sw.js`
@@ -676,10 +682,10 @@ node --test linux/web                                                           
   closes a sheet over the viewer, then the viewer), and what the phone keeps (its proxy can answer 502 as `tailscale
   serve` does with the engine stopped: the saved board shows with Updating… and then Offline, a chat opened before
   reads offline and Send says it needs a connection, Clear saved data empties both), and the bottom bar and the
-  Inbox (no sideways scroll on the list and a row's detail, the chips with rows, the badge, the tab kept after a
-  reload, a row's detail and Back, Open at the message and Back to the Inbox, Reply's focused composer, Archive and
-  Unarchive, the detail's reply, a summary and its reply buttons filling the chat's composer and the detail's field,
-  Settings › Inbox's AI switch).
+  Inbox (no sideways scroll on the list and in the chat with its card, the chips with rows, the badge, no finished row
+  under Waiting on you, the tab kept after a reload, no detail screen route, a row's tap opening the chat at the
+  message and Back to the Inbox, a row with no chat opening in place, the AI card at the end of the chat with See more,
+  Go ahead answering the row and the card going, Archive and Unarchive, a summary, Settings › Inbox's AI switch).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.

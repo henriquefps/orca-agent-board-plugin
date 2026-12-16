@@ -666,7 +666,7 @@ test('sendNowInterrupts: only while working, when the agent queues or the messag
   assert.equal(sendNowInterrupts({ targetAgent: 'codex' }, true, null, undefined), false)
 })
 
-import { applyInbox, inboxAge, inboxOfHash, inboxOptions, inboxShownState, inboxView, plainText, waitsOnYou } from './lib.js'
+import { applyInbox, inboxAge, inboxCardShown, inboxShownState, inboxView, offersGoAhead, plainText, waitsOnYou } from './lib.js'
 
 test('plainText: markdown as a row\'s plain lines', () => {
   assert.equal(plainText('## Done\n\nI **fixed** the `cart_total` and *the* [docs](https://x.y).\n\n- one\n- two\n\n> quoted'),
@@ -683,13 +683,15 @@ test('the inbox: rows, chips, groups and the badge', () => {
     row('q', 5, { state: 'question', waiting: true }),
     row('b', 9, { state: 'blocked', waiting: true }),
     row('qa', 7, { state: 'question', waiting: true, answeredAt: 8 }),
-    row('da', 6, { state: 'decision', waiting: true, answeredAt: 8, options: ['A', 'B'] }),
+    row('da', 6, { state: 'decision', waiting: true, answeredAt: 8 }),
     row('f', 3, {}),
+    // Stored before one state decided the group: finished is never Waiting on you.
+    row('fw', 2, { waiting: true }),
     row('x', 10, { state: 'blocked', waiting: true }, { archived: true }),
   ] })
   let v = inboxView(rows.values())
-  assert.deepEqual(v.groups.map((g) => [g.key, g.rows.map((r) => r.key)]), [['waiting', ['b', 'q']], ['fyi', ['qa', 'da', 'f']]])
-  assert.deepEqual(v.chips.map((c) => `${c.key}:${c.count}`), ['waiting:2', 'unanswered:3', 'finished:1', 'archived:1'])
+  assert.deepEqual(v.groups.map((g) => [g.key, g.rows.map((r) => r.key)]), [['waiting', ['b', 'q']], ['fyi', ['qa', 'da', 'f', 'fw']]])
+  assert.deepEqual(v.chips.map((c) => `${c.key}:${c.count}`), ['waiting:2', 'unanswered:4', 'finished:2', 'archived:1'])
   assert.equal(v.waiting, 2)
   v = inboxView(rows.values(), 'archived')
   assert.deepEqual(v.groups, [{ key: 'archived', rows: [rows.get('x')] }])
@@ -703,25 +705,33 @@ test('the inbox: rows, chips, groups and the badge', () => {
   assert.equal(rows.has('q'), false)
 })
 
-test('an answered row drops the old state and its options', () => {
-  const open = { state: 'decision', waiting: true, options: ['A', 'B'] }
-  assert.equal(inboxShownState(open), 'decision')
-  assert.deepEqual(inboxOptions(open), ['A', 'B'])
+test('an answered row drops the old state, its Go ahead and its card in the chat', () => {
+  const open = { state: 'question', waiting: true, goAhead: true }
+  const r = { chat: true, working: false, turn: open }
+  assert.equal(inboxShownState(open), 'question')
+  assert.equal(offersGoAhead(r), true)
+  assert.equal(offersGoAhead({ ...r, chat: false }), false)
+  assert.equal(offersGoAhead({ ...r, turn: { ...open, goAhead: false } }), false)
+  assert.equal(offersGoAhead({ ...r, turn: { ...open, state: 'finished' } }), false)
+  assert.equal(inboxCardShown(r), true)
+  assert.equal(inboxCardShown({ ...r, turn: { ...open, state: 'finished' } }), true) // finished: the card says so
+  assert.equal(inboxCardShown(r, true), false) // the chat works again
+  assert.equal(inboxCardShown({ ...r, working: true }), false)
+  assert.equal(inboxCardShown(null), false)
   const done = { ...open, answeredAt: 5 }
   assert.equal(inboxShownState(done), 'answered')
   assert.equal(inboxShownState(done, true), 'working')
-  assert.deepEqual(inboxOptions(done), [])
-  assert.equal(done.state, 'decision') // the data keeps it
+  assert.equal(offersGoAhead({ ...r, turn: done }), false)
+  assert.equal(inboxCardShown({ ...r, turn: done }), false)
+  assert.equal(done.state, 'question') // the data keeps it
 })
 
-test('inboxAge and the row route', () => {
+test('inboxAge', () => {
   const t = (k, n) => k.replace('%d', n)
   assert.equal(inboxAge(t, 0, 30_000), 'now')
   assert.equal(inboxAge(t, 0, 5 * 60_000), '5m')
   assert.equal(inboxAge(t, 0, 3 * 3600_000), '3h')
   assert.equal(inboxAge(t, 0, 2 * 86400_000), '2d')
-  assert.equal(inboxOfHash('#inbox=Local%7Cs1'), 'Local|s1')
-  assert.equal(inboxOfHash('#chat=x'), null)
 })
 
 test('AI costs: small amounts keep their digits, the chart top and the limit field', () => {

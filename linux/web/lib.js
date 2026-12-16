@@ -806,8 +806,9 @@ export function applyInbox(rows, m) {
 
 /** The chips, in order: Waiting on you, Not answered, Decisions, Plans, Finished, Archived. */
 export const INBOX_CHIPS = ['waiting', 'unanswered', 'decision', 'plan', 'finished', 'archived']
-/** A row in Waiting on you: its newest turn end waits on the person and nothing of theirs followed it. */
-export const waitsOnYou = (r) => !r.archived && !!r.turn?.waiting && !r.turn.answeredAt
+/** A row in Waiting on you: its newest turn end is not finished (one state decides the group) and nothing of the
+ *  person's followed it. */
+export const waitsOnYou = (r) => !r.archived && !!r.turn && r.turn.state !== 'finished' && !r.turn.answeredAt
 // An answered decision is no longer a decision to make: Decisions, Plans and Finished count only unanswered rows.
 const open = (f) => (r) => !r.turn.answeredAt && f(r)
 const CHIP_MATCH = { waiting: waitsOnYou, unanswered: open(() => true), decision: open((r) => r.turn.state === 'decision'),
@@ -816,8 +817,11 @@ const CHIP_MATCH = { waiting: waitsOnYou, unanswered: open(() => true), decision
 /** The state a row's turn end shows: the AI/Orca state, or, once answered, `answered` (`working` when the board shows
  *  the conversation going again). The old state stays in the data. */
 export const inboxShownState = (turn, working = false) => turn.answeredAt ? (working ? 'working' : 'answered') : turn.state
-/** The reply options a row offers: none once answered (they are stale). */
-export const inboxOptions = (turn) => turn.answeredAt ? [] : turn.options || []
+/** The Go ahead button: the AI analysis says a plain yes answers it, the row waits and its chat opens here. */
+export const offersGoAhead = (r) => !!r?.chat && !!r.turn?.goAhead && waitsOnYou({ ...r, archived: false })
+/** The AI card at the end of a chat: its row's newest turn end is not answered and the chat is not working (the
+ *  board's or the chat's own state), the same rule that keeps the row's state pill. */
+export const inboxCardShown = (r, chatWorking = false) => !!r?.turn && !r.turn.answeredAt && !r.working && !chatWorking
 
 /** What the Inbox shows: its chips (only those with rows, `on` the picked one), its groups (Waiting on you and For
  *  your information, or the picked chip's rows; newest first, archived rows only under Archived) and the badge's count. */
@@ -838,13 +842,6 @@ export function inboxView(rows, chip = null) {
 export function inboxAge(t, at, now = Date.now()) {
   const s = Math.max(0, (now - at) / 1000)
   return s < 60 ? t('now') : s < 3600 ? t('%dm', Math.floor(s / 60)) : s < 86400 ? t('%dh', Math.floor(s / 3600)) : t('%dd', Math.floor(s / 86400))
-}
-
-/** `#inbox=<row key>`: the row's detail. */
-export function inboxOfHash(hash) {
-  const m = String(hash || '').match(/^#inbox=(.+)$/)
-  if (!m) return null
-  try { return decodeURIComponent(m[1]) } catch { return null }
 }
 
 // MARK: AI costs (settings.js; docs/inbox.md "Costs")

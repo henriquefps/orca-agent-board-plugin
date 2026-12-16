@@ -66,7 +66,7 @@ function aiGroup() {
   const none = ai.missing.length === 2
   const counts = [t('%d analysed', ai.analysed), ai.failed ? t(ai.failed === 1 ? '%d failed call' : '%d failed calls', ai.failed) : ''].filter(Boolean).join(' · ')
   return group([row(t('AI analysis'), { on: ai.on && !none, act: 'inbox-ai', disabled: none,
-    sub: ai.offByLimit ? t('Off: monthly limit of %@ reached', usd(ai.limit)) : t('Sorts each new turn end into a decision, plan, question, blocked or finished, and summarizes long messages with the replies the agent offered. Off, nothing is sent to the models.') }),
+    sub: ai.offByLimit ? t('Off: monthly limit of %@ reached', usd(ai.limit)) : t('Sorts each new turn end into a decision, plan, question, action, blocked or finished, and sums up long messages: what the conversation is about and what it needs from you. Off, nothing is sent to the models.') }),
   row(t('Today %@', money(ai)), { to: 'ai-costs', sub: counts })],
   { note: ai.missing.length ? t('Missing on the computer: %@', ai.missing.join(', ')) : '' })
 }
