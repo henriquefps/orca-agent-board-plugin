@@ -838,3 +838,28 @@ export function inboxOfHash(hash) {
   if (!m) return null
   try { return decodeURIComponent(m[1]) } catch { return null }
 }
+
+// MARK: AI costs (settings.js; docs/inbox.md "Costs")
+
+/** A USD amount with enough decimals to mean something when small: 2 from a dollar up, else 3 significant digits (at
+ *  least 2 decimals, at most 6, trailing zeros past the second dropped), in the computer's locale. */
+export function usdNumber(v, locale = 'en') {
+  const n = Math.abs(v)
+  const max = n >= 1 || n === 0 ? 2 : Math.min(6, Math.max(2, 2 - Math.floor(Math.log10(n))))
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: max }).format(v)
+}
+
+/** The chart's top: the smallest 1, 2 or 5 times a power of ten at or above `v` (0 stays 0). */
+export function niceCeil(v) {
+  if (!(v > 0)) return 0
+  const p = 10 ** Math.floor(Math.log10(v))
+  return [1, 2, 5, 10].map((m) => m * p).find((x) => x >= v * (1 - 1e-9))
+}
+
+/** The monthly limit as typed ("1,50", "US$ 2", ""): a positive number, null for none, NaN when it is not an amount. */
+export function parseUsd(s) {
+  const t = String(s ?? '').replace(/us\$|\$|\s/gi, '').replace(',', '.')
+  if (!t) return null
+  const v = Number(t)
+  return Number.isFinite(v) && v > 0 ? v : NaN
+}

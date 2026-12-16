@@ -12,6 +12,8 @@
   --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
   /* Grouped rows (sheets, Settings): behind the groups, the group, the hairline around and between rows; the switch. */
   --group-back: #f0f0f0; --group: #ffffff; --hairline: #d9d9d9; --switch-off: #c8c8c8; --thumb: #ffffff;
+  /* Chart series (AI costs; the dataviz palette's first two slots, validated on the group colour). */
+  --series-1: #257de0; --series-2: #f47230;
   color-scheme: light;
 }
 :root.dark {
@@ -19,6 +21,7 @@
   --fg: #f0f0f0; --muted-fg: #acacac; --border: rgba(255,255,255,.07); --input: rgba(255,255,255,.15); --primary: #e5e5e5; --primary-fg: #171717;
   --working: #facc15; --waiting: #fdba74; --unread: #60a5fa; --failed: #f87171; --merged: #c07eff; --passing: #00d294;
   --group-back: #0a0a0a; --group: #1e1e1e; --hairline: #333333; --switch-off: #4a4a4a; --thumb: #f0f0f0;
+  --series-1: #338ced; --series-2: #e76624;
   color-scheme: dark;
 }
 
@@ -627,3 +630,31 @@ html.in-detail, html.in-detail body { overflow: hidden; }
 .ib-acts { margin-top: 12px; }
 .irow.early { cursor: pointer; }
 .irow.early .md { display: block; padding: 4px 0 6px; }
+
+/* Settings › Inbox › AI costs (settings.js): the last 30 days as bars stacked by provider, a tap shows a day. */
+.cchart { padding: 12px 14px 10px; display: grid; gap: 8px; }
+.ccap { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ccap .cwhen { color: var(--muted-fg); }
+.ccap b { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.clegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8125rem; color: var(--muted-fg); }
+.clegend span { display: inline-flex; align-items: center; gap: 6px; }
+.clegend b { color: var(--fg); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.s1 { background: var(--series-1); }
+.s2 { background: var(--series-2); }
+.cplot { position: relative; padding-top: 18px; }
+.ctop { position: absolute; top: 0; left: 0; font-size: 0.75rem; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+.cbars { height: 128px; display: flex; align-items: stretch; gap: 2px; border-top: 1px dashed var(--hairline); border-bottom: 1px solid var(--hairline); }
+.cday { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-radius: 4px 4px 0 0; }
+.cday.on { background: var(--muted); }
+.cstack { width: 100%; max-width: 24px; display: flex; flex-direction: column; gap: 2px; }
+.cstack > span { flex: 1 1 0; min-height: 1px; }
+.cstack > :first-child { border-radius: 4px 4px 0 0; }
+.caxis { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted-fg); }
+.ctable summary { font-size: 0.8125rem; color: var(--muted-fg); cursor: pointer; padding: 4px 0; }
+.ctable table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.ctable th, .ctable td { text-align: right; padding: 4px 0 4px 8px; border-top: 1px solid var(--hairline); white-space: nowrap; }
+.ctable th:first-child, .ctable td:first-child { text-align: left; padding-left: 0; }
+.ctable th { font-weight: 500; color: var(--muted-fg); }
+.cperiod { margin: 20px 0 0; padding: 0; }
+.cperiod + .list { margin-top: 10px; }

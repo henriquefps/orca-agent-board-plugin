@@ -1,8 +1,9 @@
 // Settings on the phone (docs/phone.md, "Settings"): full-screen pages, never a sheet. `#settings` is the list
 // (grouped rows: icon, label, current value, chevron), `#settings/<screen>` each screen (a top bar with back and the
 // title, one sentence saying what it covers, its controls in groups). app.js routes the hash here; Back goes
-// screen → list → board, and the list comes back where it was scrolled. Everything saves on change.
-import { parseHostId } from './lib.js'
+// screen → list → board, and the list comes back where it was scrolled. Everything saves on change. A screen marked
+// `under` is reached from another screen, not the list (AI costs, from Inbox).
+import { niceCeil, parseHostId, parseUsd, usdNumber } from './lib.js'
 import { pushIsOn, pushScreen } from './push.js'
 import { inboxAI, inboxBranches } from './inbox.js'
 
@@ -25,6 +26,7 @@ const SCREENS = {
   machines: { group: 'Devices and apps', icon: 'desktop', title: 'Machines', lead: 'The computers this board reads, and how each one is doing now.' },
   'orca-mobile': { group: 'Devices and apps', icon: 'device-mobile', title: 'Orca mobile ids', lead: 'Lets Open in Orca mobile land on the right computer and workspace.' },
   about: { group: 'Help', icon: 'info', title: 'About', lead: 'What runs this board, and in which language.' },
+  'ai-costs': { under: 'inbox', title: 'AI costs', lead: 'What the Inbox\'s AI analysis spends on the computer\'s API keys, from each call\'s tokens. Amounts in US dollars.' },
 }
 export const isScreen = (id) => Object.hasOwn(SCREENS, id)
 export const settingsOpen = () => !!view && !view.hidden
@@ -51,16 +53,95 @@ function valueOf(id) {
   return ''
 }
 
-/** Inbox › AI analysis: the computer's switch (every phone), the keys it lacks, today's counts (never any text). */
+const usd = (v) => ui.t('US$%@', usdNumber(v, ui.S.locale || 'en'))
+/** A total with its calls of unknown cost (a model missing from the computer's price table). */
+const money = (x) => usd(x.usd) + (x.unknown ? ` + ${ui.t('%d unknown', x.unknown)}` : '')
+
+/** Inbox › AI analysis: the computer's switch (every phone; the monthly limit can turn it off), the keys it lacks, and
+ *  today's spend and counts, which open AI costs (never any text). */
 function aiGroup() {
   const { t, row, group } = ui
   const ai = inboxAI()
   if (!ai) return ''
   const none = ai.missing.length === 2
-  return group(row(t('AI analysis'), { on: ai.on && !none, act: 'inbox-ai', disabled: none,
-    sub: t('Sorts each new turn end into a decision, plan, question, blocked or finished, and summarizes long messages with the replies the agent offered. Off, nothing is sent to the models.') }),
-  { note: [ai.missing.length ? t('Missing on the computer: %@', ai.missing.join(', ')) : '',
-    t('Today: analysed %d · failed calls %d', ai.analysed, ai.failed)] })
+  const counts = [t('%d analysed', ai.analysed), ai.failed ? t(ai.failed === 1 ? '%d failed call' : '%d failed calls', ai.failed) : ''].filter(Boolean).join(' · ')
+  return group([row(t('AI analysis'), { on: ai.on && !none, act: 'inbox-ai', disabled: none,
+    sub: ai.offByLimit ? t('Off: monthly limit of %@ reached', usd(ai.limit)) : t('Sorts each new turn end into a decision, plan, question, blocked or finished, and summarizes long messages with the replies the agent offered. Off, nothing is sent to the models.') }),
+  row(t('Today %@', money(ai)), { to: 'ai-costs', sub: counts })],
+  { note: ai.missing.length ? t('Missing on the computer: %@', ai.missing.join(', ')) : '' })
+}
+
+// MARK: AI costs (`#settings/ai-costs`): the engine's totals for a period (`inbox.costs`), never the records.
+
+const costs = { period: 'month', data: null, usd: null, day: null, stale: true }
+const PERIODS = [['7d', 'Last 7 days'], ['month', 'This month'], ['lastMonth', 'Last month']]
+const PROVIDERS = [['typesafe', 'TypeSafe Jev', 's1'], ['anthropic', 'Claude Haiku', 's2']]
+/** The bars' height (style.css `.cbars`). */
+const PLOT_PX = 128
+
+async function loadCosts() {
+  const period = costs.period
+  costs.stale = false
+  const r = await ui.send('inbox.costs', { period })
+  if (!r.ok || period !== costs.period) return
+  costs.data = r.result
+  costs.usd = inboxAI()?.usd ?? null
+  if (screen === 'ai-costs') drawScreen()
+}
+
+/** The chips' period; a bar's day (its amounts under the chart). */
+export function costsPeriod(p) { costs.period = p; drawScreen(); loadCosts() }
+export function costsDay(i) { costs.day = +i; drawScreen() }
+
+const dayDate = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd) }
+const dayLabel = (d, opts = { day: 'numeric', month: 'short' }) => new Intl.DateTimeFormat(ui.S.locale || 'en', opts).format(dayDate(d))
+
+/** The last 30 days as bars stacked by provider (Jev below, Haiku above); a tap shows that day's amounts in the legend. */
+function chart(days) {
+  const { t, esc } = ui
+  const total = (d) => PROVIDERS.reduce((s, [p]) => s + (d.usd[p] || 0), 0)
+  const top = niceCeil(Math.max(0, ...days.map(total)))
+  const sel = costs.day != null && days[costs.day] ? costs.day : days.length - 1
+  const bars = days.map((d, i) => {
+    const sum = total(d), h = top ? Math.max(sum > 0 ? 2 : 0, (sum / top) * PLOT_PX) : 0
+    const segs = [...PROVIDERS].reverse().filter(([p]) => d.usd[p] > 0).map(([p, , cls]) => `<span class="${cls}" data-g="${(d.usd[p] / sum).toFixed(4)}"></span>`).join('')
+    return `<button class="cday ${i === sel ? 'on' : ''}" data-act="costs-day" data-i="${i}" aria-pressed="${i === sel}" aria-label="${esc(`${dayLabel(d.day)}: ${usd(sum)}`)}">` +
+      `<span class="cstack" data-h="${h.toFixed(1)}">${segs}</span></button>`
+  }).join('')
+  const d = days[sel]
+  return `<div class="cchart">
+    <div class="ccap"><span class="cwhen">${esc(sel === days.length - 1 ? t('Today') : dayLabel(d.day, { weekday: 'short', day: 'numeric', month: 'short' }))}</span><b>${esc(usd(total(d)))}</b></div>
+    <div class="clegend">${PROVIDERS.map(([p, name, cls]) => `<span><i class="sw ${cls}"></i>${esc(name)} <b>${esc(usd(d.usd[p] || 0))}</b></span>`).join('')}</div>
+    <div class="cplot"><span class="ctop">${esc(usd(top))}</span><div class="cbars">${bars}</div></div>
+    <div class="caxis"><span>${esc(dayLabel(days[0].day))}</span><span>${esc(dayLabel(days[14].day))}</span><span>${esc(t('Today'))}</span></div>
+    <details class="ctable"><summary>${esc(t('Show as a table'))}</summary><table><thead><tr><th>${esc(t('Day'))}</th>${PROVIDERS.map(([, n]) => `<th>${esc(n)}</th>`).join('')}<th>${esc(t('Total'))}</th></tr></thead>
+      <tbody>${[...days].reverse().map((x) => `<tr><td>${esc(dayLabel(x.day))}</td>${PROVIDERS.map(([p]) => `<td>${esc(usdNumber(x.usd[p] || 0, ui.S.locale || 'en'))}</td>`).join('')}<td>${esc(usdNumber(total(x), ui.S.locale || 'en'))}</td></tr>`).join('')}</tbody></table></details>
+  </div>`
+}
+
+function costsScreen(lead) {
+  const { t, esc, row, group, icon } = ui
+  const c = costs.data, ai = inboxAI()
+  if (!c) return lead + `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
+  const p = c.period
+  const tokens = (g) => t('%d calls · %@ in · %@ out', g.calls, g.input.toLocaleString(ui.S.locale || 'en'), g.output.toLocaleString(ui.S.locale || 'en'))
+  const groups = (rows, empty) => rows.length ? rows.map((g) => row(g.name, { value: money(g), sub: tokens(g) })) : row(t(empty))
+  return lead + `<section aria-label="${esc(t('Spent'))}">` + group([
+    row(t('Today'), { value: money(c.today) }), row(t('Last 7 days'), { value: money(c.week) }),
+    row(t('This month'), { value: money(c.month) }), row(t('Last month'), { value: money(c.lastMonth) }),
+  ], { title: t('Spent'), note: c.today.unknown + c.month.unknown + c.lastMonth.unknown ? t('Unknown: calls to a model missing from the computer\'s price table; their tokens are kept, their cost is not guessed.') : '' }) + '</section>' +
+    `<section aria-label="${esc(t('Last 30 days'))}"><div class="eyebrow">${esc(t('Last 30 days'))}</div><div class="list">${chart(c.days)}</div></section>` +
+    `<section aria-label="${esc(t('Period'))}"><div class="pills cperiod">${PERIODS.map(([k, label]) => `<button class="pill ${p.period === k ? 'on' : ''}" aria-pressed="${p.period === k}" data-act="costs-period" data-period="${k}">${esc(t(label))}</button>`).join('')}</div>` +
+    group([row(t('Spent'), { value: money(p.total) }), row(t('Analyses'), { value: String(p.analyses) }),
+      row(t('Average per analysis'), { value: p.avg == null ? '—' : usd(p.avg) }),
+      row(t('Calls'), { value: String(p.total.calls) }), row(t('Failed calls'), { value: String(p.failed) })],
+    { note: t('Counts the calls the APIs answered. A failed call that got no answer (an error or a timeout) is not billed and is not here.') }) +
+    group(groups(p.byModel, 'No calls in this period.'), { title: t('By model') }) +
+    group(groups(p.byProject, 'No calls in this period.'), { title: t('By project') }) + '</section>' +
+    `<section aria-label="${esc(t('Monthly limit'))}">` + group(`<div class="field"><label for="costs-limit">${esc(t('Monthly limit (US$)'))}</label>
+      <input id="costs-limit" inputmode="decimal" autocomplete="off" placeholder="${esc(t('None'))}" value="${esc(ai?.limit ? ai.limit.toLocaleString(ui.S.locale || 'en', { useGrouping: false, maximumFractionDigits: 6 }) : '')}"></div>`,
+    { title: t('Monthly limit'), note: [t('When this month\'s spend reaches it, the computer turns AI analysis off. Turned back on by hand, it stays on until next month or a new limit. Empty: no limit.'),
+      ai?.offByLimit ? t('Off: monthly limit of %@ reached', usd(ai.limit)) : ''] }) + '</section>'
 }
 
 function build() {
@@ -75,7 +156,13 @@ function build() {
   $('[data-pane="list"] h1', view).textContent = t('Settings')
   $('[data-pane="list"] .set-body', view).outerHTML = `<nav class="set-body" aria-label="${esc(t('Settings'))}"></nav>`
   // Orca mobile ids: saved when the field is left.
-  view.addEventListener('change', (e) => {
+  view.addEventListener('change', async (e) => {
+    if (e.target.id === 'costs-limit') {
+      const v = parseUsd(e.target.value)
+      if (Number.isNaN(v)) { ui.toast(t('That is not an amount.'), 'danger'); return }
+      if ((await ui.act('inbox.setLimit', { usd: v })).ok) ui.toast(t('Saved'), 'success', 2)
+      return
+    }
     const input = e.target.closest('input[data-machine]')
     if (!input) return
     const next = ui.hostIds()
@@ -99,7 +186,7 @@ export function showSettings(id, { focus = true } = {}) {
     if (!list.hidden) listScroll = $('.set-scroll', list).scrollTop
     list.hidden = true
     scr.hidden = false
-    if (screen !== id) { screen = id; drawScreen(); $('.set-scroll', scr).scrollTop = 0 }
+    if (screen !== id) { screen = id; costs.stale = true; drawScreen(); $('.set-scroll', scr).scrollTop = 0 }
     if (focus) $('h1', scr).focus({ preventScroll: true })
   } else {
     screen = null
@@ -124,6 +211,10 @@ export function refreshSettings() {
   if (!settingsOpen()) return
   if (!screen) drawList()
   else if (screen === 'machines' || screen === 'about' || screen === 'inbox') drawScreen()
+  else if (screen === 'ai-costs') {
+    if (inboxAI()?.usd !== costs.usd) loadCosts() // a new call: fresh totals
+    else if (document.activeElement?.id !== 'costs-limit') drawScreen()
+  }
 }
 
 /** Redraws after a change made here (theme, text size, tap). */
@@ -133,6 +224,7 @@ function drawList() {
   const { t, row, group } = ui
   const groups = new Map()
   for (const [id, s] of Object.entries(SCREENS)) {
+    if (s.under) continue
     if (!groups.has(s.group)) groups.set(s.group, [])
     groups.get(s.group).push(row(t(s.title), { icon: s.icon, to: id, value: valueOf(id), valueKey: id }))
     if (id === 'orca-mobile' && ui.canInstall()) groups.get(s.group).push(row(t('Install app'), { icon: 'download-simple', act: 'install', link: true }))
@@ -204,6 +296,13 @@ function drawScreen() {
         (hosts.length ? '' : note(ui.S.machines?.suggestions)) + note(t('The ids stay on this phone. Test opens that computer in Orca mobile.'))
       break
     }
+    case 'ai-costs':
+      body.innerHTML = costsScreen(lead)
+      // The bars' sizes (the page's CSP allows no inline style attributes).
+      for (const e of body.querySelectorAll('.cstack')) e.style.height = `${e.dataset.h}px`
+      for (const e of body.querySelectorAll('.cstack > [data-g]')) e.style.flexGrow = e.dataset.g
+      if (costs.stale) loadCosts()
+      break
     case 'about': {
       const loc = ui.S.locale || 'en'
       let lang = loc

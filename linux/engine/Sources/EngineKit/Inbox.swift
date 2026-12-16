@@ -111,7 +111,8 @@ public struct InboxStore: Sendable {
 
     public func remove(_ key: String) { unlink(file(key)) }
 
-    /// `allBranches`, `ai` (the AI analysis switch) and today's counts (`day`, `analysed`, `failed`).
+    /// `allBranches`, `ai` (the AI analysis switch), today's counts (`day`, `analysed`, `failed`) and the monthly limit
+    /// (`limit` in USD; `limitOff`, the month it turned AI off; `limitOverride`, the month it was turned back on past it).
     public func saveSettings(_ s: [String: Any]) {
         write((try? JSONSerialization.data(withJSONObject: s, options: [.sortedKeys])) ?? Data(), to: "\(dir)/settings.json")
     }
@@ -160,6 +161,12 @@ public final class Inbox {
     var today = (day: "", analysed: 0, failed: 0)
     /// Off, or no key at all: nothing is sent to either model.
     public var aiOn: Bool { aiSetting && (classifier != nil || summarizer != nil) }
+    /// What each call spent (InboxCosts.swift), and the optional monthly limit in USD: reached, AI analysis turns off.
+    public var costs: InboxCosts
+    public private(set) var monthlyLimit: Double?
+    /// The month (`yyyy-MM`) the limit turned AI analysis off, and the one it was turned back on by hand past it.
+    var limitOff: String?
+    var limitOverride: String?
     var aiQueue: [@MainActor () async -> Void] = []
     /// Analyses running (tests wait on it with the queue).
     public private(set) var aiRunning = 0
@@ -173,12 +180,16 @@ public final class Inbox {
     /// `store` nil keeps the rows in memory only (demo data).
     public init(store: InboxStore?, rows: [InboxRow] = []) {
         self.store = store
+        costs = InboxCosts(dir: store.map { "\($0.dir)/costs" }, now: Engine.clock)
         if let store {
             let l = store.load()
             self.rows = Dictionary(l.rows.map { ($0.key, $0) }) { a, _ in a }
             allBranches = l.settings["allBranches"] as? Bool ?? false
             aiSetting = l.settings["ai"] as? Bool ?? true
             today = (l.settings["day"] as? String ?? "", l.settings["analysed"] as? Int ?? 0, l.settings["failed"] as? Int ?? 0)
+            monthlyLimit = (l.settings["limit"] as? NSNumber)?.doubleValue
+            limitOff = l.settings["limitOff"] as? String
+            limitOverride = l.settings["limitOverride"] as? String
         }
         for r in rows { self.rows[r.key] = r }
     }
@@ -224,6 +235,7 @@ public final class Inbox {
         }
         for (k, r) in rows where now - r.touchedAt > Self.keepMs { rows[k] = nil; store?.remove(k); changed.insert(k) }
         baseline = true
+        checkLimit()
         save(changed)
         return out
     }
@@ -291,17 +303,59 @@ public final class Inbox {
         onChange()
     }
 
-    /// Settings › Inbox › AI analysis. Off: nothing more is sent, not even what is queued. On: the next turn ends.
+    /// Settings › Inbox › AI analysis. Off: nothing more is sent, not even what is queued. On: the next turn ends; past
+    /// the monthly limit, it stays on until the next month or a new limit.
     public func setAI(_ on: Bool) {
         guard on != aiSetting else { return }
         aiSetting = on
+        limitOff = nil
+        let month = InboxCosts.month(clock())
+        if on, let limit = monthlyLimit, monthSpend >= limit { limitOverride = month }
         saveSettings()
         log("inbox: AI analysis \(on ? "on" : "off")")
         onChange()
     }
 
+    /// AI costs › Monthly limit (USD; nil: none). A new limit ends a turn-on past the old one, and lifts an off it no
+    /// longer reaches.
+    public func setLimit(_ usd: Double?) {
+        let usd = usd.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+        guard usd != monthlyLimit else { return }
+        monthlyLimit = usd
+        limitOverride = nil
+        if limitOff != nil, usd.map({ monthSpend < $0 }) ?? true { limitOff = nil; aiSetting = true }
+        saveSettings()
+        log("inbox: monthly limit " + (usd.map { String(format: "US$%.2f", $0) } ?? "none"))
+        checkLimit()
+        onChange()
+    }
+
+    /// This month's known spend.
+    public var monthSpend: Double { costs.total(from: InboxCosts.monthStart(clock(), back: 0)).usd }
+
+    /// Turns AI analysis off when this month's spend reaches the limit (unless it was turned back on past it this
+    /// month), and back on when a new month starts after the limit turned it off.
+    func checkLimit() {
+        let month = InboxCosts.month(clock())
+        if let off = limitOff, off != month {
+            limitOff = nil; aiSetting = true
+            saveSettings(); log("inbox: AI analysis on, a new month"); onChange()
+        }
+        guard let limit = monthlyLimit, aiSetting, limitOverride != month, monthSpend >= limit else { return }
+        aiSetting = false
+        limitOff = month
+        saveSettings()
+        log("inbox: AI analysis off, monthly limit reached")
+        onChange()
+    }
+
+    /// The AI analysis was turned off by the monthly limit (Settings says so on the switch).
+    public var offByLimit: Bool { !aiSetting && limitOff != nil }
+
     func saveSettings() {
-        store?.saveSettings(["allBranches": allBranches, "ai": aiSetting, "day": today.day, "analysed": today.analysed, "failed": today.failed])
+        var s: [String: Any] = ["allBranches": allBranches, "ai": aiSetting, "day": today.day, "analysed": today.analysed, "failed": today.failed]
+        s["limit"] = monthlyLimit; s["limitOff"] = limitOff; s["limitOverride"] = limitOverride
+        store?.saveSettings(s)
     }
 
     func save(_ keys: Set<String>) {
@@ -369,6 +423,12 @@ public final class Inbox {
         async let haiku = Self.timed(summarizer.map { s in { @Sendable in try await s.summarize(input) } })
         let (j, h) = await (jev, haiku)
         countToday(failed: [j.error, h.error].compactMap { $0 }.count)
+        // One cost record per call the API answered with usage; never any text.
+        let run = String(UInt32.random(in: 0...UInt32.max), radix: 16), now = clock()
+        for t in [j.usage.map { ($0, j.error == nil) }, h.usage.map { ($0, h.error == nil) }].compactMap({ $0 }) {
+            costs.add(InboxCostRecord(at: now, usage: t.0, project: row.project, ok: t.1, run: run))
+        }
+        checkLimit()
         log("inbox: analysed 1 (" + [j.report("Jev"), h.report("Haiku")].compactMap { $0 }.joined(separator: ", ") + ")")
         guard var row = rows[key], let i = row.turns.firstIndex(where: { $0.id == turnId }) else { return }
         if let judgment = j.value {
@@ -389,6 +449,8 @@ public final class Inbox {
         var value: T?
         var error: String?
         var secs: Double
+        /// What the call used, when the API answered.
+        var usage: InboxUsage?
         func report(_ name: String) -> String? {
             error.map { "\(name) failed: \($0)" } ?? value.map { _ in "\(name) " + String(format: "%.1f s", secs) }
         }
@@ -397,8 +459,12 @@ public final class Inbox {
     nonisolated static func timed<T>(_ f: (@Sendable () async throws -> T)?) async -> Timed<T> {
         guard let f else { return Timed(value: nil, error: nil, secs: 0) }
         let t0 = Date()
-        do { return Timed(value: try await f(), error: nil, secs: Date().timeIntervalSince(t0)) } catch {
-            return Timed(value: nil, error: (error as? InboxAIError)?.description ?? "error", secs: Date().timeIntervalSince(t0))
+        do {
+            let v = try await f()
+            return Timed(value: v, error: nil, secs: Date().timeIntervalSince(t0), usage: (v as? InboxJudgment)?.usage ?? (v as? InboxSummary)?.usage)
+        } catch {
+            let e = error as? InboxAIError
+            return Timed(value: nil, error: e?.description ?? "error", secs: Date().timeIntervalSince(t0), usage: e?.usage)
         }
     }
 

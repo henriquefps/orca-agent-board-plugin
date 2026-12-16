@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease } from './lib.js'
+import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -709,4 +709,22 @@ test('inboxAge and the row route', () => {
   assert.equal(inboxAge(t, 0, 2 * 86400_000), '2d')
   assert.equal(inboxOfHash('#inbox=Local%7Cs1'), 'Local|s1')
   assert.equal(inboxOfHash('#chat=x'), null)
+})
+
+test('AI costs: small amounts keep their digits, the chart top and the limit field', () => {
+  assert.equal(usdNumber(0.0123), '0.0123')
+  assert.equal(usdNumber(0.00026), '0.00026')
+  assert.equal(usdNumber(0.5), '0.50')
+  assert.equal(usdNumber(0.08), '0.08')
+  assert.equal(usdNumber(12.345), '12.35')
+  assert.equal(usdNumber(0), '0.00')
+  assert.equal(usdNumber(0.0123, 'pt-BR'), '0,0123')
+  assert.equal(niceCeil(0.0031), 0.005)
+  assert.equal(niceCeil(0.002), 0.002)
+  assert.equal(niceCeil(7), 10)
+  assert.equal(niceCeil(0), 0)
+  assert.equal(parseUsd(' 1,50 '), 1.5)
+  assert.equal(parseUsd('US$ 2'), 2)
+  assert.equal(parseUsd(''), null)
+  assert.ok(Number.isNaN(parseUsd('abc')) && Number.isNaN(parseUsd('-1')))
 })

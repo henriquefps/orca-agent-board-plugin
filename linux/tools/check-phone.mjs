@@ -7,8 +7,8 @@
 // the field, Copy all and Clear, the composer's two states and an empty chat's blank slate; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
 // read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's detail,
-// Back, Open at the message, Reply, Archive, the AI summaries and reply buttons, Settings › Inbox's AI switch; with a
-// shots dir, the Inbox's screenshots). Needs Playwright (`npm i playwright` somewhere, then
+// Back, Open at the message, Reply, Archive, the AI summaries and reply buttons, Settings › Inbox's AI switch and AI
+// costs; with a shots dir, the Inbox's and AI costs' screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -270,6 +270,12 @@ if (shots) for (const dark of [false, true]) {
   await page.screenshot({ path: `${shots}/phone-inbox-detail-${m}.png` })
   await page.goto(`${base}/#settings/inbox`); await page.waitForSelector('#settings [data-act="inbox-ai"]'); await page.waitForTimeout(500)
   await page.screenshot({ path: `${shots}/phone-inbox-settings-${m}.png` })
+  // AI costs (the demo's invented month): the top with the chart, then the split by model and project.
+  await page.click('#settings [data-screen="ai-costs"]'); await page.waitForSelector('#settings .cbars'); await page.waitForTimeout(500)
+  ok(await page.evaluate(() => { const sc = document.querySelector('#settings .pane:not([hidden]) .set-scroll'); return sc.scrollWidth <= sc.clientWidth }), `AI costs ${m}: no sideways scroll`)
+  await page.screenshot({ path: `${shots}/phone-ai-costs-${m}.png` })
+  await page.evaluate(() => document.querySelector('#settings .cperiod').scrollIntoView({ block: 'start' })); await page.waitForTimeout(300)
+  await page.screenshot({ path: `${shots}/phone-ai-costs-split-${m}.png` })
   await ctx.close()
 }
 
@@ -1011,6 +1017,17 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     await page.click('#settings [data-act="inbox-ai"]'); await page.waitForTimeout(600)
     ok(await sw() === 'false', `${tag}: the AI switch turns off`)
     await page.click('#settings [data-act="inbox-ai"]'); await page.waitForTimeout(600)
+    // Today's line opens AI costs: totals, 30 bars, the period chips, a tapped day in the legend; Back returns.
+    await page.click('#settings [data-screen="ai-costs"]'); await page.waitForSelector('#settings .cbars')
+    ok(await page.evaluate(() => location.hash === '#settings/ai-costs' && document.querySelectorAll('#settings .cday').length === 30 && document.querySelectorAll('#settings .cday.on').length === 1),
+      `${tag}: today's line opens AI costs with 30 days of bars`)
+    await page.click('#settings [data-act="costs-period"][data-period="lastMonth"]'); await page.waitForTimeout(600)
+    ok(await page.evaluate(() => document.querySelector('#settings [data-period="lastMonth"]').getAttribute('aria-pressed') === 'true'), `${tag}: AI costs › Last month`)
+    const before = await page.evaluate(() => document.querySelector('#settings .ccap b').textContent)
+    await page.click('#settings .cday[data-i="3"]'); await page.waitForTimeout(300)
+    ok(await page.evaluate(() => document.querySelector('#settings .cday[data-i="3"]').classList.contains('on')) && before.includes('$'), `${tag}: a tapped day shows its amounts`)
+    await page.click('#settings .pane:not([hidden]) [data-act="set-back"]'); await page.waitForTimeout(400)
+    ok(await page.evaluate(() => location.hash === '#settings/inbox'), `${tag}: Back from AI costs returns to Settings › Inbox`)
     await page.goto(`${base}/`); await page.waitForSelector('#ib-body .irow')
   }
   if (dark && width === 390) { // the last round: a send adds a message to the demo chat

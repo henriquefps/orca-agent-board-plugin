@@ -270,13 +270,26 @@ the current value and a chevron, opening its own screen at `#settings/<screen>`.
 - **Preferences:** Appearance (System, Light, Dark) and Text size (90 to 125%).
 - **Board:** Notifications (On or Off; see below), Tapping a card opens (Chat or Orca mobile) and Inbox: **All
   branches** (the conversations the Inbox gathers) and **AI analysis** (on by default; off, nothing is sent to the
-  models and new turn ends get the states from Orca without a summary). Under the switch, a quiet line counts today's
-  analyses and failed calls, and names a key the computer lacks; without both keys the switch is disabled. The
-  computer keeps both settings, so they apply to every phone ([inbox.md](inbox.md#ai-analysis)).
+  models and new turn ends get the states from Orca without a summary; when the monthly limit turned it off, it says
+  "Off: monthly limit of US$X reached"). Under the switch, today's line ("Today US$0.0123", then the analyses and any
+  failed calls) opens **AI costs**; a note names a key the computer lacks, and without both keys the switch is
+  disabled. The computer keeps these settings, so they apply to every phone ([inbox.md](inbox.md#costs)).
 
 | Settings › Inbox (light) | (dark) |
 |---|---|
 | ![](screenshots/phone-inbox-settings-light.png) | ![](screenshots/phone-inbox-settings-dark.png) |
+
+- **AI costs** (`#settings/ai-costs`, from Settings › Inbox): what the AI analysis spent, computed by the engine from
+  each call's tokens, in US dollars with enough decimals for small amounts. Totals for today, the last 7 days, this
+  month and last month; the last 30 days as bars stacked by provider (TypeSafe Jev, Claude Haiku), a tap on a bar
+  shows that day's amounts, with the same numbers as a table under it; chips for Last 7 days, This month (the default)
+  and Last month, giving that period's spend, analyses, average per analysis, calls and failed calls, and its split by
+  model and by project. Calls to a model missing from the computer's price table count as "unknown", never guessed.
+  Last, the **Monthly limit** (US$, empty by default), kept on the computer.
+
+| AI costs (light) | (dark) | By model and project (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-ai-costs-light.png) | ![](screenshots/phone-ai-costs-dark.png) | ![](screenshots/phone-ai-costs-split-light.png) | ![](screenshots/phone-ai-costs-split-dark.png) |
 
 - **Devices and apps:** Machines (each machine's state, read-only), Orca mobile ids (see above) and, when Chrome
   offers it, Install app.

@@ -8,7 +8,7 @@ import { cardIds, format, inboxOfHash, machinesLabel, offlineLabel, showsAll, mo
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
-import { hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings } from './settings.js'
+import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings } from './settings.js'
 import { chatAct, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { hideInboxRow, inboxAct, inboxLine, inboxRowOpen, inboxWaiting, initInbox, renderInbox, showInboxRow } from './inbox.js'
@@ -840,6 +840,8 @@ document.addEventListener('click', async (e) => {
     case 'tab': return d.tab === tab() ? scrollTo({ top: 0, behavior: 'smooth' }) : setTab(d.tab)
     case 'inbox-branches': return act('inbox.setAllBranches', { on: t0.getAttribute('aria-checked') !== 'true' })
     case 'inbox-ai': return act('inbox.setAI', { on: t0.getAttribute('aria-checked') !== 'true' })
+    case 'costs-period': return costsPeriod(d.period)
+    case 'costs-day': return costsDay(d.i)
     case 'link': return
     case 'profiles': return profilesSheet()
     case 'machines': return machinesSheet()
@@ -969,7 +971,7 @@ async function start() {
   } catch { /* English keys */ }
   initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1,
     offline: () => down || live === 'offline' })
-  initSettings({ S, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
+  initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
   initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, whenSettled, openOrca, openChat, goInbox })
   document.documentElement.classList.toggle('tab-inbox', tab() === 'inbox')
   renderTabs()
