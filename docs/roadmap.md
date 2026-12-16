@@ -73,6 +73,11 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
   (the limit that v0.1.4 of the plugin could not get past).
 - Next: live updates over the runtime socket instead of polling, an app icon, notarized release builds.
 
+## Inbox (phone first)
+
+A second tab, Inbox: every orchestrator's turn ends in one place, what waits on you first, with optional AI
+states and summaries that can be switched off. Design and stages in [inbox.md](inbox.md).
+
 ## Later
 
 - Drop the CLI and the session-store read as Orca's host API grows (see the gaps in
