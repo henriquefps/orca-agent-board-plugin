@@ -121,8 +121,9 @@ public enum EngineMain {
                     + (inbox.missingKeys.isEmpty ? "" : ", missing \(inbox.missingKeys.joined(separator: ", "))")))
             }
             inbox.onNote = { [unowned engine] note in push.notify(note, profiles: engine.prefs.profiles) }
+            push.opensChat = { [unowned engine] card in engine.phoneChat(cardId: card) }
             s.inbox = inbox
-            engine.onSent = { [unowned inbox] card, text in inbox.sent(cardId: card, text: text, now: Engine.clock) }
+            engine.onSent = { [unowned inbox] card in inbox.sent(cardId: card, now: Engine.clock) }
             engine.onSnapshot = { [unowned s, unowned engine] snap in
                 let notes = opts.demo ? [] : inbox.observe(snap, now: Engine.clock).notes
                 push.observe(snap, profiles: engine.prefs.profiles, inbox: notes)

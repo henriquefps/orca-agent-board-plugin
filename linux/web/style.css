@@ -582,7 +582,7 @@ html.tab-inbox #ib-top { background: var(--group-back); }
 .ib-body { padding: 0 14px calc(env(safe-area-inset-bottom) + var(--tabs-h) + 28px); max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
 .ib-body > section { display: grid; grid-template-columns: minmax(0, 1fr); }
 .ib-body .eyebrow { margin: 16px 15px 6px; }
-.irow { display: grid; gap: 4px; padding: 11px 14px 6px; text-align: left; width: 100%; background: var(--group); cursor: pointer; transition: transform .2s; touch-action: pan-y; min-width: 0; }
+.irow { display: grid; gap: 4px; padding: 11px 14px; text-align: left; width: 100%; background: var(--group); cursor: pointer; transition: transform .2s; touch-action: pan-y; min-width: 0; }
 .irow.swiping { transition: none; }
 .irow:active { background: var(--muted); }
 .ir1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -594,42 +594,26 @@ html.tab-inbox #ib-top { background: var(--group-back); }
   background: color-mix(in srgb, currentColor 12%, transparent); }
 .iwhere { font: 0.75rem var(--mono); color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .imsg { color: var(--muted-fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-/* The AI analysis: a summary (two lines, after a sparkle) and the replies the agent offered, as chips. */
+/* The AI analysis's summary, after a sparkle; a row whose agent is gone opens its whole message in place. */
 .imsg.isum { white-space: normal; }
 .isum-ic { margin-right: 5px; color: var(--primary); }
-.iopts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 2px 0; }
-.iopts .sugg { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 2.25rem; padding: 0 12px; border: 1px solid var(--input);
-  border-radius: 999px; background: var(--group-back); font-size: 0.8125rem; }
-.iopts .sugg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.isum-box { padding: 12px 14px; display: grid; gap: 8px; margin: 0 0 10px; }
-.isum-box .imsg { display: block; }
+.imd { display: block; padding: 2px 0 4px; min-width: 0; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.iacts { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.iacts .grow { flex: 1; }
+.ir1 .more { flex: none; margin: -10px -10px -10px -4px; }
+.iacts { display: flex; align-items: center; min-width: 0; margin-bottom: -6px; }
 .iacts .quiet { min-height: 2.25rem; }
-.iacts .more { margin-right: -8px; }
 
-/* A row's detail (#inbox=<key>): a full-screen page like Settings', the whole message as the chat draws it. */
-html.in-detail, html.in-detail body { overflow: hidden; }
-#ib-detail { position: fixed; inset: 0; z-index: 9; background: var(--group-back); padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
-#ib-detail[hidden] { display: none; }
-#ib-detail .set-head .ct { flex: 1; min-width: 0; display: grid; gap: 1px; }
-#ib-detail .set-head h1 { font-size: 1.0625rem; }
-#ib-detail .set-head .sub { font: 0.75rem var(--mono); color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#ib-detail .set-body { gap: 0; }
-.ihead { display: flex; align-items: center; gap: 8px; margin: 4px 2px 8px; font-size: 0.8125rem; }
-.ihead .time { font: 0.75rem var(--mono); color: var(--muted-fg); }
-.imain { margin-top: 0; padding: 14px; }
-.ireply { padding: 10px; display: grid; gap: 8px; margin-top: 12px; }
-.ireply[hidden] { display: none; }
-.ireply > *::before, .imain > *::before, .isum-box > *::before { content: none !important; }
-.ireply textarea { width: 100%; min-height: 4.5rem; max-height: 14rem; resize: vertical; border: 1px solid var(--input); border-radius: 10px; background: var(--group-back);
-  padding: 9px 11px; font-size: 16px; line-height: 1.35; outline: none; }
-.ireply textarea:focus { border-color: var(--primary); }
-.ireply .acts, .ib-acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-.ib-acts { margin-top: 12px; }
-.irow.early { cursor: pointer; }
-.irow.early .md { display: block; padding: 4px 0 6px; }
+/* The Inbox's card at the end of a chat (chat.js): the row's state, its summary (four lines, See more) and Go ahead. */
+.ib-card[hidden] { display: none; }
+.ibc { display: grid; gap: 6px; margin: 14px 0 4px; padding: 11px 14px 8px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--group); min-width: 0;
+  user-select: none; -webkit-user-select: none; }
+.ibc.small { padding-bottom: 11px; }
+.ibc-head { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; }
+.ibc-head .time { font: 0.75rem var(--mono); color: var(--muted-fg); }
+.ibc-sum { color: var(--muted-fg); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ibc-sum.open { display: block; }
+.ibc-more, .ibc .igo { justify-self: start; min-height: 2.25rem; }
+.ibc-more[hidden] { display: none; }
 
 /* Settings › Inbox › AI costs (settings.js): the last 30 days as bars stacked by provider, a tap shows a day. */
 .cchart { padding: 12px 14px 10px; display: grid; gap: 8px; }

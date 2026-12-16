@@ -12,8 +12,8 @@ extension InboxTests {
         let dir = NSTemporaryDirectory() + "inbox-costs-\(UUID().uuidString)"
         defer { try? FileManager.default.removeItem(atPath: dir) }
         let inbox = Inbox(store: InboxStore(dir: dir))
-        inbox.classifier = FakeJudge(answer: InboxJudgment(state: .question, waits: 0.9, usage: Self.jevUse))
-        inbox.summarizer = FakeSummarizer(answer: InboxSummary(summary: "Secret summary", options: ["Secret option"], usage: Self.haikuUse))
+        inbox.classifier = FakeJudge(answer: InboxJudgment(state: .question, goAhead: 0.9, usage: Self.jevUse))
+        inbox.summarizer = FakeSummarizer(answer: InboxSummary(summary: "Secret summary", usage: Self.haikuUse))
         inbox.clock = { NOW + 10 * Self.m }
         inbox.observe(snap([agent(.done, at: NOW, last: "Done.")]), now: NOW)
         inbox.observe(snap([agent(.done, at: NOW + Self.m, last: Self.long)]), now: NOW + Self.m)
@@ -76,7 +76,7 @@ extension InboxTests {
 
     @Test func theMonthlyLimitTurnsAIOff() async {
         _ = testSetup
-        let judge = FakeJudge(answer: InboxJudgment(state: .question, waits: 0.9, usage: Self.jevUse)) // $0.042 each
+        let judge = FakeJudge(answer: InboxJudgment(state: .question, goAhead: 0.9, usage: Self.jevUse)) // $0.042 each
         let inbox = aiInbox(judge, nil)
         inbox.setLimit(0.05)
         inbox.observe(snap([agent(.done, at: NOW, last: "Done.")]), now: NOW)

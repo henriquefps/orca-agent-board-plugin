@@ -77,7 +77,7 @@ public final class Engine {
             onChange: { [weak self] in self?.changed() })
         r.onSent = { [weak self] a in
             if let sid = a.orcaSessionId { self?.feed?.sent(sid) }
-            self?.onSent?(a.id, nil)
+            self?.onSent?(a.id)
         }
         return r
     }()
@@ -184,8 +184,8 @@ public final class Engine {
     public var fanout: ((_ full: Bool) -> Void)?
     /// `--serve`: each new snapshot, for the phones' notifications (`PushCenter`).
     public var onSnapshot: ((BoardSnapshot) -> Void)?
-    /// `--serve`: the person sent a chat a message (the card's id; the text, nil from the reply field), for the Inbox.
-    public var onSent: ((_ cardId: String, _ text: String?) -> Void)?
+    /// `--serve`: the person sent a chat a message (the card's id), for the Inbox.
+    public var onSent: ((_ cardId: String) -> Void)?
     /// Tests: every chat's host is this port.
     var chatPortOverride: ChatPort?
 

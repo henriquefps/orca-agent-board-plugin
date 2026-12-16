@@ -691,9 +691,11 @@
 "Archive" = "Archive";
 "Unarchive" = "Unarchive";
 "Back in the inbox" = "Back in the inbox";
-"Open conversation" = "Open conversation";
-"Earlier" = "Earlier";
 "Sent" = "Sent";
+"Go ahead" = "Go ahead";
+"See more" = "See more";
+"See less" = "See less";
+"action" = "action";
 "Nothing here yet: each conversation shows once it ends a turn." = "Nothing here yet: each conversation shows once it ends a turn.";
 "Nothing here yet: each conversation on main shows once it ends a turn." = "Nothing here yet: each conversation on main shows once it ends a turn.";
 "This row is no longer in the inbox." = "This row is no longer in the inbox.";
@@ -702,7 +704,7 @@
 "Which conversations the Inbox tab gathers, and whether AI reads them." = "Which conversations the Inbox tab gathers, and whether AI reads them.";
 "Summary" = "Summary";
 "AI analysis" = "AI analysis";
-"Sorts each new turn end into a decision, plan, question, blocked or finished, and summarizes long messages with the replies the agent offered. Off, nothing is sent to the models." = "Sorts each new turn end into a decision, plan, question, blocked or finished, and summarizes long messages with the replies the agent offered. Off, nothing is sent to the models.";
+"Sorts each new turn end into a decision, plan, question, action, blocked or finished, and sums up long messages: what the conversation is about and what it needs from you. Off, nothing is sent to the models." = "Sorts each new turn end into a decision, plan, question, action, blocked or finished, and sums up long messages: what the conversation is about and what it needs from you. Off, nothing is sent to the models.";
 "Missing on the computer: %@" = "Missing on the computer: %@";
 "Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots." = "Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots.";
 "The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn." = "The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn.";

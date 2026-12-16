@@ -119,6 +119,8 @@ public final class PushCenter {
     let transport: PushTransport
     public private(set) var subscribers: [PushSubscriber]
     var watch = PushWatch()
+    /// Whether a card's chat opens in the phone's chat: an Inbox note's tap opens the chat, else the Inbox tab.
+    public var opensChat: (_ cardId: String) -> Bool = { _ in true }
     /// Sends started and not finished (tests wait on it).
     public private(set) var inFlight = 0
 
@@ -129,7 +131,7 @@ public final class PushCenter {
 
     /// A new snapshot: one push per card that changed into a kind, to each phone that wants it (its kinds, which chats
     /// and, when it asks, the board's `profiles`). `inbox`: the Inbox rows that entered Waiting on you; a phone that
-    /// wants one gets it instead of the board's note for the same card (one note per turn end, opening the row).
+    /// wants one gets it instead of the board's note for the same card (one note per turn end, opening its chat).
     public func observe(_ snap: BoardSnapshot, profiles: [BoardProfile] = [], inbox: [PushNote] = []) {
         let notes = watch.update(snap)
         guard vapid != nil else { return }
@@ -137,7 +139,7 @@ public final class PushCenter {
             let rows = inbox.filter { s.prefs.wants($0, profiles: profiles) }
             let cards = Set(rows.map(\.cardId))
             for n in rows + notes.filter({ !cards.contains($0.cardId) && s.prefs.wants($0, profiles: profiles) }) {
-                send(s, payload: Self.payload(n), urgency: n.kind == .needsYou ? .high : .normal, topic: WebPushRequest.topic(n.cardId))
+                send(s, payload: payload(n), urgency: n.kind == .needsYou ? .high : .normal, topic: WebPushRequest.topic(n.cardId))
             }
         }
     }
@@ -146,15 +148,16 @@ public final class PushCenter {
     public func notify(_ n: PushNote, profiles: [BoardProfile] = []) {
         guard vapid != nil else { return }
         for s in subscribers where s.prefs.wants(n, profiles: profiles) {
-            send(s, payload: Self.payload(n), urgency: .high, topic: WebPushRequest.topic(n.cardId))
+            send(s, payload: payload(n), urgency: .high, topic: WebPushRequest.topic(n.cardId))
         }
     }
 
-    /// What the service worker reads (`push-sw.js`): no tokens, paths or links, only the card's text and id, and the
-    /// Inbox row a tap opens.
-    static func payload(_ n: PushNote) -> Data {
+    /// What the service worker reads (`push-sw.js`): no tokens, paths or links, only the card's text and id, and for an
+    /// Inbox note its row and whether the chat opens on the phone (a tap opens the chat, else the Inbox tab).
+    func payload(_ n: PushNote) -> Data { Self.payload(n, chat: n.inbox == nil || opensChat(n.cardId)) }
+    static func payload(_ n: PushNote, chat: Bool = true) -> Data {
         var o: [String: Any] = ["title": n.title, "body": n.body, "id": n.cardId, "kind": n.kind.rawValue]
-        if let row = n.inbox { o["inbox"] = row }
+        if let row = n.inbox { o["inbox"] = row; o["chat"] = chat }
         return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data()
     }
 

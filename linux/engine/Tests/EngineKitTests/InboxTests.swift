@@ -28,12 +28,12 @@ import Testing
     var row: (Inbox) -> InboxRow? { { $0.rows["\(LOCAL_HOST)|s1"] } }
 
     @Test func statesWithoutAI() {
-        #expect(classifyTurn(agent(.waiting, at: 0, last: "Which?"), text: "Which?") == (.question, true))
-        #expect(classifyTurn(agent(.blocked, at: 0, last: "x"), text: "x") == (.blocked, true))
-        #expect(classifyTurn(agent(.done, at: 0, last: "x", outcome: "failure"), text: "x") == (.blocked, true))
+        #expect(classifyTurn(agent(.waiting, at: 0, last: "Which?")) == .question)
+        #expect(classifyTurn(agent(.blocked, at: 0, last: "x")) == .blocked)
+        #expect(classifyTurn(agent(.done, at: 0, last: "x", outcome: "failure")) == .blocked)
         var interrupted = agent(.done, at: 0, last: "x"); interrupted.interrupted = true
-        #expect(classifyTurn(interrupted, text: "x") == (.blocked, true))
-        #expect(classifyTurn(agent(.done, at: 0, last: "x"), text: "x") == (.finished, false))
+        #expect(classifyTurn(interrupted) == .blocked)
+        #expect(classifyTurn(agent(.done, at: 0, last: "x")) == .finished)
     }
 
     @Test func turnEndsNotifyAfterTheFirstReadAndAreAnsweredByANewPrompt() throws {
@@ -53,7 +53,6 @@ import Testing
         // Leaving the prompt answers it.
         inbox.observe(snap([agent(.working, at: NOW + 4 * Self.m, last: "Which rounding?", prompt: "Now the totals")]), now: NOW + 4 * Self.m)
         #expect(row(inbox)?.turns.first?.answeredAt == NOW + 4 * Self.m)
-        #expect(row(inbox)?.turns.first?.decision?.delayMs == 2 * Self.m)
     }
 
     @Test func anotherAgentsMailIsNotAnAnswer() {
@@ -62,9 +61,9 @@ import Testing
         inbox.observe(snap([agent(.done, at: NOW, last: "Failed.", outcome: "failure")]), now: NOW)
         inbox.observe(snap([agent(.working, at: NOW + Self.m, last: "Failed.", prompt: "──── From: W (w) (worker_done) ────\nSubject: done")]), now: NOW + Self.m)
         #expect(row(inbox)?.turns.first?.answeredAt == nil)
-        // A message sent from the phone answers it, with the text kept for stage 3.
-        inbox.sent(cardId: "Local|w1|s1", text: "Retry with the fast runner", now: NOW + 2 * Self.m)
-        #expect(row(inbox)?.turns.first?.decision == InboxDecision(answer: "Retry with the fast runner", delayMs: 2 * Self.m))
+        // A message sent from the phone answers it.
+        inbox.sent(cardId: "Local|w1|s1", now: NOW + 2 * Self.m)
+        #expect(row(inbox)?.turns.first?.answeredAt == NOW + 2 * Self.m)
     }
 
     @Test func onlyTheDefaultBranchUnlessAllBranches() {
@@ -123,8 +122,10 @@ import Testing
         _ = testSetup
         let rows = Inbox.demoRows(demoSnapshot(now: NOW), now: NOW)
         let turns = rows.flatMap(\.turns)
-        #expect(Set(turns.map(\.state)).isSuperset(of: [.decision, .plan, .question, .blocked, .finished]))
-        #expect(turns.contains { $0.summary != nil && $0.options?.isEmpty == false })
+        #expect(Set(turns.map(\.state)).isSuperset(of: [.decision, .plan, .question, .action, .blocked, .finished]))
+        // A long summary (the phone's See more), a go-ahead, and a row whose agent is gone (no chat).
+        #expect(turns.contains { ($0.summary?.count ?? 0) > 250 } && rows.contains { $0.turns.first?.goAhead == true && $0.turns.first?.waiting == true })
+        #expect(rows.contains { r in !r.cardId.isEmpty && findAgent(id: r.cardId, in: demoSnapshot(now: NOW)) == nil })
         #expect(rows.contains { $0.archivedAt != nil })
         #expect(rows.contains { $0.turns.first?.answeredAt != nil } && rows.contains { $0.turns.first?.waiting == true && $0.turns.first?.answeredAt == nil })
     }
@@ -178,24 +179,20 @@ import Testing
         // The AI switch is the computer's: every browser hears it.
         s.receive(ia, #"{"id":"0","type":"inbox.setAI","on":false}"#)
         #expect(try await line(b) { $0["type"]?.string == "inbox" && $0["ai"]?["on"] == .bool(false) } != nil)
-        // Archiving sends that row again; the older turn ends come on request.
+        // Archiving sends that row again.
         let key = try #require(first["key"]?.string)
         s.receive(ia, #"{"id":"1","type":"inbox.archive","row":"\#(key)"}"#)
-        s.receive(ia, #"{"id":"2","type":"inbox.turns","row":"\#(key)"}"#)
         let archived: (WireValue) -> Bool = { $0["type"]?.string == "inbox" && $0["full"] == .bool(false) && $0["rows"]?.array?.first?["archived"] == .bool(true) }
-        let after = try await lines(a) { l in l.contains(where: archived) && l.contains { $0["id"]?.string == "2" } }
-        #expect(after.contains(where: archived))
-        let turns = try #require(after.first { $0["id"]?.string == "2" })
-        #expect(turns["result"]?["turns"]?.array?.count == inbox.rows[key]?.turns.count)
+        #expect(try await line(a, archived) != nil)
         s.receive(ia, #"{"id":"3","type":"inbox.archive","row":"gone"}"#)
         #expect(try await line(a) { $0["id"]?.string == "3" }?["ok"] == .bool(false))
-        // The detail's reply: `chat.send` to a chat the browser has not open answers the row.
+        // Go ahead: `chat.send` to a chat the browser has not open answers the row.
         e.chatPortOverride = DemoChat()
-        e.onSent = { inbox.sent(cardId: $0, text: $1, now: NOW) }
+        e.onSent = { inbox.sent(cardId: $0, now: NOW) }
         let card = try #require(first["cardId"]?.string)
-        s.receive(ia, #"{"id":"4","type":"chat.send","key":"\#(card)","text":"The shared vault."}"#)
+        s.receive(ia, #"{"id":"4","type":"chat.send","key":"\#(card)","text":"Go ahead"}"#)
         #expect(try await line(a) { $0["id"]?.string == "4" }?["ok"] == .bool(true))
-        #expect(inbox.rows[key]?.turns.first?.decision?.answer == "The shared vault.")
+        #expect(inbox.rows[key]?.turns.first?.answeredAt == NOW)
     }
 
     @Test func theInboxsNoteReplacesTheBoardsForTheSameCard() async throws {
@@ -212,6 +209,10 @@ import Testing
         #expect(t.requests.count == 1)
         let body = try phone.open(try #require(t.requests.first?.httpBody))
         let o = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-        #expect(o["inbox"] as? String == "\(LOCAL_HOST)|s1" && o["id"] as? String == "Local|w1|s1")
+        #expect(o["inbox"] as? String == "\(LOCAL_HOST)|s1" && o["id"] as? String == "Local|w1|s1" && o["chat"] as? Bool == true)
+        // A chat that does not open on the phone: the tap opens the Inbox tab.
+        center.opensChat = { _ in false }
+        let tab = try #require(try JSONSerialization.jsonObject(with: center.payload(note)) as? [String: Any])
+        #expect(tab["chat"] as? Bool == false)
     }
 }

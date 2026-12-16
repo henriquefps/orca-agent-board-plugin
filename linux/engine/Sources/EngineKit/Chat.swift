@@ -333,7 +333,7 @@ public final class ChatHub {
         case .refused(let code, let message): throw IntentError(code, message)
         }
         if let ref = target.header.sessionRef { engine.chatSent(ref) }
-        engine.onSent?(key, text)
+        engine.onSent?(key)
         return .object([:])
     }
 

@@ -52,7 +52,7 @@ extension InboxTests {
 
     @Test func offSendsNothingAndNothingIsBackfilled() async {
         _ = testSetup
-        let judge = FakeJudge(answer: InboxJudgment(state: .question, waits: 0.9)), sum = FakeSummarizer(answer: InboxSummary(summary: "s", options: []))
+        let judge = FakeJudge(answer: InboxJudgment(state: .question, goAhead: 0.9)), sum = FakeSummarizer(answer: InboxSummary(summary: "s"))
         let inbox = aiInbox(judge, sum)
         // The first read fills the rows and is never analysed.
         inbox.observe(snap([agent(.done, at: NOW, last: Self.long)]), now: NOW)
@@ -77,8 +77,8 @@ extension InboxTests {
 
     @Test func jevsStateAndHaikusSummaryLandOnTheTurn() async throws {
         _ = testSetup
-        let judge = FakeJudge(answer: InboxJudgment(state: .decision, waits: 0.95))
-        let sum = FakeSummarizer(answer: InboxSummary(summary: "Totals changed.\nRound per line or per order?", options: ["Per line", "Per order"]))
+        let judge = FakeJudge(answer: InboxJudgment(state: .decision, goAhead: 0.2))
+        let sum = FakeSummarizer(answer: InboxSummary(summary: "You asked to fix the cart totals: it needs you to pick the rounding."))
         let inbox = aiInbox(judge, sum)
         var notes: [PushNote] = []
         inbox.onNote = { notes.append($0) }
@@ -86,16 +86,16 @@ extension InboxTests {
         inbox.observe(snap([agent(.done, at: NOW + Self.m, last: Self.long)]), now: NOW + Self.m)
         await settle(inbox)
         let t = try #require(row(inbox)?.turns.first)
-        #expect(t.state == .decision && t.waiting && t.summary == "Totals changed.\nRound per line or per order?" && t.options == ["Per line", "Per order"])
+        #expect(t.state == .decision && t.waiting && t.summary == "You asked to fix the cart totals: it needs you to pick the rounding." && t.goAhead == nil)
         // Moved into Waiting on you by the analysis: the phones are told.
         #expect(notes.count == 1 && notes.first?.inbox == "\(LOCAL_HOST)|s1")
-        // Only the message, the earlier turn ends and the project leave the computer.
-        #expect(judge.calls.inputs.first == InboxAIInput(message: Self.long, earlier: ["Earlier reply."], project: "Shop"))
+        // The message, the earlier turn ends and the project leave the computer; Haiku also gets the title and the prompt.
+        #expect(judge.calls.inputs.first == InboxAIInput(message: Self.long, earlier: ["Earlier reply."], project: "Shop", title: "Cart", prompt: "Fix the cart"))
     }
 
     @Test func shortMessagesAreNotSummarized() async {
         _ = testSetup
-        let judge = FakeJudge(answer: InboxJudgment(state: .finished, waits: 0.05)), sum = FakeSummarizer(answer: InboxSummary(summary: "s", options: []))
+        let judge = FakeJudge(answer: InboxJudgment(state: .finished, goAhead: 0.05)), sum = FakeSummarizer(answer: InboxSummary(summary: "s"))
         let inbox = aiInbox(judge, sum)
         inbox.observe(snap([agent(.done, at: NOW, last: "Done.")]), now: NOW)
         inbox.observe(snap([agent(.done, at: NOW + Self.m, last: String(repeating: "a", count: InboxAI.summarizeOver))]), now: NOW + Self.m)
@@ -116,7 +116,7 @@ extension InboxTests {
 
     @Test func atMostTwoAtOnce() async {
         _ = testSetup
-        let judge = FakeJudge(answer: InboxJudgment(state: .finished, waits: 0.1))
+        let judge = FakeJudge(answer: InboxJudgment(state: .finished, goAhead: 0.1))
         let inbox = aiInbox(judge, nil)
         inbox.observe(BoardSnapshot(), now: NOW)
         var s = snap([])
@@ -128,33 +128,76 @@ extension InboxTests {
         #expect(judge.calls.count == 5 && judge.calls.most == 2)
     }
 
-    @Test func orcasFactsWinAndUnsureCountsAsWaiting() {
-        let done = InboxTurn(id: "t", text: "x", at: 0, state: .finished, waiting: false)
-        var failed = done; failed.state = .blocked; failed.waiting = true
-        var prompt = done; prompt.state = .question; prompt.waiting = true; prompt.onPrompt = true
-        // A failed turn stays blocked; a pending prompt stays waiting (Jev may call it a plan, never finished).
-        #expect(decideTurn(failed, InboxJudgment(state: .finished, waits: 0.01)) == (.blocked, true))
-        #expect(decideTurn(prompt, InboxJudgment(state: .plan, waits: 0.01)) == (.plan, true))
-        #expect(decideTurn(prompt, InboxJudgment(state: .finished, waits: 0.01)) == (.question, true))
-        // Otherwise Jev's state, waiting unless Jev clearly says no.
-        #expect(decideTurn(done, InboxJudgment(state: .question, waits: 0.5)) == (.question, true))
-        #expect(decideTurn(done, InboxJudgment(state: .finished, waits: InboxAI.notWaitingBelow)) == (.finished, true))
-        #expect(decideTurn(done, InboxJudgment(state: .finished, waits: 0.1)) == (.finished, false))
+    @Test func orcasFactsWinAndTheStateDecidesWaiting() {
+        let done = InboxTurn(id: "t", text: "x", at: 0, state: .finished)
+        var failed = done; failed.state = .blocked
+        var prompt = done; prompt.state = .question; prompt.onPrompt = true
+        // A failed turn stays blocked; a pending prompt stays a question, a decision or a plan (never finished).
+        #expect(decideTurn(failed, InboxJudgment(state: .finished, goAhead: 0)) == .blocked)
+        #expect(decideTurn(prompt, InboxJudgment(state: .plan, goAhead: 0)) == .plan)
+        #expect(decideTurn(prompt, InboxJudgment(state: .finished, goAhead: 0)) == .question)
+        // Otherwise Jev's state; it waits on the person unless finished.
+        #expect(decideTurn(done, InboxJudgment(state: .action, goAhead: 0)) == .action)
+        #expect(decideTurn(done, InboxJudgment(state: .finished, goAhead: 0.9)) == .finished)
+        for s in [InboxState.decision, .plan, .question, .action, .blocked] { var t = done; t.state = s; #expect(t.waiting) }
+        #expect(!done.waiting)
+    }
+
+    @Test func aRowStoredWithAFinishedStateAndWaitingIsNotWaiting() throws {
+        // Stored before one state decided the group: `waiting` and `options` in the file are read past.
+        let old = #"{"id":"t","text":"x","at":0,"state":"finished","waiting":true,"whole":false,"onPrompt":false,"options":["A"]}"#
+        let t = try JSONDecoder().decode(InboxTurn.self, from: Data(old.utf8))
+        #expect(!t.waiting && t.goAhead == nil)
+    }
+
+    @Test func goAheadOnlyWhenAPlainYesAnswersIt() async throws {
+        _ = testSetup
+        let inbox = aiInbox(FakeJudge(answer: InboxJudgment(state: .question, goAhead: InboxAI.goAheadFrom)), nil)
+        inbox.observe(snap([agent(.done, at: NOW, last: "Done.")]), now: NOW)
+        inbox.observe(snap([agent(.done, at: NOW + Self.m, last: "PR ready: merge it?")]), now: NOW + Self.m)
+        await settle(inbox)
+        #expect(row(inbox)?.turns.first?.goAhead == true)
+        // Finished, or on a pending prompt (the chat has its buttons): no Go ahead.
+        let done = aiInbox(FakeJudge(answer: InboxJudgment(state: .finished, goAhead: 0.95)), nil)
+        done.observe(snap([agent(.done, at: NOW, last: "Done.")]), now: NOW)
+        done.observe(snap([agent(.done, at: NOW + Self.m, last: "Merged.")]), now: NOW + Self.m)
+        let onPrompt = aiInbox(FakeJudge(answer: InboxJudgment(state: .question, goAhead: 0.95)), nil)
+        onPrompt.observe(snap([agent(.done, at: NOW, last: "Done.")]), now: NOW)
+        onPrompt.observe(snap([agent(.waiting, at: NOW + Self.m, last: "Run the migration?")]), now: NOW + Self.m)
+        await settle(done); await settle(onPrompt)
+        #expect(row(done)?.turns.first?.goAhead == nil && row(onPrompt)?.turns.first?.goAhead == nil)
     }
 
     @Test func theAPIsAnswersAreRead() throws {
-        let jev = #"{"model":"jev-1.14.0","answers":{"state":{"type":"choice","choice":"plan","confidence":0.8,"probabilities":{"plan":0.9}},"waits":{"type":"noul","noul":0.72}},"usage":{"input_tokens":300,"output_tokens":2}}"#
-        #expect(try JevClassifier.parse(Data(jev.utf8)) == InboxJudgment(state: .plan, waits: 0.72))
+        let jev = #"{"model":"jev-1.14.0","answers":{"state":{"type":"choice","choice":"action","confidence":0.8,"probabilities":{"action":0.9}},"goAhead":{"type":"noul","noul":0.12}},"usage":{"input_tokens":300,"output_tokens":2}}"#
+        #expect(try JevClassifier.parse(Data(jev.utf8)) == InboxJudgment(state: .action, goAhead: 0.12))
         #expect(throws: InboxAIError.self) { try JevClassifier.parse(Data(#"{"answers":{"state":{"choice":"maybe"}}}"#.utf8)) }
-        let text = #"{"summary":"Line one\nLine two\nLine three","options":[" A ","A","B","","C","D","E"]}"#
-        let haiku = try JSONSerialization.data(withJSONObject: ["stop_reason": "end_turn", "content": [["type": "thinking", "thinking": ""], ["type": "text", "text": text]]])
-        #expect(try HaikuSummarizer.parse(haiku) == InboxSummary(summary: "Line one\nLine two", options: ["A", "B", "C", "D"]))
+        let haiku = { (summary: String) in
+            try JSONSerialization.data(withJSONObject: ["stop_reason": "end_turn", "content": [["type": "thinking", "thinking": ""],
+                ["type": "text", "text": String(decoding: try JSONSerialization.data(withJSONObject: ["summary": summary]), as: UTF8.self)]]])
+        }
+        // No cut per line: one line of plain text, whole up to the guard.
+        let longLine = "Finished answering your question about the rounding of the cart totals. In short: per line. Details in the chat."
+        #expect(try HaikuSummarizer.parse(haiku(longLine + "\n ")) == InboxSummary(summary: longLine))
+        #expect(try HaikuSummarizer.parse(haiku("One.\nTwo.")) == InboxSummary(summary: "One. Two."))
+        // Past the guard: cut at a word boundary.
+        let cut = try HaikuSummarizer.parse(haiku(String(repeating: "word ", count: 120))).summary
+        #expect(cut.count <= InboxAI.summaryMax && cut.hasSuffix("word…"))
+        #expect(throws: InboxAIError.self) { try HaikuSummarizer.parse(haiku("  ")) }
         #expect(throws: InboxAIError.self) { try HaikuSummarizer.parse(Data(#"{"stop_reason":"max_tokens","content":[]}"#.utf8)) }
-        // The requests: the pinned models, only the message, the earlier turn ends and the project.
-        let i = InboxAIInput(message: "m", earlier: ["e"], project: "p")
+        // The requests: the pinned models; Jev gets the message, the earlier turn ends and the project; Haiku the message,
+        // the project, the title and the prompt, each in its own place, and asks only for a summary.
+        let i = InboxAIInput(message: "m", earlier: ["e"], project: "p", title: "Cart", prompt: "Fix it")
         let jb = JevClassifier.body(i)
         #expect(jb["model"] as? String == "jev-1.14.0" && (jb["state"] as? [String: Any])?.keys.sorted() == ["earlier", "message", "project"])
-        #expect(HaikuSummarizer.body(i)["model"] as? String == "claude-haiku-5-5")
+        let q = jb["questions"] as? [String: [String: Any]]
+        #expect((q?["state"]?["criteria"] as? [String: String])?.keys.sorted() == ["action", "blocked", "decision", "finished", "plan", "question"])
+        #expect(q?["goAhead"]?["type"] as? String == "noul" && q?["waits"] == nil)
+        let hb = HaikuSummarizer.body(i)
+        #expect(hb["model"] as? String == "claude-haiku-5-5")
+        #expect(((hb["messages"] as? [[String: Any]])?.first?["content"] as? String)?.contains("Conversation: Cart\n\n<prompt>\nFix it\n</prompt>\n\n<message>\nm\n</message>") == true)
+        let schema = ((hb["output_config"] as? [String: Any])?["format"] as? [String: Any])?["schema"] as? [String: Any]
+        #expect(schema?["required"] as? [String] == ["summary"])
         // Keys from the environment; each missing one is named.
         #expect(InboxAI.clients([:]).missing == ["TYPESAFE_API_KEY", "ANTHROPIC_API_KEY"])
         let both = InboxAI.clients(["TYPESAFE_API_KEY": "k", "ANTHROPIC_API_KEY": "k"])

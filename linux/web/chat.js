@@ -3,8 +3,10 @@
 // items, draws them (lib.js turns them into rows and Markdown) and sends what the person does. Nothing is sent to the
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
-// what came since (`chat.open {known}`).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand } from './lib.js'
+// what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
+// last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead } from './lib.js'
+import { goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -42,8 +44,8 @@ export const chatKey = () => C?.key ?? null
 // MARK: Opening and closing
 
 /** Shows `key`'s chat (building the view once) and asks the engine for it. From the Inbox: `at` the message (an item
- *  id) to show instead of the latest, `focus` the composer, open for a reply, `fill` a reply put in it (not sent). */
-export function showChat(key, { at = null, focus = false, fill = null } = {}) {
+ *  id) to show instead of the latest. */
+export function showChat(key, { at = null } = {}) {
   if (C?.key === key) return
   closeEditor(true)
   closeViewer(true)
@@ -52,7 +54,8 @@ export function showChat(key, { at = null, focus = false, fill = null } = {}) {
   disarmClear()
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
-        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at }
+        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
+        cardOpen: false }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
     if (C?.key !== key || C.loaded || !sv?.items?.length) return
@@ -76,8 +79,6 @@ export function showChat(key, { at = null, focus = false, fill = null } = {}) {
   grow(ta0)
   if (ta0.value) ta0.setSelectionRange(ta0.value.length, ta0.value.length)
   render()
-  if (fill) fillSuggestion(ta0, fill)
-  else if (focus) ta0.focus()
   open()
   clearInterval(ticker)
   ticker = setInterval(() => { if (C?.working && !document.hidden) render() }, 1000)
@@ -168,7 +169,7 @@ function build() {
       <button class="icon-btn" data-c="others" aria-label="${esc(t('Chats in this workspace'))}">${icon('chats')}</button>
       <button class="icon-btn" data-c="menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button>
     </header>
-    <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="blank" hidden></div><div class="chat-error"></div></div>
+    <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="ib-card" hidden></div><div class="blank" hidden></div><div class="chat-error"></div></div>
     <button class="jump hide" data-c="jump" aria-label="${esc(t('Jump to latest'))}">${icon('arrow-down')}</button>
     <button class="subs-pill" data-c="subagents" hidden></button>
     <footer class="composer">
@@ -320,11 +321,39 @@ function render(scrollTo) {
     if (blank._html !== bh) { blank.innerHTML = bh; blank._html = bh }
   }
   askFiles(rows)
+  drawCard(v, status)
   drawComposer(status)
   if (scrollTo === 'bottom' || (atBottom && scrollTo !== 'keep')) scroll.scrollTop = scroll.scrollHeight
   // Opened at a message (the Inbox's Open): there once it is drawn, until the live page has come.
   const at = C.at && $(`.rows [data-row="${CSS.escape(C.at)}"]`, v)
   if (at) { scroll.scrollTop += at.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 8; if (C.live) C.at = null }
+}
+
+/** The Inbox's card after the last message, while the chat's row waits unanswered and the chat is not working: the
+ *  state pill and time, the AI summary (four lines, See more opens it in place) and Go ahead. */
+function drawCard(v, status) {
+  const box = $('.ib-card', v), r = inboxRowOfCard(C.key)
+  const show = C.loaded && $('.rows', v).childElementCount > 0 && inboxCardShown(r, status === 'working')
+  const sum = show && r.turn.summary
+  const html = !show ? '' : `<div class="ibc${sum ? '' : ' small'}" role="note" aria-label="${esc(t('Inbox'))}">
+    <div class="ibc-head">${inboxPill(r.turn, r.working)}${inboxWhen(r.turn)}</div>
+    ${sum ? `<div class="ibc-sum${C.cardOpen ? ' open' : ''}">${inboxSparkle(r.turn)}${esc(sum)}</div>
+      <button class="quiet ibc-more" data-c="card-more" aria-expanded="${C.cardOpen}" hidden>${esc(t(C.cardOpen ? 'See less' : 'See more'))}</button>` : ''}
+    ${offersGoAhead(r) ? goAheadButton('data-c="go-ahead"') : ''}</div>`
+  box.hidden = !show
+  if (box._html !== html) { box._html = html; box.innerHTML = html }
+  const text = $('.ibc-sum', box), more = $('.ibc-more', box)
+  if (more) more.hidden = !C.cardOpen && text.scrollHeight <= text.clientHeight + 1
+}
+
+/** An `inbox` line: the open chat's card follows its row, the transcript kept at the latest when it was there. */
+export function chatInboxCard() {
+  const v = $('#chat')
+  if (!v || !C || v.hidden) return
+  const scroll = $('.chat-scroll', v)
+  const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
+  drawCard(v, chatStatus([...C.items.values()], C.working))
+  if (atBottom) scroll.scrollTop = scroll.scrollHeight
 }
 
 const statusText = (s) => s === 'working' ? t('Working') : s === 'waiting' ? t('Waiting for you') : t('Finished')
@@ -560,30 +589,34 @@ async function loadOptions() {
 }
 
 /** Send empties the field at once and the message shows in the transcript (or the Queued list, when the agent is busy)
- *  as a dimmed bubble until the host's copy arrives (settlePending). A refused send gives the text and files back. */
-async function sendMessage() {
-  const ta = $('#chat-text')
-  const ready = C.attach.filter((a) => a.state === 'ready')
-  if (!ta.value.trim() && !ready.length) return
+ *  as a dimmed bubble until the host's copy arrives (settlePending). A refused send gives the text and files back.
+ *  `text`: a fixed reply (the card's Go ahead), sent without touching the composer. */
+async function sendMessage(text = null) {
+  const ta = $('#chat-text'), typed = text == null
+  const ready = typed ? C.attach.filter((a) => a.state === 'ready') : []
+  const body = typed ? ta.value : text
+  if (!body.trim() && !ready.length) return
   // Orca's own `/usage` runs here, as in Orca mobile: it opens the chat's usage and never reaches the agent.
-  if (!C.attach.length && isUsageCommand(ta.value, usageOffered(C))) {
+  if (typed && !C.attach.length && isUsageCommand(ta.value, usageOffered(C))) {
     ta.value = ''; $('#editor-text').value = ''; closeEditor(); grow(ta); keepDraft(C.key, '', true); drawComposer()
     return usageSheet()
   }
   const key = C.key
-  const p = newPending(`pending:${++C.pendingN}`, C, { text: ta.value, files: ready.filter((a) => !a.image).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
+  const p = newPending(`pending:${++C.pendingN}`, C, { text: body, files: ready.filter((a) => !a.image).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
   p.queued = chatStatus([...C.items.values()], C.working) !== 'done'
   C.pending.push(p)
   C.suggestion = null // it answers the turn before; the stream's next frame says so too
-  ta.value = ''
-  C.attach = C.attach.filter((a) => !ready.includes(a))
-  keepDraft(key, '', true)
-  grow(ta)
-  $('#editor-text').value = ''
-  closeEditor()
+  if (typed) {
+    ta.value = ''
+    C.attach = C.attach.filter((a) => !ready.includes(a))
+    keepDraft(key, '', true)
+    grow(ta)
+    $('#editor-text').value = ''
+    closeEditor()
+  }
   render('bottom')
   const r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files })
-  if (!C || C.key !== key) { if (!r.ok && !draftOf(loadDrafts(), key)) keepDraft(key, p.text, true); return }
+  if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) keepDraft(key, p.text, true); return }
   if (r.ok) {
     p.ok = true
     for (const a of p.attach) if (a.url) URL.revokeObjectURL(a.url)
@@ -592,7 +625,7 @@ async function sendMessage() {
   } else {
     if (r.error && r.error.code !== 'offline') ui.toast(r.error.message, 'danger')
     p.state = 'failed'
-    if (failedSend(ta.value) === 'restore') restorePending(p.id)
+    if (typed && failedSend(ta.value) === 'restore') restorePending(p.id)
   }
   render()
 }
@@ -1041,6 +1074,8 @@ async function onClick(e) {
     case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a?.url) URL.revokeObjectURL(a.url); keepDraft(C.key, $('#chat-text').value); return drawComposer() }
     case 'sugg': return fillSuggestion($('#chat-text'), d.text)
     case 'send': return sendMessage()
+    case 'go-ahead': return sendMessage(t('Go ahead'))
+    case 'card-more': C.cardOpen = !C.cardOpen; return render('keep')
     case 'quote': return quote()
     case 'copy-all': {
       const text = $('#chat-text').value

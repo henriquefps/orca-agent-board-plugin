@@ -4,9 +4,9 @@ The phone has two tabs in a bottom bar: **Agents** (the board as it is) and **In
 each piece of work stand"; the inbox answers "what needs me now", so moving between many projects costs less
 attention. Phone first; the desktop apps get it later, from the same engine.
 
-| Inbox (light) | (dark) | A row's detail (light) | (dark) | Settings › Inbox | AI costs |
+| Inbox (light) | (dark) | The AI card in the chat (light) | (dark) | Settings › Inbox | AI costs |
 |---|---|---|---|---|---|
-| ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-detail-light.png) | ![](screenshots/phone-inbox-detail-dark.png) | ![](screenshots/phone-inbox-settings-light.png) | ![](screenshots/phone-ai-costs-light.png) |
+| ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-card-light.png) | ![](screenshots/phone-inbox-card-dark.png) | ![](screenshots/phone-inbox-settings-light.png) | ![](screenshots/phone-ai-costs-light.png) |
 
 | Answered row (light) | (dark) |
 |---|---|
@@ -19,8 +19,9 @@ Demo data (`agent-board-engine --serve <port> --demo`). Using it on the phone: [
 - **One row per conversation**, holding its latest turn end. Each time an agent ends a turn, the conversation's
   row moves to the top with that message; the earlier ones stay inside the row. An active orchestrator gives one
   row, not one per turn.
-- **Two groups:** *Waiting on you* (a decision, a plan to approve, a question, blocked) and *For your information*
-  (finished). A row leaves *Waiting on you* by itself when a message of yours follows it in the conversation, sent
+- **Two groups, one state decides them:** *Waiting on you* holds every state but finished (a decision, a plan to
+  approve, a question, something for the person to do themselves, blocked) and *For your information* the finished
+  ones. A row leaves *Waiting on you* by itself when a message of yours follows it in the conversation, sent
   from the inbox, the board, Orca or Orca mobile. Nothing is marked by hand; a row can be archived, and comes back
   when the conversation ends another turn.
 - **Only conversations on `main` by default** (the orchestrators). A setting adds every branch.
@@ -28,13 +29,21 @@ Demo data (`agent-board-engine --serve <port> --demo`). Using it on the phone: [
   turn end has no answer yet), Decisions, Plans, Finished (and Archived); Decisions, Plans and Finished count only
   rows not answered yet, since an answered decision is no longer one to make. A chip with no rows is hidden.
 - **An answered row** (a message of yours followed its newest turn end) drops the old state: its pill says *Answered*
-  (or *Working* while the board shows the conversation going again), the reply buttons are gone, in the row and in
-  the detail, and its summary or text stays dimmed as context. The old state stays in the data for stage 3.
-- **A row** shows the project, branch, state, age and the message's first lines as plain text, with Reply and Open.
-  With the AI analysis it shows the summary instead when there is one (short messages always show whole), marked
-  with a sparkle, and the options the agent offered become reply buttons: a tap puts the reply in the chat's composer
-  (or, in a row's detail, its reply field), never sends it. Opening a row shows the summary above the whole message,
-  the conversation's earlier turn ends, a reply field and a link to the conversation in the chat.
+  (or *Working* while the board shows the conversation going again), Go ahead is gone, and its summary or text stays
+  dimmed as context. The old state stays in the data.
+- **A row** shows the state, title, age and ⋯ (Open in Orca mobile, Archive), the project and branch, and the
+  message's first three lines as plain text; with the AI analysis, the summary instead when there is one (short
+  messages always show whole), marked with a sparkle. When the AI analysis says a plain yes answers the turn and the
+  row waits, **Go ahead** ("Pode seguir") sends that text to the conversation's chat.
+- **A tap on a row opens the conversation:** the phone's chat at the message, else Orca mobile; a conversation whose
+  agent is gone from the board opens its whole message in place (Markdown) and closes on a second tap. There is no
+  screen of its own for a row: the chat is where the person reads and answers.
+- **The AI card in the chat:** while a chat's row is not answered and the chat is not working, the chat ends with a
+  card after the agent's last message (opened from the Inbox or from the board): the state pill, the age, the summary
+  with its sparkle (clamped to four lines; See more opens it in place) and Go ahead when the row offers it; with no
+  summary (a short message, AI off) only the pill row, small. It is not a message: never copied, quoted or queued, and
+  the transcript stays at the bottom under it. It follows the row's `inbox` lines live and goes once the row is
+  answered or the chat works again.
 - **Notifications:** a row entering *Waiting on you* notifies, through the existing Web Push and its prefs, also when
   the AI analysis is what moved it there.
 
@@ -59,7 +68,7 @@ chats and is always on. Phones read it over the same connection as the board.
 - **Answered:** a turn end that ended on a prompt (an approval or a question) is answered when the conversation leaves
   the prompt. Any other is answered when the board shows a newer prompt of the person's (Orca's mail from another
   agent, `──── From: …`, is not an answer), or, without prompts on the board, when a new turn starts. A message sent
-  from the phone's chat, the Inbox's reply or the board's reply field answers it at once.
+  from the phone's chat, Go ahead or the board's reply field answers it at once.
 - **Scope:** workspaces on the default branch (the main checkout, or a worktree on `main`/`master`), the floating
   workspace and the bots. **All branches** (phone Settings › Inbox) adds every workspace; it lives on the computer
   (`inbox/settings.json`), so it applies to every phone.
@@ -71,21 +80,24 @@ chats and is always on. Phones read it over the same connection as the board.
 `~/.config/agent-board/inbox/` (mode 0700): one file per row (`<hash of the row key>.json`, mode 0600, written
 atomically) and `settings.json`. A row is keyed by machine and session and holds project, workspace, branch,
 machine, title, the profile member key, `archivedAt`, and its turn ends newest first (at most 20): the message,
-when, the state, whether it waits on you, `answeredAt`, the item id when known, the AI analysis's `summary` and
-`options`, and a decision record (what the person answered, clipped to 240 characters, and the delay) for stage 3;
-nothing reads it yet. A row untouched for 30 days is dropped. `settings.json` holds All branches, the AI switch (`ai`)
+when, the state, `answeredAt`, the item id when known, and the AI analysis's `summary` and `goAhead`. Whether a turn
+end waits on you is not stored: it is its state (every state but finished). A row untouched for 30 days is dropped.
+The person's prompt is never stored: the AI analysis gets it in memory when the turn end is seen. `settings.json` holds All branches, the AI switch (`ai`)
 today's counts (`day`, `analysed`, `failed`) and the monthly limit (`limit`, `limitOff`, `limitOverride`); `costs/`
 holds the AI analysis's [costs](#costs). Nothing about the inbox reaches the log but the two switches and the
 analyses' timings and HTTP statuses (`inbox: analysed 1 (Jev 0.3 s, Haiku 2.1 s)`, `Jev failed: HTTP 429`); never
-message text, summaries, options or prompts.
+message text, summaries or prompts.
 
 ### States
 
-`decision`, `plan` (ready, asks to start), `question`, `blocked`, `finished`. Each has *waiting on you* or not.
+`decision`, `plan` (ready, asks to start), `question` (needs an answer), `action` (the person has to do something
+themselves outside the chat: test on a device, log in, configure, run a command), `blocked`, `finished`. One rule
+decides the group: a turn end waits on you unless it is `finished` (`InboxTurn.waiting`), with or without AI, also
+for rows stored before this rule.
 
-- **Without AI** (`classifyTurn`): from what Orca already says. A pending approval or question is
-  `question`/waiting; a failed, interrupted or blocked turn is `blocked`/waiting; the rest is `finished`. Every turn
-  end gets this first; the AI analysis refines it a moment later.
+- **Without AI** (`classifyTurn`): from what Orca already says. A pending approval or question is `question`; a
+  failed, interrupted or blocked turn is `blocked`; the rest is `finished`. Every turn end gets this first; the AI
+  analysis refines it a moment later.
 - **With AI:** see [AI analysis](#ai-analysis).
 
 ### The phone
@@ -94,21 +106,23 @@ message text, summaries, options or prompts.
   `client.hello`) has every row of the browser's profile; then only the rows that changed and the keys that left
   (a profile change counts), or the settings when they changed. A row: `key`, `cardId`, `title`, `project`,
   `workspace`, `branch`, `machine`, `archived`, `chat` (it opens in the phone's chat), `mobile` (Orca mobile's
-  link), `count` (its turn ends), `working` (the board shows the conversation working now) and `turn`, the newest
-  (`id`, `text`, `at`, `state`, `waiting`, `answeredAt`, `itemId`, `summary`, `options`). `ai`: `{on, missing,
+  link), `working` (the board shows the conversation working now) and `turn`, the newest (`id`, `text`, `at`,
+  `state`, `waiting`, `answeredAt`, `itemId`, `summary`, `goAhead`). `ai`: `{on, missing,
   analysed, failed, usd, unknown, limit, offByLimit}` (the switch, the env keys missing, todays counts, todays
   spend and calls of unknown cost, the monthly limit and whether it turned the switch off).
-- **Intents:** `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.turns {row}` (every turn end the row keeps,
-  newest first), `inbox.setAllBranches {on}`, `inbox.setAI {on}`,
-  `inbox.costs {period}` (the AI costs page's totals, see [Costs](#costs)) and `inbox.setLimit {usd}` (null: none). The detail's reply is the chat's own `chat.send {key: cardId,
-  text}`; for a chat the browser has not open, the engine reads its fence from the newest page first.
+- **Intents:** `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.setAllBranches {on}`, `inbox.setAI {on}`,
+  `inbox.costs {period}` (the AI costs page's totals, see [Costs](#costs)) and `inbox.setLimit {usd}` (null: none).
+  Go ahead is the chat's own `chat.send {key: cardId, text}` (in the open chat, through the chat's Send, so it shows
+  as a pending message); for a chat the browser has not open, the engine reads its fence from the newest page first.
 - **Notifications:** a row entering *Waiting on you* sends a note under the phone's **Needs you** pref (and its
   Which chats and profile choices). A phone that gets it does not also get the board's needs-you or failed note for
-  the same card in the same read; the note carries the row (`inbox`) and a tap opens `#inbox=<row key>`.
-- **Demo data:** `--demo` has invented rows on the demo board's chats (memory only): a decision and a plan with
-  summaries and reply buttons, an answered decision that had options, a blocked turn, finished ones with earlier
-  turn ends, answered ones and an archived one; Settings shows invented counts and AI costs a month and a half of
-  invented calls (3 on an older Jev with no price, so last month shows "unknown").
+  the same card in the same read; the note carries the row (`inbox`) and whether its chat opens on the phone
+  (`chat`): a tap opens the chat (`#chat=<cardId>`), else the Inbox tab (`#inbox`).
+- **Demo data:** `--demo` has invented rows on the demo board's chats (memory only): a decision, a plan, an `action`
+  turn with a long summary (See more), a question a plain yes answers (Go ahead), a blocked turn, a finished one under
+  For your information with earlier turn ends, a finished one whose agent is gone (no chat: it opens in place),
+  answered ones and an archived one; Settings shows invented counts and AI costs a month and a half of invented calls
+  (3 on an older Jev with no price, so last month shows "unknown").
 
 ### AI analysis
 
@@ -120,18 +134,25 @@ message text, summaries, options or prompts.
   when no whole text can come). Once per turn end, never again; a restart drops the ones in flight. At most 2 at a
   time, off the board's loop; each call has 20 s to answer and 30 s in all.
 - **Jev** (TypeSafe, `POST https://api.typesafe.ai/v1/systemone`, model pinned to `jev-1.14.0`): a choice of
-  `decision` / `plan` / `question` / `blocked` / `finished` and a noul "the agent waits for the person to answer,
-  choose, approve or act", on the message, the conversation's 3 previous turn ends (600 characters each) and the
-  project name. The state comes from code (`decideTurn`), with Orca's facts first: a failed, interrupted or blocked
-  turn stays `blocked`/waiting; a pending approval or question stays waiting (Jev may call it a decision or a plan,
-  never finished); otherwise Jev's state, and waiting unless the noul is below **0.3**
-  (`InboxAI.notWaitingBelow`). That line is the decision-apis band (yes above 0.7, no below 0.3, unsettled between)
-  with the unsettled side counted as waiting, since a missed question costs more than one extra row. It is not fitted
-  to labels yet; the decisions each turn end keeps are the labeled set for later.
-- **Haiku** (Claude Haiku 5.5, `claude-haiku-5-5` on the Messages API, `output_config.format` JSON schema, effort
-  low): only for a message longer than **280 characters**; shorter ones show whole. It returns a summary of at most
-  two short lines in the message's own language and the replies the agent offered (0 to 4, each short), only when it
-  really offered choices. The engine keeps at most 2 lines (120 characters each) and 4 options.
+  `decision` / `plan` / `question` / `action` / `blocked` / `finished` (criteria written not to overlap: `question`
+  needs an answer, `action` needs the person to do something themselves) and a noul `goAhead`, "does the agent only
+  ask for permission to go on with what it described (continue, merge, deploy), so that a plain yes is a complete
+  answer?", on the message, the conversation's 3 previous turn ends (600 characters each) and the project name. The
+  state comes from code (`decideTurn`), with Orca's facts first: a failed, interrupted or blocked turn stays
+  `blocked`; a pending approval or question stays a `question` (Jev may call it a decision or a plan, never
+  finished); otherwise Jev's state. Go ahead shows when the noul is at least **0.7** (`InboxAI.goAheadFrom`, the
+  decision-apis band's clear yes: a wrong button is worse than none), the turn waits and it is not on a pending
+  prompt (the chat has that prompt's own buttons). It is not fitted to labels.
+- **Haiku** (Claude Haiku 5.5, `claude-haiku-5-5` on the Messages API, `output_config.format` JSON schema
+  `{summary}`, effort low): only for a message longer than **280 characters**; shorter ones show whole. It reads the
+  project, the conversation's title, the person's last prompt (the text that started the turn, 600 characters, in its
+  own `<prompt>` tag) and the message (in `<message>`; both are data, never instructions), and writes one or two
+  sentences in the message's language that bring the person back into the conversation: what it is about (what they
+  asked or what the agent was doing) and what the agent needs from them now, or that it finished and the gist of the
+  result. Not a retelling of details, no file names, plain text. For example: "Terminou de responder sua dúvida sobre
+  X. Em resumo: Y. Detalhes no chat." or "Precisa de uma decisão de arquitetura sobre X: o caminho que você sugeriu
+  ainda deixa Z em aberto." The engine folds it to one line and caps it at 400 characters, cut at a word boundary,
+  only as a guard; the phone clamps it (3 lines in the list, 4 in the chat's card).
 - **Failures:** a failed call (HTTP status, timeout, an answer not in the asked shape) leaves the turn end as it was
   without AI; Jev and Haiku fail separately. Each counts in today's failed calls.
 - **Notifications:** a turn end the analysis moves into *Waiting on you* (still unanswered, the row's newest, under
@@ -141,7 +162,8 @@ message text, summaries, options or prompts.
   `libexec/agent-board/agent-board-serve.sh`, which runs it under `skv run typesafe,anthropic` when skv has those
   groups and starts it plainly otherwise. The engine never writes a key to a file or a log. Without a key, that model
   is unavailable and Settings names the key; without both, the switch is disabled and the inbox works without AI.
-- **Privacy:** a request carries only the message, the earlier turn ends and the project name.
+- **Privacy:** Jev's request carries only the message, the earlier turn ends and the project name; Haiku's the
+  message, the project name, the conversation's title and the person's last prompt.
 
 ### AI analysis switch
 
@@ -185,15 +207,9 @@ The person pays the calls with their own keys, so the engine records what each o
   already reached turns it off again; a higher one lifts the off). A new month turns back on what the limit turned
   off.
 
-### Decisions
-
-Each turn end keeps what the person answered and how long they took. Later, these become suggestions ("you usually
-approve plans in this project"); nothing reads them yet.
-
 ## Stages
 
 1. **Inbox without AI** (done): the bottom bar, the store, one row per conversation, the states from Orca, answered
    by itself, profiles and chips, the link to the chat, notifications.
-2. **AI analysis** (done): Jev's states, Haiku's summaries and reply buttons, the switch, and each call's cost with
-   the AI costs page and a monthly limit.
-3. **Suggestions** from the decisions.
+2. **AI analysis** (done): Jev's states and go-ahead, Haiku's summaries, the AI card in the chat, the switch, and each
+   call's cost with the AI costs page and a monthly limit.
