@@ -6,7 +6,8 @@
 // cited files as links that open in the viewer, the subagents pill and its sheet, quoting a selection, quote lines in
 // the field, Copy all and Clear, the composer's two states and an empty chat's blank slate; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
-// read offline, Settings › Clear saved data). Needs Playwright (`npm i playwright` somewhere, then
+// read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's detail,
+// Back, Open at the message, Reply, Archive; with a shots dir, the Inbox's screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -251,6 +252,22 @@ if (shots) for (const dark of [false, true]) {
   await p2.evaluate(() => { const sc = document.querySelector('#settings [data-pane="screen"] .set-scroll'); sc.scrollTop = sc.scrollHeight }); await p2.waitForTimeout(200)
   await p2.screenshot({ path: `${shots}/phone-notifications-chats-${m}.png` })
   await c2.close()
+}
+
+// Screenshots (with a shots dir), before any check sends the demo chats a message: the board with the bottom bar
+// (List light, Projects dark), the Inbox and a row's detail, light and dark.
+if (shots) for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark })
+  const m = dark ? 'dark' : 'light'
+  if (dark) await view(page, 'projects')
+  await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(300)
+  await page.screenshot({ path: `${shots}/phone-${dark ? 'projects' : 'list'}-${m}.png` })
+  await page.tap('#tabs [data-tab="inbox"]'); await page.waitForTimeout(500)
+  await page.screenshot({ path: `${shots}/phone-inbox-${m}.png` })
+  await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === 'Rotate the signing keys').querySelector('.ititle').click())
+  await page.waitForTimeout(800)
+  await page.screenshot({ path: `${shots}/phone-inbox-detail-${m}.png` })
+  await ctx.close()
 }
 
 // The drag: a scripted touch drag on a tall sheet (the chat's model sheet).
@@ -909,6 +926,73 @@ for (const dark of [false, true]) {
   await ctx.close()
 }
 engineDown = false
+
+// The bottom bar and the Inbox (the demo's rows: every state, an answered and an archived one): no sideways scroll on
+// the list and a row's detail (360 and 390 px, light and dark); the tab stays per phone; the badge counts what waits on
+// you; a row opens its detail at #inbox=<key>, Back returns to the list; Open goes to the chat at the message and Back
+// returns to the Inbox, not the board; ⋯ › Archive moves a row under Archived and back; the detail's reply sends.
+for (const dark of [false, true]) for (const width of [360, 390]) {
+  const { ctx, page } = await open(browser, { width, dark })
+  const tag = `inbox ${width}px ${dark ? 'dark' : 'light'}`
+  ok(await page.evaluate(() => { const b = document.querySelector('#tabs'), r = b.getBoundingClientRect(); return !!b && Math.round(r.bottom) === innerHeight && b.querySelectorAll('button').length === 2 }), `${tag}: the bottom bar sits at the bottom with two tabs`)
+  await page.tap('#tabs [data-tab="inbox"]'); await page.waitForTimeout(500)
+  const list = await page.evaluate(() => ({
+    shown: getComputedStyle(document.querySelector('#inbox')).display !== 'none' && getComputedStyle(document.querySelector('#board')).display === 'none',
+    groups: [...document.querySelectorAll('#ib-body .eyebrow')].length, rows: document.querySelectorAll('#ib-body .irow').length,
+    waits: document.querySelectorAll('#ib-body .irow.waits').length, badge: document.querySelector('#tabs .badge').textContent,
+    chips: [...document.querySelectorAll('#ib-chips [data-chip]')].map((c) => c.dataset.chip),
+    over: document.documentElement.scrollWidth <= document.documentElement.clientWidth }))
+  ok(list.shown && list.groups === 2 && list.rows >= 4, `${tag}: the Inbox shows Waiting on you and For your information (${list.rows} rows)`)
+  ok(list.waits > 0 && String(list.waits) === list.badge, `${tag}: the badge counts the rows waiting on you (${list.badge})`)
+  ok(list.chips.join() === 'waiting,finished,answered,archived', `${tag}: only the chips with rows (${list.chips.join()})`)
+  ok(list.over, `${tag}: no sideways scroll`)
+  // The tab stays on this phone.
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#ib-body .irow')
+  ok(await page.evaluate(() => document.documentElement.classList.contains('tab-inbox')), `${tag}: the open tab stays after a reload`)
+  // A row's detail, and Back.
+  const titled = (title) => page.evaluate((x) => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === x).querySelector('.ititle').click(), title)
+  await titled('Checkout redesign'); await page.waitForTimeout(700)
+  const det = await page.evaluate(() => ({ hash: location.hash, md: !!document.querySelector('#ib-detail .imain .md .table code'), reply: !document.querySelector('#ib-detail .ireply').hidden,
+    earlier: document.querySelectorAll('#ib-detail .irow.early').length, over: document.querySelector('#ib-detail .set-scroll').scrollWidth <= document.querySelector('#ib-detail .set-scroll').clientWidth }))
+  ok(det.hash.startsWith('#inbox=') && det.md && det.reply && det.earlier > 0, `${tag}: a row opens its detail: the message as Markdown, a reply field, earlier turn ends (${JSON.stringify(det)})`)
+  ok(det.over, `${tag}: the detail has no sideways scroll`)
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => !location.hash && document.querySelector('#ib-detail').hidden && !!document.querySelector('#ib-body .irow')), `${tag}: Back returns to the Inbox`)
+  // Open: the chat at the row's message, Back to the Inbox.
+  await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === 'Checkout redesign').querySelector('[data-act="ib-chat"]').click())
+  await page.waitForSelector('#chat .row.r-reply', { timeout: 10000 }); await page.waitForTimeout(800)
+  const at = await page.evaluate(() => { const sc = document.querySelector('#chat .chat-scroll'), r = document.querySelector('#chat [data-row="a1"]')
+    return { hash: location.hash, top: Math.round(r.getBoundingClientRect().top - sc.getBoundingClientRect().top), bottom: sc.scrollHeight - sc.scrollTop - sc.clientHeight } })
+  ok(at.hash.startsWith('#chat=') && at.top >= 0 && at.top < 40 && at.bottom > 40, `${tag}: Open shows the chat at the row's message (${JSON.stringify(at)})`)
+  await page.goBack(); await page.waitForTimeout(500)
+  ok(await page.evaluate(() => !location.hash && document.querySelector('#chat').hidden && getComputedStyle(document.querySelector('#inbox')).display !== 'none'), `${tag}: Back from the chat returns to the Inbox`)
+  // Reply: the chat with its composer focused.
+  await page.evaluate(() => document.querySelector('#ib-body .irow [data-act="ib-reply"]').click())
+  await page.waitForSelector('#chat .row.r-reply', { timeout: 10000 }); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => document.activeElement?.id === 'chat-text'), `${tag}: Reply opens the chat with the composer focused`)
+  await page.goBack(); await page.waitForTimeout(500)
+  // ⋯ › Archive, then back from Archived.
+  const first = await page.evaluate(() => document.querySelector('#ib-body .irow').dataset.row)
+  await page.evaluate(() => document.querySelector('#ib-body .irow [data-act="ib-menu"]').click()); await page.waitForTimeout(300)
+  await page.click('.sheet [data-act="ib-archive"]'); await page.waitForTimeout(700)
+  ok(await page.evaluate((k) => ![...document.querySelectorAll('#ib-body .irow')].some((r) => r.dataset.row === k), first), `${tag}: ⋯ › Archive takes the row out of the groups`)
+  await page.click('#ib-chips [data-chip="archived"]'); await page.waitForTimeout(300)
+  ok(await page.evaluate((k) => [...document.querySelectorAll('#ib-body .irow')].some((r) => r.dataset.row === k), first), `${tag}: the row is under Archived`)
+  await page.evaluate((k) => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.dataset.row === k).querySelector('[data-act="ib-menu"]').click(), first); await page.waitForTimeout(300)
+  await page.click('.sheet [data-act="ib-archive"]'); await page.waitForTimeout(700)
+  await page.click('#ib-chips [data-chip="archived"]'); await page.waitForTimeout(300)
+  ok(await page.evaluate((k) => [...document.querySelectorAll('#ib-body .irow')].some((r) => r.dataset.row === k), first), `${tag}: Unarchive brings it back`)
+  if (dark && width === 390) { // the last round: a send adds a message to the demo chat
+    await page.evaluate(() => document.querySelector('#ib-body .irow.waits .ititle').click()); await page.waitForTimeout(600)
+    await page.fill('#ib-text', 'The shared vault.')
+    await page.click('#ib-detail [data-act="ib-send"]'); await page.waitForTimeout(800)
+    ok(await page.evaluate(() => document.querySelector('#ib-text').value === '' && !document.querySelector('#toast').hidden), `${tag}: the detail's reply sends and says so`)
+    await page.goBack(); await page.waitForTimeout(400)
+  }
+  await page.tap('#tabs [data-tab="agents"]'); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => !!document.querySelector('#items .card') && getComputedStyle(document.querySelector('#board')).display !== 'none'), `${tag}: Agents shows the board again`)
+  await ctx.close()
+}
 
 await browser.close(); proxy.close()
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1) } else process.exit(0)

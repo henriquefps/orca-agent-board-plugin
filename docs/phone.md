@@ -3,11 +3,12 @@
 The board on an Android phone, as an installed web app (PWA). A Linux computer that runs Orca Agents' engine
 serves it over Tailscale; it shows every machine the Linux board reads. Tapping a card opens its chat in the app
 itself (Orca's structured chats) or in Orca mobile (agents in a terminal). Replies, Orca's suggested replies and
-closing merged worktrees work from the cards, as on the Mac and Linux apps.
+closing merged worktrees work from the cards, as on the Mac and Linux apps. A bottom bar has two tabs: **Agents**,
+the board, and **Inbox**, what waits on you across every conversation on main.
 
-| List (light) | Projects (dark) | A chat (light) | A chat's prompts (dark) |
+| List (light) | Projects (dark) | Inbox (light) | A chat (light) |
 |---|---|---|---|
-| ![](screenshots/phone-list-light.png) | ![](screenshots/phone-projects-dark.png) | ![](screenshots/phone-chat-light.png) | ![](screenshots/phone-chat-prompts-dark.png) |
+| ![](screenshots/phone-list-light.png) | ![](screenshots/phone-projects-dark.png) | ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-chat-light.png) |
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
@@ -25,6 +26,38 @@ releases: [`orca-watch.md`](orca-watch.md).
    among the apps and opens without Chrome's address bar.
 
 Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidden".
+
+### The Inbox
+
+| The Inbox (light) | (dark) | A row's detail (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-detail-light.png) | ![](screenshots/phone-inbox-detail-dark.png) |
+
+The bottom bar's second tab (design and the engine's side: [inbox.md](inbox.md)). The bar sits at the bottom of the
+screen, over both tabs, with an icon and a label each; the Inbox's badge counts the rows waiting on you. The open tab
+is kept on this phone, and each tab comes back where it was scrolled; a tap on the open tab scrolls it to the top. A
+chat, a row's detail and Settings cover the whole screen, without the bar.
+
+- **One row per conversation** on the default branch (main checkouts, the floating workspace and the bots; Settings ›
+  Inbox › All branches adds every workspace), holding the conversation's last turn end. Groups: *Waiting on you* (a
+  question or an approval, a failed, interrupted or blocked turn) and *For your information* (finished), newest first.
+- **Header:** the profile picker (the board's: picking one here picks it there too) and Settings; under them the
+  chips: Waiting on you · N, Decisions, Plans, Finished, Answered and Archived, each with its count and shown only
+  when it has rows (Decisions and Plans come with the AI analysis). A tap filters the list to that chip; another tap
+  clears it.
+- **A row:** the state, the conversation's title and age; the project and branch; the message's first three lines as
+  plain text; **Reply** (the chat with its composer focused), **Open chat** (the chat at that message) and **⋯** (Open
+  conversation, Open in Orca mobile, Archive). A row a message of yours answered shows a check by its age and leaves
+  *Waiting on you* by itself: from here, the board, the chat, Orca or Orca mobile. Nothing is marked by hand.
+- **Archive:** a swipe to the left past a third of the row, or ⋯ › Archive. The row moves under the Archived chip,
+  and comes back when the conversation ends another turn (or with ⋯ › Unarchive).
+- **A row's detail** (`#inbox=<row>`, a tap on the row): the state and age, the whole message as the chat draws it
+  (Markdown), a reply field whose Send goes to the chat as the chat's own Send does, **Open conversation**,
+  **Archive**, and the conversation's earlier turn ends under *Earlier* (a tap shows one whole). A conversation that
+  only opens in Orca mobile has no reply field. Back returns to the Inbox where it was.
+- **Back from a chat** opened from the Inbox (or from a row's detail) returns there, not to the board.
+- **Notifications:** a row entering *Waiting on you* notifies under **Needs you** (see Notifications); its tap opens
+  the row's detail.
 
 ### The chat
 
@@ -232,7 +265,8 @@ The gear in the header opens Settings, a full-screen page at `#settings`: groupe
 the current value and a chevron, opening its own screen at `#settings/<screen>`.
 
 - **Preferences:** Appearance (System, Light, Dark) and Text size (90 to 125%).
-- **Board:** Notifications (On or Off; see below) and Tapping a card opens (Chat or Orca mobile).
+- **Board:** Notifications (On or Off; see below), Tapping a card opens (Chat or Orca mobile) and Inbox (Main only or
+  All branches: the conversations the Inbox gathers; the computer keeps it, so it applies to every phone).
 - **Devices and apps:** Machines (each machine's state, read-only), Orca mobile ids (see above) and, when Chrome
   offers it, Install app.
 - **Help:** About: the version, the engine's protocol and the computer's language.
@@ -265,6 +299,8 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
     **Never**. A child that needs you follows this choice too.
 - **One per change:** a card notifies when it enters one of these states, never again for the same state. A newer
   notification of the same card replaces the older one. Needs you arrives with high priority.
+- **The Inbox:** a conversation the Inbox follows notifies when its row enters *Waiting on you*, under Needs you
+  (and Which chats), instead of the card's own needs-you or failed note for that turn; a tap opens the row.
 - **Look:** the Orca Agents glyph in the status bar and the notification's small-icon circle
   (`linux/web/icons/badge-96.png`, made by `linux/tools/make-badge.sh`), the app icon on the right.
 - **Content:** the card's title; then the state, project and machine; then the question or last message, shortened.
@@ -317,8 +353,8 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
   the same confirmation as the desktop, every ready worktree checked.
 - **Live:** the board updates as agents change; pull down at the top to read every machine now. The connection
   closes 20 s after the app leaves the screen and comes back when it returns.
-- **Per phone:** the view, pills, search, machine, profile and open groups, the theme (System, Light, Dark) and
-  the text size. Profiles, card elements and the machines come from the Linux board's settings; edit them there.
+- **Per phone:** the open tab (Agents or Inbox) and the Inbox's chip, the view, pills, search, machine, profile and
+  open groups, the theme (System, Light, Dark) and the text size. Profiles, card elements and the machines come from the Linux board's settings; edit them there.
 - **Notifications:** see above.
 - **Messages:** errors, and results the screen does not show (Copied, Saved), show for a few seconds under the header,
   never over the composer or a sheet's buttons. A swipe up or sideways dismisses one. Opening a chat says nothing.
@@ -334,8 +370,9 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
 - **HTTP on 127.0.0.1 only:** the PWA's files (`linux/web`, installed to `~/.local/share/agent-board/web`), bot
   pictures (`/avatars/<hash>.png`) and `/strings.json` (the shared strings table in the computer's language).
 - **WebSocket `/ws`:** the stdio protocol's messages (`linux/docs/engine-protocol.md`) and a subset of its intents:
-  the board's view and pills, profiles.set, replies, mark read, close merged, refresh. Never pairing, settings,
-  profile editing, renaming, opening on the computer or `quit`.
+  the board's view and pills, profiles.set, replies, mark read, close merged, refresh, and the Inbox's (`inbox` lines,
+  `inbox.*` intents; [inbox.md](inbox.md#the-phone)). Never pairing, settings, profile editing, renaming, opening on
+  the computer or `quit`.
 - **Each browser has its own view.** A browser starts with `client.hello` and its saved view; the engine computes
   the board for each browser and sends its view back as `client.view` after every change, which the browser keeps.
   Reply fields and the close dialog are the engine's, shared by every browser.
@@ -561,6 +598,7 @@ then enables and starts the user service and runs `tailscale serve --bg --https=
 | The PWA | `~/.local/share/agent-board/web` |
 | Its log | `~/.local/state/agent-board/serve.log`, and `journalctl --user -u agent-board-serve` |
 | Phones' notification subscriptions | `~/.config/agent-board/push-subscriptions.json` |
+| The Inbox's rows and its All branches setting | `~/.config/agent-board/inbox/` |
 | The Web Push key | the Secret Service, `dev.hfps.agent-board.push` / `vapid` |
 
 ```sh
@@ -581,7 +619,7 @@ node --test linux/web                                                           
 
 - `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets and their grouped rows
   `row()`/`group()`, the `#chat=` and `#settings` routes), `settings.js` (the Settings list and screens),
-  `chat.js` (the chat view), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
+  `chat.js` (the chat view), `inbox.js` (the Inbox tab and a row's detail), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `saved.js` (the last board and the recent chats in IndexedDB
   `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `style.css`, `sw.js`
@@ -599,7 +637,10 @@ node --test linux/web                                                           
   text file in the text view, the video seeks, a long press and the viewer's ⋯ offer Download and Copy path, Back
   closes a sheet over the viewer, then the viewer), and what the phone keeps (its proxy can answer 502 as `tailscale
   serve` does with the engine stopped: the saved board shows with Updating… and then Offline, a chat opened before
-  reads offline and Send says it needs a connection, Clear saved data empties both).
+  reads offline and Send says it needs a connection, Clear saved data empties both), and the bottom bar and the
+  Inbox (no sideways scroll on the list and a row's detail, the chips with rows, the badge, the tab kept after a
+  reload, a row's detail and Back, Open at the message and Back to the Inbox, Reply's focused composer, Archive and
+  Unarchive, the detail's reply).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.

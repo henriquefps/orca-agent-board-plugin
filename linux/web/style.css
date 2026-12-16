@@ -5,6 +5,7 @@
 @font-face { font-family: Inter; src: url(/fonts/Inter-SemiBold.ttf) format('truetype'); font-weight: 600; font-display: swap; }
 
 :root {
+  --tabs-h: 3.75rem;
   --bg: #f5f5f5; --card: #ffffff; --card-hover: #fafafa; --muted: #ebebeb; --accent: #e5e5e5;
   --fg: #0a0a0a; --muted-fg: #606060; --border: #e5e5e5; --input: #d4d4d4; --primary: #171717; --primary-fg: #fafafa;
   --working: #8a5300; --waiting: #b23a0a; --unread: #1d4ed8; --failed: #b91c1c; --merged: #8200da; --passing: #006045;
@@ -38,12 +39,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .hide, [hidden] { display: none !important; }
 
 /* Header */
-#top {
+#top, #ib-top {
   position: sticky; top: 0; z-index: 5; background: var(--bg);
   padding: calc(env(safe-area-inset-top) + 10px) 14px 8px; display: grid; gap: 10px;
   border-bottom: 1px solid transparent; transition: border-color .15s;
 }
-#top.scrolled { border-bottom-color: var(--border); }
+#top.scrolled, #ib-top.scrolled { border-bottom-color: var(--border); }
 .bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bar .grow { flex: 1; min-width: 0; }
 .ctl {
@@ -86,7 +87,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .pill .i .line { stroke: currentColor; stroke-width: 27; }
 
 /* Board */
-#board { padding: 4px 14px calc(env(safe-area-inset-bottom) + 28px); display: grid; gap: 10px; max-width: 760px; margin: 0 auto; }
+#board { padding: 4px 14px calc(env(safe-area-inset-bottom) + var(--tabs-h) + 28px); display: grid; gap: 10px; max-width: 760px; margin: 0 auto; }
 .status-line { display: flex; gap: 8px; align-items: center; color: var(--muted-fg); font-size: 0.75rem; flex-wrap: wrap; }
 .status-line .live { display: inline-flex; align-items: center; gap: 6px; }
 .banner { border-radius: 12px; padding: 10px 12px; border: 1px solid var(--border); background: var(--card); display: grid; gap: 8px; }
@@ -249,7 +250,7 @@ button.opt:active, label.opt:active, .file summary:active { background: var(--mu
 
 /* Settings (settings.js): full-screen pages over the board; the list and each screen scroll on their own. */
 html.in-settings, html.in-settings body { overflow: hidden; }
-html.in-settings #top, html.in-settings #board, html.in-settings #pull { display: none; }
+html.in-settings #top, html.in-settings #board, html.in-settings #pull, html.in-settings #inbox, html.in-settings #tabs { display: none; }
 #settings { position: fixed; inset: 0; z-index: 9; background: var(--group-back); }
 #settings .pane { position: absolute; inset: 0; padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
 #settings .pane[hidden] { display: none; }
@@ -284,7 +285,7 @@ html.in-settings #top, html.in-settings #board, html.in-settings #pull { display
 /* Notifications (push.js): a blocked permission reads as a warning. */
 /* The chat (chat.js): full screen over the board, the transcript scrolls between the header and the composer. */
 html.in-chat, html.in-chat body { overflow: hidden; }
-html.in-chat #top, html.in-chat #board, html.in-chat #pull { display: none; }
+html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #inbox, html.in-chat #tabs { display: none; }
 #chat {
   position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column;
   padding-top: env(safe-area-inset-top);
@@ -548,3 +549,71 @@ pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparen
 .bubble .unsent { display: flex; align-items: center; gap: 6px; font-size: .85rem; }
 .bubble .unsent .btn { margin-left: auto; }
 .queued .q.sending { opacity: .6; padding-right: 12px; }
+
+/* The bottom bar (app.js renderTabs): Agents and Inbox, over every tab, under the chat, a row's detail and Settings. */
+#tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; display: flex; justify-content: center; background: var(--bg);
+  border-top: 1px solid var(--border); padding: 0 8px env(safe-area-inset-bottom);
+}
+#tabs button {
+  flex: 1; max-width: 240px; height: var(--tabs-h); display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; color: var(--muted-fg); font-size: 0.75rem; font-weight: 500; position: relative;
+}
+#tabs .tab-ic { display: inline-flex; padding: 3px 18px; border-radius: 999px; font-size: 1.375rem; transition: background .15s; }
+#tabs button.on { color: var(--fg); }
+#tabs button.on .tab-ic { background: var(--muted); }
+#tabs .badge {
+  position: absolute; top: 5px; left: calc(50% + 8px); min-width: 1.25rem; height: 1.25rem; padding: 0 5px; border-radius: 999px;
+  background: var(--waiting); color: #fff; font-size: 0.75rem; font-weight: 600; display: inline-flex; align-items: center;
+  justify-content: center; font-variant-numeric: tabular-nums; border: 2px solid var(--bg); box-sizing: content-box;
+}
+.dark #tabs .badge { color: #0a0a0a; }
+#tabs .badge[hidden] { display: none; }
+
+/* The Inbox tab (inbox.js): its header like the board's, then groups of rows on the tinted page. */
+#inbox { display: none; }
+html.tab-inbox #top, html.tab-inbox #board { display: none; }
+html.tab-inbox #inbox { display: block; }
+html.tab-inbox body { background: var(--group-back); }
+html.tab-inbox #ib-top { background: var(--group-back); }
+.ib-body { padding: 0 14px calc(env(safe-area-inset-bottom) + var(--tabs-h) + 28px); max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
+.ib-body > section { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ib-body .eyebrow { margin: 16px 15px 6px; }
+.irow { display: grid; gap: 4px; padding: 11px 14px 6px; text-align: left; width: 100%; background: var(--group); cursor: pointer; transition: transform .2s; touch-action: pan-y; min-width: 0; }
+.irow.swiping { transition: none; }
+.irow:active { background: var(--muted); }
+.ir1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ir1 .time { font: 0.75rem var(--mono); color: var(--muted-fg); flex: none; }
+.ir1 > .i { flex: none; }
+.ititle { flex: 1; min-width: 0; font-weight: 600; font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.irow:not(.waits) .ititle { font-weight: 500; }
+.ipill { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 0.75rem; font-weight: 500; padding: 1px 8px 1px 6px; border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent); }
+.iwhere { font: 0.75rem var(--mono); color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.imsg { color: var(--muted-fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.iacts { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.iacts .grow { flex: 1; }
+.iacts .quiet { min-height: 2.25rem; }
+.iacts .more { margin-right: -8px; }
+
+/* A row's detail (#inbox=<key>): a full-screen page like Settings', the whole message as the chat draws it. */
+html.in-detail, html.in-detail body { overflow: hidden; }
+#ib-detail { position: fixed; inset: 0; z-index: 9; background: var(--group-back); padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
+#ib-detail[hidden] { display: none; }
+#ib-detail .set-head .ct { flex: 1; min-width: 0; display: grid; gap: 1px; }
+#ib-detail .set-head h1 { font-size: 1.0625rem; }
+#ib-detail .set-head .sub { font: 0.75rem var(--mono); color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ib-detail .set-body { gap: 0; }
+.ihead { display: flex; align-items: center; gap: 8px; margin: 4px 2px 8px; font-size: 0.8125rem; }
+.ihead .time { font: 0.75rem var(--mono); color: var(--muted-fg); }
+.imain { margin-top: 0; padding: 14px; }
+.ireply { padding: 10px; display: grid; gap: 8px; margin-top: 12px; }
+.ireply[hidden] { display: none; }
+.ireply > *::before, .imain > *::before { content: none !important; }
+.ireply textarea { width: 100%; min-height: 4.5rem; max-height: 14rem; resize: vertical; border: 1px solid var(--input); border-radius: 10px; background: var(--group-back);
+  padding: 9px 11px; font-size: 16px; line-height: 1.35; outline: none; }
+.ireply textarea:focus { border-color: var(--primary); }
+.ireply .acts, .ib-acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.ib-acts { margin-top: 12px; }
+.irow.early { cursor: pointer; }
+.irow.early .md { display: block; padding: 4px 0 6px; }

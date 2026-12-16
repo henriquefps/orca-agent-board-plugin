@@ -198,6 +198,9 @@ public final class Server {
         var last: [String: Data] = [:]
         var seq = 0
         var sentView: ClientView?
+        /// The Inbox rows last sent (each row's encoding) and the All branches setting, nil before the first.
+        var inbox: [String: Data]?
+        var allBranches: Bool?
         init(channel: Channel) { self.channel = channel }
     }
 
@@ -211,6 +214,8 @@ public final class Server {
     ]
 
     let engine: Engine
+    /// The phone's Inbox (`inbox` lines, `inbox.*` intents); nil sends none.
+    public var inbox: Inbox?
     var clients: [Int: Client] = [:]
     /// The browsers' open chats (`chat.*`).
     public private(set) lazy var chats = ChatHub(engine: engine) { [weak self] id, line in
@@ -253,6 +258,7 @@ public final class Server {
             c.ready = true
             c.last = [:]
             c.sentView = nil
+            c.inbox = nil
             send(c, Wire.line(["type": WireValue.string("hello"), "protocol": .int(Int64(PROTOCOL_VERSION)), "engine": .string(ENGINE_VERSION),
                                "locale": .string(StringsFile.language())]))
             engine.prepareInputs()
@@ -261,6 +267,16 @@ public final class Server {
         }
         let rid = msg["id"].flatMap { $0.string ?? $0.int.map(String.init) }
         if c.ready, type.hasPrefix("chat.") { chats.handle(id, msg); return }
+        if c.ready, type.hasPrefix("inbox."), let inbox {
+            var reply: [String: WireValue] = ["type": .string("reply"), "id": .string(rid ?? "")]
+            if let r = inboxIntent(inbox, type, msg) { reply["ok"] = .bool(true); reply["result"] = r } else {
+                reply["ok"] = .bool(false)
+                reply["error"] = .object(["code": .string("not_found"), "message": .string(L("This row is no longer in the inbox."))])
+            }
+            if rid != nil { send(c, Wire.line(reply)) }
+            engine.changed()
+            return
+        }
         guard c.ready, Self.allowed.contains(type), var o = msg.object else {
             if let rid { send(c, Wire.line(["type": WireValue.string("reply"), "id": .string(rid), "ok": .bool(false),
                                             "error": .object(["code": .string("unknown_intent"), "message": .string("Not available here.")])])) }
@@ -290,9 +306,46 @@ public final class Server {
         engine.applyView(base)
     }
 
+    /// `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.turns {row}` (every turn end the row keeps) and
+    /// `inbox.setAllBranches {on}`; nil when the row is gone.
+    func inboxIntent(_ inbox: Inbox, _ type: String, _ m: WireValue) -> WireValue? {
+        let key = m["row"]?.string ?? ""
+        switch type {
+        case "inbox.archive", "inbox.unarchive":
+            return inbox.archive(key, on: type == "inbox.archive", now: Engine.clock) ? .object([:]) : nil
+        case "inbox.turns":
+            return inbox.rows[key].map { wire(["turns": $0.turns.map(InboxTurnVM.init)]) }
+        case "inbox.setAllBranches":
+            inbox.setAllBranches(m["on"]?.bool ?? false)
+            return .object([:])
+        default: return nil
+        }
+    }
+
+    /// The browser's Inbox: every row (its profile's) when `full` or first, else the rows that changed and those gone.
+    func pushInbox(_ c: Client, full: Bool) {
+        guard let inbox else { return }
+        let scope = profileScope(engine.prefs.profiles, active: engine.prefs.activeProfile)
+        var now: [String: Data] = [:]
+        var vms: [String: InboxRowVM] = [:]
+        for r in inbox.rows.values where scope?.contains(r.member) ?? true {
+            guard let vm = engine.inboxRowVM(r), let d = try? Wire.encoder.encode(vm) else { continue }
+            now[r.key] = d; vms[r.key] = vm
+        }
+        let first = full || c.inbox == nil
+        let changed = now.keys.filter { first || c.inbox?[$0] != now[$0] }.sorted()
+        let removed = first ? [] : (c.inbox ?? [:]).keys.filter { now[$0] == nil }.sorted()
+        guard first || !changed.isEmpty || !removed.isEmpty || c.allBranches != inbox.allBranches else { return }
+        c.inbox = now
+        c.allBranches = inbox.allBranches
+        send(c, Wire.line(["type": WireValue.string("inbox"), "full": .bool(first), "allBranches": .bool(inbox.allBranches),
+                           "rows": .array(changed.compactMap { vms[$0].map(wire) }), "removed": .array(removed.map(WireValue.string))]))
+    }
+
     func push(_ c: Client, full: Bool) {
         engine.applyView(c.view)
         if let line = engine.stateLine(full: full, last: &c.last, seq: &c.seq) { send(c, line) }
+        pushInbox(c, full: full)
         if c.sentView != c.view {
             c.sentView = c.view
             if let d = try? Wire.encoder.encode(c.view), let v = WireValue.parse(d) {

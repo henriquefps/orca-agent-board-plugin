@@ -773,3 +773,68 @@ export const failedSend = (field) => (String(field ?? '').trim() ? 'keep' : 'res
 
 /** The field after Restore: the failed text first, then what was typed meanwhile. */
 export const restoredText = (failed, field) => (String(field ?? '').trim() ? `${failed}\n${field}` : failed)
+
+// MARK: The Inbox (inbox.js; docs/inbox.md)
+
+/** Markdown as plain text for a row's few lines: fences, headings, quotes, list markers, table rules, emphasis and
+ *  link targets go; a table row reads its cells joined with " · "; blank lines fold. */
+export function plainText(src) {
+  return String(src ?? '').replace(/\r\n?/g, '\n')
+    .replace(/^[ \t]{0,3}(`{3,}|~{3,}).*$/gm, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]{0,3}>[ \t]?/gm, '')
+    .replace(/^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$/gm, '')
+    .replace(/^[ \t]*([-*+]|\d{1,9}[.)])[ \t]+/gm, '')
+    .replace(/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/gm, '')
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, r) => r.split('|').map((c) => c.trim()).filter(Boolean).join(' · '))
+    .replace(/(\*\*|__)(\S(?:.*?\S)?)\1/g, '$2')
+    .replace(/\*(\S(?:.*?\S)?)\*/g, '$1')
+    .replace(/(^|\W)_(\S(?:.*?\S)?)_(?=\W|$)/g, '$1$2')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\n\s*\n+/g, '\n').trim()
+}
+
+/** The rows after an `inbox` line: `full` replaces them all, else `rows` replace theirs and `removed` go. */
+export function applyInbox(rows, m) {
+  if (m.full) rows.clear()
+  for (const r of m.rows || []) rows.set(r.key, r)
+  for (const k of m.removed || []) rows.delete(k)
+  return rows
+}
+
+/** The chips, in order: Waiting on you, Decisions, Plans, Finished, Answered, Archived. */
+export const INBOX_CHIPS = ['waiting', 'decision', 'plan', 'finished', 'answered', 'archived']
+/** A row in Waiting on you: its newest turn end waits on the person and nothing of theirs followed it. */
+export const waitsOnYou = (r) => !r.archived && !!r.turn?.waiting && !r.turn.answeredAt
+const CHIP_MATCH = { waiting: waitsOnYou, decision: (r) => r.turn.state === 'decision', plan: (r) => r.turn.state === 'plan',
+  finished: (r) => r.turn.state === 'finished', answered: (r) => !!r.turn.answeredAt }
+
+/** What the Inbox shows: its chips (only those with rows, `on` the picked one), its groups (Waiting on you and For
+ *  your information, or the picked chip's rows; newest first, archived rows only under Archived) and the badge's count. */
+export function inboxView(rows, chip = null) {
+  const newest = (a, b) => b.turn.at - a.turn.at
+  const all = [...rows].filter((r) => r.turn).sort(newest)
+  const live = all.filter((r) => !r.archived), archived = all.filter((r) => r.archived)
+  const counts = Object.fromEntries(Object.entries(CHIP_MATCH).map(([k, f]) => [k, live.filter(f).length]))
+  counts.archived = archived.length
+  const chips = INBOX_CHIPS.filter((k) => counts[k] > 0).map((k) => ({ key: k, count: counts[k], on: k === chip }))
+  const on = chips.some((c) => c.on) ? chip : null
+  const groups = on ? [{ key: on, rows: on === 'archived' ? archived : live.filter(CHIP_MATCH[on]) }]
+    : [{ key: 'waiting', rows: live.filter(waitsOnYou) }, { key: 'fyi', rows: live.filter((r) => !waitsOnYou(r)) }].filter((g) => g.rows.length)
+  return { chips, groups, chip: on, waiting: counts.waiting }
+}
+
+/** "now", "5m", "3h", "2d" (the board's own short ages, through `t`). */
+export function inboxAge(t, at, now = Date.now()) {
+  const s = Math.max(0, (now - at) / 1000)
+  return s < 60 ? t('now') : s < 3600 ? t('%dm', Math.floor(s / 60)) : s < 86400 ? t('%dh', Math.floor(s / 3600)) : t('%dd', Math.floor(s / 86400))
+}
+
+/** `#inbox=<row key>`: the row's detail. */
+export function inboxOfHash(hash) {
+  const m = String(hash || '').match(/^#inbox=(.+)$/)
+  if (!m) return null
+  try { return decodeURIComponent(m[1]) } catch { return null }
+}

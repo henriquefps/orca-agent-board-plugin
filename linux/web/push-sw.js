@@ -1,13 +1,15 @@
 // The service worker's notifications (loaded by sw.js with importScripts; push.js subscribes). A push from the
-// engine (linux/engine `Push.swift`) is `{title, body, id, kind}`, `id` the card's id; the test push has no id. A
-// notice (`agent-board-engine --push-notice`) is `{title, body, kind: 'notice', url?}`: a tap opens `url` (https only).
+// engine (linux/engine `Push.swift`) is `{title, body, id, kind, inbox?}`, `id` the card's id and `inbox` the Inbox
+// row it is about (a tap opens the row); the test push has no id. A notice (`agent-board-engine --push-notice`) is
+// `{title, body, kind: 'notice', url?}`: a tap opens `url` (https only).
 
-/** The app's address for a card's chat. */
-function chatPath(id) { return id ? '/#chat=' + encodeURIComponent(id) : '/' }
+/** The app's address for a card's chat, or for an Inbox row. */
+function chatPath(id, inbox) { return inbox ? '/#inbox=' + encodeURIComponent(inbox) : id ? '/#chat=' + encodeURIComponent(id) : '/' }
 
-/** A visible window already shows that card's chat: no notification. */
-function onChat(windows, id) {
-  return !!id && windows.some((c) => c.visibilityState === 'visible' && new URL(c.url).hash === '#chat=' + encodeURIComponent(id))
+/** A visible window already shows that card's chat (or that Inbox row): no notification. */
+function onChat(windows, id, inbox) {
+  const hashes = [id && '#chat=' + encodeURIComponent(id), inbox && '#inbox=' + encodeURIComponent(inbox)].filter(Boolean)
+  return windows.some((c) => c.visibilityState === 'visible' && hashes.includes(new URL(c.url).hash))
 }
 
 /** The link a tap opens: only an https URL, else none. */
@@ -20,7 +22,7 @@ function safeUrl(u) {
 function notificationOf(d) {
   return [d.title || 'Orca Agents', {
     body: d.body || '', tag: d.id ? 'card:' + d.id : 'agent-board', renotify: true, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
-    data: { id: d.id || '', url: safeUrl(d.url) },
+    data: { id: d.id || '', inbox: typeof d.inbox === 'string' ? d.inbox : '', url: safeUrl(d.url) },
   }]
 }
 
@@ -29,7 +31,7 @@ self.addEventListener('push', (e) => {
   try { d = e.data ? e.data.json() : {} } catch { d = {} }
   e.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-    if (onChat(windows, d.id)) return
+    if (onChat(windows, d.id, d.inbox)) return
     await self.registration.showNotification(...notificationOf(d))
   })())
 })
@@ -37,6 +39,7 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
   const id = e.notification.data?.id || ''
+  const inbox = e.notification.data?.inbox || ''
   const url = safeUrl(e.notification.data?.url)
   if (url) { e.waitUntil(self.clients.openWindow(url)); return }
   e.waitUntil((async () => {
@@ -44,9 +47,10 @@ self.addEventListener('notificationclick', (e) => {
     const w = windows.find((c) => new URL(c.url).origin === self.location.origin)
     if (w) {
       await w.focus()
-      if (id) w.postMessage({ type: 'open-chat', id })
+      if (inbox) w.postMessage({ type: 'open-inbox', id: inbox })
+      else if (id) w.postMessage({ type: 'open-chat', id })
       return
     }
-    await self.clients.openWindow(chatPath(id))
+    await self.clients.openWindow(chatPath(id, inbox))
   })())
 })

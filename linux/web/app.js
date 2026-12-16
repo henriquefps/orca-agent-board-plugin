@@ -1,15 +1,17 @@
 // Orca Agents on the phone. The engine (`agent-board-engine --serve`) computes the whole board; this page draws what
 // it sends over /ws and sends back what the person does (linux/docs/engine-protocol.md, docs/phone.md). It holds no
-// board rules. Kept here, per device: the view (the engine sends it as `client.view`), theme, text size and each
+// board rules. A bottom bar switches between the board and the Inbox (inbox.js). Kept here, per device: the open tab,
+// the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).
 import { paths } from './phosphor.js'
-import { cardIds, format, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount } from './lib.js'
+import { cardIds, format, inboxOfHash, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
 import { hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings } from './settings.js'
 import { chatAct, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
+import { hideInboxRow, inboxAct, inboxLine, inboxRowOpen, inboxWaiting, initInbox, renderInbox, showInboxRow } from './inbox.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
 /** What the board draws from, as the phone saves it. */
@@ -74,17 +76,26 @@ function goChat(key, replace = false) {
   const url = CHAT_HASH + encodeURIComponent(key)
   if (replace) { history.replaceState(null, '', url); route() } else location.hash = url
 }
+/** From the Inbox: the chat at a message, or with the composer focused (`showChat`'s options, taken by the route). */
+let chatIntent = null
+function openChat(key, opts) { chatIntent = { key, ...opts }; goChat(key) }
+
+/** An Inbox row's detail: `#inbox=<row key>` (the Inbox's notifications open it); on the Inbox tab. */
+const INBOX_HASH = '#inbox='
+function goInbox(key) { setTab('inbox'); location.hash = INBOX_HASH + encodeURIComponent(key) }
 
 let boardScroll = 0, firstRoute = true
-/** Shows what the URL names: a chat, Settings (`#settings`, `#settings/<screen>`), or the board at the scroll it had. */
+/** Shows what the URL names: a chat, Settings (`#settings`, `#settings/<screen>`), an Inbox row, or the tab at the
+ *  scroll it had. A chat opened from a row sits over it, so Back returns to the row. */
 function route() {
   const set = settingsOfHash(location.hash)
   const key = chatOfHash(location.hash)
+  const row = inboxOfHash(location.hash)
   const first = firstRoute
   firstRoute = false
   if (set) {
     if (set.screen && !isScreen(set.screen)) { history.replaceState(history.state, '', SET_HASH); return route() }
-    if (!settingsOpen() && !chatKey()) boardScroll = scrollY
+    if (!settingsOpen() && !chatKey() && !inboxRowOpen()) boardScroll = scrollY
     if (chatKey()) hideChat()
     showSettings(set.screen, { focus: !first })
     applyTheme()
@@ -92,9 +103,19 @@ function route() {
   }
   const fromSettings = settingsOpen()
   if (fromSettings) { hideSettings(); applyTheme() }
+  if (row) {
+    if (chatKey()) hideChat()
+    if (!inboxRowOpen() && !fromSettings) boardScroll = scrollY
+    setTab('inbox')
+    showInboxRow(row)
+    return
+  }
+  if (!key && inboxRowOpen()) { hideInboxRow(); requestAnimationFrame(() => scrollTo(0, boardScroll)) }
   if (key && chatKey() !== key) {
-    if (!chatKey() && !fromSettings) boardScroll = scrollY
-    showChat(key)
+    if (!chatKey() && !fromSettings && !inboxRowOpen()) boardScroll = scrollY
+    const intent = chatIntent?.key === key ? chatIntent : {}
+    chatIntent = null
+    showChat(key, intent)
   } else if (!key && chatKey()) {
     hideChat()
     requestAnimationFrame(() => scrollTo(0, boardScroll))
@@ -186,6 +207,7 @@ function onLine(text) {
   switch (m.type) {
     case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); refreshSettings(); break
     case 'chat.frame': chatLine(m); break
+    case 'inbox': inboxLine(m); schedule(); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) L[k] = m[k]
       if (m.profiles) syncPushProfile(m.profiles.active) // notifications can follow the board's profile
@@ -241,6 +263,8 @@ function render() {
   renderStatus()
   renderTop()
   sync($('#items'), S.board.pinned ? [S.board.pinned, ...S.board.items] : S.board.items, itemKey, makeItem, updateItem)
+  renderTabs()
+  if (tab() === 'inbox') renderInbox()
   syncCloseSheet()
   if (sheet?.refresh) sheet.refresh()
   refreshSettings()
@@ -369,6 +393,39 @@ function renderTop() {
   $('#banners').innerHTML = parts.join('')
   $('#empty').innerHTML = !b.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
     : b.empty ? `<div class="empty"><span>${esc(b.empty.text)}</span>${b.empty.kind === 'profile' ? `<button class="btn" data-act="profile" data-id="">${esc(t('Show all'))}</button>` : ''}</div>` : ''
+}
+
+// MARK: The bottom bar: Agents (the board) and Inbox, kept per phone, each tab where it was scrolled.
+
+const tab = () => store.get('tab', 'agents') === 'inbox' ? 'inbox' : 'agents'
+const tabScroll = {}
+function setTab(name) {
+  if (tab() === name && document.documentElement.classList.contains(`tab-${name}`)) return
+  if (!chatKey() && !settingsOpen() && !inboxRowOpen()) tabScroll[tab()] = scrollY
+  store.set('tab', name)
+  document.documentElement.classList.toggle('tab-inbox', name === 'inbox')
+  renderTabs()
+  if (name === 'inbox') renderInbox()
+  if (!chatKey() && !settingsOpen() && !inboxRowOpen()) requestAnimationFrame(() => scrollTo(0, tabScroll[name] || 0))
+}
+
+function renderTabs() {
+  const bar = $('#tabs')
+  if (!bar._built) {
+    bar._built = true
+    bar.innerHTML = [['agents', 'kanban', 'Agents'], ['inbox', 'tray', 'Inbox']].map(([id, ic, label]) =>
+      `<button data-act="tab" data-tab="${id}"><span class="tab-ic">${icon(ic)}</span><span class="tab-label">${esc(t(label))}</span>${id === 'inbox' ? '<span class="badge" hidden></span>' : ''}</button>`).join('')
+    bar.setAttribute('aria-label', t('Tabs'))
+  }
+  for (const b of bar.querySelectorAll('button')) {
+    const on = b.dataset.tab === tab()
+    b.classList.toggle('on', on)
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current')
+  }
+  const n = inboxWaiting(), badge = $('.badge', bar)
+  badge.hidden = !n
+  badge.textContent = shortCount(n)
+  $('[data-tab="inbox"]', bar).setAttribute('aria-label', n ? `${t('Inbox')}, ${t('Waiting on you · %d', n)}` : t('Inbox'))
 }
 
 // MARK: Cards
@@ -778,7 +835,10 @@ document.addEventListener('click', async (e) => {
   const d = t0.dataset
   const item = card?._item
   if (d.act.startsWith('chat-') && await chatAct(d.act, d)) return
+  if (d.act.startsWith('ib-') && await inboxAct(d.act, d, t0)) return
   switch (d.act) {
+    case 'tab': return d.tab === tab() ? scrollTo({ top: 0, behavior: 'smooth' }) : setTab(d.tab)
+    case 'inbox-branches': return act('inbox.setAllBranches', { on: t0.getAttribute('aria-checked') !== 'true' })
     case 'link': return
     case 'profiles': return profilesSheet()
     case 'machines': return machinesSheet()
@@ -868,7 +928,7 @@ function refresh() {
 
 // Pull to refresh at the top of the board.
 let pullFrom = null, pullBy = 0
-addEventListener('touchstart', (e) => { pullFrom = scrollY <= 0 && !sheet && !chatKey() && !settingsOpen() ? e.touches[0].clientY : null; pullBy = 0 }, { passive: true })
+addEventListener('touchstart', (e) => { pullFrom = scrollY <= 0 && !sheet && !chatKey() && !settingsOpen() && !inboxRowOpen() ? e.touches[0].clientY : null; pullBy = 0 }, { passive: true })
 addEventListener('touchmove', (e) => {
   if (pullFrom == null) return
   pullBy = Math.max(0, Math.min(110, e.touches[0].clientY - pullFrom))
@@ -883,7 +943,7 @@ addEventListener('touchend', () => {
   p.style.opacity = '0'
   p.style.transform = 'translateY(-48px)'
 })
-addEventListener('scroll', () => $('#top').classList.toggle('scrolled', scrollY > 4), { passive: true })
+addEventListener('scroll', () => { for (const h of [$('#top'), $('#ib-top')]) h?.classList.toggle('scrolled', scrollY > 4) }, { passive: true })
 
 // Installing: Chrome's prompt, kept for Settings › Install app.
 let installEvent = null
@@ -909,6 +969,9 @@ async function start() {
   initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1,
     offline: () => down || live === 'offline' })
   initSettings({ S, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
+  initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, whenSettled, openOrca, openChat, goInbox })
+  document.documentElement.classList.toggle('tab-inbox', tab() === 'inbox')
+  renderTabs()
   // Back: a sheet closes first, then the chat leaves for the board.
   addEventListener('popstate', () => {
     if (sheet && sheetEntry) { sheetEntry = false; closeSheet(true) }
@@ -917,9 +980,9 @@ async function start() {
     for (const fn of afterBack.splice(0)) fn()
   })
   addEventListener('hashchange', route)
-  // Opened at a chat (a notification): the board sits under it, so back leaves the chat, not the app. Opened at a
+  // Opened at a chat or an Inbox row (a notification): the tab sits under it, so back leaves it, not the app. Opened at a
   // Settings screen: the list and the board sit under it.
-  if (location.hash.startsWith(CHAT_HASH)) {
+  if (location.hash.startsWith(CHAT_HASH) || location.hash.startsWith(INBOX_HASH)) {
     const h = location.hash
     history.replaceState(null, '', location.pathname + location.search)
     history.pushState(null, '', h)
