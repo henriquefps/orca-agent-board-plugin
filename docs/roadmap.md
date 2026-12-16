@@ -76,8 +76,25 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
 ## Inbox (phone first)
 
 A second tab, Inbox: every orchestrator's turn ends in one place, what waits on you first, with optional AI
-states and summaries that can be switched off. Design and stages in [inbox.md](inbox.md). Stages 1 (the tab) and 2
-(the AI analysis) are done; next, suggestions from the decisions.
+states and summaries that can be switched off. Design in [inbox.md](inbox.md). The tab and the AI analysis are done.
+Next:
+
+- The AI tag and summary as a card at the end of the conversation's chat, with a row opening the chat directly, and
+  summaries that tell you what the conversation is about and what it needs from you.
+- The Inbox in the desktop apps, read from the computer that serves it (an "Inbox server" setting with its Tailscale
+  address), so the analysis runs, and is paid for, once.
+
+## Serve the phone app from any computer (after the Inbox review)
+
+The phone app and the server it talks to become their own modules, apart from the Linux app, so either a Linux
+computer or a Mac can serve them. One computer serves at a time: it holds the Inbox and runs its analysis.
+
+- `web/` at the root for the phone app, and `engine/` at the root for the headless engine, with one adapter per
+  platform: folders (XDG on Linux, Application Support on macOS), the notification key (Secret Service or the
+  Keychain) and starting it (a systemd user service, or a launchd agent or the Mac app itself). `linux/` keeps the Qt
+  app and its packaging; `mac/` keeps the Mac app.
+- `phone-setup.sh` works on both (`tailscale serve`).
+- Why: someone with only a Mac can use the phone app; today it needs a Linux computer.
 
 ## Later
 
