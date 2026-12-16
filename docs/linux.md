@@ -63,7 +63,7 @@ makepkg -si
 - bots grouped by bot;
 - zoom;
 - the quick switcher;
-- opening an agent on its chat tab in this computer's Orca window, also for paired servers (a server that advertises `layout.remoteClient.v1`: its workspace only, see [mac/README.md](../mac/README.md));
+- opening an agent on its chat tab in this computer's Orca window, also for paired servers;
 - replying to a chat from its card, with Orca's suggested replies (the "↳" line and the ghost text in the reply field);
 - renaming a chat;
 - closing merged worktrees;
@@ -289,7 +289,7 @@ For the maintainer. One tag, `agent-board-v<version>`, carries the Mac DMG and t
 - **The window:** a normal Plasma window (KWin draws its frame). It remembers its size; Wayland does not let apps place their windows, so KWin decides where it opens (a KWin window rule can pin it). Closing it keeps the tray running; Quit (tray menu, the settings menu or Ctrl+Q) exits.
 - **Header:** the profile picker (All or a profile), the view control (List, Projects, Tree, Runs), the machines chip (every machine's health in one dot; a click picks one machine or All machines), and the settings menu (Card elements, Settings…, Refresh, Zoom, Quick switcher, Quit).
 - **Pills:** icon and count, the name on hover. A click on Recent turns it on or off; right-click picks its period and turns it on. Settings › Board › Recent period only sets the period.
-- **Cards:** a click opens the agent on its chat tab in this computer's Orca window, also for paired servers (on a server that advertises `layout.remoteClient.v1`, the workspace only: pick the tab), and brings Orca to the front (Settings › Board › Bring Orca to the front). Right-click (or ⋯) for Open in Orca, Reply…, Rename…, Copy Orca session id, Mark workspace as read, Copy workspace path and Profiles ▸.
+- **Cards:** a click opens the agent on its chat tab in this computer's Orca window, also for paired servers, and brings Orca to the front (Settings › Board › Bring Orca to the front). Right-click (or ⋯) for Open in Orca, Reply…, Rename…, Copy Orca session id, Mark workspace as read, Copy workspace path and Profiles ▸.
 - **Replies:** a chat card takes a typed reply (`orca agent send`, never `--now`, so a busy chat queues it):
   - Space on the selected card, Reply… in its menu, or the quiet Reply button on a finished, unread chat opens the reply field inside the card. Enter sends, Shift+Enter adds a line, Esc cancels. The text stays while the card scrolls away or the board refreshes.
   - After a send the card shows "Sent 14:32" for a short while, or "Queued 14:32" while the message waits behind a running turn or a prompt.
