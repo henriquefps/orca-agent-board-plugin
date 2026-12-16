@@ -95,11 +95,21 @@ import Testing
     }
 
     /// The lines a browser got since the last call.
-    func lines(_ ch: EmbeddedChannel) async throws -> [WireValue] {
-        try await Task.sleep(nanoseconds: 600_000_000)
+    func lines(_ ch: EmbeddedChannel, wait: UInt64 = 600_000_000) async throws -> [WireValue] {
+        try await Task.sleep(nanoseconds: wait)
         var out: [WireValue] = []
         while let f = try ch.readOutbound(as: WebSocketFrame.self) {
             if let v = WireValue.parse(Data(String(buffer: f.data).utf8)) { out.append(v) }
+        }
+        return out
+    }
+
+    /// Lines until `done` holds for what arrived (or 5 s), so a slow machine doesn't fail on timing.
+    func lines(_ ch: EmbeddedChannel, until done: ([WireValue]) -> Bool) async throws -> [WireValue] {
+        var out: [WireValue] = []
+        for _ in 0..<50 {
+            out += try await lines(ch, wait: 100_000_000)
+            if done(out) { break }
         }
         return out
     }
@@ -110,7 +120,8 @@ import Testing
         let ia = s.open(a), ib = s.open(b)
         s.receive(ia, #"{"type":"client.hello"}"#)
         s.receive(ib, #"{"type":"client.hello","view":{"view":"projects"}}"#)
-        let firstA = try await lines(a), firstB = try await lines(b)
+        let firstA = try await lines(a) { ls in ls.contains { $0["board"] != nil } }
+        let firstB = try await lines(b) { ls in ls.contains { $0["type"]?.string == "state" && $0["header"]?["view"]?.string == "projects" } }
         #expect(firstA.first?["type"]?.string == "hello")
         #expect(firstA.contains { $0["type"]?.string == "state" && $0["header"]?["view"]?.string == "list" })
         #expect(firstB.contains { $0["type"]?.string == "state" && $0["header"]?["view"]?.string == "projects" })
@@ -124,7 +135,12 @@ import Testing
 
         // A's search empties A's board only; the reply goes to A with A's own id.
         s.receive(ia, #"{"id":"7","type":"board.search","text":"zzzz-nothing-matches"}"#)
-        let afterA = try await lines(a), afterB = try await lines(b)
+        let afterA = try await lines(a) { ls in
+            ls.contains { $0["type"]?.string == "reply" && $0["id"]?.string == "7" }
+                && ls.contains { $0["board"]?["empty"] != nil }
+                && ls.contains { $0["type"]?.string == "client.view" }
+        }
+        let afterB = try await lines(b)
         #expect(afterA.contains { $0["type"]?.string == "reply" && $0["id"]?.string == "7" && $0["ok"] == .bool(true) })
         #expect(afterA.contains { $0["board"]?["empty"] != nil })
         #expect(afterA.contains { $0["type"]?.string == "client.view" && $0["view"]?["search"]?.string == "zzzz-nothing-matches" })
