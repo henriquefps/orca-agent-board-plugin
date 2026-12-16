@@ -2,6 +2,13 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## Unreleased
+
+- **A paired server's chat opens on its tab again.** Orca (1.4.311 and later) selects a chat's tab in the window that
+  draws the workspace when the board asks, also on servers that advertise `layout.remoteClient.v1`. The board sends
+  the tab selection to every paired server again, then switches the workspace, and says "Opened in Orca" or "Orca
+  could not select the chat tab". The 0.11.1 message "select the chat tab in Orca" is gone.
+
 ## 0.12.0
 
 - **Agent Board is now Orca Agents, with a new icon.** The app, its menus, Settings, notifications, the Linux app, the
