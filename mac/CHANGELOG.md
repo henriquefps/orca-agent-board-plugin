@@ -2,7 +2,7 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
-## Unreleased
+## 0.12.1
 
 - **A paired server's chat opens on its tab again.** Orca (1.4.311 and later) selects a chat's tab in the window that
   draws the workspace when the board asks, also on servers that advertise `layout.remoteClient.v1`. The board sends

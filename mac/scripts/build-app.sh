@@ -13,7 +13,7 @@
 #   mac/scripts/build-app.sh [--debug] [--release] [--out <dir>]      -> <dir>/Orca Agents.app (default mac/build)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CONFIG=release; OUT=build; VERSION=0.12.0; SIGN_OPTS=(--timestamp=none)
+CONFIG=release; OUT=build; VERSION=0.12.1; SIGN_OPTS=(--timestamp=none)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) CONFIG=debug ;;
