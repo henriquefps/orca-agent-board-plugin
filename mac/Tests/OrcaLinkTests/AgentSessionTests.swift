@@ -175,4 +175,36 @@ import Testing
         #expect(none.efforts.isEmpty && none.effort == nil)
         #expect(ChatOptions(LinkJSON(["current": ["model": "a"], "models": [["id": "a", "efforts": levels, "defaultEffort": "low"]]]), permissionModes: false).effort == "low")
     }
+
+    // `agentSession.accountUsage` results in the shapes Orca's host answers (`AgentSessionAccountUsage`).
+    @Test func accountUsageReadsTheAccountAndWindowsInOrcasOrder() throws {
+        let f = Self.fixture("chat-account-usage")
+        let claude = ChatUsage(f["claude"])
+        #expect(claude.status == "ok" && claude.provider == "claude" && claude.state == "ok" && claude.error == nil && !claude.payPerUse)
+        #expect(claude.account == ChatUsage.Account(kind: "managed", email: "me@example.com", displayName: "Work"))
+        // The month was not read; Fable's week has no length and no reset time.
+        #expect(claude.windows == [ChatUsage.Window(label: "5h", usedPercent: 41.6, resetsAt: 1765900000000),
+                                   ChatUsage.Window(label: "7d", usedPercent: 67, resetsAt: 1766300000000),
+                                   ChatUsage.Window(label: "Fable", usedPercent: 18, resetsAt: nil)])
+
+        // Pools first, labelled by their group; the weekly rollup that repeats a pool is left out.
+        let agy = ChatUsage(f["antigravity"])
+        #expect(agy.windows.map(\.label) == ["Gemini · 5h", "Gemini · 7d"] && agy.windows.map(\.usedPercent) == [12, 30])
+        #expect(agy.account?.kind == "billing" && agy.account?.method == "gemini-api-key" && agy.payPerUse && agy.state == "unavailable")
+
+        let unsupported = ChatUsage(f["unsupported"])
+        #expect(unsupported.status == "unsupported" && unsupported.reason == "apiKeyAuth" && unsupported.account == nil && unsupported.windows.isEmpty)
+        #expect(ChatUsage(f["failed"]).status == "failed")
+        // No answer (a refusal, a timeout) and an unknown status read as failed.
+        #expect(ChatUsage(LinkJSON(nil)).status == "failed" && ChatUsage(LinkJSON(["status": "later"])).status == "failed")
+
+        #expect(ChatUsage.length(43200) == "30d" && ChatUsage.length(120) == "2h" && ChatUsage.length(20160) == "2wk" && ChatUsage.length(45) == "45m")
+        #expect(ChatUsage.pool(LinkJSON(["name": "Flash", "group": "Claude and GPT models", "windowMinutes": 0, "windowName": "Weekly Limit Remaining"])) == "Claude/GPT · Weekly")
+        #expect(ChatUsage.pool(LinkJSON(["name": "Composer", "windowMinutes": 43200])) == "Composer")
+    }
+
+    @Test func optionsSayWhetherTheChatHasUsage() {
+        #expect(ChatOptions(LinkJSON(["current": [:], "accountUsage": true]), permissionModes: false).accountUsage)
+        #expect(!ChatOptions(LinkJSON(["current": [:]]), permissionModes: false).accountUsage)
+    }
 }

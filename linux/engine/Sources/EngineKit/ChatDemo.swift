@@ -192,7 +192,16 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         return ChatOptions(LinkJSON(["current": ["model": "claude-opus-5-5", "effort": "high", "permissionMode": "ask", "interactionMode": "default"],
                                      "models": [["id": "claude-opus-5-5", "label": "Opus 5.5", "efforts": levels],
                                                 ["id": "claude-sonnet-5-5", "label": "Sonnet 5.5", "efforts": levels],
-                                                ["id": "claude-haiku-5-5", "label": "Haiku 5.5", "efforts": []]]]), permissionModes: true)
+                                                ["id": "claude-haiku-5-5", "label": "Haiku 5.5", "efforts": []]],
+                                     "accountUsage": true]), permissionModes: true)
+    }
+
+    public func chatAccountUsage(_ sessionId: String) async -> ChatUsage {
+        let now = Double(Self.now()), h = 3_600_000.0
+        func window(_ minutes: Int, _ used: Double, _ resetsIn: Double) -> [String: Any] { ["usedPercent": used, "windowMinutes": minutes, "resetsAt": now + resetsIn] }
+        return ChatUsage(LinkJSON(["status": "ok", "account": ["kind": "managed", "email": "me@example.com", "displayName": "Work"],
+                                   "rateLimits": ["provider": "claude", "status": "ok", "error": NSNull(), "session": window(300, 42, 2.25 * h),
+                                                  "weekly": window(10080, 67, 77 * h), "fableWeekly": window(10080, 18, 77 * h)]]))
     }
 
     public func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String { "/demo/attachments/\(name)" }

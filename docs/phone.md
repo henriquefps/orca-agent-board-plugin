@@ -12,7 +12,7 @@ the board, and **Inbox**, what waits on you across every conversation on main.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to mobile-android-v0.0.65 (2026-12-14). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to mobile-android-v0.0.65 (2026-12-16). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -178,6 +178,16 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | ![](screenshots/phone-chat-subagents-light.png) | ![](screenshots/phone-chat-subagents-dark.png) | ![](screenshots/phone-chat-subagents-sheet-light.png) | ![](screenshots/phone-chat-subagents-sheet-dark.png) |
 - **+:** Photos and Files (the phone's picker; photos show a preview while they upload to the chat's computer),
   Commands and skills (the chat's `/` list; a tap puts `/<name>` in the field) and Plan first.
+- **`/usage`:** as in Orca mobile, Orca's own command, first in the `/` list where the chat offers it (its computer's
+  Orca serves `agentSession.accountUsage` to paired devices and the chat's options report `accountUsage`: Claude,
+  Codex and Antigravity chats on that computer). Sending `/usage` alone opens a sheet instead of reaching the agent:
+  the account the chat runs on, then each usage window (5h, 7d, Fable's week, a model pool) with its meter (green,
+  amber from 60%, red from 80%), percent used and when it resets. A reading Orca can't take says why (no quota for
+  the account, pay per use, an old Codex or an API key) and a failed one offers Try again. Reset credits stay in Orca.
+
+  | `/usage` (light) | (dark) |
+  |---|---|
+  | ![](screenshots/phone-chat-usage-light.png) | ![](screenshots/phone-chat-usage-dark.png) |
 - **Permissions and questions:** a permission card shows what the agent asks to run, with its options (Allow, Allow
   for this session, Deny). A question card shows each question with its options, and a free-text field when the
   question takes one; **Send answer** sends them. Nothing is sent without a tap.
@@ -456,7 +466,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
 
 - **Protocol** (`mac/Sources/OrcaLink/AgentSession.swift`, shared with the Mac): typed calls for
   `agentSession.subscribe`/`unsubscribe`, `history`, `send`, `cancel`, `queuedMessageDelete`, `queuedMessageSend`, `respondToApproval`,
-  `respondToQuestion`, `item`, `commands`, `options`, `setOption`, `create`, `agents`, `readVisual`,
+  `respondToQuestion`, `item`, `commands`, `options`, `setOption`, `create`, `agents`, `accountUsage`, `readVisual`,
   `readVisualImage` and `agentSessionAttachment.upload*`/`read`, and the models a chat view draws (`ChatItem`,
   `ChatPage`, `ChatFrame`, `ChatEdit`, `ChatOptions`, and `ChatFrom` for a message another agent sent). `ChatOptions` carries the current model's effort levels (its
   `efforts` and `chatEfforts`, weakest first) and the effort in use (the chat's pick, else what the agent reports,
@@ -466,7 +476,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   host (`mac/Tests/OrcaLinkTests/Fixtures`).
 - **Capabilities, never versions:** the chat opens only where the host advertises `agent-session.structured.v1`.
   Queueing (`agent-session.queued-messages.v2`), attachments (`agent-session.attachments.phone.v1`), full items,
-  commands, permission modes and structured answers (`agent-session.question-answers.v1`) each follow their own
+  commands, permission modes, structured answers (`agent-session.question-answers.v1`) and `/usage`
+  (`agent-session.account-usage.phone.v1`, with the chat's options reporting `accountUsage`) each follow their own
   capability; the reply's live text needs `agent-session.live-text-viewer.v1` (the stream says it is a shown viewer),
   else a reply appears when it is saved. The suggested reply needs `agent-session.prompt-suggestions.v1`: the open
   chat's stream asks for it (`promptSuggestion` on its frames, parsed by the board's `SuggestionFrame`), and the engine
@@ -487,7 +498,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
 - **WebSocket messages** (each with an `id`, answered by a `reply`): `chat.open {key}` (the card id; the header and
   its capabilities), `chat.close`, `chat.older {key, cursor}`, `chat.send {key, text, images, files}`, `chat.cancel`,
   `chat.queue.delete {messageId}`, `chat.queue.send {messageId}`, `chat.approve {itemId, rev, optionId}`, `chat.answer {itemId, rev, answers}`,
-  `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}`,
+  `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}`, `chat.usage` (`/usage`:
+  `{status, reason, provider, account, windows: [{label, usedPercent, resetsAt}], state, error, payPerUse}`),
   `chat.create {workspaceId}` and `chat.files {key, paths}` (`{files: [{path, exists, kind, size, name, token}]}`).
   `chat.open` may name the item ids the browser already shows (`known`: its saved copy,
   or what it had before the connection dropped); the stream's first page then joins them as a reconnect does (the
