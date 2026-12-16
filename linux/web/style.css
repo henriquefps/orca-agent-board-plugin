@@ -658,3 +658,14 @@ html.in-detail, html.in-detail body { overflow: hidden; }
 .ctable th { font-weight: 500; color: var(--muted-fg); }
 .cperiod { margin: 20px 0 0; padding: 0; }
 .cperiod + .list { margin-top: 10px; }
+
+/* The chat's /usage sheet (chat.js usageSheet): one row per window, its meter in Orca's bands (green, amber, red). */
+.opt.uwin .grow { flex: 1 1 auto; }
+.opt.uwin .val { flex: none; color: var(--fg); font-variant-numeric: tabular-nums; }
+.uwin progress { display: block; width: 100%; height: 6px; margin: 6px 0 2px; border: 0; border-radius: 999px; overflow: hidden;
+  appearance: none; background: var(--muted); color: var(--passing); }
+.uwin progress::-webkit-progress-bar { background: var(--muted); }
+.uwin progress::-webkit-progress-value { background: currentColor; border-radius: 999px; }
+.uwin progress::-moz-progress-bar { background: currentColor; border-radius: 999px; }
+.uwin progress.high { color: var(--working); }
+.uwin progress.full { color: var(--failed); }

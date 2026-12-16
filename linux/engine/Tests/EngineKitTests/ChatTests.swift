@@ -104,6 +104,27 @@ import Testing
         #expect(s.chats.subscriptions == 0)
     }
 
+    @Test func usageComesFromTheChatsHost() async throws {
+        let (_, s) = await served()
+        let ch = EmbeddedChannel()
+        let id = s.open(ch)
+        s.receive(id, #"{"type":"client.hello"}"#)
+        let first = try await lines(ch) { ls in ls.contains { $0["board"] != nil } }
+        let key = try #require(first.first { $0["board"] != nil }?["board"]?["items"]?.array?.first { $0["chat"] == .bool(true) }?["id"]?.string)
+        s.receive(id, #"{"id":"1","type":"chat.open","key":"\#(key)"}"#)
+        s.receive(id, #"{"id":"2","type":"chat.options","key":"\#(key)"}"#)
+        s.receive(id, #"{"id":"3","type":"chat.usage","key":"\#(key)"}"#)
+        let r = try await lines(ch) { ls in ["1", "2", "3"].allSatisfy { self.reply(ls, $0) != nil } }
+        // `/usage` is offered where the host serves it to paired devices and the chat's options report it.
+        #expect(reply(r, "1")?["result"]?["caps"]?.strings?.contains("agent-session.account-usage.phone.v1") == true)
+        #expect(reply(r, "2")?["result"]?["accountUsage"] == .bool(true))
+        let u = try #require(reply(r, "3")?["result"])
+        #expect(u["status"]?.string == "ok" && u["provider"]?.string == "claude" && u["account"]?["kind"]?.string == "managed")
+        #expect(u["windows"]?.array?.compactMap { $0["label"]?.string } == ["5h", "7d", "Fable"])
+        #expect(u["windows"]?.array?.first?["usedPercent"]?.int == 42 && u["windows"]?.array?.first?["resetsAt"] != nil)
+        s.closed(id)
+    }
+
     @Test func onlyOpenStructuredChatsTakeMessages() async throws {
         let (_, s) = await served()
         let ch = EmbeddedChannel()

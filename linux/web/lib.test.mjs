@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd } from './lib.js'
+import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -740,4 +740,53 @@ test('AI costs: small amounts keep their digits, the chart top and the limit fie
   assert.equal(parseUsd('US$ 2'), 2)
   assert.equal(parseUsd(''), null)
   assert.ok(Number.isNaN(parseUsd('abc')) && Number.isNaN(parseUsd('-1')))
+})
+
+test('/usage: offered where the host serves it and the chat reports it, as in Orca mobile', () => {
+  const caps = ['agent-session.account-usage.phone.v1']
+  assert.equal(usageOffered({ header: { caps }, options: { accountUsage: true } }), true)
+  assert.equal(usageOffered({ header: { caps }, options: { accountUsage: false } }), false, 'the chat does not report usage')
+  assert.equal(usageOffered({ header: { caps: [] }, options: { accountUsage: true } }), false, 'an older host refuses the call from a phone')
+  assert.equal(usageOffered({ header: { caps }, options: null }), false, 'options not read yet')
+  const cmds = [{ name: 'compact' }, { name: 'usage', description: 'the agent’s own' }]
+  assert.deepEqual(withUsageCommand(cmds, true, 'Show usage').map((c) => [c.name, c.description]), [['usage', 'Show usage'], ['compact', undefined]])
+  assert.equal(withUsageCommand(cmds, false, 'Show usage'), cmds)
+  assert.equal(isUsageCommand(' /usage ', true), true)
+  assert.equal(isUsageCommand('/Usage', true), true)
+  assert.equal(isUsageCommand('/usage of the API', true), false, 'with text after it, it goes to the agent')
+  assert.equal(isUsageCommand('/usage', false), false)
+})
+
+test('/usage: the account label', () => {
+  const t = (k, ...a) => format(k, a)
+  assert.equal(usageAccountLabel({ kind: 'managed', email: 'a@x.dev', displayName: 'Work' }, 'claude', t), 'Work (a@x.dev)')
+  assert.equal(usageAccountLabel({ kind: 'managed', email: 'a@x.dev' }, 'claude', t), 'a@x.dev')
+  assert.equal(usageAccountLabel({ kind: 'managed', email: '' }, 'claude', t), 'Claude account')
+  assert.equal(usageAccountLabel({ kind: 'managed' }, 'antigravity', t), 'Saved Google account')
+  assert.equal(usageAccountLabel({ kind: 'system', email: 'a@x.dev' }, 'claude', t), 'System default · a@x.dev')
+  assert.equal(usageAccountLabel({ kind: 'system' }, 'claude', t), 'System default')
+  assert.equal(usageAccountLabel({ kind: 'shared' }, 'codex', t), 'Current shared account')
+  assert.equal(usageAccountLabel({ kind: 'billing', method: 'apiKey' }, 'claude', t), 'API key or custom endpoint')
+  assert.equal(usageAccountLabel({ kind: 'billing', method: 'oauth-business', email: 'a@x.dev' }, 'antigravity', t), 'Gemini Enterprise · a@x.dev')
+  assert.equal(usageAccountLabel({ kind: 'unknown', reason: 'signedOut' }, 'claude', t), 'Not signed in')
+  assert.equal(usageAccountLabel({ kind: 'unknown' }, 'claude', t), 'Account unavailable')
+  assert.equal(agentName('codex'), 'Codex')
+  assert.equal(agentName('newagent'), 'newagent')
+})
+
+test('/usage: reset times and meters', () => {
+  const t = (k, ...a) => format(k, a), min = 60000, now = 1e12
+  assert.equal(resetLabel(now + 47 * min + 30000, t, now), 'Resets in 47m')
+  assert.equal(resetLabel(now + 234 * min, t, now), 'Resets in 3h 54m')
+  assert.equal(resetLabel(now + 120 * min, t, now), 'Resets in 2h')
+  assert.equal(resetLabel(now + (6 * 1440 + 7 * 60 + 5) * min, t, now), 'Resets in 6d 7h')
+  assert.equal(resetLabel(now + 2 * 1440 * min, t, now), 'Resets in 2d')
+  assert.equal(resetLabel(now - 1, t, now), 'Resets now')
+  assert.equal(resetLabel(null, t, now), null)
+  assert.deepEqual(usageLevel(41.6), { pct: 42, band: 'ok' })
+  assert.deepEqual(usageLevel(60), { pct: 60, band: 'high' })
+  assert.deepEqual(usageLevel(79.4), { pct: 79, band: 'high' })
+  assert.deepEqual(usageLevel(80), { pct: 80, band: 'full' })
+  assert.deepEqual(usageLevel(130), { pct: 100, band: 'full' })
+  assert.deepEqual(usageLevel(-3), { pct: 0, band: 'ok' })
 })

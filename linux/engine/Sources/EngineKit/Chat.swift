@@ -55,6 +55,8 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem
     func chatCommands(_ sessionId: String) async throws -> [ChatCommand]
     func chatOptions(_ sessionId: String) async throws -> ChatOptions
+    /// `/usage`: the chat's account and usage windows; `failed` when the host can't say.
+    func chatAccountUsage(_ sessionId: String) async -> ChatUsage
     func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String
     func chatVisual(_ sessionId: String, file: String) async throws -> String?
     func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)?
@@ -78,6 +80,7 @@ extension ChatPort {
     public func chatWorkers(_ sessionId: String, started: [ChatStart]) async throws -> [ChatWorker] { throw RPCError(code: "method_not_found", message: "No workers here.") }
     public func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome? { nil }
     public func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { throw RPCError(code: "method_not_found", message: "No history here.") }
+    public func chatAccountUsage(_ sessionId: String) async -> ChatUsage { ChatUsage(LinkJSON(nil)) }
 }
 
 extension OrcaLinkConnection: ChatPort {
@@ -155,7 +158,7 @@ extension Engine {
         }
         guard port.supports(ChatCapability.structured) else { throw IntentError("unsupported", L("This computer's Orca has no chats for paired devices.")) }
         let caps = [ChatCapability.queued, ChatCapability.attachments, ChatCapability.item, ChatCapability.commands,
-                    ChatCapability.modelCatalog, ChatCapability.permissionModes].filter(port.supports)
+                    ChatCapability.modelCatalog, ChatCapability.permissionModes, ChatCapability.accountUsage].filter(port.supports)
         let others = w.agents.filter { $0.kind == .chat }.sorted { $0.updatedAt > $1.updatedAt }.map {
             ChatSibling(key: $0.id, title: $0.title ?? L("Chat"), status: cardModel($0, w, snap, inputs.family, hidden: [], grouped: false,
                                                                                       title: $0.title, now: inputs.now).status.rawValue,
@@ -309,6 +312,10 @@ public final class ChatHub {
         case "chat.item": return wire(try await port.chatItem(sid, itemId: try Engine.str(m, "itemId")))
         case "chat.commands": return wire(try await port.chatCommands(sid))
         case "chat.options": return wire(try await port.chatOptions(sid))
+        case "chat.usage":
+            // Older hosts report `accountUsage` in options but refuse the call from a paired device.
+            guard port.supports(ChatCapability.accountUsage) else { throw IntentError("unsupported", L("This computer's Orca doesn't show this chat's usage to paired devices.")) }
+            return wire(await port.chatAccountUsage(sid))
         default: throw IntentError("unknown_intent", "Unknown chat message \(type).")
         }
     }

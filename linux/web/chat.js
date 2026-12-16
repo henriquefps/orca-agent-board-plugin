@@ -4,7 +4,7 @@
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand } from './lib.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -565,6 +565,11 @@ async function sendMessage() {
   const ta = $('#chat-text')
   const ready = C.attach.filter((a) => a.state === 'ready')
   if (!ta.value.trim() && !ready.length) return
+  // Orca's own `/usage` runs here, as in Orca mobile: it opens the chat's usage and never reaches the agent.
+  if (!C.attach.length && isUsageCommand(ta.value, usageOffered(C))) {
+    ta.value = ''; $('#editor-text').value = ''; closeEditor(); grow(ta); keepDraft(C.key, '', true); drawComposer()
+    return usageSheet()
+  }
   const key = C.key
   const p = newPending(`pending:${++C.pendingN}`, C, { text: ta.value, files: ready.filter((a) => !a.image).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
   p.queued = chatStatus([...C.items.values()], C.working) !== 'done'
@@ -857,10 +862,35 @@ async function commandsSheet() {
   const s = ui.openSheet(t('Commands and skills'), (box) => box.insertAdjacentHTML('beforeend', `<div class="empty">${icon('circle-notch', 'spin')}</div>`), null, t('A tap puts it in the message field.'))
   const r = await ui.send('chat.commands', { key })
   if (C?.key !== key || ui.currentSheet() !== s) return
-  const list = r.ok ? r.result : []
+  const list = withUsageCommand(r.ok ? r.result : [], usageOffered(C), t('Show account and usage for this chat'))
   s.box.querySelector('.empty')?.remove()
   s.box.insertAdjacentHTML('beforeend', list.length ? ui.group(list.map((c) => ui.row(`/${c.name}${c.hint ? ` ${c.hint}` : ''}`, { act: 'chat-command', data: { name: c.name }, sub: [c.kind === 'skill' ? t('Skill') : '', c.description].filter(Boolean).join(' · ') })))
     : ui.note(r.ok ? t('This chat has no commands.') : r.error?.message || ''))
+}
+
+/** `/usage`: the account this chat runs on and its usage windows (Orca mobile's usage sheet, without reset credits). */
+async function usageSheet() {
+  const key = C.key, name = agentName(C.header?.agent)
+  const s = ui.openSheet(t('%@ usage', name), (box) => box.insertAdjacentHTML('beforeend', `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('Loading %@ usage…', name))}</span></div>`), null, C.header?.title)
+  const r = await ui.send('chat.usage', { key })
+  if (C?.key !== key || ui.currentSheet() !== s) return
+  s.box.querySelector('.empty')?.remove()
+  const u = r.ok ? r.result : { status: 'failed' }
+  const retry = ui.group(ui.row(t('Try again'), { act: 'chat-usage', link: true }))
+  if (u.status !== 'ok') {
+    const why = u.status === 'unsupported' ? (u.reason === 'codexVersion' ? t('This Codex version doesn’t report usage. Update Codex.')
+      : t('Codex usage isn’t available with an API key. Sign in to Codex with a ChatGPT account to view usage.'))
+      : r.ok ? t('%@ usage couldn’t be loaded.', name) : r.error?.message || t('Not connected')
+    s.box.insertAdjacentHTML('beforeend', ui.note(why) + (u.status === 'failed' ? retry : ''))
+    return
+  }
+  const provider = u.provider || C.header?.agent
+  const note = u.error ? u.error : u.state === 'unavailable' ? t(u.payPerUse ? 'Pay per use' : 'Quota isn’t available for this account.') : ''
+  s.box.insertAdjacentHTML('beforeend', ui.group(ui.row(usageAccountLabel(u.account, provider, t)), { title: t('Account used by this chat') }) +
+    ui.group(u.windows.map((w) => {
+      const { pct, band } = usageLevel(w.usedPercent), reset = resetLabel(w.resetsAt, t)
+      return `<div class="opt uwin"><span class="grow"><span class="label">${esc(w.label)}</span><progress class="${band}" max="100" value="${pct}" aria-label="${esc(w.label)}"></progress>${reset ? `<span class="sub">${esc(reset)}</span>` : ''}</span><span class="val">${pct}%</span></div>`
+    }), { title: t('Usage'), note }) + (!u.windows.length && note ? ui.note(note) : '') + (u.state === 'error' ? retry : ''))
 }
 
 function modelSheet() {
@@ -902,6 +932,7 @@ export async function chatAct(act, d) {
     case 'chat-photos': ui.closeSheet(); $('#chat-photos').click(); return true
     case 'chat-files': ui.closeSheet(); $('#chat-files').click(); return true
     case 'chat-commands': ui.closeSheet(); commandsSheet(); return true
+    case 'chat-usage': ui.closeSheet(); usageSheet(); return true
     case 'chat-command': {
       ui.closeSheet()
       const ta = $('#chat-text')

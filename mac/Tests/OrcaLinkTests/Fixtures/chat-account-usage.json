@@ -1,0 +1,36 @@
+{
+  "claude": {
+    "status": "ok",
+    "account": { "kind": "managed", "email": "me@example.com", "displayName": "Work" },
+    "rateLimits": {
+      "provider": "claude",
+      "session": { "usedPercent": 41.6, "windowMinutes": 300, "resetsAt": 1765900000000, "resetDescription": null },
+      "weekly": { "usedPercent": 67, "windowMinutes": 10080, "resetsAt": 1766300000000, "resetDescription": null },
+      "fableWeekly": { "usedPercent": 18, "windowMinutes": 0, "resetsAt": null, "resetDescription": null },
+      "monthly": null,
+      "updatedAt": 1765890000000,
+      "error": null,
+      "status": "ok",
+      "usageMetadata": { "source": "oauth" }
+    }
+  },
+  "antigravity": {
+    "status": "ok",
+    "account": { "kind": "billing", "method": "gemini-api-key" },
+    "rateLimits": {
+      "provider": "antigravity",
+      "session": null,
+      "weekly": { "usedPercent": 30, "windowMinutes": 10080, "resetsAt": 1766300000000, "resetDescription": null },
+      "buckets": [
+        { "id": "gemini-5h", "name": "Gemini Pro", "group": "Gemini models", "usedPercent": 12, "windowMinutes": 300, "resetsAt": 1765900000000, "resetDescription": null },
+        { "id": "gemini-weekly", "name": "Gemini Pro", "group": "Gemini models", "usedPercent": 30, "windowMinutes": 10080, "resetsAt": 1766300000000, "resetDescription": null }
+      ],
+      "updatedAt": 1765890000000,
+      "error": "Quota is billed per use",
+      "status": "unavailable",
+      "usageMetadata": { "chatBilledMethod": "gemini-api-key" }
+    }
+  },
+  "unsupported": { "status": "unsupported", "reason": "apiKeyAuth" },
+  "failed": { "status": "failed" }
+}

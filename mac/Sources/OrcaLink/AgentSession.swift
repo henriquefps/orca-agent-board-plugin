@@ -23,6 +23,8 @@ public enum ChatMethod {
     public static let modelCatalog = "agentSession.modelCatalog"
     public static let create = "agentSession.create"
     public static let agents = "agentSession.agents"
+    /// The chat's account and its usage windows (`/usage`).
+    public static let accountUsage = "agentSession.accountUsage"
     public static let uploadStart = "agentSessionAttachment.uploadStart"
     public static let uploadAppend = "agentSessionAttachment.uploadAppend"
     public static let uploadCommit = "agentSessionAttachment.uploadCommit"
@@ -48,6 +50,8 @@ public enum ChatCapability {
     public static let questionAnswers = "agent-session.question-answers.v1"
     /// `capabilities.liveTextViewer` on subscribe: a shown viewer gets a reply's text as it grows.
     public static let liveText = "agent-session.live-text-viewer.v1"
+    /// `agentSession.accountUsage` from a phone (older hosts report `accountUsage` in options but refuse the call).
+    public static let accountUsage = "agent-session.account-usage.phone.v1"
 }
 
 // MARK: The mutation envelope
@@ -305,6 +309,12 @@ extension OrcaLinkConnection {
         let r = try await call(ChatMethod.readChatImage, params: ["worktree": worktree, "path": path], timeout: 30)
         guard r["isImage"].isTrue, let mime = r["mimeType"].optString, let d = Data(base64Encoded: r["content"].string) else { return nil }
         return (d, mime)
+    }
+
+    /// The chat's account usage (`/usage`). The host gives the agent 40 s; a refusal or a timeout reads as `failed`.
+    public func chatAccountUsage(_ sessionId: String) async -> ChatUsage {
+        guard let r = try? await call(ChatMethod.accountUsage, params: ["sessionId": sessionId], timeout: 45) else { return ChatUsage(LinkJSON(nil)) }
+        return ChatUsage(r)
     }
 
     /// The host's chat agents (for a new chat), in its order.
@@ -751,6 +761,8 @@ public struct ChatOptions: Codable, Equatable, Sendable {
     public var plan: Bool?
     /// "queue": the agent can't take a message mid-turn, so Send now interrupts; "inject" steers in; nil on older hosts.
     public var steering: String?
+    /// The host reads this chat's account usage (`/usage`, with `ChatCapability.accountUsage`).
+    public var accountUsage: Bool
 
     public init(_ j: LinkJSON, permissionModes offered: Bool) {
         let cur = j["current"]
@@ -767,6 +779,7 @@ public struct ChatOptions: Codable, Equatable, Sendable {
         permissionModes = permissionMode == nil ? [] : ["ask", "accept-edits", "auto", "full-access"]
         plan = cur["interactionMode"].optString.map { $0 == "plan" }
         steering = j["steering"].optString
+        accountUsage = j["accountUsage"].isTrue
     }
 
     static let effortRank = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
@@ -779,6 +792,101 @@ public struct ChatOptions: Codable, Equatable, Sendable {
         let body = unique.filter { $0.value.lowercased() != "default" }
         var known = body.filter { rank($0) != nil }.sorted { rank($0)! < rank($1)! }.makeIterator()
         return body.map { rank($0) == nil ? $0 : known.next()! } + unique.filter { $0.value.lowercased() == "default" }
+    }
+}
+
+/// `agentSession.accountUsage`: which account the chat runs on and its usage windows, in the order Orca shows them.
+public struct ChatUsage: Codable, Equatable, Sendable {
+    /// `ok`, `unsupported` (with `reason`: `codexVersion` or `apiKeyAuth`) or `failed`.
+    public var status: String
+    public var reason: String?
+    /// The agent the reading is for (`claude`, `codex`, `antigravity`, …).
+    public var provider: String?
+    public var account: Account?
+    public var windows: [Window]
+    /// The reading's own state (`ok`, `error`, `unavailable`, …) and the host's words when it failed.
+    public var state: String?
+    public var error: String?
+    /// The chat bills per use (an API key, Google Cloud), so it has no plan windows.
+    public var payPerUse: Bool
+
+    /// `kind`: `managed`, `system`, `billing` (with `method`), `shared` or `unknown` (with `reason`).
+    public struct Account: Codable, Equatable, Sendable {
+        public var kind: String
+        public var email: String?
+        public var displayName: String?
+        public var method: String?
+        public var reason: String?
+    }
+
+    /// `label`: `5h`, `7d`, `Fable`, a pool's label (`Gemini · 5h`) or the window's length; `resetsAt` in Unix ms.
+    public struct Window: Codable, Equatable, Sendable {
+        public var label: String
+        public var usedPercent: Double
+        public var resetsAt: Double?
+    }
+
+    public init(_ j: LinkJSON) {
+        let st = j["status"].string
+        status = ["ok", "unsupported"].contains(st) ? st : "failed"
+        reason = j["reason"].optString
+        let a = j["account"], limits = j["rateLimits"]
+        account = status == "ok" ? Account(kind: a["kind"].optString ?? "unknown", email: a["email"].optString, displayName: a["displayName"].optString,
+                                          method: a["method"].optString, reason: a["reason"].optString) : nil
+        provider = limits["provider"].optString
+        state = limits["status"].optString
+        error = limits["error"].optString
+        payPerUse = limits["usageMetadata"]["chatBilledMethod"].optString != nil
+        windows = status == "ok" ? Self.windows(limits) : []
+    }
+
+    static func number(_ j: LinkJSON) -> Double? { j.isNull ? nil : (j.raw as? NSNumber)?.doubleValue }
+
+    /// Orca's sections (`getUsageWindowSections`): pools first, then the month and the week (unless a pool repeats
+    /// it); else the 5-hour session, the week, Fable's week and the month. Windows the host did not read are left out.
+    static func windows(_ l: LinkJSON) -> [Window] {
+        // A window without its length gets its kind's (Orca's fallback).
+        func window(_ j: LinkJSON, _ label: String? = nil, minutes fallback: Int = 10080) -> Window? {
+            guard let used = number(j["usedPercent"]) else { return nil }
+            let m = Int(j["windowMinutes"].int)
+            return Window(label: label ?? length(m > 0 ? m : fallback), usedPercent: used, resetsAt: number(j["resetsAt"]))
+        }
+        let buckets = l["buckets"].array
+        if !buckets.isEmpty {
+            let weekly = l["weekly"]
+            let repeated = !weekly.isNull && buckets.contains {
+                $0["windowMinutes"].int == 10080 && number($0["usedPercent"]) == number(weekly["usedPercent"]) && number($0["resetsAt"]) == number(weekly["resetsAt"])
+            }
+            return (buckets.compactMap { window($0, pool($0)) } + [window(l["monthly"], minutes: 43200)]
+                    + (repeated || l["provider"].string == "copilot" ? [] : [window(weekly)])).compactMap { $0 }
+        }
+        return [window(l["session"], minutes: 300), window(l["weekly"]), window(l["fableWeekly"], "Fable"), window(l["monthly"], minutes: 43200)].compactMap { $0 }
+    }
+
+    /// A pool's label: its name, or for a pool of a group the group's short name and the window (`Gemini · 5h`).
+    /// shortcut: Orca keeps a group's full name when two groups shorten alike; none do today.
+    static func pool(_ b: LinkJSON) -> String {
+        guard let group = b["group"].optString else { return b["name"].string }
+        let short = group.replacingOccurrences(of: #"\s+models$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: #"\s+and\s+"#, with: "/", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .whitespaces)
+        let m = Int(b["windowMinutes"].int)
+        let w = m > 0 ? length(m) : b["windowName"].string.replacingOccurrences(of: #"\s*limit remaining$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespaces)
+        let g = short.isEmpty ? group : short
+        return w.isEmpty ? g : "\(g) · \(w)"
+    }
+
+    /// A window's length as Orca mobile writes it: 5h, 7d, else minutes, hours, days or weeks.
+    static func length(_ m: Int) -> String {
+        switch m {
+        case 300: return "5h"
+        case 10080: return "7d"
+        case ..<60: return "\(m)m"
+        case _ where m % 10080 == 0: return "\(m / 10080)wk"
+        case _ where m % 1440 == 0: return "\(m / 1440)d"
+        case _ where m % 60 == 0: return "\(m / 60)h"
+        default: return "\(m)m"
+        }
     }
 }
 

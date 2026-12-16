@@ -871,3 +871,57 @@ export function parseUsd(s) {
   const v = Number(t)
   return Number.isFinite(v) && v > 0 ? v : NaN
 }
+
+// MARK: /usage (the chat's account usage)
+
+export const USAGE_CAP = 'agent-session.account-usage.phone.v1'
+
+/** Whether the chat offers `/usage`, as Orca mobile decides: its host serves the call to paired devices and the chat's
+ *  options say this chat has usage. */
+export const usageOffered = (chat) => !!(chat?.header?.caps?.includes(USAGE_CAP) && chat.options?.accountUsage)
+
+/** The `/` list with Orca's own `/usage` first where offered (it replaces the agent's own `/usage`). */
+export const withUsageCommand = (commands, offered, description) =>
+  offered ? [{ name: 'usage', kind: 'command', description }, ...commands.filter((c) => c.name !== 'usage')] : commands
+
+/** A draft that opens the usage sheet instead of going to the agent: `/usage` alone (with text after it, it is sent). */
+export const isUsageCommand = (text, offered) => !!offered && /^\/usage$/i.test(String(text).trim())
+
+const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode' }
+export const agentName = (id) => AGENT_NAMES[id] || id || 'Claude'
+
+/** The account a chat's usage is for, in Orca mobile's words (`agentSessionUsageAccountLabel`). */
+export function usageAccountLabel(a, provider, t) {
+  const named = (fallback) => {
+    const name = a.displayName?.trim()
+    return name ? (a.email && a.email !== name ? `${name} (${a.email})` : name) : a.email || fallback
+  }
+  switch (a?.kind) {
+    case 'system': return a.email ? `${t('System default')} · ${a.email}` : t('System default')
+    case 'managed': return named(provider === 'antigravity' ? t('Saved Google account') : t('%@ account', agentName(provider)))
+    case 'shared': return a.email || t('Current shared account')
+    case 'billing':
+      if (a.method === 'gemini-api-key') return t('Gemini API key')
+      if (a.method === 'agent-platform') return 'Google Agent Platform'
+      if (a.method === 'oauth-business') { const n = named(''); return n ? `Gemini Enterprise · ${n}` : 'Gemini Enterprise' }
+      return t('API key or custom endpoint')
+    default: return a?.reason === 'signedOut' ? t('Not signed in') : t('Account unavailable')
+  }
+}
+
+/** "Resets in 3h 54m" (whole units, days and hours past a day), "Resets now" once it passed; null with no reset time. */
+export function resetLabel(resetsAt, t, now = Date.now()) {
+  if (resetsAt == null || !Number.isFinite(resetsAt)) return null
+  const ms = resetsAt - now
+  if (ms <= 0) return t('Resets now')
+  const m = Math.floor(ms / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24)
+  const two = (a, b) => b ? `${a} ${b}` : a
+  const span = m < 60 ? t('%dm', m) : h < 24 ? two(t('%dh', h), m % 60 && t('%dm', m % 60)) : two(t('%dd', d), h % 24 && t('%dh', h % 24))
+  return t('Resets in %@', span)
+}
+
+/** A window's used percent, rounded and kept in 0–100, and its band (Orca's colours: under 60, under 80, the rest). */
+export function usageLevel(used) {
+  const pct = Math.min(100, Math.max(0, Math.round(Number(used) || 0)))
+  return { pct, band: pct >= 80 ? 'full' : pct >= 60 ? 'high' : 'ok' }
+}
