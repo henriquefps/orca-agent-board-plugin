@@ -54,8 +54,7 @@ export function showChat(key, { at = null } = {}) {
   disarmClear()
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
-        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
-        cardOpen: false }
+        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
     if (C?.key !== key || C.loaded || !sv?.items?.length) return
@@ -330,20 +329,17 @@ function render(scrollTo) {
 }
 
 /** The Inbox's card after the last message, while the chat's row waits unanswered and the chat is not working: the
- *  state pill and time, the AI summary (four lines, See more opens it in place) and Go ahead. */
+ *  state pill and time, the whole AI summary and Go ahead. */
 function drawCard(v, status) {
   const box = $('.ib-card', v), r = inboxRowOfCard(C.key)
   const show = C.loaded && $('.rows', v).childElementCount > 0 && inboxCardShown(r, status === 'working')
   const sum = show && r.turn.summary
   const html = !show ? '' : `<div class="ibc${sum ? '' : ' small'}" role="note" aria-label="${esc(t('Inbox'))}">
     <div class="ibc-head">${inboxPill(r.turn, r.working)}${inboxWhen(r.turn)}</div>
-    ${sum ? `<div class="ibc-sum${C.cardOpen ? ' open' : ''}">${inboxSparkle(r.turn)}${esc(sum)}</div>
-      <button class="quiet ibc-more" data-c="card-more" aria-expanded="${C.cardOpen}" hidden>${esc(t(C.cardOpen ? 'See less' : 'See more'))}</button>` : ''}
+    ${sum ? `<div class="ibc-sum">${inboxSparkle(r.turn)}${esc(sum)}</div>` : ''}
     ${offersGoAhead(r) ? goAheadButton('data-c="go-ahead"') : ''}</div>`
   box.hidden = !show
   if (box._html !== html) { box._html = html; box.innerHTML = html }
-  const text = $('.ibc-sum', box), more = $('.ibc-more', box)
-  if (more) more.hidden = !C.cardOpen && text.scrollHeight <= text.clientHeight + 1
 }
 
 /** An `inbox` line: the open chat's card follows its row, the transcript kept at the latest when it was there. */
@@ -1075,7 +1071,6 @@ async function onClick(e) {
     case 'sugg': return fillSuggestion($('#chat-text'), d.text)
     case 'send': return sendMessage()
     case 'go-ahead': return sendMessage(t('Go ahead'))
-    case 'card-more': C.cardOpen = !C.cardOpen; return render('keep')
     case 'quote': return quote()
     case 'copy-all': {
       const text = $('#chat-text').value

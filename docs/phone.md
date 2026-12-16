@@ -59,7 +59,7 @@ chat and Settings cover the whole screen, without the bar.
   and comes back when the conversation ends another turn (or with ⋯ › Unarchive).
 - **The AI card in the chat:** a chat whose Inbox row is not answered yet, while it is not working, ends with a card
   after the agent's last message, opened from the Inbox or from the board: the state pill and age, the summary with
-  its sparkle (four lines; **See more** opens the rest in place) and Go ahead when the row offers it; without a
+  its sparkle (the whole summary, never clamped) and Go ahead when the row offers it; without a
   summary it is the pill row alone. It is no message: it is never copied, quoted or queued, and the transcript stays
   scrolled to the bottom under it. It goes once you answer (Go ahead or any message) or the chat works again, and
   follows the row live.
@@ -684,7 +684,7 @@ node --test linux/web                                                           
   reads offline and Send says it needs a connection, Clear saved data empties both), and the bottom bar and the
   Inbox (no sideways scroll on the list and in the chat with its card, the chips with rows, the badge, no finished row
   under Waiting on you, the tab kept after a reload, no detail screen route, a row's tap opening the chat at the
-  message and Back to the Inbox, a row with no chat opening in place, the AI card at the end of the chat with See more,
+  message and Back to the Inbox, a row with no chat opening in place, the AI card at the end of the chat with its whole summary,
   Go ahead answering the row and the card going, Archive and Unarchive, a summary, Settings › Inbox's AI switch).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
