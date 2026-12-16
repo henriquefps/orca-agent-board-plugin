@@ -480,9 +480,9 @@ PT.update({
 PT.update({
 "Inbox": "Caixa de entrada", "Tabs": "Abas",
 "Waiting on you · %d": "Esperando por você · %d", "Decisions · %d": "Decisões · %d", "Plans · %d": "Planos · %d",
-"Finished · %d": "Terminados · %d", "Answered · %d": "Respondidos · %d", "Archived · %d": "Arquivados · %d",
+"Finished · %d": "Terminados · %d", "Not answered · %d": "Sem resposta · %d", "Archived · %d": "Arquivados · %d",
 "Waiting on you": "Esperando por você", "For your information": "Para você saber", "Decisions": "Decisões", "Plans": "Planos",
-"Answered": "Respondido", "Archived": "Arquivado", "plan": "plano",
+"Answered": "Respondido", "Not answered": "Sem resposta", "Archived": "Arquivado", "plan": "plano",
 "Archive": "Arquivar", "Unarchive": "Desarquivar", "Back in the inbox": "De volta à caixa de entrada",
 "Open conversation": "Abrir conversa", "Earlier": "Antes", "Sent": "Enviada",
 "Nothing here yet: each conversation shows once it ends a turn.": "Nada aqui ainda: cada conversa aparece quando termina um turno.",

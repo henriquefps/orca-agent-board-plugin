@@ -4,7 +4,7 @@
 // shows a row's detail at `#inbox=<row key>`. Answered is the engine's: a message of yours after the turn end. With the
 // AI analysis, a long message shows its summary (marked with a sparkle) and the replies the agent offered are buttons that
 // fill the reply field (the detail's, or the chat's composer from the list) without sending.
-import { applyInbox, inboxAge, inboxView, markdown, plainText, waitsOnYou } from './lib.js'
+import { applyInbox, inboxAge, inboxOptions, inboxShownState, inboxView, markdown, plainText, waitsOnYou } from './lib.js'
 
 let ui = null
 const rows = new Map()
@@ -35,13 +35,17 @@ const STATE = {
   decision: ['signpost', 'c-waiting', 'decision'], plan: ['lightbulb', 'c-unread', 'plan'],
 }
 const CHIP = {
-  waiting: ['hand-palm', 'c-waiting', 'Waiting on you · %d'], decision: ['signpost', 'c-waiting', 'Decisions · %d'], plan: ['lightbulb', 'c-unread', 'Plans · %d'],
-  finished: ['check-circle', 'c-done', 'Finished · %d'], answered: ['check', 'c-passing', 'Answered · %d'], archived: ['archive', 'c-done', 'Archived · %d'],
+  waiting: ['hand-palm', 'c-waiting', 'Waiting on you · %d'], unanswered: ['circle-dashed', 'c-unread', 'Not answered · %d'], decision: ['signpost', 'c-waiting', 'Decisions · %d'], plan: ['lightbulb', 'c-unread', 'Plans · %d'],
+  finished: ['check-circle', 'c-done', 'Finished · %d'], archived: ['archive', 'c-done', 'Archived · %d'],
 }
-const GROUP = { waiting: 'Waiting on you', fyi: 'For your information', decision: 'Decisions', plan: 'Plans', finished: 'Finished', answered: 'Answered', archived: 'Archived' }
+const GROUP = { waiting: 'Waiting on you', fyi: 'For your information', decision: 'Decisions', plan: 'Plans', finished: 'Finished', unanswered: 'Not answered', archived: 'Archived' }
 
-function pill(turn) {
-  const [ic, tone, label] = STATE[turn.state] || STATE.finished
+/** The state pill. An answered turn end no longer has that state: "Answered", or "Working" when the board shows the
+ *  conversation going again (the old state stays in the data). */
+function pill(turn, working = false) {
+  const shown = inboxShownState(turn, working)
+  const [ic, tone, label] = shown === 'working' ? ['circle-notch', 'c-working', 'Working'] : shown === 'answered' ? ['check', 'c-done', 'Answered']
+    : STATE[shown] || STATE.finished
   return `<span class="ipill ${tone}">${ui.icon(ic)}${ui.esc(ui.t(label))}</span>`
 }
 
@@ -49,10 +53,10 @@ function pill(turn) {
 const summary = (turn) => turn.summary ? `${ui.icon('sparkle', 'isum-ic')}<span class="sr-only">${ui.esc(ui.t('Summary'))}: </span>` : ''
 
 /** The replies the agent offered, as buttons (only where a reply can be sent). */
-const options = (r) => r.chat && r.turn.options?.length
-  ? `<div class="iopts">${r.turn.options.map((o) => `<button class="sugg" data-act="ib-option" data-text="${ui.esc(o)}">↳ <span>${ui.esc(o)}</span></button>`).join('')}</div>` : ''
+const options = (r) => r.chat && inboxOptions(r.turn).length
+  ? `<div class="iopts">${inboxOptions(r.turn).map((o) => `<button class="sugg" data-act="ib-option" data-text="${ui.esc(o)}">↳ <span>${ui.esc(o)}</span></button>`).join('')}</div>` : ''
 
-const when = (turn) => `${turn.answeredAt ? ui.icon('check', 'c-passing') : ''}<span class="time">${ui.esc(inboxAge(ui.t, turn.at))}</span>`
+const when = (turn) => `<span class="time">${ui.esc(inboxAge(ui.t, turn.at))}</span>`
 
 // MARK: The list
 
@@ -87,9 +91,9 @@ function rowHtml(r) {
   const { esc, icon, t } = ui
   const text = r.turn.summary || plainText(r.turn.text)
   return `<div class="irow ${waitsOnYou(r) ? 'waits' : ''}" data-row="${esc(r.key)}" data-act="ib-open">
-    <div class="ir1">${pill(r.turn)}<span class="ititle">${esc(r.title)}</span>${when(r.turn)}</div>
+    <div class="ir1">${pill(r.turn, r.working)}<span class="ititle">${esc(r.title)}</span>${when(r.turn)}</div>
     <div class="iwhere">${esc([r.project, r.branch].filter(Boolean).join(' · '))}</div>
-    ${text ? `<div class="imsg ${r.turn.summary ? 'isum' : ''}">${summary(r.turn)}${esc(text)}</div>` : ''}
+    ${text ? `<div class="imsg ${r.turn.summary ? 'isum' : ''} ${r.turn.answeredAt ? 'dim' : ''}">${summary(r.turn)}${esc(text)}</div>` : ''}
     ${options(r)}
     <div class="iacts">${r.chat ? `<button class="quiet" data-act="ib-reply">${icon('arrow-bend-up-left')}${esc(t('Reply'))}</button>` : ''}
       <button class="quiet" data-act="ib-chat">${icon('chat-circle')}${esc(t('Open chat'))}</button><span class="grow"></span>
@@ -230,8 +234,8 @@ function drawDetail(first = false) {
   if (!r) { $('.ib-msg', body).innerHTML = `<div class="empty"><span>${esc(t(I.loaded ? 'This row is no longer in the inbox.' : 'loading…'))}</span></div>`; return }
   const turn = r.turn
   const earlier = I.earlier?.turns || []
-  $('.ib-msg', body).innerHTML = `<div class="ihead">${pill(turn)}${when(turn)}${turn.answeredAt ? `<span class="dim">${esc(t('Answered'))}</span>` : ''}</div>
-    ${turn.summary ? `<div class="list isum-box"><div class="imsg isum">${summary(turn)}${esc(turn.summary)}</div>${options(r)}</div>` : options(r)}
+  $('.ib-msg', body).innerHTML = `<div class="ihead">${pill(turn, r.working)}${when(turn)}</div>
+    ${turn.summary ? `<div class="list isum-box"><div class="imsg isum ${turn.answeredAt ? 'dim' : ''}">${summary(turn)}${esc(turn.summary)}</div>${options(r)}</div>` : options(r)}
     <div class="list imain"><div class="md">${turn.text ? markdown(turn.text) : `<span class="dim">${esc(t('No text.'))}</span>`}</div></div>`
   $('.ireply', body).hidden = !r.chat
   $('.ib-rest', body).innerHTML = `<div class="acts ib-acts"><button class="btn" data-act="ib-chat">${icon('chat-circle')}${esc(t('Open conversation'))}</button>
@@ -239,7 +243,7 @@ function drawDetail(first = false) {
     ${earlier.length ? `<div class="eyebrow">${esc(t('Earlier'))}</div><div class="list">${earlier.map((e) => {
       const open = I.expanded.has(e.id), text = plainText(e.text)
       return `<button class="irow early ${open ? 'open' : ''}" data-act="ib-earlier" data-id="${esc(e.id)}" aria-expanded="${open}">
-        <span class="ir1">${pill(e)}<span class="grow"></span>${when(e)}</span>
+        <span class="ir1">${pill({ ...e, answeredAt: null })}<span class="grow"></span>${when(e)}</span>
         ${open ? `<span class="md">${markdown(e.text)}</span>` : text ? `<span class="imsg">${esc(text)}</span>` : ''}</button>`
     }).join('')}</div>` : ''}`
 }

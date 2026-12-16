@@ -666,7 +666,7 @@ test('sendNowInterrupts: only while working, when the agent queues or the messag
   assert.equal(sendNowInterrupts({ targetAgent: 'codex' }, true, null, undefined), false)
 })
 
-import { applyInbox, inboxAge, inboxOfHash, inboxView, plainText, waitsOnYou } from './lib.js'
+import { applyInbox, inboxAge, inboxOfHash, inboxOptions, inboxShownState, inboxView, plainText, waitsOnYou } from './lib.js'
 
 test('plainText: markdown as a row\'s plain lines', () => {
   assert.equal(plainText('## Done\n\nI **fixed** the `cart_total` and *the* [docs](https://x.y).\n\n- one\n- two\n\n> quoted'),
@@ -683,22 +683,35 @@ test('the inbox: rows, chips, groups and the badge', () => {
     row('q', 5, { state: 'question', waiting: true }),
     row('b', 9, { state: 'blocked', waiting: true }),
     row('qa', 7, { state: 'question', waiting: true, answeredAt: 8 }),
+    row('da', 6, { state: 'decision', waiting: true, answeredAt: 8, options: ['A', 'B'] }),
     row('f', 3, {}),
     row('x', 10, { state: 'blocked', waiting: true }, { archived: true }),
   ] })
   let v = inboxView(rows.values())
-  assert.deepEqual(v.groups.map((g) => [g.key, g.rows.map((r) => r.key)]), [['waiting', ['b', 'q']], ['fyi', ['qa', 'f']]])
-  assert.deepEqual(v.chips.map((c) => `${c.key}:${c.count}`), ['waiting:2', 'finished:1', 'answered:1', 'archived:1'])
+  assert.deepEqual(v.groups.map((g) => [g.key, g.rows.map((r) => r.key)]), [['waiting', ['b', 'q']], ['fyi', ['qa', 'da', 'f']]])
+  assert.deepEqual(v.chips.map((c) => `${c.key}:${c.count}`), ['waiting:2', 'unanswered:3', 'finished:1', 'archived:1'])
   assert.equal(v.waiting, 2)
   v = inboxView(rows.values(), 'archived')
   assert.deepEqual(v.groups, [{ key: 'archived', rows: [rows.get('x')] }])
-  // A chip with no rows (Decisions, before stage 2) is hidden and picks nothing.
+  // Decisions count only unanswered rows: the answered one ('da') is no decision to make, so the chip is hidden.
+  // A chip with no rows is hidden and picks nothing.
   assert.equal(inboxView(rows.values(), 'decision').chip, null)
   // Updates: a row answered leaves Waiting on you; a removed row goes.
   applyInbox(rows, { rows: [row('b', 9, { state: 'blocked', waiting: true, answeredAt: 11 })], removed: ['q'] })
   assert.equal(waitsOnYou(rows.get('b')), false)
   assert.equal(inboxView(rows.values()).waiting, 0)
   assert.equal(rows.has('q'), false)
+})
+
+test('an answered row drops the old state and its options', () => {
+  const open = { state: 'decision', waiting: true, options: ['A', 'B'] }
+  assert.equal(inboxShownState(open), 'decision')
+  assert.deepEqual(inboxOptions(open), ['A', 'B'])
+  const done = { ...open, answeredAt: 5 }
+  assert.equal(inboxShownState(done), 'answered')
+  assert.equal(inboxShownState(done, true), 'working')
+  assert.deepEqual(inboxOptions(done), [])
+  assert.equal(done.state, 'decision') // the data keeps it
 })
 
 test('inboxAge and the row route', () => {

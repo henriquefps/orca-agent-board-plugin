@@ -657,13 +657,14 @@
 "Decisions · %d" = "Decisions · %d";
 "Plans · %d" = "Plans · %d";
 "Finished · %d" = "Finished · %d";
-"Answered · %d" = "Answered · %d";
+"Not answered · %d" = "Not answered · %d";
 "Archived · %d" = "Archived · %d";
 "Waiting on you" = "Waiting on you";
 "For your information" = "For your information";
 "Decisions" = "Decisions";
 "Plans" = "Plans";
 "Answered" = "Answered";
+"Not answered" = "Not answered";
 "Archived" = "Archived";
 "plan" = "plan";
 "Archive" = "Archive";
