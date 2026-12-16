@@ -8,6 +8,10 @@ attention. Phone first; the desktop apps get it later, from the same engine.
 |---|---|---|---|---|
 | ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-detail-light.png) | ![](screenshots/phone-inbox-detail-dark.png) | ![](screenshots/phone-inbox-settings-light.png) |
 
+| Answered row (light) | (dark) |
+|---|---|
+| ![](screenshots/phone-inbox-answered-light.png) | ![](screenshots/phone-inbox-answered-dark.png) |
+
 Demo data (`agent-board-engine --serve <port> --demo`). Using it on the phone: [phone.md](phone.md#the-inbox).
 
 ## What it shows
@@ -20,8 +24,12 @@ Demo data (`agent-board-engine --serve <port> --demo`). Using it on the phone: [
   from the inbox, the board, Orca or Orca mobile. Nothing is marked by hand; a row can be archived, and comes back
   when the conversation ends another turn.
 - **Only conversations on `main` by default** (the orchestrators). A setting adds every branch.
-- **Filters:** the board's profiles (the same picker) and state chips: Waiting on you, Decisions, Plans, Finished,
-  Answered (and Archived); a chip with no rows is hidden.
+- **Filters:** the board's profiles (the same picker) and state chips: Waiting on you, Not answered (rows whose newest
+  turn end has no answer yet), Decisions, Plans, Finished (and Archived); Decisions, Plans and Finished count only
+  rows not answered yet, since an answered decision is no longer one to make. A chip with no rows is hidden.
+- **An answered row** (a message of yours followed its newest turn end) drops the old state: its pill says *Answered*
+  (or *Working* while the board shows the conversation going again), the reply buttons are gone, in the row and in
+  the detail, and its summary or text stays dimmed as context. The old state stays in the data for stage 3.
 - **A row** shows the project, branch, state, age and the message's first lines as plain text, with Reply and Open.
   With the AI analysis it shows the summary instead when there is one (short messages always show whole), marked
   with a sparkle, and the options the agent offered become reply buttons: a tap puts the reply in the chat's composer
@@ -85,7 +93,7 @@ message text, summaries, options or prompts.
   `client.hello`) has every row of the browser's profile; then only the rows that changed and the keys that left
   (a profile change counts), or the settings when they changed. A row: `key`, `cardId`, `title`, `project`,
   `workspace`, `branch`, `machine`, `archived`, `chat` (it opens in the phone's chat), `mobile` (Orca mobile's
-  link), `count` (its turn ends) and `turn`, the newest (`id`, `text`, `at`, `state`, `waiting`, `answeredAt`,
+  link), `count` (its turn ends), `working` (the board shows the conversation working now) and `turn`, the newest (`id`, `text`, `at`, `state`, `waiting`, `answeredAt`,
   `itemId`, `summary`, `options`). `ai`: `{on, missing, analysed, failed}` (the switch, the env keys missing,
   today's counts).
 - **Intents:** `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.turns {row}` (every turn end the row keeps,
@@ -95,7 +103,7 @@ message text, summaries, options or prompts.
   Which chats and profile choices). A phone that gets it does not also get the board's needs-you or failed note for
   the same card in the same read; the note carries the row (`inbox`) and a tap opens `#inbox=<row key>`.
 - **Demo data:** `--demo` has invented rows on the demo board's chats (memory only): a decision and a plan with
-  summaries and reply buttons, a blocked turn, finished ones with earlier turn ends, answered ones and an archived
+  summaries and reply buttons, an answered decision that had options, a blocked turn, finished ones with earlier turn ends, answered ones and an archived
   one; Settings shows invented counts.
 
 ### AI analysis
