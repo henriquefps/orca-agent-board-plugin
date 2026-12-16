@@ -123,7 +123,8 @@ import Testing
         _ = testSetup
         let rows = Inbox.demoRows(demoSnapshot(now: NOW), now: NOW)
         let turns = rows.flatMap(\.turns)
-        #expect(Set(turns.map(\.state)).isSuperset(of: [.question, .blocked, .finished]))
+        #expect(Set(turns.map(\.state)).isSuperset(of: [.decision, .plan, .question, .blocked, .finished]))
+        #expect(turns.contains { $0.summary != nil && $0.options?.isEmpty == false })
         #expect(rows.contains { $0.archivedAt != nil })
         #expect(rows.contains { $0.turns.first?.answeredAt != nil } && rows.contains { $0.turns.first?.waiting == true && $0.turns.first?.answeredAt == nil })
     }
@@ -173,6 +174,10 @@ import Testing
         #expect(some["rows"]?.array?.count == inbox.rows.values.filter { $0.member == profileBotKey("Researcher") }.count)
         let first = try #require(all["rows"]?.array?.first { $0["turn"]?["waiting"] == .bool(true) && $0["turn"]?["answeredAt"] == nil })
         #expect(first["chat"] == .bool(true) && first["turn"]?["text"]?.string?.isEmpty == false)
+        #expect(all["ai"]?["on"] == .bool(true) && all["ai"]?["missing"] == .array([]))
+        // The AI switch is the computer's: every browser hears it.
+        s.receive(ia, #"{"id":"0","type":"inbox.setAI","on":false}"#)
+        #expect(try await line(b) { $0["type"]?.string == "inbox" && $0["ai"]?["on"] == .bool(false) } != nil)
         // Archiving sends that row again; the older turn ends come on request.
         let key = try #require(first["key"]?.string)
         s.receive(ia, #"{"id":"1","type":"inbox.archive","row":"\#(key)"}"#)

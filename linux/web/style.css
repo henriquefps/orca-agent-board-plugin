@@ -591,6 +591,16 @@ html.tab-inbox #ib-top { background: var(--group-back); }
   background: color-mix(in srgb, currentColor 12%, transparent); }
 .iwhere { font: 0.75rem var(--mono); color: var(--muted-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .imsg { color: var(--muted-fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* The AI analysis: a summary (two lines, after a sparkle) and the replies the agent offered, as chips. */
+.imsg.isum { white-space: normal; }
+.isum-ic { margin-right: 5px; color: var(--primary); }
+.iopts { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 2px 0; }
+.iopts .sugg { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 2.25rem; padding: 0 12px; border: 1px solid var(--input);
+  border-radius: 999px; background: var(--group-back); font-size: 0.8125rem; }
+.iopts .sugg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isum-box { padding: 12px 14px; display: grid; gap: 8px; margin: 0 0 10px; }
+.isum-box .imsg { display: block; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .iacts { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .iacts .grow { flex: 1; }
 .iacts .quiet { min-height: 2.25rem; }
@@ -609,7 +619,7 @@ html.in-detail, html.in-detail body { overflow: hidden; }
 .imain { margin-top: 0; padding: 14px; }
 .ireply { padding: 10px; display: grid; gap: 8px; margin-top: 12px; }
 .ireply[hidden] { display: none; }
-.ireply > *::before, .imain > *::before { content: none !important; }
+.ireply > *::before, .imain > *::before, .isum-box > *::before { content: none !important; }
 .ireply textarea { width: 100%; min-height: 4.5rem; max-height: 14rem; resize: vertical; border: 1px solid var(--input); border-radius: 10px; background: var(--group-back);
   padding: 9px 11px; font-size: 16px; line-height: 1.35; outline: none; }
 .ireply textarea:focus { border-color: var(--primary); }

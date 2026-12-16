@@ -33,6 +33,7 @@ echo "==> install into $prefix"
 cmake --install "$build" >/dev/null
 install -Dm755 "$here/engine/.build/release/agent-board-engine" "$prefix/libexec/agent-board/agent-board-engine"
 strip "$prefix/libexec/agent-board/agent-board-engine" 2>/dev/null || true
+install -Dm755 "$here/app/data/agent-board-serve.sh" "$prefix/libexec/agent-board/agent-board-serve.sh"
 
 # The board for the phone: its files and its user service (enabled by linux/phone-setup.sh, restarted here when on).
 rm -rf "$prefix/share/agent-board/web"

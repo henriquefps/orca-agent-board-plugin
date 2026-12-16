@@ -7,7 +7,8 @@
 // the field, Copy all and Clear, the composer's two states and an empty chat's blank slate; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
 // read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's detail,
-// Back, Open at the message, Reply, Archive; with a shots dir, the Inbox's screenshots). Needs Playwright (`npm i playwright` somewhere, then
+// Back, Open at the message, Reply, Archive, the AI summaries and reply buttons, Settings › Inbox's AI switch; with a
+// shots dir, the Inbox's screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -267,6 +268,8 @@ if (shots) for (const dark of [false, true]) {
   await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === 'Rotate the signing keys').querySelector('.ititle').click())
   await page.waitForTimeout(800)
   await page.screenshot({ path: `${shots}/phone-inbox-detail-${m}.png` })
+  await page.goto(`${base}/#settings/inbox`); await page.waitForSelector('#settings [data-act="inbox-ai"]'); await page.waitForTimeout(500)
+  await page.screenshot({ path: `${shots}/phone-inbox-settings-${m}.png` })
   await ctx.close()
 }
 
@@ -944,7 +947,7 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     over: document.documentElement.scrollWidth <= document.documentElement.clientWidth }))
   ok(list.shown && list.groups === 2 && list.rows >= 4, `${tag}: the Inbox shows Waiting on you and For your information (${list.rows} rows)`)
   ok(list.waits > 0 && String(list.waits) === list.badge, `${tag}: the badge counts the rows waiting on you (${list.badge})`)
-  ok(list.chips.join() === 'waiting,finished,answered,archived', `${tag}: only the chips with rows (${list.chips.join()})`)
+  ok(list.chips.join() === 'waiting,decision,plan,finished,answered,archived', `${tag}: only the chips with rows (${list.chips.join()})`)
   ok(list.over, `${tag}: no sideways scroll`)
   // The tab stays on this phone.
   await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#ib-body .irow')
@@ -971,6 +974,22 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.waitForSelector('#chat .row.r-reply', { timeout: 10000 }); await page.waitForTimeout(300)
   ok(await page.evaluate(() => document.activeElement?.id === 'chat-text'), `${tag}: Reply opens the chat with the composer focused`)
   await page.goBack(); await page.waitForTimeout(500)
+  // The AI analysis: a summary marked as one, the offered replies as buttons; one fills the chat's composer, unsent.
+  const ai = await page.evaluate(() => { const r = [...document.querySelectorAll('#ib-body .irow')].find((x) => x.querySelector('.ititle').textContent === 'Rotate the signing keys')
+    return { sum: !!r.querySelector('.imsg.isum .isum-ic'), opts: [...r.querySelectorAll('[data-act="ib-option"]')].map((b) => b.dataset.text) } })
+  ok(ai.sum && ai.opts.join() === 'Shared vault,Per-service stores', `${tag}: a long message shows its summary and the offered replies (${JSON.stringify(ai)})`)
+  await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((x) => x.querySelector('.ititle').textContent === 'Rotate the signing keys').querySelector('[data-act="ib-option"]').click())
+  await page.waitForSelector('#chat:not([hidden])', { timeout: 10000 }); await page.waitForTimeout(600)
+  ok(await page.evaluate(() => document.querySelector('#chat-text').value === 'Shared vault' && location.hash.startsWith('#chat=')), `${tag}: a reply button fills the chat's composer without sending`)
+  await page.evaluate(() => { const ta = document.querySelector('#chat-text'); ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true })) })
+  await page.goBack(); await page.waitForTimeout(500)
+  // In the detail, the summary sits above the whole message and a reply button fills its reply field.
+  await titled('Rotate the signing keys'); await page.waitForTimeout(600)
+  await page.evaluate(() => document.querySelector('#ib-detail .isum-box [data-act="ib-option"]:last-child').click())
+  ok(await page.evaluate(() => !!document.querySelector('#ib-detail .isum-box + .imain') && document.querySelector('#ib-text').value === 'Per-service stores'),
+    `${tag}: the detail shows the summary above the message, and a reply button fills its reply field`)
+  await page.evaluate(() => { document.querySelector('#ib-text').value = '' })
+  await page.goBack(); await page.waitForTimeout(400)
   // ⋯ › Archive, then back from Archived.
   const first = await page.evaluate(() => document.querySelector('#ib-body .irow').dataset.row)
   await page.evaluate(() => document.querySelector('#ib-body .irow [data-act="ib-menu"]').click()); await page.waitForTimeout(300)
@@ -982,6 +1001,15 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.click('.sheet [data-act="ib-archive"]'); await page.waitForTimeout(700)
   await page.click('#ib-chips [data-chip="archived"]'); await page.waitForTimeout(300)
   ok(await page.evaluate((k) => [...document.querySelectorAll('#ib-body .irow')].some((r) => r.dataset.row === k), first), `${tag}: Unarchive brings it back`)
+  if (!dark && width === 390) { // Settings › Inbox: the AI switch (the computer's), today's counts
+    await page.goto(`${base}/#settings/inbox`); await page.waitForSelector('#settings [data-act="inbox-ai"]')
+    const sw = () => page.evaluate(() => document.querySelector('#settings [data-act="inbox-ai"]').getAttribute('aria-checked'))
+    ok(await sw() === 'true' && await page.evaluate(() => /\d/.test(document.querySelector('#settings [data-pane="screen"]').textContent)), `${tag}: Settings › Inbox has the AI switch, on, and today's counts`)
+    await page.click('#settings [data-act="inbox-ai"]'); await page.waitForTimeout(600)
+    ok(await sw() === 'false', `${tag}: the AI switch turns off`)
+    await page.click('#settings [data-act="inbox-ai"]'); await page.waitForTimeout(600)
+    await page.goto(`${base}/`); await page.waitForSelector('#ib-body .irow')
+  }
   if (dark && width === 390) { // the last round: a send adds a message to the demo chat
     await page.evaluate(() => document.querySelector('#ib-body .irow.waits .ititle').click()); await page.waitForTimeout(600)
     await page.fill('#ib-text', 'The shared vault.')

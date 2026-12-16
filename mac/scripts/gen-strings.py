@@ -489,7 +489,11 @@ PT.update({
 "Nothing here yet: each conversation on main shows once it ends a turn.": "Nada aqui ainda: cada conversa na main aparece quando termina um turno.",
 "This row is no longer in the inbox.": "Esta linha não está mais na caixa de entrada.",
 "All branches": "Todos os branches", "Main only": "Só a main",
-"Which conversations the Inbox tab gathers.": "Quais conversas a aba Caixa de entrada reúne.",
+"Which conversations the Inbox tab gathers, and whether AI reads them.": "Quais conversas a aba Caixa de entrada reúne, e se a IA as lê.",
+"Summary": "Resumo", "AI analysis": "Análise por IA",
+"Sorts each new turn end into a decision, plan, question, blocked or finished, and summarizes long messages with the replies the agent offered. Off, nothing is sent to the models.": "Classifica cada novo fim de turno em decisão, plano, pergunta, bloqueado ou concluído, e resume mensagens longas com as respostas que o agente ofereceu. Desligado, nada é enviado aos modelos.",
+"Missing on the computer: %@": "Falta no computador: %@",
+"Today: analysed %d · failed calls %d": "Hoje: analisados %d · chamadas com falha %d",
 "Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots.":
     "Inclui as conversas de todos os workspaces. Desligado, só as da main: checkouts principais, o workspace flutuante e os bots.",
 "The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn.":

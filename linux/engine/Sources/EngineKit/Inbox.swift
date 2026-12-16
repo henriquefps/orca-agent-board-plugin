@@ -7,8 +7,8 @@ import OrcaLink
 // read from the chat over OrcaLink when the machine is connected (else the board's preview stays). A row is kept in
 // `~/.config/agent-board/inbox/` (0700), one 0600 file per row, written atomically. Logs never carry message text.
 
-/// What a turn end asks of the person. Stage 1 sets `question`, `blocked` and `finished`; `decision` and `plan` come
-/// with stage 2's classifier.
+/// What a turn end asks of the person. Without AI only `question`, `blocked` and `finished`; `decision` and `plan`
+/// come from the AI analysis (InboxAI.swift).
 public enum InboxState: String, Codable, Sendable { case decision, plan, question, blocked, finished }
 
 /// What the person answered to a turn end, and how long after it (for stage 3's suggestions; nothing reads it yet).
@@ -37,6 +37,9 @@ public struct InboxTurn: Codable, Equatable, Sendable {
     public var prompt: String?
     public var preview: String?
     public var decision: InboxDecision?
+    /// The AI analysis's summary of a long message (at most two lines) and the replies the agent offered.
+    public var summary: String?
+    public var options: [String]?
 }
 
 public struct InboxRow: Codable, Equatable, Sendable {
@@ -60,8 +63,8 @@ public struct InboxRow: Codable, Equatable, Sendable {
     public var seen = ""
 }
 
-/// Stage 1 (no AI): the state from what Orca says. A prompt (approval or question) is a question; a failed,
-/// interrupted or blocked turn is blocked; both wait on the person. Stage 2's classifier replaces this function.
+/// Without AI: the state from what Orca says. A prompt (approval or question) is a question; a failed, interrupted or
+/// blocked turn is blocked; both wait on the person. The AI analysis refines it later (`decideTurn`).
 public func classifyTurn(_ a: BoardAgent, text: String) -> (state: InboxState, waiting: Bool) {
     if a.state == .waiting { return (.question, true) }
     if a.state == .blocked || isFailed(a) { return (.blocked, true) }
@@ -91,14 +94,14 @@ public struct InboxStore: Sendable {
 
     func file(_ key: String) -> String { "\(dir)/\(inboxHash(key)).json" }
 
-    public func load() -> (rows: [InboxRow], allBranches: Bool) {
+    public func load() -> (rows: [InboxRow], settings: [String: Any]) {
         let fm = FileManager.default
         var rows: [InboxRow] = []
         for name in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where name.hasSuffix(".json") && name != "settings.json" {
             if let d = fm.contents(atPath: "\(dir)/\(name)"), let r = try? JSONDecoder().decode(InboxRow.self, from: d) { rows.append(r) }
         }
         let s = fm.contents(atPath: "\(dir)/settings.json").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        return (rows, s?["allBranches"] as? Bool ?? false)
+        return (rows, s ?? [:])
     }
 
     public func save(_ row: InboxRow) {
@@ -108,8 +111,9 @@ public struct InboxStore: Sendable {
 
     public func remove(_ key: String) { unlink(file(key)) }
 
-    public func saveSettings(allBranches: Bool) {
-        write((try? JSONSerialization.data(withJSONObject: ["allBranches": allBranches])) ?? Data(), to: "\(dir)/settings.json")
+    /// `allBranches`, `ai` (the AI analysis switch) and today's counts (`day`, `analysed`, `failed`).
+    public func saveSettings(_ s: [String: Any]) {
+        write((try? JSONSerialization.data(withJSONObject: s, options: [.sortedKeys])) ?? Data(), to: "\(dir)/settings.json")
     }
 
     /// Atomically, mode 0600, in a 0700 folder.
@@ -147,10 +151,35 @@ public final class Inbox {
     /// Reads the whole message of the conversation's newest reply from its chat: its text and item id, or nil.
     public var readWhole: ((_ machine: String, _ sessionId: String) async -> (text: String, itemId: String)?)?
 
+    /// The AI analysis (InboxAI.swift): the models its keys allow (nil without a key), the keys missing, the switch
+    /// (Settings › Inbox › AI analysis, on by default) and today's analyses and failed calls.
+    public var classifier: InboxClassifier?
+    public var summarizer: InboxSummarizer?
+    public var missingKeys: [String] = []
+    public private(set) var aiSetting = true
+    var today = (day: "", analysed: 0, failed: 0)
+    /// Off, or no key at all: nothing is sent to either model.
+    public var aiOn: Bool { aiSetting && (classifier != nil || summarizer != nil) }
+    var aiQueue: [@MainActor () async -> Void] = []
+    /// Analyses running (tests wait on it with the queue).
+    public private(set) var aiRunning = 0
+    /// A turn end the analysis moved into Waiting on you (the notifications send it).
+    public var onNote: (PushNote) -> Void = { _ in }
+    /// Each row's chats group (`pushGroup`), from the last snapshot, for those notes.
+    var groups: [String: PushGroup] = [:]
+    /// The time (tests set it).
+    var clock: () -> Int64 = { Engine.clock }
+
     /// `store` nil keeps the rows in memory only (demo data).
     public init(store: InboxStore?, rows: [InboxRow] = []) {
         self.store = store
-        if let store { let l = store.load(); self.rows = Dictionary(l.rows.map { ($0.key, $0) }) { a, _ in a }; allBranches = l.allBranches }
+        if let store {
+            let l = store.load()
+            self.rows = Dictionary(l.rows.map { ($0.key, $0) }) { a, _ in a }
+            allBranches = l.settings["allBranches"] as? Bool ?? false
+            aiSetting = l.settings["ai"] as? Bool ?? true
+            today = (l.settings["day"] as? String ?? "", l.settings["analysed"] as? Int ?? 0, l.settings["failed"] as? Int ?? 0)
+        }
         for r in rows { self.rows[r.key] = r }
     }
 
@@ -168,6 +197,7 @@ public final class Inbox {
         for w in snap.workspaces where w.staleSince == nil && inboxScope(w, allBranches: allBranches) {
             for a in w.agents {
                 let key = Self.key(w, a)
+                groups[key] = pushGroup(w)
                 let had = rows[key]
                 var row = had ?? InboxRow(key: key, cardId: a.id, title: "", project: "", workspace: "", branch: "", machine: w.host,
                                           member: "", touchedAt: now, turns: [])
@@ -181,8 +211,11 @@ public final class Inbox {
                     if row.turns.count > Self.maxTurns { row.turns.removeLast(row.turns.count - Self.maxTurns) }
                     row.archivedAt = nil
                     row.touchedAt = now
-                    if baseline, turn.waiting, now - turn.at < Self.notifyWithinMs { out.notes.append(note(row, turn, w)) }
-                    if let sid = structuredSessionId(a) { fetchWhole(key, turnId: turn.id, machine: w.host, sessionId: sid) }
+                    if baseline, turn.waiting, now - turn.at < Self.notifyWithinMs { out.notes.append(note(row, turn, group: pushGroup(w))) }
+                    // Analysed once the whole text is known: only turn ends seen after the first read, while it's on.
+                    let analyse = baseline && aiOn
+                    if readWhole != nil, let sid = structuredSessionId(a) { fetchWhole(key, turnId: turn.id, machine: w.host, sessionId: sid, analyse: analyse) }
+                    else if analyse { self.analyse(key, turnId: turn.id) }
                 }
                 guard had != nil || !row.turns.isEmpty, had != row else { continue }
                 rows[key] = row
@@ -253,9 +286,22 @@ public final class Inbox {
     public func setAllBranches(_ on: Bool) {
         guard on != allBranches else { return }
         allBranches = on
-        store?.saveSettings(allBranches: on)
+        saveSettings()
         log("inbox: \(on ? "every branch" : "the default branch only")")
         onChange()
+    }
+
+    /// Settings › Inbox › AI analysis. Off: nothing more is sent, not even what is queued. On: the next turn ends.
+    public func setAI(_ on: Bool) {
+        guard on != aiSetting else { return }
+        aiSetting = on
+        saveSettings()
+        log("inbox: AI analysis \(on ? "on" : "off")")
+        onChange()
+    }
+
+    func saveSettings() {
+        store?.saveSettings(["allBranches": allBranches, "ai": aiSetting, "day": today.day, "analysed": today.analysed, "failed": today.failed])
     }
 
     func save(_ keys: Set<String>) {
@@ -264,27 +310,114 @@ public final class Inbox {
         onChange()
     }
 
-    func note(_ row: InboxRow, _ turn: InboxTurn, _ w: BoardWorkspace) -> PushNote {
-        let what = turn.state == .question ? L("needs you") : L("blocked: needs you")
+    func note(_ row: InboxRow, _ turn: InboxTurn, group: PushGroup) -> PushNote {
+        let what = turn.state == .blocked ? L("blocked: needs you") : L("needs you")
         var body = "\(what) · \(row.project) · \(row.machine)"
         let m = pushShorten(turn.text)
         if !m.isEmpty { body += "\n" + m }
-        return PushNote(cardId: row.cardId, kind: .needsYou, title: pushShorten(row.title, 80), body: body, group: pushGroup(w),
+        return PushNote(cardId: row.cardId, kind: .needsYou, title: pushShorten(row.title, 80), body: body, group: group,
                         member: row.member, inbox: row.key)
     }
 
-    /// The message's whole text from the chat, in place of the board's preview (when the machine is on OrcaLink).
-    func fetchWhole(_ key: String, turnId: String, machine: String, sessionId: String) {
+    /// The message's whole text from the chat, in place of the board's preview (when the machine is on OrcaLink); then
+    /// the analysis, on the whole text or on the preview when none came.
+    func fetchWhole(_ key: String, turnId: String, machine: String, sessionId: String, analyse: Bool = false) {
         guard let readWhole else { return }
         Task { @MainActor [weak self] in
-            guard let got = await readWhole(machine, sessionId), let self, var row = self.rows[key],
-                  let i = row.turns.firstIndex(where: { $0.id == turnId }), !got.text.isEmpty else { return }
-            row.turns[i].text = String(got.text.prefix(Self.maxText))
-            row.turns[i].itemId = got.itemId
-            row.turns[i].whole = true
-            self.rows[key] = row
-            self.save([key])
+            let got = await readWhole(machine, sessionId)
+            guard let self else { return }
+            if let got, !got.text.isEmpty, var row = self.rows[key], let i = row.turns.firstIndex(where: { $0.id == turnId }) {
+                row.turns[i].text = String(got.text.prefix(Self.maxText))
+                row.turns[i].itemId = got.itemId
+                row.turns[i].whole = true
+                self.rows[key] = row
+                self.save([key])
+            }
+            if analyse { self.analyse(key, turnId: turnId) }
         }
+    }
+
+    // MARK: The AI analysis
+
+    /// Queues one analysis of a turn end; at most `InboxAI.maxRunning` run at once.
+    func analyse(_ key: String, turnId: String) {
+        aiQueue.append { [weak self] in await self?.runAnalysis(key, turnId: turnId) }
+        pump()
+    }
+
+    func pump() {
+        while aiRunning < InboxAI.maxRunning, !aiQueue.isEmpty {
+            let job = aiQueue.removeFirst()
+            aiRunning += 1
+            Task { @MainActor [weak self] in
+                await job()
+                self?.aiRunning -= 1
+                self?.pump()
+            }
+        }
+    }
+
+    /// Jev's state (any message) and Haiku's summary (a long one), side by side; a failed call leaves what was there.
+    func runAnalysis(_ key: String, turnId: String) async {
+        guard aiOn, let row = rows[key], let at = row.turns.firstIndex(where: { $0.id == turnId }) else { return }
+        let turn = row.turns[at]
+        let input = InboxAIInput(message: turn.text, earlier: row.turns[(at + 1)...].prefix(InboxAI.earlierTurns).map { String($0.text.prefix(InboxAI.earlierChars)) },
+                                 project: row.project)
+        let classifier = self.classifier, summarizer = turn.text.count > InboxAI.summarizeOver ? self.summarizer : nil
+        guard classifier != nil || summarizer != nil else { return } // only Haiku's key, and a short message
+        async let jev = Self.timed(classifier.map { c in { @Sendable in try await c.classify(input) } })
+        async let haiku = Self.timed(summarizer.map { s in { @Sendable in try await s.summarize(input) } })
+        let (j, h) = await (jev, haiku)
+        countToday(failed: [j.error, h.error].compactMap { $0 }.count)
+        log("inbox: analysed 1 (" + [j.report("Jev"), h.report("Haiku")].compactMap { $0 }.joined(separator: ", ") + ")")
+        guard var row = rows[key], let i = row.turns.firstIndex(where: { $0.id == turnId }) else { return }
+        if let judgment = j.value {
+            let was = row.turns[i].waiting
+            (row.turns[i].state, row.turns[i].waiting) = decideTurn(row.turns[i], judgment)
+            let t = row.turns[i]
+            if !was, t.waiting, t.answeredAt == nil, i == 0, clock() - t.at < Self.notifyWithinMs {
+                onNote(note(row, t, group: groups[key] ?? .topLevel))
+            }
+        }
+        if let s = h.value { row.turns[i].summary = s.summary; row.turns[i].options = s.options.isEmpty ? nil : s.options }
+        rows[key] = row
+        save([key])
+    }
+
+    /// One call's answer, failure and time.
+    struct Timed<T> {
+        var value: T?
+        var error: String?
+        var secs: Double
+        func report(_ name: String) -> String? {
+            error.map { "\(name) failed: \($0)" } ?? value.map { _ in "\(name) " + String(format: "%.1f s", secs) }
+        }
+    }
+
+    nonisolated static func timed<T>(_ f: (@Sendable () async throws -> T)?) async -> Timed<T> {
+        guard let f else { return Timed(value: nil, error: nil, secs: 0) }
+        let t0 = Date()
+        do { return Timed(value: try await f(), error: nil, secs: Date().timeIntervalSince(t0)) } catch {
+            return Timed(value: nil, error: (error as? InboxAIError)?.description ?? "error", secs: Date().timeIntervalSince(t0))
+        }
+    }
+
+    func countToday(failed: Int) {
+        let day = Self.day(clock())
+        if today.day != day { today = (day, 0, 0) }
+        today.analysed += 1
+        today.failed += failed
+        saveSettings()
+    }
+
+    /// Today's counts (zero on a new day) for Settings.
+    public var todayCounts: (analysed: Int, failed: Int) { today.day == Self.day(clock()) ? (today.analysed, today.failed) : (0, 0) }
+
+    static func day(_ ms: Int64) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
     }
 }
 
@@ -310,8 +443,11 @@ public struct InboxTurnVM: Encodable, Equatable {
     var waiting: Bool
     var answeredAt: Int64?
     var itemId: String?
+    var summary: String?
+    var options: [String]?
     init(_ t: InboxTurn) {
         id = t.id; text = t.text; at = t.at; state = t.state.rawValue; waiting = t.waiting; answeredAt = t.answeredAt; itemId = t.itemId
+        summary = t.summary; options = t.options
     }
 }
 
@@ -348,13 +484,14 @@ extension Engine {
 // MARK: Demo data
 
 extension Inbox {
-    /// `--demo`: rows on the demo board's chats covering every state, answered and archived ones included.
+    /// `--demo`: rows on the demo board's chats covering every state, answered and archived ones included, with the AI
+    /// analysis's summaries and reply buttons on the long ones.
     static func demoRows(_ snap: BoardSnapshot, now: Int64) -> [InboxRow] {
         let m: Int64 = 60_000
         typealias T = (ago: Int64, state: InboxState, waiting: Bool, answered: Int64?, text: String)
         let specs: [(session: String, archived: Bool, item: String?, turns: [T])] = [
             ("c-keys", false, nil, [
-                (2, .question, true, nil, "Which key store should the new keys go to: the **shared vault** or the per-service one?\n\n- Shared vault: one rotation job, one audit log.\n- Per service: smaller blast radius, five jobs to keep."),
+                (2, .decision, true, nil, "I moved signing to the new keys behind a flag; nothing uses them yet. Before I wire the rotation, the keys need a home, and the two stores we have pull in different directions:\n\n- **Shared vault**: one rotation job and one audit log, but every service can read every key.\n- **Per-service stores**: a leaked key only exposes its own service, but that is five rotation jobs to keep alive.\n\nWhich one should the new keys go to?"),
                 (95, .finished, false, 80, "I listed every service that signs with the old key: `payments`, `refunds`, `webhooks`, `ledger` and `exports`."),
             ]),
             ("b-res-limits", false, nil, [
@@ -369,19 +506,28 @@ extension Inbox {
                 (35, .finished, false, 20, "The middle plan wins on egress; the cheapest one has no backups below the paid tier.\n\n| Plan | Egress | Backups |\n|---|---|---|\n| Small | 1 TB | paid |\n| Medium | 5 TB | daily |\n| Large | 20 TB | hourly |"),
             ]),
             ("b-res-survey", false, nil, [
+                (6, .plan, true, nil, "Here is how I would run the survey from here:\n\n1. Send the five product questions to the 40 customers who opted in, this Thursday.\n2. Close it after a week and send one reminder on Monday.\n3. Group the open answers by theme and write a one-page summary with quotes.\n\nThe company-size question stays out, as you said. Should I start with step 1, or run a pilot with five customers first?"),
                 (90, .question, true, 70, "Draft ready. Should the survey ask for the company size, or keep it to the five product questions?"),
             ]),
             ("c-main-old", true, nil, [
                 (300, .finished, false, nil, "Removed the unused feature flags and their dead branches; the build is 4% smaller."),
             ]),
         ]
+        // What the AI analysis wrote for the long ones (the text's first line names the turn).
+        let ai: [String: (summary: String, options: [String]?)] = [
+            "I moved signing": ("Signing uses the new keys behind a flag.\nShared vault or one store per service?", ["Shared vault", "Per-service stores"]),
+            "Here is how I": ("Plan: five questions Thursday, a reminder Monday.\nStart now, or a pilot with five first?", ["Start with step 1", "Pilot with five first"]),
+            "Fixed. `ProfileList`": ("Fixed the crash on an empty profile list; three new tests pass.", nil),
+        ]
         var out: [InboxRow] = []
         for s in specs {
             guard let w = snap.workspaces.first(where: { $0.agents.contains { $0.orcaSessionId == s.session } }),
                   let a = w.agents.first(where: { $0.orcaSessionId == s.session }) else { continue }
             let turns = s.turns.enumerated().map { i, t in
-                InboxTurn(id: "\(now - t.ago * m)", text: t.text, at: now - t.ago * m, state: t.state, waiting: t.waiting,
-                          answeredAt: t.answered.map { now - $0 * m }, itemId: i == 0 ? s.item : nil, whole: true)
+                let a = ai.first { t.text.hasPrefix($0.key) }?.value
+                return InboxTurn(id: "\(now - t.ago * m)", text: t.text, at: now - t.ago * m, state: t.state, waiting: t.waiting,
+                                 answeredAt: t.answered.map { now - $0 * m }, itemId: i == 0 ? s.item : nil, whole: true,
+                                 summary: a?.summary, options: a?.options)
             }
             out.append(InboxRow(key: key(w, a), cardId: a.id, title: a.title ?? "", project: project(w, snap), workspace: w.name,
                                 branch: w.branch, machine: w.host, member: profileMemberKey(w), archivedAt: s.archived ? now - 200 * m : nil,

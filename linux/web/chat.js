@@ -42,8 +42,8 @@ export const chatKey = () => C?.key ?? null
 // MARK: Opening and closing
 
 /** Shows `key`'s chat (building the view once) and asks the engine for it. From the Inbox: `at` the message (an item
- *  id) to show instead of the latest, `focus` the composer, open for a reply. */
-export function showChat(key, { at = null, focus = false } = {}) {
+ *  id) to show instead of the latest, `focus` the composer, open for a reply, `fill` a reply put in it (not sent). */
+export function showChat(key, { at = null, focus = false, fill = null } = {}) {
   if (C?.key === key) return
   closeEditor(true)
   closeViewer(true)
@@ -76,7 +76,8 @@ export function showChat(key, { at = null, focus = false } = {}) {
   grow(ta0)
   if (ta0.value) ta0.setSelectionRange(ta0.value.length, ta0.value.length)
   render()
-  if (focus) ta0.focus()
+  if (fill) fillSuggestion(ta0, fill)
+  else if (focus) ta0.focus()
   open()
   clearInterval(ticker)
   ticker = setInterval(() => { if (C?.working && !document.hidden) render() }, 1000)

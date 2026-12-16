@@ -677,6 +677,11 @@
 "This row is no longer in the inbox." = "This row is no longer in the inbox.";
 "All branches" = "All branches";
 "Main only" = "Main only";
-"Which conversations the Inbox tab gathers." = "Which conversations the Inbox tab gathers.";
+"Which conversations the Inbox tab gathers, and whether AI reads them." = "Which conversations the Inbox tab gathers, and whether AI reads them.";
+"Summary" = "Summary";
+"AI analysis" = "AI analysis";
+"Sorts each new turn end into a decision, plan, question, blocked or finished, and summarizes long messages with the replies the agent offered. Off, nothing is sent to the models." = "Sorts each new turn end into a decision, plan, question, blocked or finished, and summarizes long messages with the replies the agent offered. Off, nothing is sent to the models.";
+"Missing on the computer: %@" = "Missing on the computer: %@";
+"Today: analysed %d · failed calls %d" = "Today: analysed %d · failed calls %d";
 "Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots." = "Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots.";
 "The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn." = "The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn.";

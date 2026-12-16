@@ -40,19 +40,22 @@ chat, a row's detail and Settings cover the whole screen, without the bar.
 
 - **One row per conversation** on the default branch (main checkouts, the floating workspace and the bots; Settings ›
   Inbox › All branches adds every workspace), holding the conversation's last turn end. Groups: *Waiting on you* (a
-  question or an approval, a failed, interrupted or blocked turn) and *For your information* (finished), newest first.
+  decision, a plan, a question or an approval, a failed, interrupted or blocked turn) and *For your information*
+  (finished), newest first.
 - **Header:** the profile picker (the board's: picking one here picks it there too) and Settings; under them the
   chips: Waiting on you · N, Decisions, Plans, Finished, Answered and Archived, each with its count and shown only
-  when it has rows (Decisions and Plans come with the AI analysis). A tap filters the list to that chip; another tap
+  when it has rows (Decisions and Plans come from the AI analysis). A tap filters the list to that chip; another tap
   clears it.
 - **A row:** the state, the conversation's title and age; the project and branch; the message's first three lines as
-  plain text; **Reply** (the chat with its composer focused), **Open chat** (the chat at that message) and **⋯** (Open
-  conversation, Open in Orca mobile, Archive). A row a message of yours answered shows a check by its age and leaves
+  plain text, or, for a long message the AI analysis summarized, its summary after a sparkle (read out as "Summary");
+  the replies the agent offered as buttons (↳ Shared vault, ↳ Per-service stores), where a tap opens the chat with
+  that reply in its composer, not sent, as the chat's suggested reply does; **Reply** (the chat with its composer
+  focused), **Open chat** (the chat at that message) and **⋯** (Open conversation, Open in Orca mobile, Archive). A row a message of yours answered shows a check by its age and leaves
   *Waiting on you* by itself: from here, the board, the chat, Orca or Orca mobile. Nothing is marked by hand.
 - **Archive:** a swipe to the left past a third of the row, or ⋯ › Archive. The row moves under the Archived chip,
   and comes back when the conversation ends another turn (or with ⋯ › Unarchive).
-- **A row's detail** (`#inbox=<row>`, a tap on the row): the state and age, the whole message as the chat draws it
-  (Markdown), a reply field whose Send goes to the chat as the chat's own Send does, **Open conversation**,
+- **A row's detail** (`#inbox=<row>`, a tap on the row): the state and age, the summary with the offered replies
+  (a tap puts one in the reply field below, not sent), the whole message as the chat draws it (Markdown), a reply field whose Send goes to the chat as the chat's own Send does, **Open conversation**,
   **Archive**, and the conversation's earlier turn ends under *Earlier* (a tap shows one whole). A conversation that
   only opens in Orca mobile has no reply field. Back returns to the Inbox where it was.
 - **Back from a chat** opened from the Inbox (or from a row's detail) returns there, not to the board.
@@ -265,8 +268,16 @@ The gear in the header opens Settings, a full-screen page at `#settings`: groupe
 the current value and a chevron, opening its own screen at `#settings/<screen>`.
 
 - **Preferences:** Appearance (System, Light, Dark) and Text size (90 to 125%).
-- **Board:** Notifications (On or Off; see below), Tapping a card opens (Chat or Orca mobile) and Inbox (Main only or
-  All branches: the conversations the Inbox gathers; the computer keeps it, so it applies to every phone).
+- **Board:** Notifications (On or Off; see below), Tapping a card opens (Chat or Orca mobile) and Inbox: **All
+  branches** (the conversations the Inbox gathers) and **AI analysis** (on by default; off, nothing is sent to the
+  models and new turn ends get the states from Orca without a summary). Under the switch, a quiet line counts today's
+  analyses and failed calls, and names a key the computer lacks; without both keys the switch is disabled. The
+  computer keeps both settings, so they apply to every phone ([inbox.md](inbox.md#ai-analysis)).
+
+| Settings › Inbox (light) | (dark) |
+|---|---|
+| ![](screenshots/phone-inbox-settings-light.png) | ![](screenshots/phone-inbox-settings-dark.png) |
+
 - **Devices and apps:** Machines (each machine's state, read-only), Orca mobile ids (see above) and, when Chrome
   offers it, Install app.
 - **Help:** About: the version, the engine's protocol and the computer's language.
@@ -300,7 +311,8 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
 - **One per change:** a card notifies when it enters one of these states, never again for the same state. A newer
   notification of the same card replaces the older one. Needs you arrives with high priority.
 - **The Inbox:** a conversation the Inbox follows notifies when its row enters *Waiting on you*, under Needs you
-  (and Which chats), instead of the card's own needs-you or failed note for that turn; a tap opens the row.
+  (and Which chats), instead of the card's own needs-you or failed note for that turn; a tap opens the row. A turn end
+  the AI analysis moves into *Waiting on you* notifies a few seconds later, when its answer arrives.
 - **Look:** the Orca Agents glyph in the status bar and the notification's small-icon circle
   (`linux/web/icons/badge-96.png`, made by `linux/tools/make-badge.sh`), the app icon on the right.
 - **Content:** the card's title; then the state, project and machine; then the question or last message, shortened.
@@ -598,7 +610,8 @@ then enables and starts the user service and runs `tailscale serve --bg --https=
 | The PWA | `~/.local/share/agent-board/web` |
 | Its log | `~/.local/state/agent-board/serve.log`, and `journalctl --user -u agent-board-serve` |
 | Phones' notification subscriptions | `~/.config/agent-board/push-subscriptions.json` |
-| The Inbox's rows and its All branches setting | `~/.config/agent-board/inbox/` |
+| The Inbox's rows and its settings (All branches, AI analysis, today's counts) | `~/.config/agent-board/inbox/` |
+| The Inbox's AI keys | the `skv` vault: groups `typesafe` and `anthropic` (the service starts through `agent-board-serve.sh`) |
 | The Web Push key | the Secret Service, `dev.hfps.agent-board.push` / `vapid` |
 
 ```sh
@@ -640,7 +653,8 @@ node --test linux/web                                                           
   reads offline and Send says it needs a connection, Clear saved data empties both), and the bottom bar and the
   Inbox (no sideways scroll on the list and a row's detail, the chips with rows, the badge, the tab kept after a
   reload, a row's detail and Back, Open at the message and Back to the Inbox, Reply's focused composer, Archive and
-  Unarchive, the detail's reply).
+  Unarchive, the detail's reply, a summary and its reply buttons filling the chat's composer and the detail's field,
+  Settings › Inbox's AI switch).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.

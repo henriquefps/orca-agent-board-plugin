@@ -839,6 +839,7 @@ document.addEventListener('click', async (e) => {
   switch (d.act) {
     case 'tab': return d.tab === tab() ? scrollTo({ top: 0, behavior: 'smooth' }) : setTab(d.tab)
     case 'inbox-branches': return act('inbox.setAllBranches', { on: t0.getAttribute('aria-checked') !== 'true' })
+    case 'inbox-ai': return act('inbox.setAI', { on: t0.getAttribute('aria-checked') !== 'true' })
     case 'link': return
     case 'profiles': return profilesSheet()
     case 'machines': return machinesSheet()
