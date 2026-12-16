@@ -70,7 +70,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     var items: [[String: Any]] {
         let m: Int64 = 60_000
         let base: [[String: Any]] = [
-            Self.item("u1", 1, 0, turn: nil, Self.text("user", "The settings page crashes when the profile list is empty. Can you fix it and add a test? Screenshot and plan: @\"\(DemoFiles.attachedImage)\" @\"\(DemoFiles.attachedPlan)\" @\(DemoFiles.attachedGone)")),
+            Self.item("u1", 1, 0, turn: nil, Self.text("user", "The settings page crashes when the profile list is empty. Can you fix it and add a test? Screenshot and plan: @\"\(DemoFiles.attachedImage)\" @\"\(DemoFiles.attachedPlan)\" @\(DemoFiles.attachedGone) @\"\(DemoFiles.attachedLong)\"")),
             Self.item(Self.turn1, 2, 0, turn: nil, ["kind": "turn", "state": "completed", "startedAt": Self.t0 + 1000, "completedAt": Self.t0 + 1000 + 31 * m + 1000]),
             Self.item("r1", 3, 2000, turn: Self.turn1, ["kind": "message", "role": "reasoning", "state": "completed",
                                                         "blocks": [["type": "text", "text": "Looking for where the list reads its first profile."]]]),
