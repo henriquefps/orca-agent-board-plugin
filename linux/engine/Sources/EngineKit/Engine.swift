@@ -75,7 +75,10 @@ public final class Engine {
         let r = ReplyController(
             sender: { [unowned self] in self.replySender() }, refresh: { [weak self] in await self?.refresh() },
             onChange: { [weak self] in self?.changed() })
-        r.onSent = { [weak self] a in if let sid = a.orcaSessionId { self?.feed?.sent(sid) } }
+        r.onSent = { [weak self] a in
+            if let sid = a.orcaSessionId { self?.feed?.sent(sid) }
+            self?.onSent?(a.id, nil)
+        }
         return r
     }()
     /// Orca's suggested replies over OrcaLink (none without links; demo data has a fixed book).
@@ -181,6 +184,8 @@ public final class Engine {
     public var fanout: ((_ full: Bool) -> Void)?
     /// `--serve`: each new snapshot, for the phones' notifications (`PushCenter`).
     public var onSnapshot: ((BoardSnapshot) -> Void)?
+    /// `--serve`: the person sent a chat a message (the card's id; the text, nil from the reply field), for the Inbox.
+    public var onSent: ((_ cardId: String, _ text: String?) -> Void)?
     /// Tests: every chat's host is this port.
     var chatPortOverride: ChatPort?
 

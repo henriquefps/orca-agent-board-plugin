@@ -4,6 +4,7 @@
 // screen → list → board, and the list comes back where it was scrolled. Everything saves on change.
 import { parseHostId } from './lib.js'
 import { pushIsOn, pushScreen } from './push.js'
+import { inboxBranches } from './inbox.js'
 
 let ui = null
 let view = null, screen = null, listScroll = 0, pushLabel = ''
@@ -20,6 +21,7 @@ const SCREENS = {
   'text-size': { group: 'Preferences', icon: 'text-aa', title: 'Text size', lead: 'How big the board, the chats and the sheets read on this phone.' },
   notifications: { group: 'Board', icon: 'bell-simple', title: 'Notifications', lead: 'What this phone is told about while you are away from the board.' },
   'card-tap': { group: 'Board', icon: 'hand-tap', title: 'Tapping a card opens', lead: 'Where a tap on a card takes you.' },
+  inbox: { group: 'Board', icon: 'tray', title: 'Inbox', lead: 'Which conversations the Inbox tab gathers.' },
   machines: { group: 'Devices and apps', icon: 'desktop', title: 'Machines', lead: 'The computers this board reads, and how each one is doing now.' },
   'orca-mobile': { group: 'Devices and apps', icon: 'device-mobile', title: 'Orca mobile ids', lead: 'Lets Open in Orca mobile land on the right computer and workspace.' },
   about: { group: 'Help', icon: 'info', title: 'About', lead: 'What runs this board, and in which language.' },
@@ -38,6 +40,7 @@ function valueOf(id) {
     case 'text-size': return `${store.get('zoom', 100)}%`
     case 'notifications': return pushLabel
     case 'card-tap': return store.get('tapOpens', 'chat') === 'chat' ? t('Chat') : t('Orca mobile')
+    case 'inbox': return inboxBranches() ? t('All branches') : t('Main only')
     case 'machines': return hosts.length ? t(hosts.length === 1 ? '%d machine' : '%d machines', hosts.length) : t('None')
     case 'orca-mobile': {
       const ids = ui.hostIds()
@@ -108,7 +111,7 @@ export function hideSettings() {
 export function refreshSettings() {
   if (!settingsOpen()) return
   if (!screen) drawList()
-  else if (screen === 'machines' || screen === 'about') drawScreen()
+  else if (screen === 'machines' || screen === 'about' || screen === 'inbox') drawScreen()
 }
 
 /** Redraws after a change made here (theme, text size, tap). */
@@ -170,6 +173,11 @@ function drawScreen() {
       ], { note: t('A card\'s ⋯ menu always offers both.') })
       break
     }
+    case 'inbox':
+      body.innerHTML = lead + group(row(t('All branches'), { on: inboxBranches(), act: 'inbox-branches',
+        sub: t('Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots.') }),
+      { note: t('The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn.') })
+      break
     case 'machines':
       body.innerHTML = lead + group(hosts.map((h) => row(h.display || h.label, { lead: `<span class="lead"><span class="dot ${esc(h.state)}"></span></span>`, sub: [h.line, h.statusText].filter(Boolean).join(' · ') })),
         { note: [ui.S.machines?.linked, ui.S.machines?.suggestions] }) + (hosts.length ? '' : note(ui.S.machines?.suggestions)) +

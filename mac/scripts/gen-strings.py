@@ -476,6 +476,25 @@ PT.update({
 "Quote": "Citar", "Copy": "Copiar", "Couldn't copy": "Não foi possível copiar", "Copy all": "Copiar tudo", "Copied": "Copiado", "Clear message": "Limpar mensagem", "Tap again to clear": "Toque de novo para limpar",
 "Not sent": "Não enviada", "%@ is no longer on the computer.": "%@ não está mais no computador.", "Restore": "Restaurar", "Sending": "Enviando", "Ask anything": "Pergunte qualquer coisa", "Start a chat with %@": "Inicie um chat com %@", "Start a chat": "Inicie um chat",
 })
+# The phone's Inbox (linux/web/inbox.js, app.js's bottom bar, settings.js; the engine's Inbox.swift and Serve.swift).
+PT.update({
+"Inbox": "Caixa de entrada", "Tabs": "Abas",
+"Waiting on you · %d": "Esperando por você · %d", "Decisions · %d": "Decisões · %d", "Plans · %d": "Planos · %d",
+"Finished · %d": "Terminados · %d", "Answered · %d": "Respondidos · %d", "Archived · %d": "Arquivados · %d",
+"Waiting on you": "Esperando por você", "For your information": "Para você saber", "Decisions": "Decisões", "Plans": "Planos",
+"Answered": "Respondido", "Archived": "Arquivado", "plan": "plano",
+"Archive": "Arquivar", "Unarchive": "Desarquivar", "Back in the inbox": "De volta à caixa de entrada",
+"Open conversation": "Abrir conversa", "Earlier": "Antes", "Sent": "Enviada",
+"Nothing here yet: each conversation shows once it ends a turn.": "Nada aqui ainda: cada conversa aparece quando termina um turno.",
+"Nothing here yet: each conversation on main shows once it ends a turn.": "Nada aqui ainda: cada conversa na main aparece quando termina um turno.",
+"This row is no longer in the inbox.": "Esta linha não está mais na caixa de entrada.",
+"All branches": "Todos os branches", "Main only": "Só a main",
+"Which conversations the Inbox tab gathers.": "Quais conversas a aba Caixa de entrada reúne.",
+"Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots.":
+    "Inclui as conversas de todos os workspaces. Desligado, só as da main: checkouts principais, o workspace flutuante e os bots.",
+"The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn.":
+    "O computador guarda a caixa de entrada, então isso vale para todos os celulares. Uma conversa aparece quando termina um turno.",
+})
 used = set()
 # The Linux engine reads the same strings (linux/engine).
 for f in glob.glob("Sources/**/*.swift", recursive=True) + glob.glob("../linux/engine/Sources/**/*.swift", recursive=True):

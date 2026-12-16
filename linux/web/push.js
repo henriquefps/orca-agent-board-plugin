@@ -184,8 +184,8 @@ export async function refreshPush() {
 /** A tap on a notification while the app is open: the service worker asks for the card's chat. */
 export function listenForOpen() {
   navigator.serviceWorker?.addEventListener('message', (e) => {
-    if (e.data?.type !== 'open-chat' || !e.data.id) return
-    const hash = '#chat=' + encodeURIComponent(e.data.id)
+    if ((e.data?.type !== 'open-chat' && e.data?.type !== 'open-inbox') || !e.data.id) return
+    const hash = (e.data.type === 'open-inbox' ? '#inbox=' : '#chat=') + encodeURIComponent(e.data.id)
     if (location.hash === hash) dispatchEvent(new HashChangeEvent('hashchange'))
     else location.hash = hash
   })

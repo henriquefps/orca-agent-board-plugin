@@ -43,6 +43,8 @@ public protocol ChatPort: AnyObject, Sendable {
     func supports(_ capability: String) -> Bool
     func chatStream(_ sessionId: String) -> ChatStream
     func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage
+    /// The newest `limit` items and the fence, without a stream (`agentSession.history` from the tail).
+    func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage
     func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite
     func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
@@ -75,9 +77,14 @@ extension ChatPort {
     /// A port without dispatches: the chat lists its workspace's child workspaces instead.
     public func chatWorkers(_ sessionId: String, started: [ChatStart]) async throws -> [ChatWorker] { throw RPCError(code: "method_not_found", message: "No workers here.") }
     public func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome? { nil }
+    public func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { throw RPCError(code: "method_not_found", message: "No history here.") }
 }
 
 extension OrcaLinkConnection: ChatPort {
+    public func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage {
+        ChatPage(try await call(ChatMethod.history, params: ["sessionId": sessionId, "direction": "tail", "limit": limit])["page"])
+    }
+
     public func chatStream(_ sessionId: String) -> ChatStream {
         let sub = subscribeChat(sessionId, promptSuggestions: true)
         let events = AsyncThrowingStream<ChatEvent, Error> { cont in
@@ -260,6 +267,12 @@ public final class ChatHub {
         if type == "chat.open" { return try await openChat(client, key, known: Set((m["known"]?.strings ?? []).prefix(Self.maxKnown))) }
         if type == "chat.close" { await close(client, key); return .object([:]) }
         if type == "chat.files" { return try await files(client, key, m) }
+        // A message to a chat the browser has not open (the Inbox's reply): the fence from the chat's newest page.
+        if type == "chat.send", open[client]?[key] == nil {
+            let target = try await engine.chatTarget(key)
+            let fence = try await target.port.chatTail(target.sessionId, limit: 1).fence
+            return try await send(target, key, m, fence: fence)
+        }
         // Every other message needs the chat open: its port and the fence it last saw.
         guard let o = open[client]?[key] else { throw IntentError.notFound(L("This chat is not open.")) }
         let port = o.target.port, sid = o.target.sessionId, fence = o.fence
@@ -274,15 +287,9 @@ public final class ChatHub {
             guard let c = m["cursor"], let epoch = c["epoch"]?.string, let seq = c["sequence"]?.int else { throw IntentError.bad("cursor is missing.") }
             return wire(try await port.chatHistory(sid, before: ChatCursor(epoch: epoch, sequence: Int64(seq)), limit: 40))
         case "chat.send":
-            var text = m["text"]?.string ?? ""
-            let files = m["files"]?.strings ?? []
-            if !files.isEmpty { text = (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text + "\n") + files.map(fileReference).joined(separator: " ") }
-            let images = m["images"]?.strings ?? []
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { throw IntentError.bad(L("Nothing to send.")) }
-            let r = try write(try await port.chatSend(sid, fence: fence, text: text, imagePaths: images, queue: port.supports(ChatCapability.queued)))
+            let r = try await send(o.target, key, m, fence: fence)
             // The suggestion answered the turn before; the host's next frame says the same.
             open[client]?[key]?.suggestion.removeAll()
-            if let ref = o.target.header.sessionRef { engine.chatSent(ref) }
             return r
         case "chat.cancel": return try write(try await port.chatCancel(sid, fence: fence))
         case "chat.queue.send": return try write(try await port.chatSendQueued(sid, fence: fence, messageId: try Engine.str(m, "messageId")))
@@ -304,6 +311,23 @@ public final class ChatHub {
         case "chat.options": return wire(try await port.chatOptions(sid))
         default: throw IntentError("unknown_intent", "Unknown chat message \(type).")
         }
+    }
+
+    /// `chat.send {text, images, files}` to the chat behind `key`.
+    func send(_ target: ChatTarget, _ key: String, _ m: WireValue, fence: Int64?) async throws -> WireValue {
+        var text = m["text"]?.string ?? ""
+        let files = m["files"]?.strings ?? []
+        if !files.isEmpty { text = (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text + "\n") + files.map(fileReference).joined(separator: " ") }
+        let images = m["images"]?.strings ?? []
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { throw IntentError.bad(L("Nothing to send.")) }
+        let port = target.port
+        switch try await port.chatSend(target.sessionId, fence: fence, text: text, imagePaths: images, queue: port.supports(ChatCapability.queued)) {
+        case .accepted: break
+        case .refused(let code, let message): throw IntentError(code, message)
+        }
+        if let ref = target.header.sessionRef { engine.chatSent(ref) }
+        engine.onSent?(key, text)
+        return .object([:])
     }
 
     /// `known`: the item ids the browser already shows (its saved copy of the chat, or what it had before the

@@ -106,7 +106,18 @@ public enum EngineMain {
             box.server = s
             engine.inputs.mobileLinks = true
             engine.fanout = { [unowned s] full in s.fanout(full: full) }
-            engine.onSnapshot = { [unowned s, unowned engine] in push.observe($0, profiles: engine.prefs.profiles); s.chats.boardChanged() }
+            // The Inbox: the demo's invented rows (memory only), else the rows kept in the config folder.
+            let inbox = opts.demo ? Inbox(store: nil, rows: Inbox.demoRows(Demo.snapshot(now: Engine.clock, titles: [:]), now: Engine.clock))
+                : Inbox(store: InboxStore(dir: "\(paths.config)/agent-board/inbox"))
+            inbox.onChange = { [unowned engine] in engine.changed() }
+            inbox.readWhole = { [unowned engine] machine, sid in await engine.wholeReply(machine: machine, sessionId: sid) }
+            s.inbox = inbox
+            engine.onSent = { [unowned inbox] card, text in inbox.sent(cardId: card, text: text, now: Engine.clock) }
+            engine.onSnapshot = { [unowned s, unowned engine] snap in
+                let notes = opts.demo ? [] : inbox.observe(snap, now: Engine.clock).notes
+                push.observe(snap, profiles: engine.prefs.profiles, inbox: notes)
+                s.chats.boardChanged()
+            }
             engine.start()
             return s
         }

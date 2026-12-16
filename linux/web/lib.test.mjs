@@ -665,3 +665,48 @@ test('sendNowInterrupts: only while working, when the agent queues or the messag
   assert.equal(sendNowInterrupts({ targetAgent: 'claude' }, true, null, 'claude'), false)
   assert.equal(sendNowInterrupts({ targetAgent: 'codex' }, true, null, undefined), false)
 })
+
+import { applyInbox, inboxAge, inboxOfHash, inboxView, plainText, waitsOnYou } from './lib.js'
+
+test('plainText: markdown as a row\'s plain lines', () => {
+  assert.equal(plainText('## Done\n\nI **fixed** the `cart_total` and *the* [docs](https://x.y).\n\n- one\n- two\n\n> quoted'),
+    'Done\nI fixed the cart_total and the docs.\none\ntwo\nquoted')
+  assert.equal(plainText('| File | Lines |\n|---|---|\n| `a.swift` | +4 |'), 'File · Lines\na.swift · +4')
+  assert.equal(plainText('```swift\nlet a = 1\n```\n---\nmy_file_name stays'), 'let a = 1\nmy_file_name stays')
+  assert.equal(plainText('<script>x</script>'), '<script>x</script>') // text: the row escapes it when it draws
+  assert.equal(plainText(null), '')
+})
+
+test('the inbox: rows, chips, groups and the badge', () => {
+  const row = (key, at, turn, extra = {}) => ({ key, turn: { at, state: 'finished', waiting: false, ...turn }, ...extra })
+  const rows = applyInbox(new Map(), { full: true, rows: [
+    row('q', 5, { state: 'question', waiting: true }),
+    row('b', 9, { state: 'blocked', waiting: true }),
+    row('qa', 7, { state: 'question', waiting: true, answeredAt: 8 }),
+    row('f', 3, {}),
+    row('x', 10, { state: 'blocked', waiting: true }, { archived: true }),
+  ] })
+  let v = inboxView(rows.values())
+  assert.deepEqual(v.groups.map((g) => [g.key, g.rows.map((r) => r.key)]), [['waiting', ['b', 'q']], ['fyi', ['qa', 'f']]])
+  assert.deepEqual(v.chips.map((c) => `${c.key}:${c.count}`), ['waiting:2', 'finished:1', 'answered:1', 'archived:1'])
+  assert.equal(v.waiting, 2)
+  v = inboxView(rows.values(), 'archived')
+  assert.deepEqual(v.groups, [{ key: 'archived', rows: [rows.get('x')] }])
+  // A chip with no rows (Decisions, before stage 2) is hidden and picks nothing.
+  assert.equal(inboxView(rows.values(), 'decision').chip, null)
+  // Updates: a row answered leaves Waiting on you; a removed row goes.
+  applyInbox(rows, { rows: [row('b', 9, { state: 'blocked', waiting: true, answeredAt: 11 })], removed: ['q'] })
+  assert.equal(waitsOnYou(rows.get('b')), false)
+  assert.equal(inboxView(rows.values()).waiting, 0)
+  assert.equal(rows.has('q'), false)
+})
+
+test('inboxAge and the row route', () => {
+  const t = (k, n) => k.replace('%d', n)
+  assert.equal(inboxAge(t, 0, 30_000), 'now')
+  assert.equal(inboxAge(t, 0, 5 * 60_000), '5m')
+  assert.equal(inboxAge(t, 0, 3 * 3600_000), '3h')
+  assert.equal(inboxAge(t, 0, 2 * 86400_000), '2d')
+  assert.equal(inboxOfHash('#inbox=Local%7Cs1'), 'Local|s1')
+  assert.equal(inboxOfHash('#chat=x'), null)
+})

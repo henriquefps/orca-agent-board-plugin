@@ -54,7 +54,8 @@ The engine exits when stdin closes or on the `quit` intent.
   (`filters` as in `settings.json`). Each browser's `state` lines follow its own view; reply fields, marks and the
   `close` dialog are shared.
 - **Intents allowed:** `board.*`, `runs.toggleTasks`, `runs.showOlder`, `profiles.set`, `agent.markRead`,
-  `reply.*`, `close.*`. Any other answers `unknown_intent`. A `reply` goes only to the browser that asked, with its
+  `reply.*`, `close.*`, the chat's `chat.*` and the Inbox's `inbox.*` (with its `inbox` lines:
+  [`docs/inbox.md`](../../docs/inbox.md#the-phone)). Any other answers `unknown_intent`. A `reply` goes only to the browser that asked, with its
   own `id`; `toast` and `notify` go to every browser.
 - **`mobile`** on cards and `workspace` items: `{"machine","worktreeId","paneKey","botId"}` (`paneKey` only on cards,
   `botId` only for a bot's home, when its machine is on OrcaLink), for Orca mobile's

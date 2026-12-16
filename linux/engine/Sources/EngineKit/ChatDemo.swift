@@ -155,6 +155,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     }
 
     public func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage { ChatPage(LinkJSON(["items": [Any]()])) }
+    public func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { ChatPage(LinkJSON(page(sessionId))) }
 
     public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite {
         let item = lock.withLock { () -> [String: Any] in

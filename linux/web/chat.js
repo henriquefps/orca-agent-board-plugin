@@ -41,8 +41,9 @@ export const chatKey = () => C?.key ?? null
 
 // MARK: Opening and closing
 
-/** Shows `key`'s chat (building the view once) and asks the engine for it. */
-export function showChat(key) {
+/** Shows `key`'s chat (building the view once) and asks the engine for it. From the Inbox: `at` the message (an item
+ *  id) to show instead of the latest, `focus` the composer, open for a reply. */
+export function showChat(key, { at = null, focus = false } = {}) {
   if (C?.key === key) return
   closeEditor(true)
   closeViewer(true)
@@ -51,7 +52,7 @@ export function showChat(key) {
   disarmClear()
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
-        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [] }
+        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
     if (C?.key !== key || C.loaded || !sv?.items?.length) return
@@ -75,6 +76,7 @@ export function showChat(key) {
   grow(ta0)
   if (ta0.value) ta0.setSelectionRange(ta0.value.length, ta0.value.length)
   render()
+  if (focus) ta0.focus()
   open()
   clearInterval(ticker)
   ticker = setInterval(() => { if (C?.working && !document.hidden) render() }, 1000)
@@ -319,6 +321,9 @@ function render(scrollTo) {
   askFiles(rows)
   drawComposer(status)
   if (scrollTo === 'bottom' || (atBottom && scrollTo !== 'keep')) scroll.scrollTop = scroll.scrollHeight
+  // Opened at a message (the Inbox's Open): there once it is drawn, until the live page has come.
+  const at = C.at && $(`.rows [data-row="${CSS.escape(C.at)}"]`, v)
+  if (at) { scroll.scrollTop += at.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 8; if (C.live) C.at = null }
 }
 
 const statusText = (s) => s === 'working' ? t('Working') : s === 'waiting' ? t('Waiting for you') : t('Finished')

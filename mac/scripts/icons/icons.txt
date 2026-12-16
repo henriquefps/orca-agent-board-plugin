@@ -72,3 +72,5 @@ translate
 identification-badge
 robot
 quotes
+tray
+archive
