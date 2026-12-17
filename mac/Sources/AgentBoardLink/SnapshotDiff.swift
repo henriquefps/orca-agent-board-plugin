@@ -132,7 +132,7 @@ public enum SnapshotDiff {
                 r.note("agent.title", aid, t(p.title), t(q.title))
                 r.note("agent.prompt", aid, t(p.prompt), t(q.prompt))
                 r.note("agent.last", aid, t(p.last), t(q.last))
-                r.note("agent.subagents", aid, "\(p.subagents)", "\(q.subagents)")
+                r.note("agent.background", aid, p.background.joined(separator: ","), q.background.joined(separator: ","))
                 r.note("agent.updatedAt", aid, "\(p.updatedAt)", "\(q.updatedAt)")
                 r.note("agent.unread", aid, "\(p.unread)", "\(q.unread)")
                 r.note("agent.terminal", aid, t(p.terminal), t(q.terminal))

@@ -325,6 +325,7 @@ html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #inbox,
 .subs-pill[hidden] { display: none; }
 .subs-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .subs-pill .lead { display: inline-flex; }
+.subs-pill .detail { color: var(--muted-fg); font-weight: 400; }
 #chat.has-subs .chat-scroll { padding-bottom: 64px; }
 
 /* Rows */

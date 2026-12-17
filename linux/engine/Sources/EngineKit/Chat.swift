@@ -393,7 +393,7 @@ public final class ChatHub {
         case .page(let p):
             if let fence = p.fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known = Set(p.items.map(\.id))
-            deliver(client, Wire.line(FrameOut(key: key, page: p, tasks: subagentTasks(client, key, p.tasks), suggestion: sugg)))
+            deliver(client, Wire.line(FrameOut(key: key, page: p, tasks: backgroundTasks(client, key, p.tasks), suggestion: sugg)))
             noteStarts(client, key, p.items)
             backfillStarts(client, key, p)
         case .batch(let items, let removed, let fence, let queued, let working, let tasks):
@@ -401,7 +401,7 @@ public final class ChatHub {
             open[client]?[key]?.known.formUnion(items.map(\.id))
             open[client]?[key]?.known.subtract(removed)
             deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working,
-                                               tasks: subagentTasks(client, key, tasks), suggestion: sugg)))
+                                               tasks: backgroundTasks(client, key, tasks), suggestion: sugg)))
             noteStarts(client, key, items)
         case .end: break
         case .other: break
@@ -477,15 +477,16 @@ public final class ChatHub {
 
     // MARK: Subagents
 
-    /// The roster's subagent tasks for the browser (nil: unchanged). A new worker-dock revision reads the workers again.
-    func subagentTasks(_ client: Int, _ key: String, _ t: ChatTasks?) -> [ChatTask]? {
+    /// The roster's live tasks for the browser, every kind (nil: unchanged). A new worker-dock revision reads the workers
+    /// again.
+    func backgroundTasks(_ client: Int, _ key: String, _ t: ChatTasks?) -> [ChatTask]? {
         guard let t else { return nil }
         if let r = t.dockRevision, r != open[client]?[key]?.dockRevision {
             let first = open[client]?[key]?.dockRevision == nil
             open[client]?[key]?.dockRevision = r
             if !first { refreshWorkers(client, key) }
         }
-        return t.tasks.filter(\.isSubagent)
+        return t.tasks
     }
 
     /// Workers the chat started in these items that it hadn't: kept, and the workers read again. `older`: the items

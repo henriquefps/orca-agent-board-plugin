@@ -88,13 +88,12 @@ public struct ChatTask: Codable, Equatable, Sendable {
         state = j["state"].optString
         startedAt = j["startedAt"].isNull ? nil : j["startedAt"].int
     }
-
-    /// A subagent: the agent's own subagent or workflow call (shell commands and monitors are not).
-    public var isSubagent: Bool { kind == "agent" || kind == "workflow" }
 }
 
 /// A chat's background roster as its stream last said (`backgroundTasks`): the live tasks, and the revision of its
-/// worker dock (it changes when a worker starts, settles or changes state, so the workers are read again).
+/// worker dock (it changes when a worker starts, settles or changes state, so the workers are read again). Finished
+/// tasks (`settledTasks`) are left out, as Orca mobile does. `tasks` holds every live one: hosts that also send their
+/// child-work views (`children`) derive `tasks` from them for every reader.
 public struct ChatTasks: Codable, Equatable, Sendable {
     public var tasks: [ChatTask]
     public var dockRevision: String?
@@ -106,6 +105,8 @@ public struct ChatTasks: Codable, Equatable, Sendable {
         guard j.object.keys.contains("backgroundTasks") else { return nil }
         let b = j["backgroundTasks"]
         tasks = b["state"].string == "monitoring" ? b["tasks"].array.map(ChatTask.init) : []
+        // The host says work runs that it doesn't list (`incomplete`): one task of unknown kind stands for it.
+        if tasks.isEmpty, b["state"].string == "monitoring", b["incomplete"].isTrue { tasks = [ChatTask(LinkJSON(["id": "unlisted", "kind": "unknown"]))] }
         dockRevision = b["workerDock"]["revision"].optString
     }
 }

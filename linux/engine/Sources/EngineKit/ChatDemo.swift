@@ -3,7 +3,7 @@ import OrcaLink
 
 /// `--demo`: one invented chat behind every card (a fix, its steps, a reply with code, a table and file paths, then a turn that
 /// waits on a permission and a question, with a queued message), in the host's journal shape so it goes through the
-/// same parsing as a real chat. "Checkout redesign" also has subagents running: an in-session one and two workers. Writes are accepted and a sent message joins the transcript; nothing leaves the engine.
+/// same parsing as a real chat. "Checkout redesign" also has background work running: an in-session subagent, a shell command, a monitor and two workers. Writes are accepted and a sent message joins the transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
     public static let shared = DemoChat()
     private let lock = NSLock()
@@ -118,7 +118,11 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             p["backgroundTasks"] = ["state": "monitoring", "workerDock": ["revision": "1", "open": true],
                                     "tasks": [["id": "demo-task-1", "kind": "agent", "description": "Find every caller of the old checkout API",
                                                "state": "working", "startedAt": Self.now() - 3 * 60_000],
-                                              ["id": "demo-task-2", "kind": "command", "description": "npm run dev"]]]
+                                              ["id": "demo-task-2", "kind": "command", "description": "npm run dev", "state": "working",
+                                               "startedAt": Self.now() - 12 * 60_000],
+                                              ["id": "demo-task-3", "kind": "monitor", "description": "Watch the checkout logs for 500s",
+                                               "state": "monitoring", "startedAt": Self.now() - 9 * 60_000]],
+                                    "settledTasks": [["id": "demo-task-0", "kind": "command", "description": "npm test", "state": "done"]]]
         }
         return p
     }

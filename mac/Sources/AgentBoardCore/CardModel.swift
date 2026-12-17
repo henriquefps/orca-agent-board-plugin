@@ -1,7 +1,7 @@
 import Foundation
 
 // What one agent card shows, before any drawing: its title, status, the "where" row (project / workspace, machine,
-// pull requests), the "how" row (status label, agent kind, subagents, terminal, children) and the parent and fork
+// pull requests), the "how" row (status label, agent kind, background tasks, terminal, children) and the parent and fork
 // lines, following the person's hidden card elements and where the card sits (the flat list, or under a header).
 
 /// "shop / feature-x", or "Floating workspace".
@@ -28,7 +28,7 @@ public struct CardModel: Equatable, Sendable {
     public var showPrs: Bool
     /// The how row.
     public var showStatus: Bool
-    /// "claude · 2 subagents · terminal".
+    /// "claude · 2 agents · 1 shell · terminal".
     public var tail: String?
     /// The children summary, on the workspace's newest card when it has children.
     public var children: ChildSummary?
@@ -48,7 +48,7 @@ public func cardModel(_ a: BoardAgent, _ w: BoardWorkspace, _ snap: BoardSnapsho
     let sum = childSummary(f, w)
     let tail = [
         shows(.agent) ? (a.agent ?? L("agent")) : nil,
-        shows(.subagents) && a.subagents > 0 ? L(a.subagents > 1 ? "%d subagents" : "%d subagent", a.subagents) : nil,
+        shows(.subagents) ? backgroundSummary(a.background) : nil,
         shows(.terminal) && a.kind == .terminal ? L("terminal") : nil,
     ].compactMap { $0 }
     return CardModel(
@@ -66,4 +66,21 @@ public func cardModel(_ a: BoardAgent, _ w: BoardWorkspace, _ snap: BoardSnapsho
         children: shows(.children) && isLatest(a, w) && sum.count > 0 ? sum : nil,
         parent: shows(.parent) && !grouped ? parentRef(snap, f, w) : nil,
         fork: shows(.fork) ? forkRef(f, a, w) : nil)
+}
+
+/// Live background work as Orca's roster sums it up, one segment per kind in its order: "2 agents · 1 shell ·
+/// 1 monitor"; past three kinds, the total ("5 background tasks"). Nil when nothing runs.
+public func backgroundSummary(_ kinds: [String]) -> String? {
+    if kinds.isEmpty { return nil }
+    let groups = ["agent", "command", "monitor", "workflow", "unknown"].map { k in (k, kinds.filter { $0 == k }.count) }.filter { $0.1 > 0 }
+    if groups.count > 3 { return L("%d background tasks", kinds.count) }
+    return groups.map { k, n in
+        switch k {
+        case "agent": L(n == 1 ? "%d agent" : "%d agents", n)
+        case "command": L(n == 1 ? "%d shell" : "%d shells", n)
+        case "monitor": L(n == 1 ? "%d monitor" : "%d monitors", n)
+        case "workflow": L(n == 1 ? "%d workflow" : "%d workflows", n)
+        default: L(n == 1 ? "%d task" : "%d tasks", n)
+        }
+    }.joined(separator: " · ")
 }

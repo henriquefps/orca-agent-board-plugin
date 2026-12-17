@@ -60,9 +60,20 @@ public func agentFromCli(wsId: String, _ a: JSON, index: Int = 0) -> BoardAgent 
         outcome: a["mainAgent"]["outcome"].optString, interrupted: a["interrupted"].isTrue,
         title: clip(a["conversationName"].string, 200) ?? clip(a["displayName"].string, 200) ?? clip(a["taskTitle"].string, 200),
         prompt: clip(a["prompt"].string, PROMPT_MAX), last: clip(a["lastAssistantMessage"].string, MSG_MAX),
-        subagents: a["children"].array.count,
+        background: liveChildKinds(a["children"]),
         updatedAt: a["updatedAt"].int != 0 ? a["updatedAt"].int : a["stateStartedAt"].int,
         unread: a["activity"]["unread"].isTrue)
+}
+
+/// The kinds of an agent's live child work (`children`, Orca's `AgentChildWorkView`s), as Orca's background-task roster
+/// counts them: the views that have not settled, without those a live one owns (Orca nests them under it).
+func liveChildKinds(_ children: JSON) -> [String] {
+    let views = children.array
+    let live = Set(views.filter { $0["membership"].string != "settled" }.map { $0["id"].string }.filter { !$0.isEmpty })
+    return views.filter { v in
+        let owner = v["parentChildWorkId"].string
+        return v["membership"].string != "settled" && (owner.isEmpty || !live.contains(owner))
+    }.map { v in ["agent", "command", "monitor", "workflow"].contains(v["kind"].string) ? v["kind"].string : "unknown" }
 }
 
 public struct CliHostData {

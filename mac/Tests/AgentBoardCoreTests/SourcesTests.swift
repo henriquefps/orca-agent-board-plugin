@@ -27,8 +27,24 @@ import Testing
         let chatA = agentFromCli(wsId: "H|w", json(chat("s1", state: "working", title: "T", updated: 5)))
         #expect(chatA.kind == .chat && chatA.state == .working && chatA.orcaSessionId == "s1" && chatA.updatedAt == 5)
         let term = agentFromCli(wsId: "H|w", json(#"{"paneKey":"tab:leaf","address":"term_abc","state":"waiting","stateStartedAt":9,"children":[{},{}]}"#))
-        #expect(term.kind == .terminal && term.terminal == "term_abc" && term.subagents == 2 && term.updatedAt == 9)
+        #expect(term.kind == .terminal && term.terminal == "term_abc" && term.background == ["unknown", "unknown"] && term.updatedAt == 9)
         #expect(term.id == "H|w|tab:leaf")
+    }
+
+    // Orca's child-work views: live ones count, settled ones don't, and a live one owned by a live one is nested
+    // under it (counted once); one a settled agent owns still runs.
+    @Test func liveChildWorkByKind() {
+        let a = agentFromCli(wsId: "H|w", json(#"""
+        {"paneKey":"tab:leaf","children":[
+          {"id":"c1","kind":"agent","membership":"live","state":"working"},
+          {"id":"c2","kind":"command","membership":"live","state":"working","parentChildWorkId":"c1"},
+          {"id":"c3","kind":"command","membership":"live","state":"working"},
+          {"id":"c4","kind":"monitor","membership":"live","state":"monitoring"},
+          {"id":"c5","kind":"agent","membership":"settled","state":"done"},
+          {"id":"c6","kind":"command","membership":"live","state":"working","parentChildWorkId":"c5"},
+          {"id":"c7","kind":"command","membership":"settled","state":"done"}]}
+        """#))
+        #expect(a.background == ["agent", "command", "monitor", "command"])
     }
 
     @Test func hostFailureBecomesAnErrorLine() {

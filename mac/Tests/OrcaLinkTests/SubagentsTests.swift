@@ -35,10 +35,37 @@ import Testing
         let t = ChatTasks(frame: LinkJSON(["type": "batch", "backgroundTasks": roster]))
         #expect(t?.dockRevision == "7")
         #expect(t?.tasks.map(\.id) == ["a1", "c1"] && t?.tasks[0].title == "Find the checkout tests" && t?.tasks[1].title == "npm test")
-        #expect(t?.tasks.map(\.isSubagent) == [true, false] && t?.tasks[0].startedAt == 10)
+        #expect(t?.tasks.map(\.kind) == ["agent", "command"] && t?.tasks[0].startedAt == 10 && t?.tasks[1].state == nil)
         // Absent keeps the roster; null clears it.
         #expect(ChatTasks(frame: LinkJSON(["type": "batch"])) == nil)
         #expect(ChatTasks(frame: LinkJSON(["backgroundTasks": NSNull()])) == ChatTasks())
+    }
+
+    // Every live kind Orca sends (agent, workflow, command, monitor, unknown); finished ones (`settledTasks`) are not.
+    @Test func everyLiveKindNotTheSettledOnes() throws {
+        let roster: [String: Any] = [
+            "state": "monitoring", "supportsTaskStop": true,
+            "tasks": [["id": "c1", "kind": "command", "description": "npm run dev", "state": "working", "startedAt": 1, "stoppable": true],
+                      ["id": "m1", "kind": "monitor", "description": "Watch the deploy", "state": "monitoring", "startedAt": 2],
+                      ["id": "a1", "kind": "agent", "description": "Explore", "state": "waiting"],
+                      ["id": "w1", "kind": "workflow", "name": "review", "state": "blocked"],
+                      ["id": "u1", "kind": "mystery"]],
+            "settledTasks": [["id": "c0", "kind": "command", "description": "npm test", "state": "done"]],
+        ]
+        let t = try #require(ChatTasks(frame: LinkJSON(["backgroundTasks": roster])))
+        #expect(t.tasks.map(\.id) == ["c1", "m1", "a1", "w1", "u1"])
+        #expect(t.tasks.map(\.kind) == ["command", "monitor", "agent", "workflow", "mystery"])
+        #expect(t.tasks.map(\.state) == ["working", "monitoring", "waiting", "blocked", nil] && t.tasks[3].title == "review")
+        // Only settled ones: nothing runs.
+        #expect(ChatTasks(frame: LinkJSON(["backgroundTasks": ["state": "monitoring", "tasks": [], "settledTasks": [["id": "c0", "kind": "command"]]]]))?.tasks == [])
+    }
+
+    // The host says work runs that it doesn't list: one task of unknown kind stands for it, so the pill still shows.
+    @Test func unlistedWorkStillCounts() throws {
+        let only = try #require(ChatTasks(frame: LinkJSON(["backgroundTasks": ["state": "monitoring", "incomplete": true]])))
+        #expect(only.tasks.map(\.kind) == ["unknown"] && only.tasks[0].title == "")
+        let listed = try #require(ChatTasks(frame: LinkJSON(["backgroundTasks": ["state": "monitoring", "incomplete": true, "tasks": [["id": "c1", "kind": "command"]]]])))
+        #expect(listed.tasks.map(\.id) == ["c1"])
     }
 
     @Test func framesCarryTheRoster() {

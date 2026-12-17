@@ -178,13 +178,19 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | Copy all and Clear, armed (light) | (dark) | The editor (light) | The editor (dark) |
   |---|---|---|---|
   | ![](screenshots/phone-composer-tools-light.png) | ![](screenshots/phone-composer-tools-dark.png) | ![](screenshots/phone-quote-editor-light.png) | ![](screenshots/phone-quote-editor-dark.png) |
-- **Subagents:** while work this chat started runs in other agents, a pill over the composer, centred, says how many
-  ("3 running", with a spinner; a raised hand when one of them waits for you). It counts the Orca workers the chat
-  dispatched (each usually in its own child workspace, often on another machine) and the agent's own subagent calls
-  still running in this chat. A tap opens a sheet: the running ones (waiting for you first, then the longest running)
-  and, apart, the ones that ended in the last 30 minutes, each with its state, machine ("In this chat" for the agent's
-  own) and how long it has run or when it ended. A worker whose chat the phone can open is a tap away (Back returns
-  here). No pill when nothing runs.
+- **Background work:** while work this chat started still runs, a pill over the composer, centred, sums it up in
+  Orca's words (with a spinner; a raised hand when one of them waits for you). It counts every background task the
+  agent left running in this chat, as Orca desktop and Orca mobile do (subagents, workflows, shell commands such as a
+  dev server, monitors), and the Orca workers the chat dispatched (each usually in its own child workspace, often on
+  another machine), which count as agents. Several kinds give one segment each, in Orca's order ("3 agents · 1 shell ·
+  1 monitor"; past three kinds, "5 background tasks"); one kind adds its states in grey ("3 shells — 2 working,
+  1 waiting"), the reason when they all need you ("2 agents waiting — needs approval"), and for a lone shell command
+  how long it has run ("1 shell command — 4m 12s", ticking). A tap opens the *Running* sheet: *In the background*,
+  each task with its kind's icon, its description, its kind ("Background command", "Background monitor"…), Orca's
+  word for its state (working, monitoring, waiting, blocked, done, stopped, status unavailable) and how long it has
+  run; *Workers*, the running workers (waiting for you first, then the longest running); and *Done recently*, the
+  workers that ended in the last 30 minutes, each worker with its state, machine and how long it has run or when it
+  ended. A worker whose chat the phone can open is a tap away (Back returns here). No pill when nothing runs.
 
   | The pill (light) | (dark) | The sheet (light) | (dark) |
   |---|---|---|---|
@@ -571,8 +577,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   own tags; links are http(s) or mailto. Its tests feed it `<script>`, `onerror=`, `javascript:` links and more, and
   check every tag and attribute in the output.
 - **Logs** say when a chat opens or closes and a failed call's error code; never message text.
-- **Subagents** (`mac/Sources/OrcaLink/Subagents.swift`, `linux/engine/Sources/EngineKit/Subagents.swift`, `subagents()`
-  in `lib.js`): two sources, as Orca's own composer tray and its phone's worker strip read them.
+- **Background work** (`mac/Sources/OrcaLink/Subagents.swift`, `linux/engine/Sources/EngineKit/Subagents.swift`,
+  `backgroundWork()` and `backgroundSummary()` in `lib.js`): two sources, as Orca's own composer tray and its phone's worker strip read them.
   - The chat's workers: `orchestration.sessionWorkers {session}` on the chat's host (`ChatWorker`: title, agent,
     the Dispatch's state and the agent's activity, `host` local or remote, the worktree, the worker's chat session,
     start and end). The engine places each on the board: its chat's card by session id, else its workspace's newest
@@ -591,13 +597,16 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
     the stream's worker dock revision changes and when the stream brings a new `worker-start` step. A host without the
     method (`method_not_found`, `forbidden`) lists the child workspaces of the chat's workspace instead, on its newest
     chat, as the board's children summary does.
-  - The chat's own subagents: the stream's `backgroundTasks` roster (snapshot, reset and batch frames; absent keeps
-    it, null clears it). Its live `tasks` of kind `agent` and `workflow` are the subagents; shell commands and
-    monitors are not.
+  - The chat's own background tasks: the stream's `backgroundTasks` roster (snapshot, reset and batch frames; absent
+    keeps it, null clears it). Every one of its live `tasks` counts, whatever its kind (`agent`, `workflow`,
+    `command`, `monitor`, `unknown`) or state; its finished ones (`settledTasks`) don't, as in Orca mobile. A host
+    that sends its child-work views (`children`) also derives `tasks` from them for every reader, so `tasks` alone
+    holds all the live work; when the host says work runs that it doesn't list (`incomplete`) and lists none, one
+    task of unknown kind stands for it. A task without a state is working (a monitor: monitoring), Orca's default.
   - The browser gets `chat.frame {key, tasks}` and `{key, workers}` (each only when it changed) and `lib.js`
     counts, sorts and keeps the ended ones 30 minutes.
 - `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps, a reply with code, a table and file paths, a
-  worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent and two workers (one on the build server, waiting), and one finished a few minutes ago. Other writes are accepted and go nowhere.
+  worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent, a shell command (`npm run dev`), a monitor and two workers (one on the build server, waiting), and one worker finished a few minutes ago. Other writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 

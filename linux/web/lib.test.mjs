@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, subagents, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName } from './lib.js'
+import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -541,10 +541,13 @@ test('composerOpen: collapsed only while empty and unfocused', () => {
   assert.equal(composerOpen({ quoting: true }), true)
 })
 
-test('subagents: counting and order', () => {
+test('backgroundWork: counting and order', () => {
   const now = 1_000_000_000
   const tasks = [{ id: 'a1', kind: 'agent', title: 'Explore', state: 'working', startedAt: now - 60_000 },
-    { id: 'a2', kind: 'workflow', title: 'Review', state: 'blocked' }]
+    { id: 'a2', kind: 'workflow', title: 'Review', state: 'blocked' },
+    { id: 'c1', kind: 'command', title: 'npm run dev', startedAt: now - 120_000 },
+    { id: 'm1', kind: 'monitor', title: 'Watch the logs' },
+    { id: 'q1', kind: 'agent', title: 'Ask', state: 'waiting' }]
   const workers = [
     { id: 'd1', kind: 'worker', title: 'Cart', state: 'working', startedAt: now - 600_000, machine: 'Local', key: 'w|c' },
     { id: 'd2', kind: 'worker', title: 'Pay', state: 'waiting', startedAt: now - 60_000 },
@@ -553,17 +556,51 @@ test('subagents: counting and order', () => {
     { id: 'd5', kind: 'worker', title: 'Broke', state: 'failed', endedAt: now - 60_000 },
     { id: 'k1', kind: 'child', title: 'Child', state: 'done' },
   ]
-  const s = subagents(tasks, workers, now)
-  assert.equal(s.running, 4)
-  assert.deepEqual(s.rows.map((r) => r.title), ['Pay', 'Review', 'Cart', 'Explore', 'Broke', 'Copy'])
-  assert.equal(s.rows.find((r) => r.title === 'Review').state, 'waiting')
-  assert.equal(s.rows.find((r) => r.title === 'Explore').kind, 'agent')
-  assert.equal(s.rows.find((r) => r.title === 'Cart').id, 'worker:d1')
-  assert.deepEqual(subagents([], [], now), { running: 0, rows: [] })
-  assert.equal(subagents(undefined, [{ id: 'x', kind: 'worker', title: 'x', state: 'done', endedAt: now }], now).running, 0)
+  const s = backgroundWork(tasks, workers, now)
+  assert.equal(s.running, 7, 'every live task, whatever its kind or state, and the running workers')
+  assert.deepEqual(s.rows.map((r) => r.title), ['Pay', 'Ask', 'Cart', 'npm run dev', 'Explore', 'Review', 'Watch the logs', 'Broke', 'Copy'])
+  const row = (title) => s.rows.find((r) => r.title === title)
+  assert.deepEqual([row('Review').kind, row('Review').task, row('Review').taskState, row('Review').state], ['task', 'workflow', 'blocked', 'working'])
+  assert.equal(row('Ask').state, 'waiting')
+  // A host that sends no state: working, a monitor monitoring (Orca's defaults).
+  assert.equal(row('npm run dev').taskState, 'working')
+  assert.equal(row('Watch the logs').taskState, 'monitoring')
+  assert.equal(row('Cart').id, 'worker:d1')
+  assert.equal(backgroundWork([{ id: 'x', kind: 'later-kind' }], [], now).rows[0].task, 'unknown')
+  assert.deepEqual(backgroundWork([], [], now), { running: 0, rows: [] })
+  assert.equal(backgroundWork(undefined, [{ id: 'x', kind: 'worker', title: 'x', state: 'done', endedAt: now }], now).running, 0)
 })
 
-test('subagents: frames keep the last tasks and workers', () => {
+test('backgroundSummary: Orca\'s roster summary', () => {
+  const now = 1_000_000_000
+  const t = (k, ...a) => format(k, a)
+  const sum = (tasks, workers = []) => backgroundSummary(backgroundWork(tasks, workers, now).rows, t, now)
+  const task = (kind, f = {}) => ({ id: Math.random().toString(36), kind, title: kind, ...f })
+  assert.equal(sum([]), null)
+  // Several kinds: one segment each, in Orca's order; workers count as agents.
+  assert.deepEqual(sum([task('monitor'), task('command'), task('agent'), task('agent')], [{ id: 'w', kind: 'worker', state: 'working' }]),
+    { words: '3 agents · 1 shell · 1 monitor', detail: null, ticks: false })
+  // Past three kinds: the total.
+  assert.equal(sum([task('agent'), task('command'), task('monitor'), task('workflow'), task('command')]).words, '5 background tasks')
+  // One shell command: its time running, which ticks; one monitor: its state.
+  assert.deepEqual(sum([task('command', { startedAt: now - 65_000 })]), { words: '1 shell command', detail: '1m 5s', ticks: true })
+  assert.deepEqual(sum([task('command')]), { words: '1 shell command', detail: 'working', ticks: false })
+  assert.deepEqual(sum([task('monitor')]), { words: '1 monitor', detail: 'monitoring', ticks: false })
+  // One kind, several: its states.
+  assert.deepEqual(sum([task('command'), task('command', { state: 'waiting' }), task('command')]), { words: '3 shells', detail: '2 working, 1 waiting', ticks: false })
+  // All of one kind need you: the state joins the words, and the reason follows.
+  assert.deepEqual(sum([task('agent', { state: 'waiting' }), task('agent', { state: 'waiting' })]), { words: '2 agents waiting', detail: 'needs approval', ticks: false })
+  assert.deepEqual(sum([task('workflow', { state: 'blocked' })]), { words: '1 workflow blocked', detail: 'failed', ticks: false })
+  assert.deepEqual(sum([task('unknown', { state: 'unverifiable' })]), { words: '1 task with status unavailable', detail: null, ticks: false })
+  // A worker waiting for its person has no task's reason.
+  assert.deepEqual(sum([], [{ id: 'w', kind: 'worker', state: 'waiting' }]), { words: '1 agent waiting', detail: null, ticks: false })
+  assert.equal(taskKindLabel('command', t), 'Background command')
+  assert.equal(taskKindLabel('monitor', t), 'Background monitor')
+  assert.equal(taskKindLabel('nope', t), 'Background task')
+  assert.equal(taskStateWord('idle', t), 'stopped')
+})
+
+test('backgroundWork: frames keep the last tasks and workers', () => {
   const c = { items: new Map(), tasks: [], workers: [] }
   applyFrame(c, { page: { items: [] }, tasks: [{ id: 't', title: 'T' }] })
   assert.equal(c.tasks.length, 1)
