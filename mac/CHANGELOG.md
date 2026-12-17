@@ -2,6 +2,12 @@
 
 Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots are in [docs/screenshots](docs/screenshots) and use demo data.
 
+## Unreleased
+
+- **Cards count background work as Orca does.** The card's "how" row sums up the agent's live background work in
+  Orca's words, "2 agents · 1 shell · 1 monitor": shell commands and monitors it left running count too, and finished
+  ones no longer do. The card element is now called Background tasks.
+
 ## 0.12.1
 
 - **A paired server's chat opens on its tab again.** Orca (1.4.311 and later) selects a chat's tab in the window that
