@@ -896,8 +896,12 @@ public struct ChatQueued: Codable, Equatable, Sendable {
     public var text: String
     /// The agent (a StructuredAgentId like "claude") this message is for, when it differs from the chat's it interrupts.
     public var targetAgent: String?
+    /// Send now steered it into the running turn, which has yet to take it in (the host says so only of a waiting,
+    /// unheld message).
+    public var steers: Bool?
     public init(_ j: LinkJSON) {
         targetAgent = j["targetAgent"].optString
+        steers = j["steers"].isTrue ? true : nil
         id = j["messageId"].optString ?? j["id"].string
         let blocks = j["body"]["blocks"].array + j["blocks"].array
         text = blocks.filter { $0["type"].string == "text" }.map { $0["text"].string }.joined(separator: "\n")

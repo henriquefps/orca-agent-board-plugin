@@ -437,39 +437,55 @@ export function sendNowInterrupts(q, working, options, agent) {
   return !!(q?.targetAgent && agent && q.targetAgent !== agent)
 }
 
+/** Queued messages Send now steered into the running turn that it has yet to take in (the host's `steers`, or the
+ *  tap's own mark until the host answers): the person's dimmed message in the transcript, not a Queued row, as Orca. */
+export const steering = (chat) => (chat.queued || []).filter((q) => q.steers && (chat.working || q.sent))
+
+/** The transcript item that shows a steering queued message (after everything the host holds). */
+export const steerItem = (q, n = 0) => ({ id: `steer:${q.id}`, kind: 'message', role: 'user', text: q.text, pending: 'sending', seq: Number.MAX_SAFE_INTEGER, idx: n })
+
 /** The transcript as rows: a person's messages, and per turn its steps (tool calls, reasoning, a subagent's rows and
- *  the replies before the last, collapsed as "Worked for …"), its prompts, its last reply and the files it changed. */
+ *  the replies before the last, collapsed as "Worked for …"), its prompts, its last reply and the files it changed.
+ *  A message steered into a running turn (the host scopes it to that turn) shows where it came, as Orca: the turn's
+ *  work before it reads as done, and what follows is its own part of the turn. */
 export function chatRows(itemsIn, now = Date.now()) {
   const items = [...itemsIn].sort(order)
-  const rows = [], turns = new Map()
+  const rows = [], cur = new Map(), recs = new Map(), steers = new Map()
   const turnOf = (id) => {
-    let t = turns.get(id)
-    if (!t) { t = { id, items: [], turn: null }; turns.set(id, t); rows.push({ kind: 'turn', t }) }
+    let t = cur.get(id)
+    if (!t) { const s = steers.get(id); t = { id: s ? `${id}:${s.id}` : id, tid: id, items: [], start: s?.at }; cur.set(id, t); rows.push({ kind: 'turn', t }) }
     return t
   }
   for (const it of items) {
-    if (it.kind === 'turn') { turnOf(it.id).turn = it; continue }
-    if (it.turn) { turnOf(it.turn).items.push(it); continue }
-    if (it.kind === 'message' && it.role === 'user') {
+    if (it.kind === 'turn') { recs.set(it.id, it); turnOf(it.id); continue }
+    const user = it.kind === 'message' && it.role === 'user' && !it.sub
+    if (it.turn && !user) { turnOf(it.turn).items.push(it); continue }
+    if (user) {
       const a = agentMessage(it)
       rows.push(a ? { kind: 'agent', id: it.id, item: it, agent: a } : { kind: 'user', id: it.id, item: it })
+      if (it.turn) {
+        const t = cur.get(it.turn)
+        if (t) t.end = it.at
+        cur.delete(it.turn); steers.set(it.turn, it)
+        if (recs.get(it.turn)?.state === 'running') turnOf(it.turn)
+      }
     }
     else if (it.kind === 'message' && it.role === 'assistant') rows.push({ kind: 'reply', id: it.id, item: it })
     else if (it.kind === 'approval' || it.kind === 'question') rows.push({ kind: it.kind, id: it.id, item: it })
     else if (it.kind === 'status' && it.text) rows.push({ kind: 'note', id: it.id, item: it })
   }
-  return rows.flatMap((r) => r.kind === 'turn' ? turnRows(r.t, now) : [r])
+  return rows.flatMap((r) => r.kind === 'turn' ? turnRows({ ...r.t, turn: recs.get(r.t.tid) ?? null }, now) : [r])
 }
 
 function turnRows(t, now) {
-  const running = t.turn?.state === 'running'
+  const running = t.turn?.state === 'running' && t.end == null
   const replies = t.items.filter((it) => it.kind === 'message' && it.role === 'assistant' && !it.sub)
   const last = replies[replies.length - 1]
   const prompts = t.items.filter((it) => it.kind === 'approval' || it.kind === 'question')
   const steps = t.items.filter((it) => it !== last && !prompts.includes(it) && it.kind !== 'status' &&
     (it.kind !== 'message' || it.text || it.role === 'reasoning'))
-  const start = t.turn?.startedAt ?? t.items[0]?.at
-  const end = running ? now : (t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
+  const start = t.start ?? t.turn?.startedAt ?? t.items[0]?.at
+  const end = running ? now : (t.end ?? t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
   const out = []
   if (steps.length || running) out.push({ kind: 'steps', id: `${t.id}:steps`, items: steps, running, ms: start && end ? end - start : 0 })
   // Its own row, so a running turn's ticking header never reloads them.

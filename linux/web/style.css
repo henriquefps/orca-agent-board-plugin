@@ -431,7 +431,8 @@ pre.code code { background: none; padding: 0; font: inherit; }
 }
 .composer > div:empty { display: none; }
 .composer .eyebrow { margin: 2px 4px 0; }
-.queued .q { display: flex; align-items: center; gap: 6px; background: var(--card); border: 1px dashed var(--input); border-radius: 10px; padding: 4px 4px 4px 12px; min-width: 0; margin-top: 4px; }
+.queued .q { display: flex; align-items: center; gap: 6px; background: var(--card); border: 1px dashed var(--input); border-radius: 10px; padding: 4px; min-width: 0; margin-top: 4px; }
+.queued .q .icon-btn { flex: none; }
 .queued .q .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .attached { display: flex; gap: 6px; overflow-x: auto; }
 .att { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--card); border-radius: 10px; padding: 3px 2px 3px 4px; flex: none; max-width: 14rem; }
@@ -457,7 +458,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .cfield.open .tool:not([hidden]) { display: inline-flex; order: 3; }
 .cfield.open .tool[data-c="clear"] { order: 4; }
 .editor [data-keep][hidden] { display: none; }
-[data-c="clear"].armed { color: var(--failed); background: color-mix(in srgb, var(--failed) 14%, transparent); }
+[data-c="clear"].armed, [data-c="unqueue"].armed { color: var(--failed); background: color-mix(in srgb, var(--failed) 14%, transparent); }
 /* The quote bar: the transcript's selected text on one line and Quote, above the field (as Orca's). */
 .quote-bar {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 2.75rem; padding: 4px 4px 4px 12px; text-align: left;
@@ -551,7 +552,7 @@ pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparen
 .bubble .clock, .queued .q .clock { display: inline-flex; align-self: end; justify-self: end; color: var(--muted-fg); font-size: .8rem; }
 .bubble .unsent { display: flex; align-items: center; gap: 6px; font-size: .85rem; }
 .bubble .unsent .btn { margin-left: auto; }
-.queued .q.sending { opacity: .6; padding-right: 12px; }
+.queued .q.sending { opacity: .6; padding: 4px 12px; }
 
 /* The bottom bar (app.js renderTabs): Agents and Inbox, over every tab, under the chat, a row's detail and Settings. */
 #tabs {

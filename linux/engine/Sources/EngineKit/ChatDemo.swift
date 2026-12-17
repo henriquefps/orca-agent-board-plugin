@@ -9,6 +9,9 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     private let lock = NSLock()
     private var sent: [[String: Any]] = []
     private var sinks: [UUID: AsyncThrowingStream<ChatFrame, Error>.Continuation] = [:]
+    /// Send now took the queued message: it left the queue for the running turn.
+    private var steered = false
+    static let queuedText = "Also mention the crash in the changelog."
 
     static let t0: Int64 = 1_797_000_000_000
     static let turn1 = "demo-turn-1", turn2 = "demo-turn-2"
@@ -109,8 +112,8 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     }
 
     func page(_ sessionId: String) -> [String: Any] {
-        var p: [String: Any] = ["items": items, "fence": 1, "hasOlder": false, "working": true,
-         "queuedMessages": [["messageId": "qm1", "body": ["kind": "message", "role": "user", "blocks": [["type": "text", "text": "Also mention the crash in the changelog."]]]]]]
+        let queued: [[String: Any]] = lock.withLock { steered } ? [] : [["messageId": "qm1", "body": Self.text("user", Self.queuedText)]]
+        var p: [String: Any] = ["items": items, "fence": 1, "hasOlder": false, "working": true, "queuedMessages": queued]
         if sessionId == Self.coordinator {
             p["backgroundTasks"] = ["state": "monitoring", "workerDock": ["revision": "1", "open": true],
                                     "tasks": [["id": "demo-task-1", "kind": "agent", "description": "Find every caller of the old checkout API",
@@ -170,7 +173,17 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
 
     public func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
-    public func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    /// As Orca's host steers it: the queued message leaves the queue and joins the running turn as the person's message.
+    public func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite {
+        let (item, conts) = lock.withLock { () -> ([String: Any], [AsyncThrowingStream<ChatFrame, Error>.Continuation]) in
+            let it = Self.item("orca:steer-\(messageId)", 100 + sent.count, 50 * 60_000 + Int64(sent.count) * 1000, turn: Self.turn2, Self.text("user", Self.queuedText))
+            sent.append(it)
+            steered = true
+            return (it, Array(sinks.values))
+        }
+        for c in conts { c.yield(.batch(items: [ChatItem(LinkJSON(item))], removed: [], fence: 1, queued: [], working: true)) }
+        return .accepted(LinkJSON([:]))
+    }
     public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }

@@ -482,7 +482,7 @@ PT.update({
 })
 # The chat's composer: quoting the transcript, Copy all and Clear (linux/web/chat.js).
 PT.update({
-"Quote": "Citar", "Copy": "Copiar", "Couldn't copy": "Não foi possível copiar", "Copy all": "Copiar tudo", "Copied": "Copiado", "Clear message": "Limpar mensagem", "Tap again to clear": "Toque de novo para limpar",
+"Quote": "Citar", "Copy": "Copiar", "Couldn't copy": "Não foi possível copiar", "Copy all": "Copiar tudo", "Copied": "Copiado", "Clear message": "Limpar mensagem", "Tap again to clear": "Toque de novo para limpar", "Tap again to delete": "Toque de novo para apagar",
 "Not sent": "Não enviada", "%@ is no longer on the computer.": "%@ não está mais no computador.", "Restore": "Restaurar", "Sending": "Enviando", "Ask anything": "Pergunte qualquer coisa", "Start a chat with %@": "Inicie um chat com %@", "Start a chat": "Inicie um chat",
 })
 # The phone's Inbox (linux/web/inbox.js, app.js's bottom bar, settings.js; the engine's Inbox.swift and Serve.swift).

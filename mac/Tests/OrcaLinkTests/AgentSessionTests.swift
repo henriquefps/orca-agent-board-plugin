@@ -142,7 +142,9 @@ import Testing
         guard case .batch(_, _, _, let queued, _, _) = ChatFrame(Self.fixture("chat-batch-queued")) else { Issue.record("not a batch"); return }
         #expect(queued == [ChatQueued(LinkJSON(["messageId": "1797266642482-f04fc5c3073341299cb636c1a5fafed6",
                                                 "body": ["blocks": [["type": "text", "text": "Queued: say hi after."]]]]))])
-        #expect(queued?.first?.text == "Queued: say hi after.")
+        #expect(queued?.first?.text == "Queued: say hi after." && queued?.first?.steers == nil)
+        // Send now steered it: the host holds it until the running turn takes it in.
+        #expect(ChatQueued(LinkJSON(["messageId": "q", "state": "waiting", "steers": true, "body": ["blocks": []]])).steers == true)
     }
 
     @Test func editsCountLines() {
