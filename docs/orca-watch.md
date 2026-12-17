@@ -1,11 +1,11 @@
 # Orca watch: keeping the phone chat in step with Orca
 
 The phone's chat ([`phone.md`](phone.md)) imitates Orca mobile's chat over Orca's structured-chat protocol. Orca ships
-a mobile release or two a week (tags `mobile-android-v*`) and several desktop releases a day; the desktop runtime
+a mobile release or two a week (the version in `mobile/app.json`) and several desktop releases a day; the desktop runtime
 serves the protocol. A daily Orca automation on the Linux computer that serves the phone follows those releases:
 
 - **Precheck** (`linux/tools/orca-watch/precheck.sh`, cheap, no agent): fetches Orca's upstream in Orca's clone and
-  exits 0 (run) when there is a newer mobile tag or a protocol commit since the last finished run, else 1 (skip).
+  exits 0 (run) when there is a newer mobile version, a commit under `mobile/` or a protocol commit since the last finished run, else 1 (skip).
 - **Run:** the Orca Watch bot on that computer starts a new chat, which makes a fresh worktree of this repository and
   follows the runbook below. Being a chat, each run opens in the phone's chat like any other.
 
@@ -27,12 +27,15 @@ linux/tools/orca-watch/precheck.sh --paths    # the protocol paths it watches
 ```
 
 - **Orca's clone:** `$ORCA_CLONE` (default `~/orca/projects/orca`), remote `upstream` = Orca's public repository. The
-  precheck only runs `git fetch upstream main` and the `mobile-android-v*` tags: it never changes the clone's
+  precheck only runs `git fetch upstream main`: it never changes the clone's
   checkout or branches.
 - **State:** `$ORCA_WATCH_STATE` (default `~/.local/state/agent-board/orca-watch.json`):
-  `{"mobileTag": "mobile-android-v…", "protocolCommit": "<sha on upstream/main>", "checkedAt": "<UTC ISO time>"}`.
-  With no state file, the precheck writes the current mobile tag and `upstream/main` as the baseline and skips.
+  `{"mobileVersion": "0.0.65", "mobileCommit": "<sha on upstream/main>", "protocolCommit": "<sha on upstream/main>", "checkedAt": "<UTC ISO time>"}`.
+  With no state file, the precheck writes the current mobile version and `upstream/main` as the baseline and skips.
   The precheck never moves the state; the run does, when it finishes (step 6).
+- **Mobile:** the version is `expo.version` (and Android `versionCode`) in `mobile/app.json` on `upstream/main`;
+  Orca ships mobile releases as version bumps there. The app's own code, everything under `mobile/`, is read from
+  `mobileCommit` (the commit that set `mobileVersion`) up to `upstream/main`.
 - **Protocol paths** (what `mac/Sources/OrcaLink/AgentSession.swift` and `Capabilities.swift` call and gate on), test
   files left out:
   - `src/main/runtime/rpc/server/runtime-rpc-mobile-agent-session-methods.ts`: the methods a paired phone may call;
@@ -67,14 +70,14 @@ Run every later step from `$W`. If `git pull --ff-only` refuses, go on from the 
 ```sh
 linux/tools/orca-watch/precheck.sh --status      # the state and what is new
 O=~/orca/projects/orca                            # Orca's clone (read only: git log, git show, reading files)
-jq -r '.mobileTag, .protocolCommit' ~/.local/state/agent-board/orca-watch.json
-NEW_TAG=$(git -C $O tag -l 'mobile-android-v*' --sort=-v:refname | head -n1)
+jq -r '.mobileVersion, .mobileCommit, .protocolCommit' ~/.local/state/agent-board/orca-watch.json
 NEW_COMMIT=$(git -C $O rev-parse upstream/main)
-git -C $O log --oneline <mobileTag>..$NEW_TAG -- mobile/                                    # the phone app
+NEW_VERSION=$(git -C $O show $NEW_COMMIT:mobile/app.json | jq -r .expo.version)
+git -C $O log --oneline <mobileCommit>..$NEW_COMMIT -- mobile/                              # the phone app
 git -C $O log --oneline <protocolCommit>..$NEW_COMMIT -- $(linux/tools/orca-watch/precheck.sh --paths)   # the protocol
 ```
 
-- Read the commits and the code they touch with `git show` and by reading files at `upstream/main` or the tag
+- Read the commits and the code they touch with `git show` and by reading files at `upstream/main`
   (`git -C $O show <ref>:<path>`). Never check out, reset, switch branches in or build Orca's clone.
 - Learn from Orca's source; write our own code. Never copy, vendor, `import` or load Orca's JavaScript.
 - Never pin or compare Orca versions in our code. New behaviour is gated on what the host advertises (a capability
@@ -118,8 +121,8 @@ Follow the repository's style; keep each change as small as the feature allows. 
 
 One PR per run, at most, to `main`. Its body has:
 
-- the range read (`<mobileTag>..<newTag>`, `<protocolCommit>..<newCommit>`, short shas);
-- the classification table: each relevant Orca commit or tag, its class, and what this PR does about it;
+- the range read (mobile `<mobileVersion>..<NEW_VERSION>`, `<mobileCommit>..<newCommit>` and `<protocolCommit>..<newCommit>`, short shas);
+- the classification table: each relevant Orca commit, its class, and what this PR does about it;
 - the evidence: the test counts, the live check's steps and results (no chat text);
 - proposals for big features (step 5).
 
@@ -164,12 +167,12 @@ Only when the run finished: merged, left open on purpose, proposed, or nothing t
 
 ```sh
 S=~/.local/state/agent-board/orca-watch.json
-jq --arg t "$NEW_TAG" --arg c "$NEW_COMMIT" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  '.mobileTag = $t | .protocolCommit = $c | .checkedAt = $at' "$S" > "$S.tmp" && mv "$S.tmp" "$S"
+jq --arg v "$NEW_VERSION" --arg c "$NEW_COMMIT" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  '.mobileVersion = $v | .mobileCommit = $c | .protocolCommit = $c | .checkedAt = $at' "$S" > "$S.tmp" && mv "$S.tmp" "$S"
 ```
 
 In the same PR (or, with no PR, not at all), refresh the line under the screenshots in `docs/phone.md`:
-"Follows Orca mobile up to <tag> (<YYYY-MM-DD>)".
+"Follows Orca mobile up to <version> (<YYYY-MM-DD>)".
 
 ### 7. Tell the user's phone
 
