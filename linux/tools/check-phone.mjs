@@ -424,6 +424,16 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(cp.live || (cp.has && cp.svg && cp.label === (cp.pt ? 'Copiar' : 'Copy')), `${tag}: a finished reply has a Copy button (${cp.label})`)
   ok(!cp.live || !cp.has, `${tag}: a live reply has none`)
   ok(cp.inside, `${tag}: the Copy button lines up with the reply's text`)
+  // The time each message arrived / was sent: beside Copy, and muted at the end of a user bubble; neither is selectable.
+  const tm = await page.evaluate(() => {
+    const t = (el) => el && { text: el.textContent.trim(), small: parseFloat(getComputedStyle(el).fontSize) < 14, sel: getComputedStyle(el).userSelect }
+    const r = document.querySelector('#chat .row.r-reply [data-c="copy-reply"]')?.closest('.reply-acts')
+    const b = document.querySelector('#chat .row.r-user .bubble:not(.pending)')
+    return { reply: t(r?.querySelector('.time')), beside: !!r && r.querySelector('.time').getBoundingClientRect().left >= r.querySelector('button').getBoundingClientRect().right - 1, user: t(b?.querySelector(':scope > .time')) }
+  })
+  const timeRe = /\d{1,2}[:.]\d{2}/
+  ok(cp.live || (tm.reply && timeRe.test(tm.reply.text) && tm.reply.small && tm.reply.sel === 'none' && tm.beside), `${tag}: a finished reply shows its time next to Copy (${tm.reply?.text})`)
+  ok(!tm.user || (timeRe.test(tm.user.text) && tm.user.small && tm.user.sel === 'none'), `${tag}: a sent user bubble shows its time (${tm.user?.text})`)
   if (shots && width === 390) { await page.evaluate(() => document.querySelector('#chat [data-c="copy-reply"]')?.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-chat-copy-${dark ? 'dark' : 'light'}.png` }) }
   // The demo's model has five effort levels, strongest first from the host; the chip and the sheet show them weakest first.
   ok(await page.evaluate(() => document.querySelector('#chat [data-c="model"]')?.textContent.trim() === 'Opus 5.5 · High'), `${tag}: the model chip shows the effort`)
