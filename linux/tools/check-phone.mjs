@@ -334,9 +334,11 @@ for (const [name, frac, opts, closes] of [['60% slow drag', 0.6, {}, true], ['15
   await page.tap('.sheet [data-act="profile"]:nth-child(1)'); await page.waitForTimeout(400)
   await ctx.close()
 }
-// The chat's subagents (the demo's "Checkout redesign" runs an in-session subagent and two workers, a third finished): a
-// pill centred over the composer counts the running ones, clear of the suggested reply and the jump button; a tap lists
-// them; a worker with a chat opens it, and Back returns to the chat that started it. Chats without any show no pill.
+// The chat's background work (the demo's "Checkout redesign" runs an in-session subagent, a shell command, a monitor and
+// two workers, a third finished; a finished command is not counted): a pill centred over the composer sums up the
+// running ones in Orca's words, clear of the suggested reply and the jump button; a tap lists them, each task with its
+// kind and state; a worker with a chat opens it, and Back returns to the chat that started it. Chats without any show
+// no pill.
 for (const dark of [false, true]) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' })
   const page = await ctx.newPage()
@@ -365,10 +367,12 @@ for (const dark of [false, true]) {
   await page.waitForTimeout(400)
   const pill = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect(), p = r('#chat .subs-pill'), j = r('#chat .jump'), c = r('#chat .composer')
-    return { text: document.querySelector('#chat .subs-pill').textContent.trim(), spin: !!document.querySelector('#chat .subs-pill .i'), mid: Math.abs(p.left + p.width / 2 - innerWidth / 2),
+    return { pt: document.documentElement.lang.startsWith('pt'), text: document.querySelector('#chat .subs-pill').textContent.trim(),
+      label: document.querySelector('#chat .subs-pill').getAttribute('aria-label'), spin: !!document.querySelector('#chat .subs-pill .i'), mid: Math.abs(p.left + p.width / 2 - innerWidth / 2),
       above: p.bottom <= c.top - 4, clearOfJump: p.right <= j.left || p.left >= j.right || p.bottom <= j.top || p.top >= j.bottom, h: p.height }
   })
-  ok(/^3\s\S/.test(pill.text) && pill.spin, `${tag}: the pill says "${pill.text}" with its mark`)
+  const sum = pill.pt ? '3 agentes · 1 shell · 1 monitor' : '3 agents · 1 shell · 1 monitor'
+  ok(pill.text === sum && pill.label === sum && pill.spin, `${tag}: the pill sums up the agents (subagent and workers), the shell and the monitor: "${pill.text}", with its mark`)
   ok(pill.mid < 2 && pill.above && pill.clearOfJump && pill.h >= 32, `${tag}: the pill is centred above the composer (suggested reply included) and clear of the jump button`)
   await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); s.scrollTop = s.scrollHeight }); await page.waitForTimeout(300)
   ok(await page.evaluate(() => [...document.querySelectorAll('#chat .rows > .row')].pop().getBoundingClientRect().bottom <= document.querySelector('#chat .subs-pill').getBoundingClientRect().top),
@@ -376,15 +380,24 @@ for (const dark of [false, true]) {
   if (shots) await page.screenshot({ path: `${shots}/phone-chat-subagents-${dark ? 'dark' : 'light'}.png` })
   await page.tap('#chat .subs-pill'); await page.waitForTimeout(500)
   const sheet = await page.evaluate(() => ({
+    head: document.querySelector('.sheet').getAttribute('aria-label'),
+    eyebrows: [...document.querySelectorAll('.sheet .subs-body .eyebrow')].map((e) => e.textContent),
+    icons: document.querySelector('.sheet .subs-body .list').querySelectorAll('.lead svg').length,
     titles: [...document.querySelectorAll('.sheet .subs-body .opt .label')].map((e) => e.textContent),
     groups: document.querySelectorAll('.sheet .subs-body .list').length,
     taps: [...document.querySelectorAll('.sheet .subs-body [data-act="chat-id"]')].map((e) => e.dataset.id),
     subs: [...document.querySelectorAll('.sheet .subs-body .opt .sub')].map((e) => e.textContent),
     wide: document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth,
   }))
-  ok(sheet.titles.join('|') === 'Payment step|Cart totals|Find every caller of the old checkout API|Copy for the empty cart' && sheet.groups === 2,
-    `${tag}: the sheet lists the one waiting, then the running ones, then the finished one in its own group (${sheet.titles.join(', ')})`)
-  ok(sheet.subs[1].includes('Local') && /\d+m/.test(sheet.subs[1]) && sheet.subs[0].includes('Build server'), `${tag}: each row says its state, machine and time running (${sheet.subs[1]})`)
+  ok(sheet.titles.join('|') === 'npm run dev|Watch the checkout logs for 500s|Find every caller of the old checkout API|Payment step|Cart totals|Copy for the empty cart' && sheet.groups === 3,
+    `${tag}: the sheet lists the tasks (longest running first), the workers (the one waiting first), then the finished one, each in its group (${sheet.titles.join(', ')})`)
+  const words = pill.pt
+    ? { head: 'Em execução', groups: 'Em segundo plano|Workers|Terminados há pouco', cmd: 'Comando em segundo plano · trabalhando · ', mon: 'Monitor em segundo plano · monitorando · ', agent: 'Agente em segundo plano · trabalhando · ' }
+    : { head: 'Running', groups: 'In the background|Workers|Done recently', cmd: 'Background command · working · ', mon: 'Background monitor · monitoring · ', agent: 'Background agent · working · ' }
+  ok(sheet.head === words.head && sheet.eyebrows.join('|') === words.groups, `${tag}: the sheet is "${sheet.head}" with its groups (${sheet.eyebrows.join(', ')})`)
+  ok(sheet.subs[0].startsWith(words.cmd) && sheet.subs[1].startsWith(words.mon) && sheet.subs[2].startsWith(words.agent) && /\d+m/.test(sheet.subs[0]) && sheet.icons === 3,
+    `${tag}: each task says its kind, its state and its time running, with its kind's icon (${sheet.subs.slice(0, 3).join(' | ')})`)
+  ok(sheet.subs[4].includes('Local') && /\d+m/.test(sheet.subs[4]) && sheet.subs[3].includes('Build server'), `${tag}: each worker says its state, machine and time running (${sheet.subs[4]})`)
   ok(sheet.taps.length === 1 && sheet.taps[0].endsWith('c-cart') && sheet.wide, `${tag}: only a worker whose chat the phone can open is a link; no sideways scroll`)
   if (shots) await page.screenshot({ path: `${shots}/phone-chat-subagents-sheet-${dark ? 'dark' : 'light'}.png` })
   await page.tap('.sheet [data-act="chat-id"]'); await page.waitForTimeout(800)

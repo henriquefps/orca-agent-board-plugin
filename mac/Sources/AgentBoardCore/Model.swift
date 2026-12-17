@@ -22,7 +22,9 @@ public struct BoardAgent: Identifiable, Equatable, Sendable {
     public var title: String?
     public var prompt: String?
     public var last: String?
-    public var subagents: Int
+    /// The kinds of its live background work, one per task (`agent`, `command`, `monitor`, `workflow`, `unknown`):
+    /// Orca's child-work views (`children`) that have not settled.
+    public var background: [String]
     /// Milliseconds since 1970.
     public var updatedAt: Int64
     public var unread: Bool
@@ -35,11 +37,11 @@ public struct BoardAgent: Identifiable, Equatable, Sendable {
     public init(id: String, sessionId: String? = nil, orcaSessionId: String? = nil, paneKey: String? = nil, terminal: String? = nil,
                 kind: AgentKind = .chat, agent: String? = nil, state: AgentState = .done, outcome: String? = nil,
                 interrupted: Bool = false, title: String? = nil, prompt: String? = nil, last: String? = nil,
-                subagents: Int = 0, updatedAt: Int64 = 0, unread: Bool = false, forkedFrom: String? = nil, home: Bool = false) {
+                background: [String] = [], updatedAt: Int64 = 0, unread: Bool = false, forkedFrom: String? = nil, home: Bool = false) {
         self.id = id; self.sessionId = sessionId; self.orcaSessionId = orcaSessionId; self.paneKey = paneKey
         self.terminal = terminal; self.kind = kind; self.agent = agent; self.state = state; self.outcome = outcome
         self.interrupted = interrupted; self.title = title; self.prompt = prompt; self.last = last
-        self.subagents = subagents; self.updatedAt = updatedAt; self.unread = unread; self.forkedFrom = forkedFrom; self.home = home
+        self.background = background; self.updatedAt = updatedAt; self.unread = unread; self.forkedFrom = forkedFrom; self.home = home
     }
 }
 
@@ -706,7 +708,7 @@ public enum CardElement: String, CaseIterable, Codable, Sendable {
         switch self {
         case .project: L("Project / workspace"); case .host: L("Machine"); case .parent: L("Parent"); case .reply: L("Last reply")
         case .status: L("Status label"); case .children: L("Children summary"); case .agent: L("Agent kind"); case .time: L("Time")
-        case .subagents: L("Subagents"); case .terminal: L("Terminal tag"); case .pr: L("Pull requests"); case .fork: L("Fork source")
+        case .subagents: L("Background tasks"); case .terminal: L("Terminal tag"); case .pr: L("Pull requests"); case .fork: L("Fork source")
         }
     }
 }

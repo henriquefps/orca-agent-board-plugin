@@ -79,7 +79,7 @@ enum Parity {
               "bot": w.bot ?? NSNull(), "workBot": w.workBot ?? NSNull(), "lastAt": w.lastAt,
               "agents": w.agents.map { a -> [String: Any] in
                   ["id": a.id, "kind": a.kind.rawValue, "agent": a.agent ?? NSNull(), "state": a.state.rawValue,
-                   "title": a.title ?? NSNull(), "unread": a.unread, "updatedAt": a.updatedAt, "subagents": a.subagents]
+                   "title": a.title ?? NSNull(), "unread": a.unread, "updatedAt": a.updatedAt, "background": a.background]
               }]
          }]
     }

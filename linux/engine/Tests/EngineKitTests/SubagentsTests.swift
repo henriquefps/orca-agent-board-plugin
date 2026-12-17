@@ -76,7 +76,7 @@ extension ChatTests {
                                                                               ["id": "c2", "kind": "monitor", "description": "logs"]]]]))
         host.emit(0, .batch(items: [], removed: [], fence: 2, queued: nil, working: nil, tasks: roster))
         let got = try await lines(ch) { ls in self.frames(ls).contains { $0["workers"] != nil } }
-        #expect(frames(got).first { $0["tasks"] != nil }?["tasks"]?.array?.compactMap { $0["id"]?.string } == ["a2"], "subagents only")
+        #expect(frames(got).first { $0["tasks"] != nil }?["tasks"]?.array?.compactMap { $0["id"]?.string } == ["a2", "c2"], "every kind")
         #expect(frames(got).first { $0["workers"] != nil }?["workers"]?.array?.compactMap { $0["title"]?.string } == ["Worker one"])
 
         // A new board reads them again; the browser hears only a change.

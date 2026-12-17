@@ -388,23 +388,106 @@ export function applyFrame(chat, f) {
   return chat
 }
 
-/** How long a finished subagent stays in the list. */
+/** How long a finished worker stays in the list. */
 export const SUBAGENT_RECENT_MS = 30 * 60_000
 const SUBAGENT_ORDER = { waiting: 0, working: 1, done: 2, failed: 2 }
-const TASK_STATE = { waiting: 'waiting', blocked: 'waiting', done: 'done', idle: 'done' }
+/** Orca's background-task kinds, in the order its summary names them. */
+export const TASK_KINDS = ['agent', 'command', 'monitor', 'workflow', 'unknown']
+/** A task's state as Orca words it; a host that sends none means working (a monitor: monitoring). */
+export const taskState = (t) => t.state || (t.kind === 'monitor' ? 'monitoring' : 'working')
+const taskKind = (k) => (TASK_KINDS.includes(k) ? k : 'unknown')
 
-/** The chat's subagents for its pill and sheet: its in-session ones (the stream's `tasks`, kind `agent`) and its workers
- *  (the engine's `workers`: dispatches, or child workspaces on older hosts). `running` counts those working or waiting
- *  for you; `rows` are those and the ones that ended in the last 30 minutes, the ones waiting first, then working
- *  (longest running first), then ended (newest first). */
-export function subagents(tasks = [], workers = [], now = Date.now()) {
+/** What the chat started that runs elsewhere, for its pill and sheet: every live background task its stream lists (the
+ *  engine's `tasks`: subagents, workflows, shell commands, monitors, as Orca's roster) and its workers (the engine's
+ *  `workers`: dispatches, or child workspaces on older hosts). A task row has `kind: 'task'`, its Orca `task` kind and
+ *  `taskState`. `running` counts the tasks and the workers working or waiting for you; `rows` are those and the
+ *  workers that ended in the last 30 minutes, the ones waiting first, then working (longest running first), then ended
+ *  (newest first). */
+export function backgroundWork(tasks = [], workers = [], now = Date.now()) {
   const rows = [
-    ...tasks.map((t) => ({ id: `task:${t.id}`, kind: 'agent', title: t.title, state: TASK_STATE[t.state] || 'working', startedAt: t.startedAt ?? null })),
+    ...tasks.map((t) => ({ id: `task:${t.id}`, kind: 'task', task: taskKind(t.kind), title: t.title, taskState: taskState(t),
+      state: t.state === 'waiting' ? 'waiting' : 'working', startedAt: t.startedAt ?? null })),
     ...workers.map((w) => ({ ...w, id: `${w.kind}:${w.id}` })),
   ].filter((r) => SUBAGENT_ORDER[r.state] < 2 || (r.endedAt && now - r.endedAt <= SUBAGENT_RECENT_MS))
   rows.sort((a, b) => (SUBAGENT_ORDER[a.state] - SUBAGENT_ORDER[b.state]) ||
     (SUBAGENT_ORDER[a.state] < 2 ? (a.startedAt ?? now) - (b.startedAt ?? now) : (b.endedAt || 0) - (a.endedAt || 0)))
   return { running: rows.filter((r) => SUBAGENT_ORDER[r.state] < 2).length, rows }
+}
+
+/** "Background command": a task's kind as its sheet row names it. */
+export function taskKindLabel(kind, t) {
+  switch (kind) {
+    case 'agent': return t('Background agent')
+    case 'workflow': return t('Background workflow')
+    case 'command': return t('Background command')
+    case 'monitor': return t('Background monitor')
+    default: return t('Background task')
+  }
+}
+
+/** "working": a task's state in Orca's words. */
+export function taskStateWord(state, t) {
+  switch (state) {
+    case 'monitoring': return t('monitoring')
+    case 'waiting': return t('waiting')
+    case 'blocked': return t('blocked')
+    case 'done': return t('done')
+    case 'idle': return t('stopped')
+    case 'unverifiable': return t('status unavailable')
+    default: return t('working')
+  }
+}
+
+function kindCount(kind, n, t) {
+  switch (kind) {
+    case 'agent': return t(n === 1 ? '%d agent' : '%d agents', n)
+    case 'command': return t(n === 1 ? '%d shell' : '%d shells', n)
+    case 'monitor': return t(n === 1 ? '%d monitor' : '%d monitors', n)
+    case 'workflow': return t(n === 1 ? '%d workflow' : '%d workflows', n)
+    default: return t(n === 1 ? '%d task' : '%d tasks', n)
+  }
+}
+
+/** "2 working", or with `subject` "2 agents waiting": a count and its state as one phrase, as Orca's summary says it. */
+function countedState(state, subject, t) {
+  switch (state) {
+    case 'monitoring': return t('%@ monitoring', subject)
+    case 'waiting': return t('%@ waiting', subject)
+    case 'blocked': return t('%@ blocked', subject)
+    case 'done': return t('%@ done', subject)
+    case 'idle': return t('%@ stopped', subject)
+    case 'unverifiable': return t('%@ with status unavailable', subject)
+    default: return t('%@ working', subject)
+  }
+}
+
+const HEADER_STATES = ['working', 'monitoring', 'waiting', 'blocked', 'unverifiable', 'idle', 'done']
+const ATTENTION = ['waiting', 'blocked', 'unverifiable']
+
+/** The pill's words for the running `rows` of `backgroundWork`, by Orca's background-task summary: one segment per
+ *  kind ("2 agents · 1 shell · 1 monitor"; workers count as agents), a total past three kinds ("5 background tasks").
+ *  One kind adds a muted `detail`: its states ("2 working, 1 waiting"), the reason when all need you ("2 agents
+ *  waiting" — "needs approval", tasks only), and for one shell command its time running (`ticks`: it changes every second). */
+export function backgroundSummary(rows, t, now = Date.now()) {
+  const live = rows.filter((r) => SUBAGENT_ORDER[r.state] < 2)
+    .map((r) => r.kind === 'task' ? { kind: r.task, state: r.taskState, startedAt: r.startedAt, task: true } : { kind: 'agent', state: r.state, startedAt: r.startedAt })
+  if (!live.length) return null
+  const groups = TASK_KINDS.map((kind) => ({ kind, items: live.filter((x) => x.kind === kind) })).filter((g) => g.items.length)
+  if (groups.length > 3) return { words: t('%d background tasks', live.length), detail: null, ticks: false }
+  if (groups.length > 1) return { words: groups.map((g) => kindCount(g.kind, g.items.length, t)).join(' · '), detail: null, ticks: false }
+  const { kind, items } = groups[0], n = items.length
+  const uniform = items.every((x) => x.state === items[0].state) ? items[0].state : null
+  if (ATTENTION.includes(uniform)) {
+    // Orca's reason is a task's; a worker waits for its own person or its coordinator.
+    const reason = !items.every((x) => x.task) ? null : uniform === 'waiting' ? t('needs approval') : uniform === 'blocked' ? t('failed') : null
+    return { words: countedState(uniform, kindCount(kind, n, t), t), detail: reason, ticks: false }
+  }
+  if (n === 1) {
+    const clock = kind === 'command' && items[0].startedAt ? duration(now - items[0].startedAt) : null
+    return { words: kind === 'command' ? t('1 shell command') : kindCount(kind, 1, t), detail: clock ?? taskStateWord(items[0].state, t), ticks: !!clock }
+  }
+  const states = HEADER_STATES.map((st) => [st, items.filter((x) => x.state === st).length]).filter(([, c]) => c)
+  return { words: kindCount(kind, n, t), detail: states.map(([st, c]) => countedState(st, String(c), t)).join(', ') || null, ticks: false }
 }
 
 /** An older page joins the front of the items. */

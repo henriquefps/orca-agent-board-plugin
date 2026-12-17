@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead } from './lib.js'
 import { goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -80,7 +80,7 @@ export function showChat(key, { at = null } = {}) {
   render()
   open()
   clearInterval(ticker)
-  ticker = setInterval(() => { if (C?.working && !document.hidden) render() }, 1000)
+  ticker = setInterval(() => { if ((C?.working || pillTicks) && !document.hidden) render() }, 1000)
 }
 
 async function open() {
@@ -646,28 +646,35 @@ function restorePending(id) {
   grow(ta)
 }
 
-// MARK: Subagents: what this chat started that runs elsewhere (its Orca workers, and its own subagent calls still
-// running). A pill over the composer says how many run; a tap lists them, and a tap on one opens its chat.
+// MARK: Background work: what this chat started that runs elsewhere (its Orca workers, and its own background tasks
+// still running: subagents, workflows, shell commands, monitors). A pill over the composer sums them up as Orca does
+// ("2 agents · 1 shell · 1 monitor"); a tap lists them, and a tap on a worker opens its chat.
 
 const SUB_ICON = { waiting: 'hand-palm', working: 'circle-notch', done: 'check-circle', failed: 'x-circle' }
+const TASK_ICON = { agent: 'robot', command: 'terminal-window', monitor: 'pulse', workflow: 'flow-arrow', unknown: 'question' }
 const subIcon = (state) => `<span class="lead c-${state}">${icon(SUB_ICON[state], state === 'working' ? 'spin' : '')}</span>`
+// Muted, as Orca mobile draws a task's kind; a monitor reads as live, one that waits for you as waiting.
+const taskIcon = (r) => `<span class="lead c-${r.state === 'waiting' ? 'waiting' : r.task === 'monitor' ? 'working' : 'done'}">${icon(TASK_ICON[r.task])}</span>`
 const subState = (s) => ({ waiting: t('Waiting for you'), working: t('Working'), done: t('Finished'), failed: t('Failed') }[s])
+let pillTicks = false // the pill shows a clock (one shell command): the chat redraws every second
 
 function drawSubagentsPill(v) {
-  const s = subagents(C.tasks, C.workers)
+  const now = Date.now()
+  const s = backgroundWork(C.tasks, C.workers, now), sum = backgroundSummary(s.rows, t, now)
   const pill = $('.subs-pill', v)
-  pill.hidden = !s.running
-  v.classList.toggle('has-subs', !!s.running)
-  if (!s.running) return
+  pill.hidden = !sum
+  v.classList.toggle('has-subs', !!sum)
+  pillTicks = !!sum?.ticks
+  if (!sum) return
   const waiting = s.rows.some((r) => r.state === 'waiting')
-  const html = `${subIcon(waiting ? 'waiting' : 'working')}<span>${esc(t('%d running', s.running))}</span>`
+  const html = `${subIcon(waiting ? 'waiting' : 'working')}<span><span class="words">${esc(sum.words)}</span>${sum.detail ? `<span class="detail"> — ${esc(sum.detail)}</span>` : ''}</span>`
   if (pill._html !== html) { pill._html = html; pill.innerHTML = html }
-  pill.setAttribute('aria-label', t(s.running === 1 ? '%d subagent running' : '%d subagents running', s.running))
+  pill.setAttribute('aria-label', sum.detail ? `${sum.words} — ${sum.detail}` : sum.words)
 }
 
 let subsSheet = null
 function subagentsSheet() {
-  subsSheet = ui.openSheet(t('Subagents'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="subs-body"></div>'); fillSubagents(box) },
+  subsSheet = ui.openSheet(t('Running'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="subs-body"></div>'); fillSubagents(box) },
     fillSubagents, C.header?.title)
 }
 
@@ -677,16 +684,21 @@ function fillSubagents(box) {
   const body = $('.subs-body', box)
   if (!body || !C) return
   const now = Date.now()
-  const s = subagents(C.tasks, C.workers, now)
-  const row = (r) => {
-    const where = r.kind === 'agent' ? t('In this chat') : r.machine
-    const time = r.state === 'working' || r.state === 'waiting' ? (r.startedAt ? duration(now - r.startedAt) : '') : clock(r.endedAt)
-    return ui.row(r.title || t('Subagent'), { lead: subIcon(r.state), sub: [subState(r.state), where, time].filter(Boolean).join(' · '),
+  const s = backgroundWork(C.tasks, C.workers, now)
+  const since = (r) => r.startedAt ? duration(now - r.startedAt) : ''
+  // A task: its kind, Orca's word for its state, and how long it has run.
+  const task = (r) => ui.row(r.title || taskKindLabel(r.task, t), { lead: taskIcon(r), sub: [taskKindLabel(r.task, t), taskStateWord(r.taskState, t), since(r)].filter(Boolean).join(' · ') })
+  const worker = (r) => {
+    const time = r.state === 'working' || r.state === 'waiting' ? since(r) : clock(r.endedAt)
+    return ui.row(r.title || t('Subagent'), { lead: subIcon(r.state), sub: [subState(r.state), r.machine, time].filter(Boolean).join(' · '),
       ...(r.key ? { act: 'chat-id', data: { id: r.key } } : {}) })
   }
-  const live = s.rows.filter((r) => r.state === 'working' || r.state === 'waiting'), ended = s.rows.filter((r) => !live.includes(r))
-  body.innerHTML = (live.length ? ui.group(live.map(row), { title: t('Running') }) : '') +
-    (ended.length ? ui.group(ended.map(row), { title: t('Done recently') }) : '') +
+  const tasks = s.rows.filter((r) => r.kind === 'task')
+  const live = s.rows.filter((r) => r.kind !== 'task' && (r.state === 'working' || r.state === 'waiting'))
+  const ended = s.rows.filter((r) => r.kind !== 'task' && !live.includes(r))
+  body.innerHTML = (tasks.length ? ui.group(tasks.map(task), { title: t('In the background') }) : '') +
+    (live.length ? ui.group(live.map(worker), { title: t('Workers') }) : '') +
+    (ended.length ? ui.group(ended.map(worker), { title: t('Done recently') }) : '') +
     (s.rows.length ? '' : ui.note(t('Nothing running now.')))
 }
 
