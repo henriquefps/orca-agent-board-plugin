@@ -100,7 +100,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   (Send now on a queued one) shows where the turn took it in, as in Orca: the computer scopes it to that turn, and the
   turn's work before it folds into its own "Worked for …" row (its last reply shown), the work after it into the next.
 - **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
-- **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard.
+- **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard; the time the reply arrived sits next to it (a live reply has
+  neither). Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
+  still sending). Today's messages show the time only; older ones add the date. The time is not part of Copy or Quote.
 - **Live:** the reply's text grows while the agent writes it; while it works and the field is empty, the composer's
   Send button is **Stop** (■) and ends the turn; with text in the field it is Send again, which queues. "Working"
   shows once, in the steps row. The ↓
