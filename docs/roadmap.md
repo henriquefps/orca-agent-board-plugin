@@ -96,6 +96,23 @@ computer or a Mac can serve them. One computer serves at a time: it holds the In
 - `phone-setup.sh` works on both (`tailscale serve`).
 - Why: someone with only a Mac can use the phone app; today it needs a Linux computer.
 
+## Android app (Capacitor shell)
+
+A native Android shell around the phone app, for what a web app can't do. The shell loads the pages from the
+computer that serves them (`server.url`), so screen and chat changes still arrive by reopening the app; only the
+native parts need a new APK, offered by the engine inside the app. The web app keeps working without it, and turns
+the extras on when it runs inside the shell. In order:
+
+1. The shell, with notifications moved to the native layer.
+2. Replies from the notification (inline reply) and buttons on it: Go ahead, Approve and Deny.
+3. One ongoing live notification (Android Live Updates, Samsung's Now Bar): how many agents work and wait on you, the
+   most urgent conversation, the running time of the turn you started. Gone when nothing runs or waits.
+4. Conversation-style notifications (each agent as a person, grouped by project) and bubbles that open the chat over
+   any app.
+5. Recent conversations as direct targets in Android's share sheet, and a Quick Settings tile with the waiting count.
+
+Not planned: home screen widgets. To check first: whether Samsung lets any app into the Now Bar.
+
 ## Later
 
 - Drop the CLI and the session-store read as Orca's host API grows (see the gaps in
