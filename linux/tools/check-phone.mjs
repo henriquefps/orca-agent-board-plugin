@@ -4,7 +4,8 @@
 // and body colours differ), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the
 // toast under the header and its swipe, other agents' messages as rows that open, the suggested reply filling the field,
 // cited files as links that open in the viewer, the subagents pill and its sheet, quoting a selection, quote lines in
-// the field, Copy all and Clear, the composer's two states and an empty chat's blank slate; with a shots dir, its
+// the field, Copy all and Clear, the composer's two states and an empty chat's blank slate, the Queued list's Delete and
+// Send now; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
 // read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's tap
 // opening the chat at the message or the whole message in place, the AI card at the end of the chat with its whole summary and
@@ -1061,6 +1062,60 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   }
   await page.tap('#tabs [data-tab="agents"]'); await page.waitForTimeout(300)
   ok(await page.evaluate(() => !!document.querySelector('#items .card') && getComputedStyle(document.querySelector('#board')).display !== 'none'), `${tag}: Agents shows the board again`)
+  await ctx.close()
+}
+
+// The Queued list (360 px): Delete sits on the far side from Send now, their touch targets apart; Delete takes two taps
+// within 3 s, as Clear. Send now steers the message into the running turn: it leaves the list and shows in the
+// transcript as the person's message at once (dimmed), then as the host's copy (held back here 1.5 s). Last, as the
+// demo's queued message is gone after it.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 360, dark })
+  const tag = `queued 360px ${dark ? 'dark' : 'light'}`
+  await openChat(page)
+  const geo = await page.evaluate(() => {
+    const q = document.querySelector('#chat .queued .q'), r = (s) => q.querySelector(s).getBoundingClientRect()
+    const d = r('[data-c="unqueue"]'), s = r('[data-c="sendqueued"]')
+    return { gap: Math.max(s.left - d.right, d.left - s.right), size: [d.width, d.height, s.width, s.height], fits: q.scrollWidth <= q.clientWidth && q.getBoundingClientRect().right <= innerWidth }
+  })
+  ok(geo.gap >= 24 && geo.size.every((n) => n >= 36) && geo.fits, `${tag}: Delete and Send now are apart (${Math.round(geo.gap)} px), 36 px targets, the row fits`)
+  const del = () => page.evaluate(() => { const b = document.querySelector('#chat .queued [data-c="unqueue"]'); return b ? { armed: b.classList.contains('armed'), label: b.getAttribute('aria-label'), color: getComputedStyle(b).color } : null })
+  const d0 = await del()
+  await page.tap('#chat .queued [data-c="unqueue"]'); await page.waitForTimeout(300)
+  const d1 = await del()
+  ok(d1?.armed && d1.label !== d0.label && /Tap again to delete|Toque de novo para apagar/.test(d1.label) && d1.color !== d0.color, `${tag}: the first tap on Delete arms it (red, "${d1?.label}") and keeps the message`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-queued-delete-${dark ? 'dark' : 'light'}.png` })
+  await page.waitForTimeout(1300) // a working chat redraws every second: it stays armed
+  ok((await del())?.armed, `${tag}: Delete stays armed through a redraw`)
+  await page.waitForTimeout(2000)
+  ok((await del())?.armed === false && (await del()).label === d0.label, `${tag}: Delete disarms after 3 s`)
+  await page.tap('#chat .queued [data-c="unqueue"]'); await page.waitForTimeout(200)
+  await page.tap('#chat .queued [data-c="unqueue"]'); await page.waitForTimeout(600)
+  ok(await del() === null, `${tag}: a second tap within 3 s deletes it`)
+  await ctx.close()
+}
+{
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+  const page = await ctx.newPage()
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((m) => { if (String(m).includes('orca:steer-')) setTimeout(() => ws.send(m), 1500); else ws.send(m) })
+    ws.onMessage((m) => server.send(m))
+  })
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.waitForSelector('#items > *', { timeout: 15000 })
+  const tag = 'queued Send now'
+  await openChat(page)
+  const text = 'Also mention the crash in the changelog.'
+  const seen = () => page.evaluate((text) => ({ queued: [...document.querySelectorAll('#chat .queued .q')].some((q) => q.textContent.includes(text)),
+    rows: [...document.querySelectorAll('#chat .rows .r-user')].filter((r) => r.textContent.includes(text)).map((r) => ({ id: r.dataset.row, dim: !!r.querySelector('.bubble.pending') })) }), text)
+  await page.tap('#chat .queued [data-c="sendqueued"]'); await page.waitForTimeout(400)
+  const s1 = await seen()
+  ok(!s1.queued && s1.rows.length === 1 && s1.rows[0].dim, `${tag}: the message leaves the list and shows at once as the person's message, dimmed (${JSON.stringify(s1.rows)})`)
+  await page.waitForTimeout(2000)
+  const s2 = await seen()
+  ok(!s2.queued && s2.rows.length === 1 && s2.rows[0].id === 'orca:steer-qm1' && !s2.rows[0].dim, `${tag}: the host's copy (in the running turn) replaces it, once (${JSON.stringify(s2.rows)})`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-queued-steered.png` })
   await ctx.close()
 }
 

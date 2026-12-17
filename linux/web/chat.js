@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, subagents, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead } from './lib.js'
 import { goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -51,7 +51,7 @@ export function showChat(key, { at = null } = {}) {
   closeViewer(true)
   if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true); closeStream(C.key) }
   selected = held = ''
-  disarmClear()
+  disarm()
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at }
@@ -256,7 +256,7 @@ const grow = (ta) => {
   if (btn) btn.hidden = !wantsExpand(ta.scrollHeight, parseFloat(cs.lineHeight), parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom))
   marks(ta)
   for (const b of document.querySelectorAll('#chat .cfield .tool, #chat .editor [data-keep]')) b.hidden = !ta.value
-  if (!ta.value) disarmClear()
+  if (!ta.value && armed?.sel === CLEAR) disarm()
 }
 
 /** Collapsed (one row) or expanded (the field over its toolbar), lib.js composerOpen; the field is measured again
@@ -293,7 +293,7 @@ function render(scrollTo) {
   const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
   const items = [...C.items.values()]
   const status = chatStatus(items, C.working)
-  const shown = C.pending.filter((p) => !p.queued || p.state === 'failed').map(pendingItem)
+  const shown = [...steering(C).map(steerItem), ...C.pending.filter((p) => !p.queued || p.state === 'failed').map(pendingItem)]
   const h = C.header
   $('.title', v).textContent = h?.title || t('Chat')
   const where = h ? [h.workspace, h.branch, h.machine].filter(Boolean).join(' · ') : ''
@@ -532,13 +532,16 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   if (!v || !C) return
   const ta = $('#chat-text', v)
   ta.placeholder = t('Ask anything')
-  $('.queued', v).innerHTML = C.queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + C.queued.map((q) => { const stop = sendNowInterrupts(q, status === 'working', C.options, C.header?.agent), l = esc(t(stop ? 'Interrupt & send' : 'Send now'))
-    return `<div class="q"><span class="grow">${esc(q.text)}</span>
-    <button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${l}" title="${l}">${icon(stop ? 'stop' : 'paper-plane-right')}</button>
-    <button class="icon-btn" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${esc(t('Delete'))}">${icon('trash')}</button></div>` }).join('') : ''
+  const steered = steering(C), queued = C.queued.filter((q) => !steered.includes(q))
+  $('.queued', v).innerHTML = queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + queued.map((q) => { const stop = sendNowInterrupts(q, status === 'working', C.options, C.header?.agent), l = esc(t(stop ? 'Interrupt & send' : 'Send now'))
+    // Delete on the far side from Send now, and it takes two taps (an armed one stays armed through redraws).
+    const on = armed?.sel === deleteSel(q.id), dl = esc(t(on ? 'Tap again to delete' : 'Delete'))
+    return `<div class="q"><button class="icon-btn${on ? ' armed' : ''}" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${dl}"${on ? ` title="${dl}"` : ''}>${icon('trash')}</button>
+    <span class="grow">${esc(q.text)}</span>
+    <button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${l}" title="${l}">${icon(stop ? 'stop' : 'paper-plane-right')}</button></div>` }).join('') : ''
   // A send the host has not taken yet, while the agent is busy: in the list at once, dimmed, with a clock.
   const waiting = C.pending.filter((p) => p.queued && p.state === 'sending')
-  if (waiting.length) $('.queued', v).innerHTML = (C.queued.length ? $('.queued', v).innerHTML : `<div class="eyebrow">${esc(t('Queued'))}</div>`) +
+  if (waiting.length) $('.queued', v).innerHTML = (queued.length ? $('.queued', v).innerHTML : `<div class="eyebrow">${esc(t('Queued'))}</div>`) +
     waiting.map((p) => `<div class="q sending"><span class="grow">${esc(p.text.trim() || p.files.map((f) => f.split(/[\\/]/).at(-1)).join(', '))}</span><span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span></div>`).join('')
   $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}" data-i="${i}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
@@ -785,29 +788,38 @@ function quote() {
   ta.scrollTop = ta.scrollHeight
 }
 
-// MARK: Clear: the first tap arms it (red, "Tap again to clear"), a second within 3 s empties the field and the
-// draft; attachments stay.
+// MARK: Two taps: Clear message and a queued message's Delete. The first tap arms the button (red, "Tap again to …"),
+// a second within 3 s does it. Clear empties the field and the draft; attachments stay.
 
-let armedTimer = 0
+/** The armed button(s): their selector and resting label. */
+let armed = null
+/** Whether this tap does it (the buttons at `sel` were armed) or only arms them. */
+function armTap(sel, label, rest) {
+  if (armed?.sel === sel) { disarm(); return true }
+  disarm()
+  for (const b of document.querySelectorAll(sel)) { b.classList.add('armed'); b.setAttribute('aria-label', label); b.title = label }
+  armed = { sel, rest, timer: setTimeout(disarm, 3000) }
+  return false
+}
+
+function disarm() {
+  if (!armed) return
+  clearTimeout(armed.timer)
+  for (const b of document.querySelectorAll(armed.sel)) { b.classList.remove('armed'); b.setAttribute('aria-label', armed.rest); b.removeAttribute('title') }
+  armed = null
+}
+
+const CLEAR = '#chat [data-c="clear"]'
+const deleteSel = (id) => `#chat [data-c="unqueue"][data-id="${CSS.escape(id)}"]`
+
 function clearTap() {
-  if (!armedTimer) {
-    for (const b of document.querySelectorAll('#chat [data-c="clear"]')) { b.classList.add('armed'); b.setAttribute('aria-label', t('Tap again to clear')); b.title = t('Tap again to clear') }
-    armedTimer = setTimeout(disarmClear, 3000)
-    return
-  }
-  disarmClear()
+  if (!armTap(CLEAR, t('Tap again to clear'), t('Clear message'))) return
   const ta = $('#chat-text'), et = $('#editor-text')
   ta.value = ''
   if (!$('#chat .editor').hidden) { et.value = ''; marks(et) }
   grow(ta)
   drawComposer()
   keepDraft(C.key, '', true)
-}
-
-function disarmClear() {
-  clearTimeout(armedTimer)
-  armedTimer = 0
-  for (const b of document.querySelectorAll('#chat [data-c="clear"].armed')) { b.classList.remove('armed'); b.setAttribute('aria-label', t('Clear message')); b.removeAttribute('title') }
 }
 
 // MARK: Drafts: the composer's text per chat in localStorage (attachments are not kept)
@@ -1058,10 +1070,12 @@ async function onClick(e) {
       b.disabled = true
       const r = await ui.send('chat.queue.send', { key: C.key, messageId: d.id })
       if (!r.ok) { ui.toast(r.error?.message || t('Not connected'), 'danger'); b.disabled = false }
-      else { C.queued = C.queued.filter((q) => q.id !== d.id); drawComposer() }
+      // Shown at once as the person's message (dimmed) until the host's copy comes (lib.js steering).
+      else { const q = C.queued.find((x) => x.id === d.id); if (q) Object.assign(q, { steers: true, sent: true }); render('bottom') }
       return
     }
     case 'unqueue': {
+      if (!armTap(deleteSel(d.id), t('Tap again to delete'), t('Delete'))) return
       const r = await ui.send('chat.queue.delete', { key: C.key, messageId: d.id })
       if (!r.ok) ui.toast(r.error?.message || t('Not connected'), 'danger')
       else { C.queued = C.queued.filter((q) => q.id !== d.id); drawComposer() }

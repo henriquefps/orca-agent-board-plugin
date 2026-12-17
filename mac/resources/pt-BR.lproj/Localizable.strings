@@ -664,6 +664,7 @@
 "Copied" = "Copiado";
 "Clear message" = "Limpar mensagem";
 "Tap again to clear" = "Toque de novo para limpar";
+"Tap again to delete" = "Toque de novo para apagar";
 "Not sent" = "Não enviada";
 "%@ is no longer on the computer." = "%@ não está mais no computador.";
 "Restore" = "Restaurar";

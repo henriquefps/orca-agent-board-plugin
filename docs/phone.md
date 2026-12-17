@@ -96,7 +96,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   message below the row as Markdown; another closes it. Several mails delivered together are one row ("+1 message").
 - **Steps:** each turn's tool calls, thinking and intermediate replies fold into one row, "Worked for 31m 1s · 6
   steps" (or "Working for 2m 3s" with a spinner). A tap lists each call with one line (its command, file or pattern);
-  a call's tap shows its output, and **Show full output** fetches it whole.
+  a call's tap shows its output, and **Show full output** fetches it whole. A message steered into a running turn
+  (Send now on a queued one) shows where the turn took it in, as in Orca: the computer scopes it to that turn, and the
+  turn's work before it folds into its own "Worked for …" row (its last reply shown), the work after it into the next.
 - **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
 - **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard.
 - **Live:** the reply's text grows while the agent writes it; while it works and the field is empty, the composer's
@@ -109,8 +111,12 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   Copy all and Clear (with text) and Send. It stays open when the focus leaves while it holds something, and closes
   only when empty and unfocused (lib.js `composerOpen`). The transcript stays at the latest while the box opens,
   closes or grows and while the keyboard opens. A message sent while the agent waits on a prompt is queued: queued
-  messages show above the box, each with **Send now** (the computer steers it into the running turn, or interrupts
-  the turn and sends it; the button shows a stop icon and "Interrupt & send" when it will stop the turn) and a delete button. **Send empties the field at once** (and its draft, and
+  messages show above the box, each with a delete button on the left and **Send now** on the right, apart so one isn't
+  hit for the other. Delete takes two taps, as Clear: the first turns it red ("Tap again to delete") for 3 s, a second
+  in that time deletes. Send now has the computer steer the message into the running turn, or interrupt the turn and
+  send it (the button shows a stop icon and "Interrupt & send" when it will stop the turn); the message leaves Queued
+  at once and shows in the transcript as a dimmed bubble while the turn has yet to take it in (the host marks the
+  queued message `steers`, lib.js `steering`), then as the computer's copy. **Send empties the field at once** (and its draft, and
   closes the open box): the message shows in the transcript right away as a dimmed bubble with a small clock, or in
   Queued with the clock while the agent is busy, without waiting for the computer to take it. When the computer's copy
   arrives it replaces the dimmed one (lib.js `settlePending`: the first newer message with the same text; an accepted
@@ -589,7 +595,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   - The browser gets `chat.frame {key, tasks}` and `{key, workers}` (each only when it changed) and `lib.js`
     counts, sorts and keeps the ended ones 30 minutes.
 - `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps, a reply with code, a table and file paths, a
-  worker's report and a script's status (other agents' mail), a permission, a question and a queued message; "Checkout redesign" also runs an in-session subagent and two workers (one on the build server, waiting), and one finished a few minutes ago. Writes are accepted and go nowhere.
+  worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent and two workers (one on the build server, waiting), and one finished a few minutes ago. Other writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 

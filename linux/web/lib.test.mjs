@@ -74,7 +74,7 @@ test('machinesLabel and shortCount', () => {
 
 // MARK: The chat
 
-import { addOlder, applyFrame, draftAttachOf, pruneDrafts, draftAttachments, failedSend, fileRef, newPending, pendingItem, restoredText, sentText, settlePending, PENDING_TTL, changedFiles, chatRows, chatStatus, duration, markdown, safeHref, splitVisuals } from './lib.js'
+import { addOlder, applyFrame, draftAttachOf, pruneDrafts, draftAttachments, failedSend, fileRef, newPending, pendingItem, restoredText, sentText, settlePending, PENDING_TTL, changedFiles, chatRows, steerItem, steering, chatStatus, duration, markdown, safeHref, splitVisuals } from './lib.js'
 
 test('markdown never lets HTML through', () => {
   const bad = [
@@ -169,6 +169,45 @@ test('chatRows groups each turn', () => {
   assert.equal(chatStatus(demo.slice(0, 9), true), 'working')
   assert.equal(chatStatus(demo.slice(0, 9), false), 'done')
   assert.deepEqual(changedFiles([]), [])
+})
+
+test('chatRows: a message steered into the running turn shows where it came, splitting the turn', () => {
+  // As Orca's host writes it: the person's message scoped to the running turn (turnScope.turnItemId).
+  const items = [
+    it('u1', 1, 'message', { role: 'user', text: 'fix it' }),
+    it('T1', 2, 'turn', { state: 'running', startedAt: 2000 }),
+    it('b1', 3, 'tool-call', { name: 'Bash', turn: 'T1' }),
+    it('a0', 4, 'message', { role: 'assistant', text: 'looking', turn: 'T1' }),
+    it('sub', 5, 'message', { role: 'user', text: 'a subagent prompt', turn: 'T1', sub: true }),
+    it('orca:send-2', 6, 'message', { role: 'user', text: 'also the changelog', turn: 'T1' }),
+    it('b2', 7, 'tool-call', { name: 'Edit', turn: 'T1' }),
+  ]
+  const rows = chatRows(items, 9000)
+  assert.deepEqual(rows.map((r) => [r.kind, r.id]), [['user', 'u1'], ['steps', 'T1:steps'], ['reply', 'a0'], ['user', 'orca:send-2'], ['steps', 'T1:orca:send-2:steps']])
+  assert.deepEqual(rows[1].items.map((i) => i.id), ['b1', 'sub'])
+  assert.equal(rows[1].running, false)
+  assert.equal(rows[1].ms, 4000)
+  assert.equal(rows[4].running, true)
+  assert.equal(rows[4].ms, 3000)
+  // Taken in with nothing after it yet: the turn's work goes on under it.
+  const just = chatRows(items.slice(0, 6), 9000)
+  assert.deepEqual(just.slice(-2).map((r) => [r.kind, r.running]), [['user', undefined], ['steps', true]])
+  // The turn ended: its last part reads as done.
+  const done = chatRows([...items.slice(0, 1), { ...items[1], state: 'completed', endedAt: 8000 }, ...items.slice(2)], 9000)
+  assert.equal(done.at(-1).running, false)
+  assert.equal(done.at(-1).ms, 2000)
+})
+
+test('steering: a queued message Send now steered shows as the person\'s message until the turn takes it in', () => {
+  const chat = { working: true, items: new Map(), queued: [{ id: 'q1', text: 'later' }, { id: 'q2', text: 'now', steers: true }] }
+  assert.deepEqual(steering(chat).map((q) => q.id), ['q2'])
+  assert.deepEqual(steerItem(steering(chat)[0]), { id: 'steer:q2', kind: 'message', role: 'user', text: 'now', pending: 'sending', seq: Number.MAX_SAFE_INTEGER, idx: 0 })
+  // The host's mark counts while a turn runs; the tap's own until the host answers.
+  assert.deepEqual(steering({ ...chat, working: false }), [])
+  assert.deepEqual(steering({ working: false, queued: [{ id: 'q3', text: 'x', steers: true, sent: true }] }).map((q) => q.id), ['q3'])
+  // The host's copy came (a frame's queue without it): it is gone from the list, the item stands for it.
+  applyFrame(chat, { items: [it('orca:send-3', 20, 'message', { role: 'user', text: 'now', turn: 'T2' })], queued: [{ id: 'q1', text: 'later' }] })
+  assert.deepEqual(steering(chat), [])
 })
 
 test('chatRows: the images a turn\'s steps showed, once each, in a row under the steps', () => {
