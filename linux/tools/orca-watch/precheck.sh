@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The daily "follow Orca mobile" automation's precheck (docs/orca-watch.md). Cheap, no agent: fetches Orca's upstream
-# in Orca's clone and says whether anything our phone chat follows is new since the last finished run.
+# in Orca's clone and says whether anything our phone chat follows is new (mobile/ and the protocol paths) since the last finished run.
 #   exit 0  run the automation (Orca's --precheck: 0 continues)
 #   exit 1  skip it (any other exit skips); also on errors, which print why
-# First run with no state file: the current mobile tag and upstream/main become the baseline (written), skip.
+# First run with no state file: the current mobile version and upstream/main become the baseline (written), skip.
 #   precheck.sh            check
 #   precheck.sh --status   print the state and what is new, change nothing
 #   precheck.sh --paths    print the protocol paths it watches
@@ -14,7 +14,6 @@ set -euo pipefail
 CLONE="${ORCA_CLONE:-$HOME/orca/projects/orca}"
 STATE="${ORCA_WATCH_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-board/orca-watch.json}"
 REMOTE=upstream
-TAGS='mobile-android-v*'
 # What our chat calls and gates on (mac/Sources/OrcaLink/AgentSession.swift, Capabilities.swift): the phone's method
 # list, the structured-session methods, their RPC contract, the capability names, and the link features we gate on.
 PATHS=(
@@ -38,46 +37,59 @@ case "${1:-}" in
 esac
 
 if [[ "${ORCA_WATCH_NO_FETCH:-}" != 1 && "${1:-}" != --status ]]; then
-  # Only remote-tracking refs and tags change: never the clone's checkout or branches.
+  # Only the remote-tracking ref changes: never the clone's checkout or branches.
   git -C "$CLONE" fetch --quiet --no-write-fetch-head "$REMOTE" \
-    "+refs/heads/main:refs/remotes/$REMOTE/main" "+refs/tags/mobile-android-v*:refs/tags/mobile-android-v*" \
+    "+refs/heads/main:refs/remotes/$REMOTE/main" \
     || die "git fetch $REMOTE failed"
 fi
 
-latest_tag=$(git -C "$CLONE" tag -l "$TAGS" --sort=-v:refname | head -n1)
 head=$(git -C "$CLONE" rev-parse "refs/remotes/$REMOTE/main")
-[[ -n "$latest_tag" ]] || die "no $TAGS tag in $CLONE"
+# The mobile version is in mobile/app.json on upstream/main (Orca no longer tags mobile releases).
+latest=$(git -C "$CLONE" show "$head:mobile/app.json" | jq -r '"\(.expo.version) \(.expo.android.versionCode)"') || die "no mobile/app.json at $REMOTE/main"
+latest_version=${latest% *}; latest_code=${latest#* }
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 if [[ ! -f "$STATE" ]]; then
-  if [[ "${1:-}" == --status ]]; then echo "no state yet ($STATE); latest $latest_tag, $REMOTE/main ${head:0:11}"; exit 0; fi
+  if [[ "${1:-}" == --status ]]; then echo "no state yet ($STATE); mobile $latest_version, $REMOTE/main ${head:0:11}"; exit 0; fi
   mkdir -p "$(dirname "$STATE")"
-  jq -n --arg t "$latest_tag" --arg c "$head" --arg at "$now" '{mobileTag: $t, protocolCommit: $c, checkedAt: $at}' > "$STATE.tmp"
+  jq -n --arg v "$latest_version" --arg c "$head" --arg at "$now" \
+    '{mobileVersion: $v, mobileCommit: $c, protocolCommit: $c, checkedAt: $at}' > "$STATE.tmp"
   mv "$STATE.tmp" "$STATE"
-  echo "baseline written: $latest_tag, $REMOTE/main ${head:0:11}; skip"
+  echo "baseline written: mobile $latest_version, $REMOTE/main ${head:0:11}; skip"
   exit 1
 fi
 
-state_tag=$(jq -r '.mobileTag // empty' "$STATE")
-state_commit=$(jq -r '.protocolCommit // empty' "$STATE")
-[[ -n "$state_tag" && -n "$state_commit" ]] || die "state file $STATE lacks mobileTag or protocolCommit"
+# Older state files held mobileTag (mobile-android-vX): keep its place as that version, started at the commit on
+# upstream/main that bumped mobile/app.json to it (the tags are not on main).
+if jq -e 'has("mobileTag") and (has("mobileVersion") | not)' "$STATE" >/dev/null; then
+  v=$(jq -r '.mobileTag | sub("^mobile-android-v"; "")' "$STATE")
+  bump=$(git -C "$CLONE" log --reverse --format=%H -S"\"version\": \"$v\"" "$head" -- mobile/app.json | sed -n 1p)
+  [[ -n "$bump" ]] || die "no commit bumping mobile/app.json to $v at $REMOTE/main"
+  jq --arg v "$v" --arg c "$bump" 'del(.mobileTag) | .mobileVersion = $v | .mobileCommit = $c' "$STATE" > "$STATE.tmp"
+  if [[ "${1:-}" == --status ]]; then STATE_JSON=$(cat "$STATE.tmp"); rm "$STATE.tmp"; else mv "$STATE.tmp" "$STATE"; fi
+fi
+STATE_JSON=${STATE_JSON:-$(cat "$STATE")}
 
-new_tags=()
-while IFS= read -r t; do
-  if [[ "$t" == "$state_tag" ]]; then break; fi
-  new_tags+=("$t")
-done < <(git -C "$CLONE" tag -l "$TAGS" --sort=-v:refname)
+state_version=$(jq -r '.mobileVersion // empty' <<<"$STATE_JSON")
+state_mobile=$(jq -r '.mobileCommit // empty' <<<"$STATE_JSON")
+state_commit=$(jq -r '.protocolCommit // empty' <<<"$STATE_JSON")
+[[ -n "$state_version" && -n "$state_mobile" && -n "$state_commit" ]] || die "state file $STATE lacks mobileVersion, mobileCommit or protocolCommit"
+
 git -C "$CLONE" cat-file -e "$state_commit^{commit}" 2>/dev/null || die "protocolCommit ${state_commit:0:11} not in $CLONE"
+git -C "$CLONE" cat-file -e "$state_mobile^{commit}" 2>/dev/null || die "mobileCommit ${state_mobile:0:11} not in $CLONE"
 protocol=$(git -C "$CLONE" rev-list --count "$state_commit..$head" -- "${PATHS[@]}" "${EXCLUDE[@]}")
+mobile=$(git -C "$CLONE" rev-list --count "$state_mobile..$head" -- mobile/)
+newer=$(printf '%s\n%s\n' "$state_version" "$latest_version" | sort -V | tail -n1)
 
 plural() { if (( $1 == 1 )); then echo "$1 $2"; else echo "$1 $2s"; fi; }
 parts=()
-if (( ${#new_tags[@]} )); then parts+=("mobile $state_tag..${new_tags[0]} ($(plural ${#new_tags[@]} 'new tag'))"); fi
+if [[ "$newer" != "$state_version" ]]; then parts+=("mobile $state_version..$latest_version (versionCode $latest_code)"); fi
+if (( mobile > 0 )); then parts+=("$(plural "$mobile" 'mobile commit') in ${state_mobile:0:11}..${head:0:11}"); fi
 if (( protocol > 0 )); then parts+=("$(plural "$protocol" 'protocol commit') in ${state_commit:0:11}..${head:0:11}"); fi
 
 if [[ "${1:-}" == --status ]]; then
-  jq -c . "$STATE"
-  if (( ${#parts[@]} )); then echo "new: $(IFS=';'; echo "${parts[*]}" | sed 's/;/; /g')"; else echo "nothing new (latest $latest_tag, $REMOTE/main ${head:0:11})"; fi
+  jq -c . <<<"$STATE_JSON"
+  if (( ${#parts[@]} )); then echo "new: $(IFS=';'; echo "${parts[*]}" | sed 's/;/; /g')"; else echo "nothing new (mobile $latest_version, $REMOTE/main ${head:0:11})"; fi
   exit 0
 fi
 
@@ -85,5 +97,5 @@ if (( ${#parts[@]} )); then
   echo "new: $(IFS=';'; echo "${parts[*]}" | sed 's/;/; /g'); run"
   exit 0
 fi
-echo "nothing new since $state_tag and ${state_commit:0:11} ($REMOTE/main ${head:0:11}); skip"
+echo "nothing new since mobile $state_version and ${state_commit:0:11} ($REMOTE/main ${head:0:11}); skip"
 exit 1

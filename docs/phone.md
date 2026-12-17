@@ -12,7 +12,7 @@ the board, and **Inbox**, what waits on you across every conversation on main.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to mobile-android-v0.0.65 (2026-12-16). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.65 (2026-12-16). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
