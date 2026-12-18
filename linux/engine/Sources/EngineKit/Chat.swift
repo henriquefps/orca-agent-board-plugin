@@ -10,11 +10,22 @@ import OrcaLink
 // Writes (`chat.send`, `chat.cancel`, …) go out with the mutation envelope OrcaLink builds. Files, visuals and images
 // travel over HTTP (`Server`).
 
-/// One frame of a chat stream: the transcript's part, and what it says about the suggested reply (`SuggestionFrame`).
+/// One frame of a chat stream: the transcript's part, what it says about the suggested reply (`SuggestionFrame`), and
+/// whether the agent is compacting its context (`ChatActivity`; nil: unchanged).
 public struct ChatEvent: Sendable {
     public var frame: ChatFrame
     public var suggestion: SuggestionFrame
-    public init(_ frame: ChatFrame, suggestion: SuggestionFrame = SuggestionFrame()) { self.frame = frame; self.suggestion = suggestion }
+    public var compacting: Bool?
+    public init(_ frame: ChatFrame, suggestion: SuggestionFrame = SuggestionFrame(), compacting: Bool? = nil) {
+        self.frame = frame; self.suggestion = suggestion; self.compacting = compacting
+    }
+}
+
+/// One chat's news on the host's status stream: what it says of the chat's usage limit now (nil: nothing).
+public struct ChatLimitChange: Sendable, Equatable {
+    public var sessionId: String
+    public var limit: ChatLimit?
+    public init(_ sessionId: String, _ limit: ChatLimit?) { self.sessionId = sessionId; self.limit = limit }
 }
 
 /// One chat stream: parsed frames, and how to end it on the host. `suggestions`: the stream carries the chat's
@@ -45,11 +56,13 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage
     /// The newest `limit` items and the fence, without a stream (`agentSession.history` from the tail).
     func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage
-    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite
+    /// `continuing`: the usage-limited turn the message continues (the limit card's Continue).
+    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite
     func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
     func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
-    func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite
+    /// `feedback`: the person's words sent with a decline (an approval that takes them).
+    func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite
     func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite
     func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem
@@ -73,6 +86,10 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatWorkers(_ sessionId: String, started: [ChatStart]) async throws -> [ChatWorker]
     /// Where a Dispatch runs, when this machine runs it (a worker another machine's chat sent here).
     func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome?
+    /// The host's status stream, as usage-limit news per chat (`agentSession.subscribeStatus`).
+    func chatLimitFeed() -> AsyncThrowingStream<[ChatLimitChange], Error>
+    /// Turns the host's automatic continue of a usage-limited turn off or back on.
+    func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws
 }
 
 extension ChatPort {
@@ -81,6 +98,10 @@ extension ChatPort {
     public func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome? { nil }
     public func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { throw RPCError(code: "method_not_found", message: "No history here.") }
     public func chatAccountUsage(_ sessionId: String) async -> ChatUsage { ChatUsage(LinkJSON(nil)) }
+    public func chatLimitFeed() -> AsyncThrowingStream<[ChatLimitChange], Error> { AsyncThrowingStream { $0.finish() } }
+    public func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws {
+        throw RPCError(code: "method_not_found", message: "No automatic continue here.")
+    }
 }
 
 extension OrcaLinkConnection: ChatPort {
@@ -92,7 +113,14 @@ extension OrcaLinkConnection: ChatPort {
         let sub = subscribeChat(sessionId, promptSuggestions: true)
         let events = AsyncThrowingStream<ChatEvent, Error> { cont in
             let t = Task {
-                do { for try await f in sub.events { cont.yield(ChatEvent(ChatFrame(f), suggestion: SuggestionFrame.parse(f))) }; cont.finish() } catch { cont.finish(throwing: error) }
+                do {
+                    for try await f in sub.events {
+                        // A page without `activity` is a turn doing nothing special; a batch without it changes nothing.
+                        let page = ["snapshot", "reset"].contains(f["type"].string)
+                        cont.yield(ChatEvent(ChatFrame(f), suggestion: SuggestionFrame.parse(f), compacting: ChatActivity.compacting(f) ?? (page ? false : nil)))
+                    }
+                    cont.finish()
+                } catch { cont.finish(throwing: error) }
             }
             cont.onTermination = { _ in t.cancel() }
         }
@@ -100,6 +128,24 @@ extension OrcaLinkConnection: ChatPort {
             sub.cancel()
             if let self, self.isOpen { await self.unsubscribeChat(sessionId, subscriptionId: sub.id) }
         })
+    }
+
+    /// The host can't end one status stream on its own (only the connection's end does), so the chat keeps this one
+    /// for the connection's life.
+    public func chatLimitFeed() -> AsyncThrowingStream<[ChatLimitChange], Error> {
+        let sub = subscribeStatus()
+        return AsyncThrowingStream { cont in
+            let t = Task {
+                do {
+                    for try await f in sub.events {
+                        let news = ChatLimit.changes(f).map { ChatLimitChange($0.sessionId, $0.limit) }
+                        if !news.isEmpty { cont.yield(news) }
+                    }
+                    cont.finish()
+                } catch { cont.finish(throwing: error) }
+            }
+            cont.onTermination = { _ in t.cancel(); sub.cancel() }
+        }
     }
 }
 
@@ -158,7 +204,8 @@ extension Engine {
         }
         guard port.supports(ChatCapability.structured) else { throw IntentError("unsupported", L("This computer's Orca has no chats for paired devices.")) }
         let caps = [ChatCapability.queued, ChatCapability.attachments, ChatCapability.item, ChatCapability.commands,
-                    ChatCapability.modelCatalog, ChatCapability.permissionModes, ChatCapability.accountUsage].filter(port.supports)
+                    ChatCapability.modelCatalog, ChatCapability.permissionModes, ChatCapability.accountUsage,
+                    ChatCapability.limitCancel, ChatCapability.limitResume].filter(port.supports)
         let others = w.agents.filter { $0.kind == .chat }.sorted { $0.updatedAt > $1.updatedAt }.map {
             ChatSibling(key: $0.id, title: $0.title ?? L("Chat"), status: cardModel($0, w, snap, inputs.family, hidden: [], grouped: false,
                                                                                       title: $0.title, now: inputs.now).status.rawValue,
@@ -212,7 +259,22 @@ public final class ChatHub {
         var starts: [ChatStart] = []
         /// Older history was read once for a `worker-start` step the first page lacked.
         var backfilled = false
+        /// The agent is compacting its context, as the stream last said.
+        var compacting = false
+        /// The host's status stream's word on this chat's usage limit, as last sent; `limitSent` once sent at all.
+        var limit: ChatLimit?
+        var limitSent = false
     }
+
+    /// One status stream per host connection (by its port), opened the first time an open chat shows a usage limit and
+    /// kept while the connection lives: the host can't end one alone. `limits`: what it says, by session.
+    struct LimitFeed {
+        var task: Task<Void, Never>?
+        var limits: [String: ChatLimit] = [:]
+        /// The stream ended (a closed connection): opened again only for a later limit, a minute on at the soonest.
+        var endedAt: Date?
+    }
+    var feeds: [ObjectIdentifier: LimitFeed] = [:]
 
     let engine: Engine
     /// Sends one line to browser `id`.
@@ -298,8 +360,17 @@ public final class ChatHub {
         case "chat.queue.send": return try write(try await port.chatSendQueued(sid, fence: fence, messageId: try Engine.str(m, "messageId")))
         case "chat.queue.delete": return try write(try await port.chatDeleteQueued(sid, fence: fence, messageId: try Engine.str(m, "messageId")))
         case "chat.approve":
+            let words = m["feedback"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
             return try write(try await port.chatApprove(sid, fence: fence, itemId: try Engine.str(m, "itemId"), revision: Int64(m["rev"]?.int ?? 1),
-                                                         optionId: try Engine.str(m, "optionId")))
+                                                         optionId: try Engine.str(m, "optionId"), feedback: words?.isEmpty == false ? words : nil))
+        case "chat.autoContinue":
+            let on = m["on"]?.bool ?? false
+            guard port.supports(on ? ChatCapability.limitResume : ChatCapability.limitCancel) else {
+                throw IntentError("unsupported", L("This computer's Orca doesn't take this from paired devices."))
+            }
+            guard let resetsAt = m["resetsAt"]?.double else { throw IntentError.bad("resetsAt is missing.") }
+            try await port.chatLimitContinue(sid, turnItemId: try Engine.str(m, "turnItemId"), resetsAt: resetsAt, on: on)
+            return .object([:])
         case "chat.answer":
             let answers = (m["answers"]?.array ?? []).compactMap { a -> ChatAnswer? in
                 guard let q = a["questionId"]?.string else { return nil }
@@ -328,7 +399,9 @@ public final class ChatHub {
         let images = m["images"]?.strings ?? []
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { throw IntentError.bad(L("Nothing to send.")) }
         let port = target.port
-        switch try await port.chatSend(target.sessionId, fence: fence, text: text, imagePaths: images, queue: port.supports(ChatCapability.queued)) {
+        let continuing = m["continuing"]?.string
+        switch try await port.chatSend(target.sessionId, fence: fence, text: text, imagePaths: images, queue: port.supports(ChatCapability.queued),
+                                       continuing: continuing?.isEmpty == false ? continuing : nil) {
         case .accepted: break
         case .refused(let code, let message): throw IntentError(code, message)
         }
@@ -365,6 +438,7 @@ public final class ChatHub {
                 for try await e in stream.events {
                     let f = e.frame
                     self?.suggest(client, key, gen, e.suggestion)
+                    if let c = e.compacting { self?.noteCompacting(client, key, gen, c) }
                     if case .end = f { cause = "the host's end frame"; continue }
                     if first, case .page(let p) = f { first = false; await self?.resume(client, key, gen, p); continue }
                     self?.forward(client, key, gen, f)
@@ -393,9 +467,13 @@ public final class ChatHub {
         case .page(let p):
             if let fence = p.fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known = Set(p.items.map(\.id))
-            deliver(client, Wire.line(FrameOut(key: key, page: p, tasks: backgroundTasks(client, key, p.tasks), suggestion: sugg)))
+            var out = FrameOut(key: key, page: p, tasks: backgroundTasks(client, key, p.tasks), suggestion: sugg)
+            out.compacting = o.compacting
+            if o.limitSent { out.limit = LimitOut(o.limit) }
+            deliver(client, Wire.line(out))
             noteStarts(client, key, p.items)
             backfillStarts(client, key, p)
+            watchLimits(client, key, p.items)
         case .batch(let items, let removed, let fence, let queued, let working, let tasks):
             if let fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known.formUnion(items.map(\.id))
@@ -403,6 +481,7 @@ public final class ChatHub {
             deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working,
                                                tasks: backgroundTasks(client, key, tasks), suggestion: sugg)))
             noteStarts(client, key, items)
+            watchLimits(client, key, items)
         case .end: break
         case .other: break
         }
@@ -467,12 +546,63 @@ public final class ChatHub {
                 n.dispatches = cur.dispatches
                 n.dockRevision = cur.dockRevision
                 n.starts = cur.starts
+                n.compacting = cur.compacting
+                n.limit = cur.limit
+                n.limitSent = cur.limitSent
                 self.open[client]?[key] = n
             } catch {
                 self.ended(client, key, gen, "can't open it again: \(Self.describe(error))", lived: false)
             }
         }
         open[client]?[key] = o
+    }
+
+    // MARK: Compaction and usage limits
+
+    /// The stream says the agent started or stopped compacting its context: the browser hears it when it changed.
+    func noteCompacting(_ client: Int, _ key: String, _ gen: Int, _ on: Bool) {
+        guard let o = open[client]?[key], o.gen == gen, o.compacting != on else { return }
+        open[client]?[key]?.compacting = on
+        var out = FrameOut(key: key)
+        out.compacting = on
+        deliver(client, Wire.line(out))
+    }
+
+    /// A usage limit in these items, on a host that continues such chats by itself: its status stream says how, so it
+    /// is opened (once per connection) and what it says of this chat goes to the browser.
+    func watchLimits(_ client: Int, _ key: String, _ items: [ChatItem]) {
+        guard let o = open[client]?[key], items.contains(where: { $0.limit != nil }), o.target.port.supports(ChatCapability.limitContinue) else { return }
+        let port = o.target.port, id = ObjectIdentifier(port)
+        if let f = feeds[id] {
+            if f.task != nil { return sendLimit(client, key, f.limits[o.target.sessionId]) }
+            if let ended = f.endedAt, ended.timeIntervalSinceNow > -60 { return }
+        }
+        log("chat: reading the host's status stream for usage limits")
+        let stream = port.chatLimitFeed()
+        feeds[id] = LimitFeed(task: Task { @MainActor [weak self] in
+            do { for try await news in stream { self?.limitNews(id, news) } } catch {}
+            self?.feeds[id]?.task = nil
+            self?.feeds[id]?.endedAt = Date()
+        })
+    }
+
+    /// The status stream's news: kept, and sent to each open chat it names on that host.
+    func limitNews(_ id: ObjectIdentifier, _ news: [ChatLimitChange]) {
+        for n in news { feeds[id]?.limits[n.sessionId] = n.limit }
+        for (client, chats) in open {
+            for (key, o) in chats where ObjectIdentifier(o.target.port) == id {
+                if let n = news.last(where: { $0.sessionId == o.target.sessionId }) { sendLimit(client, key, n.limit) }
+            }
+        }
+    }
+
+    func sendLimit(_ client: Int, _ key: String, _ limit: ChatLimit?) {
+        guard let o = open[client]?[key], !o.limitSent || o.limit != limit else { return }
+        open[client]?[key]?.limit = limit
+        open[client]?[key]?.limitSent = true
+        var out = FrameOut(key: key)
+        out.limit = LimitOut(limit)
+        deliver(client, Wire.line(out))
     }
 
     // MARK: Subagents
@@ -639,8 +769,12 @@ struct FrameOut: Encodable {
     /// The chat's workers now (`SubagentVM`); nil when unchanged.
     var workers: [SubagentVM]?
     var suggestion: SuggestionOut?
+    /// The agent is compacting its context; nil when unchanged.
+    var compacting: Bool?
+    /// The host's word on the chat's usage limit (`null` for none); absent when unchanged.
+    var limit: LimitOut?
 
-    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, queued, working, reconnecting, ended, tasks, workers, suggestion }
+    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, queued, working, reconnecting, ended, tasks, workers, suggestion, compacting, limit }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(type, forKey: .type)
@@ -655,7 +789,15 @@ struct FrameOut: Encodable {
         try c.encodeIfPresent(tasks, forKey: .tasks)
         try c.encodeIfPresent(workers, forKey: .workers)
         if let s = suggestion { if let v = s.value { try c.encode(v, forKey: .suggestion) } else { try c.encodeNil(forKey: .suggestion) } }
+        try c.encodeIfPresent(compacting, forKey: .compacting)
+        if let l = limit { if let v = l.value { try c.encode(v, forKey: .limit) } else { try c.encodeNil(forKey: .limit) } }
     }
+}
+
+/// The chat's usage-limit news on a frame: `ChatLimit`, or none (`null` on the wire).
+struct LimitOut: Equatable {
+    var value: ChatLimit?
+    init(_ l: ChatLimit?) { value = l }
 }
 
 /// The chat's suggestion on a frame: `{id, text}`, or none (`null` on the wire).

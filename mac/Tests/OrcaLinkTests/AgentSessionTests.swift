@@ -210,3 +210,88 @@ import Testing
         #expect(!ChatOptions(LinkJSON(["current": [:]]), permissionModes: false).accountUsage)
     }
 }
+
+// Shapes from Orca's journal schemas and status wire (`agent-session-journal-schemas.ts`, `agent-session-wire.ts`): a
+// usage limit, a compaction and a plan can't be brought about on a throwaway chat at will, so these are written by hand.
+@Suite struct ChatWatchShapesTests {
+    static func item(_ body: [String: Any], turn: String? = "turn-1") -> ChatItem {
+        var o: [String: Any] = ["itemId": "i1", "revision": 1, "sequence": 1, "observedAt": 0, "body": body]
+        if let turn { o["turnScope"] = ["kind": "turn", "turnItemId": turn] }
+        return ChatItem(LinkJSON(o))
+    }
+
+    // Expected values from Orca's algorithm (sorted keys, JSON.stringify) in Node: the words are hashed as sent.
+    @Test func feedbackAndContinuationAreFingerprinted() {
+        let sid = "c68c0ba4-ed65-4627-9516-c9623f53e29f"
+        #expect(ChatFingerprint.of(method: "agentSession.respondTo:approval", sessionId: sid,
+                                   fields: ["itemId": "x", "expectedRevision": 2, "optionId": "deny", "feedback": "Use the draft flag — then ask me.\n"])
+            == "03313b6f2cdb1c39c294730402f60b2e284c94c7b5c15a7a6a7375624ffe2afe")
+        #expect(ChatFingerprint.of(method: "agentSession.send", sessionId: sid,
+                                   fields: ["body": ["kind": "message", "role": "user", "blocks": [["type": "text", "text": "Continue"]]],
+                                            "usageLimitContinuationOfTurnItemId": "turn-1"])
+            == "d9640d32535ef061897d80bc9a948afc58b3230545a6c0e879aeddd3d864a700")
+    }
+
+    @Test func aPlanApprovalTakesWords() {
+        let plan = Self.item(["kind": "approval", "title": "Ready to code?", "toolName": "ExitPlanMode", "declineFeedback": true, "detail": NSNull(),
+                              "subject": ["kind": "plan", "text": "## Plan\n\n1. One", "filePath": "~/.claude/plans/p.md"],
+                              "options": [["id": "keepPlanning", "label": "No, keep planning", "intent": "reject_once"]],
+                              "resolution": ["state": "resolved", "selectedOptionId": "keepPlanning", "feedback": "Split step one.", "resolvedBy": NSNull()]])
+        #expect(plan.subject == "plan" && plan.plan == "## Plan\n\n1. One" && plan.planFile == "~/.claude/plans/p.md")
+        #expect(plan.declineFeedback == true && plan.feedback == "Split step one." && plan.picked == ["keepPlanning"])
+        let plain = Self.item(["kind": "approval", "title": "Allow Bash?", "detail": "{}", "options": [],
+                               "resolution": ["state": "pending", "selectedOptionId": NSNull(), "resolvedBy": NSNull()]])
+        #expect(plain.subject == nil && plain.plan == nil && plain.declineFeedback == nil && plain.feedback == nil && plain.code == "{}")
+    }
+
+    @Test func stepsSayWhatTheyWereFor() {
+        let call = Self.item(["kind": "tool-call", "name": "Bash", "state": "failed", "endedAs": "interrupted",
+                              "input": ["command": "swift test", "description": "Run the tests"]])
+        #expect(call.description == "Run the tests" && call.summary == "swift test" && call.state == "failed" && call.endedAs == "interrupted")
+        // A "description" that is shell, an assignment or a path is no label.
+        for d in ["cd x && make", "FOO=1 make", "./run.sh", "ls | wc -l", "  "] {
+            #expect(Self.item(["kind": "tool-call", "name": "Bash", "state": "completed", "input": ["command": "x", "description": d]]).description == nil)
+        }
+    }
+
+    @Test func usageLimitAndCompactionRows() {
+        let limit = Self.item(["kind": "status", "text": "Claude hit its session limit.",
+                               "failure": ["kind": "usageLimitReached", "usageLimit": ["window": "session", "resetsAt": 1_797_000_000_000, "blockers": []]]])
+        #expect(limit.limit == ChatLimitHit(window: "session", resetsAt: 1_797_000_000_000) && limit.compaction == nil)
+        #expect(Self.item(["kind": "status", "text": "x", "failure": ["kind": "usageLimitReached"]]).limit == ChatLimitHit(window: nil, resetsAt: nil))
+        let done = Self.item(["kind": "status", "text": "Context compacted", "presentation": "compaction",
+                              "compaction": ["tokensBefore": 182_400, "tokensAfter": 40_100, "idle": true]])
+        #expect(done.compaction == ChatCompaction(before: 182_400, after: 40_100, idle: true) && done.limit == nil)
+        let failed = Self.item(["kind": "status", "text": "Compaction failed.", "failure": ["kind": "compactionFailed", "detail": "too long"]])
+        #expect(failed.compaction == ChatCompaction(failed: true, detail: "too long"))
+        #expect(Self.item(["kind": "status", "text": "Note"]).compaction == nil)
+        let turn = Self.item(["kind": "turn", "turnId": "t", "state": "completed", "outcome": "failure", "completedAt": 5], turn: nil)
+        #expect(turn.outcome == "failure" && turn.endedAt == 5)
+    }
+
+    @Test func theStatusStreamSaysWhereALimitStands() {
+        let snapshot = LinkJSON(["type": "snapshot", "sessions": [
+            ["sessionId": "a", "workspaceId": "w", "usageLimitContinue": ["turnItemId": "t1", "resetsAt": 1000, "continueAt": 2000,
+                                                                        "limitedAccount": "Work", "state": "scheduled"]],
+            ["sessionId": "b", "workspaceId": "w", "usageLimitSwitch": ["turnItemId": "t2"]],
+            ["sessionId": "c", "workspaceId": "w"],
+        ]])
+        let news = ChatLimit.changes(snapshot)
+        #expect(news.map(\.sessionId) == ["a", "b", "c"])
+        let a = try! #require(news[0].limit)
+        #expect(a.turnItemId == "t1" && a.resetsAt == 1000 && a.continueAt == 2000 && a.limitedAccount == "Work" && a.state == "scheduled" && a.switching == nil)
+        #expect(news[1].limit?.switching == "t2" && news[1].limit?.turnItemId == nil && news[2].limit == nil)
+        let status = ChatLimit.changes(LinkJSON(["type": "status", "session": ["sessionId": "a", "usageLimitContinue": ["turnItemId": "t1", "resetsAt": 1000, "state": "cancelled"]]]))
+        #expect(status.count == 1 && status[0].limit?.state == "cancelled")
+        let removed = ChatLimit.changes(LinkJSON(["type": "removed", "sessionIds": ["a"]]))
+        #expect(removed.count == 1 && removed[0].sessionId == "a" && removed[0].limit == nil)
+        #expect(ChatLimit.changes(LinkJSON(["type": "end"])).isEmpty)
+    }
+
+    @Test func compactingIsTheFramesActivity() {
+        #expect(ChatActivity.compacting(LinkJSON(["type": "batch", "activity": ["turnId": "t", "text": "Compacting the conversation"]])) == true)
+        #expect(ChatActivity.compacting(LinkJSON(["type": "batch", "activity": ["turnId": "t", "text": "Reading files"]])) == false)
+        #expect(ChatActivity.compacting(LinkJSON(["type": "batch", "activity": NSNull()])) == false)
+        #expect(ChatActivity.compacting(LinkJSON(["type": "batch"])) == nil)
+    }
+}

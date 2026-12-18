@@ -386,6 +386,11 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .step .tool { display: flex; align-items: center; gap: 8px; min-height: 2.25rem; text-align: left; min-width: 0; width: 100%; }
 .step .tool .name { font-weight: 500; flex: none; }
 .step .tool .sum { color: var(--muted-fg); font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.step .tool .what { display: grid; min-width: 0; gap: 1px; }
+.step .tool .for { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.step.failed .tool .for, .step.failed .tool .name { color: var(--failed); }
+.step .err { color: var(--failed); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: -4px 0 0 1.5rem; min-width: 0; }
+.steps-head .said { text-align: left; }
 .step pre.out { max-height: 18rem; overflow: auto; }
 .step.msg .md { font-size: 0.875rem; }
 .small { font-size: 0.75rem; }
@@ -427,6 +432,33 @@ pre.code code { background: none; padding: 0; font: inherit; }
 }
 .prompt textarea.other:focus { border-color: var(--primary); }
 .row.r-note .note { font-size: 0.8125rem; text-align: center; }
+/* Words sent with a decline: a field under the choices; with words in it, the choices give way to one button. */
+.prompt .decline { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+.prompt textarea.decline-words { flex: 1; min-width: 0; border: 1px solid var(--input); border-radius: 12px; background: var(--bg); padding: 9px 12px;
+  font-size: 16px; line-height: 1.35; outline: none; resize: none; min-height: 2.75rem; max-height: 8rem; }
+.prompt textarea.decline-words:focus { border-color: var(--primary); }
+.prompt .decline .btn { min-height: 2.75rem; flex: none; }
+.prompt:not(.typed) .decline .btn, .prompt:not(.typed) .hint, .prompt.typed .acts.opts { display: none; }
+.prompt .md.plan { border-left: 3px solid var(--accent); padding-left: 12px; }
+.prompt .feedback { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; color: var(--muted-fg); border-left: 3px solid var(--border); padding-left: 10px; }
+/* A usage limit: the limit and its reset, the Auto-continue switch, Continue. */
+.limit { border: 1px solid var(--border); background: var(--card); border-radius: 14px; overflow: hidden; min-width: 0; }
+.limit .lh { display: flex; align-items: center; gap: 8px; min-height: 2.75rem; padding: 6px 14px; min-width: 0; }
+.limit .lh b { flex: none; font-weight: 600; }
+.limit .lh .meta { flex: 1; min-width: 0; text-align: right; color: var(--muted-fg); font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.limit .lrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 2.75rem; padding: 6px 14px; border-top: 1px solid var(--border); text-align: left; }
+.limit .lrow:disabled { opacity: .6; }
+.limit .lacts { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.limit .lacts .btn { min-height: 2.75rem; }
+/* A quiet line across the transcript (a compaction): a rule, the label, a rule; red when it failed. */
+.divider { display: flex; align-items: center; gap: 10px; min-height: 2rem; color: var(--muted-fg); font-size: 0.8125rem; min-width: 0; }
+.divider .rule { flex: 1; min-width: 12px; height: 1px; background: var(--border); }
+.divider .dl { flex: 0 1 auto; min-width: 0; text-align: center; overflow-wrap: anywhere; }
+.divider.failed { color: var(--failed); } .divider.failed .rule { background: color-mix(in srgb, var(--failed) 45%, transparent); }
+/* Your message's Copy, under the bubble on its right edge. */
+.row.r-user { flex-wrap: wrap; }
+.user-acts { flex-basis: 100%; display: flex; justify-content: flex-end; margin: 2px -0.5rem 0 0; }
+.user-acts .icon-btn { width: 2rem; height: 2rem; font-size: 1rem; }
 
 /* The composer */
 .composer {

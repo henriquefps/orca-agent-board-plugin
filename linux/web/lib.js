@@ -375,6 +375,9 @@ export function applyFrame(chat, f) {
   if ('suggestion' in f) { chat.suggests = true; chat.suggestion = f.suggestion?.text ? f.suggestion : null }
   if (f.tasks) chat.tasks = f.tasks
   if (f.workers) chat.workers = f.workers
+  // The agent compacting its context, and the host's word on a usage limit (its automatic continue, an account switch).
+  if (f.compacting != null) chat.compacting = f.compacting
+  if ('limit' in f) chat.limit = f.limit
   if (f.page) {
     chat.items = new Map(f.page.items.map((it) => [it.id, it]))
     chat.hasOlder = !!f.page.hasOlder
@@ -562,7 +565,7 @@ export function chatRows(itemsIn, now = Date.now()) {
     }
     else if (it.kind === 'message' && it.role === 'assistant') rows.push({ kind: 'reply', id: it.id, item: it })
     else if (it.kind === 'approval' || it.kind === 'question') rows.push({ kind: it.kind, id: it.id, item: it })
-    else if (it.kind === 'status' && it.text) rows.push({ kind: 'note', id: it.id, item: it })
+    else if (it.kind === 'status') { const n = statusRow(it); if (n) rows.push(n) }
   }
   return rows.flatMap((r) => r.kind === 'turn' ? turnRows({ ...r.t, turn: recs.get(r.t.tid) ?? null }, now) : [r])
 }
@@ -577,16 +580,23 @@ function turnRows(t, now) {
   const start = t.start ?? t.turn?.startedAt ?? t.items[0]?.at
   const end = running ? now : (t.end ?? t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
   const out = []
-  if (steps.length || running) out.push({ kind: 'steps', id: `${t.id}:steps`, items: steps, running, ms: start && end ? end - start : 0 })
+  if (steps.length || running) out.push({ kind: 'steps', id: `${t.id}:steps`, items: steps, running, ms: start && end ? end - start : 0, summary: running ? null : turnSummary(steps) })
   // Its own row, so a running turn's ticking header never reloads them.
   const images = [...new Set(steps.flatMap((it) => it.kind === 'tool-call' ? it.images || [] : []))]
   if (images.length) out.push({ kind: 'images', id: `${t.id}:images`, images })
   for (const p of prompts) out.push({ kind: p.kind, id: p.id, item: p })
-  for (const s of t.items.filter((it) => it.kind === 'status' && it.text)) out.push({ kind: 'note', id: s.id, item: s })
+  for (const s of t.items) if (s.kind === 'status') { const n = statusRow(s); if (n) out.push(n) }
   if (last) out.push({ kind: 'reply', id: last.id, item: last, live: running && last === t.items[t.items.length - 1] })
   const files = changedFiles(t.items)
   if (files.length) out.push({ kind: 'files', id: `${t.id}:files`, files, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) })
   return out
+}
+
+/** A status item's row: a usage limit's card (`limit`), a compaction's divider (`compaction`), else its text as a note. */
+function statusRow(it) {
+  if (it.limit) return { kind: 'limit', id: it.id, item: it }
+  if (it.compaction) return { kind: 'compaction', id: it.id, item: it }
+  return it.text ? { kind: 'note', id: it.id, item: it } : null
 }
 
 const MAIL_HEAD = /^──── From: .*\((\S+)\)(?: \[(?:URGENT|HIGH)\])? \(([a-z_]+)\) ────$/
@@ -663,6 +673,148 @@ export function changedFiles(items) {
     by.set(e.path, f)
   }
   return [...by.values()]
+}
+
+// MARK: Steps: what each was for, and what a settled turn did (Orca mobile's step words and turn summary)
+
+/** A step's row: the agent's own words for it (`description`), with the command under it; else the command alone. */
+export const stepWords = (s) => s.description ? { title: s.description, sub: s.summary || null } : { title: s.summary || s.path || '', sub: null }
+
+/** A step that failed by its own fault (a stop cutting it short is no failure). */
+export const stepFailed = (s) => s.kind === 'tool-call' && s.state === 'failed' && s.endedAs !== 'interrupted'
+
+const CLIPPED = /^…\s*\(\d[\d,.]*\s*\w*\)$/
+const ERROR_LINE = /\b(?:FAIL|ERR!?|Error|error|fatal|failed|cannot|No such file)\b|✗|×/
+/** A failed step's error, from the output the phone holds: its last line that names an error, else its last line (not
+ *  when the output was cut, whose last line is only where the cut fell). */
+export function failureLine(output) {
+  const all = String(output ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+  const clipped = all.some((l) => CLIPPED.test(l)), lines = all.filter((l) => !CLIPPED.test(l))
+  return lines.findLast((l) => ERROR_LINE.test(l)) ?? (clipped ? null : lines.at(-1) ?? null)
+}
+
+const COMMAND_TOOLS = new Set(['bash', 'shell', 'powershell', 'terminal', 'execute', 'run_command', 'run_commands', 'run_shell_command', 'shell_command',
+  'exec_command', 'run_terminal_cmd', 'run_terminal_command', 'exec', 'local_shell'])
+const EDIT_TOOLS = new Set(['edit', 'write', 'multiedit', 'notebookedit', 'apply_patch', 'diff', 'str_replace_based_edit_tool', 'write_file', 'replace', 'edit_file'])
+const TOOL_CATEGORY = new Map([['read', 'read'], ['read_file', 'read'], ['view_file', 'read'], ['search', 'search'], ['grep', 'search'], ['glob', 'search'],
+  ['grep_search', 'search'], ['find_by_name', 'search'], ['list', 'listFiles'], ['list_dir', 'listFiles'], ['task', 'agent'], ['agent', 'agent'],
+  ['subagent', 'agent'], ['webfetch', 'webSearch'], ['web search', 'webSearch'], ['websearch', 'webSearch'], ['web_search', 'webSearch'],
+  ['search_web', 'webSearch'], ['read_url_content', 'webSearch'], ['todowrite', 'todoList'], ['update_plan', 'todoList'], ['update_steps', 'todoList']])
+
+/** A tool's kind as Orca counts it: `command`, `fileChange`, `read`, `search`, `listFiles`, `webSearch`, `mcp`, `agent`, `todoList` or `other`. */
+export function toolCategory(name) {
+  const w = String(name ?? '').trim().toLowerCase()
+  if (w.startsWith('mcp__')) return 'mcp'
+  if (COMMAND_TOOLS.has(w)) return 'command'
+  return TOOL_CATEGORY.get(w) ?? (EDIT_TOOLS.has(w) ? 'fileChange' : 'other')
+}
+
+/** What a settled turn's steps did, Orca's way: the files it edited first (counted by path), then each other kind in the
+ *  order the turn first used it, and the calls that failed. */
+export function turnSummary(steps) {
+  const counts = new Map(), paths = new Set()
+  let edits = 0, failed = 0
+  for (const s of steps) {
+    if (s.kind !== 'tool-call') continue
+    if (stepFailed(s)) failed++
+    const c = toolCategory(s.name)
+    if (c === 'fileChange') { if (!stepFailed(s)) { edits++; for (const e of s.edits || []) paths.add(e.path) } continue }
+    counts.set(c, (counts.get(c) || 0) + 1)
+  }
+  const n = paths.size || edits
+  return { clauses: [...(n ? [['fileChange', n]] : []), ...counts], failed }
+}
+
+function clauseWords([c, n], t) {
+  const one = n === 1
+  switch (c) {
+    case 'fileChange': return one ? t('1 file edited') : t('%d files edited', n)
+    case 'read': return one ? t('1 file read') : t('%d files read', n)
+    case 'search': return one ? t('1 search') : t('%d searches', n)
+    case 'listFiles': return one ? t('1 folder listed') : t('%d folders listed', n)
+    case 'command': return one ? t('1 command') : t('%d commands', n)
+    case 'webSearch': return one ? t('1 web search') : t('%d web searches', n)
+    case 'mcp': return one ? t('1 integration call') : t('%d integration calls', n)
+    case 'agent': return t(one ? '%d agent' : '%d agents', n)
+    case 'todoList': return t('plan updated')
+    default: return one ? t('1 tool') : t('%d tools', n)
+  }
+}
+
+/** "1 file edited · 4 commands", and the failures apart ("1 failed") so they can show in red; null words for a turn
+ *  that called no tools. */
+export const turnSummaryWords = (sum, t) => ({ words: sum.clauses.map((c) => clauseWords(c, t)).join(' · ') || null, failed: sum.failed ? t('%d failed', sum.failed) : null })
+
+// MARK: Usage limits and compaction (Orca mobile's limit card and compaction row)
+
+/** What the agent is sent to continue a turn a usage limit ended (Orca's words: same models, or agents read the old
+ *  limit as one model's and switch). */
+export const LIMIT_CONTINUE_TEXT = 'Continue where you left off. Retry with the same models you were using, including for subagents.'
+
+/** The usage limit the person can act on: the latest root turn, when a usage limit ended it (its verdict is failure and
+ *  it holds the limit's row) and nothing was sent since. null while the chat works. */
+export function usageLimitCut(items, working) {
+  if (working) return null
+  const sorted = [...items].sort(order)
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const it = sorted[i]
+    if (it.sub) continue
+    if (it.kind === 'message' && it.role === 'user') { if (it.turn) continue; return null }
+    if (it.kind !== 'turn') continue
+    const failed = it.outcome ? it.outcome === 'failure' : false
+    const row = failed && sorted.find((x) => x.turn === it.id && !x.sub && x.limit)
+    return row ? { turnItemId: it.id, row: row.id, resetsAt: row.limit.resetsAt ?? null, window: row.limit.window ?? null } : null
+  }
+  return null
+}
+
+/** The host's automatic continue as its status stream says it for exactly this cut (same turn, same reset), or null. */
+export const limitFor = (limit, cut) => limit && cut && cut.resetsAt != null && limit.turnItemId === cut.turnItemId && limit.resetsAt === cut.resetsAt ? limit : null
+
+/** "Session limit": the card's title, by the window the provider named. */
+export function limitTitle(window, t) {
+  switch (window) {
+    case 'session': return t('Session limit')
+    case 'weekly': return t('Weekly limit')
+    case 'weeklyModel': return t('Weekly model limit')
+    case 'credits': return t('Extra usage limit')
+    default: return t('Usage limit')
+  }
+}
+
+/** What the limit card shows and offers, Orca's way. `at`: the reset Orca waits for (the cut's own, or the host's later
+ *  `continueAt` while it continues by itself or the chat moved to an account that is out too); `passed`: it has come.
+ *  `auto`: the Auto-continue switch (`on`, and whether a tap may flip it: `flips`, with the host's capability for
+ *  that); `continue`: Continue, from the cut's own reset on (earlier after an account switch). */
+export function limitCard(cut, published, caps = [], now = Date.now()) {
+  const pub = limitFor(published, cut)
+  const state = pub?.state, account = pub?.limitedAccount ?? null
+  const auto = state === 'scheduled' || state === 'cancelled'
+  const at = (auto || account) ? (pub.continueAt ?? cut.resetsAt) : cut.resetsAt
+  const passed = at != null && now >= at
+  const resetAt = cut.resetsAt != null && pub?.continueAt != null ? (account ? pub.continueAt : Math.min(cut.resetsAt, pub.continueAt)) : cut.resetsAt
+  const flips = state === 'scheduled' ? caps.includes('agent-session.usage-limit-auto-continue.phone-cancel.v1')
+    : state === 'cancelled' && caps.includes('agent-session.usage-limit-auto-continue.phone-resume.v1')
+  return { at, passed, account, auto: auto && flips && (!passed || state === 'scheduled') ? { on: state === 'scheduled' } : null,
+    continue: resetAt != null && now >= resetAt }
+}
+
+/** `18.6k`, `981.4k`, `1M`: a context size as Orca writes it. */
+export function tokenCount(n) {
+  const v = Math.max(0, n), trim = (x) => x.replace(/\.0$/, '')
+  if (Math.round(v / 100) >= 10_000) return `${trim((v / 1_000_000).toFixed(1))}M`
+  if (v >= 1000) return `${trim((v / 1000).toFixed(1))}k`
+  return String(Math.round(v))
+}
+
+/** A compaction row's words: "Context compacted · 182.4k → 40.1k tokens" (while idle, or with one size only, Orca's
+ *  other words), or why it failed. */
+export function compactionLabel(c, t) {
+  if (c.failed) return c.detail ? t('Compaction failed: %@.', c.detail) : t('Compaction failed.')
+  const label = c.idle ? t('Context compacted while idle') : t('Context compacted')
+  const b = c.before ? tokenCount(c.before) : null, a = c.after ? tokenCount(c.after) : null
+  const sizes = b && a ? t('%@ → %@ tokens', b, a) : b ? t('from %@ tokens', b) : a ? t('now %@ tokens', a) : null
+  return sizes ? `${label} · ${sizes}` : label
 }
 
 // MARK: Chat drafts (the composer's unsent text, one per chat, kept on the phone)
