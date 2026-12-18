@@ -42,6 +42,9 @@ public enum ChatMethod {
     public static let botsRoster = "bots.roster"
     public static let botChats = "bots.chats"
     public static let searchPaths = "files.searchPaths"
+    /// A model or effort the phone picked in a chat, told to the host as Orca's phone does: a bot's chat keeps it on the bot,
+    /// and a Codex pick becomes the next new Codex chat's choice. No capability: an older host refuses it, and nothing changes.
+    public static let rememberPicks = "settings.mutateNativeChatSessionOptions"
 }
 
 /// What the host advertises for each chat feature.
@@ -259,6 +262,14 @@ extension OrcaLinkConnection {
 
     public func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite {
         try await chatWrite(ChatMethod.setOption, sessionId: sessionId, fence: fence, fields: ["key": key, "value": value])
+    }
+
+    /// Tells the host the chat's `model` or `effort` pick (under `modelId`, the chat's model), after the chat took it.
+    public func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws {
+        _ = try await call(ChatMethod.rememberPicks, params: [
+            "type": "apply-picks", "agent": agent, "sessionId": sessionId,
+            "picks": [["modelId": modelId, "optionId": key, "value": value]],
+        ], timeout: 10)
     }
 
     /// A new chat in a workspace (`worktree`: `id:<worktree id>`). Returns its session id.

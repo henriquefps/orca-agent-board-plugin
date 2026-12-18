@@ -82,10 +82,25 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
         return .accepted(LinkJSON([:]))
     }
     func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
-    func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    /// `setOption` refuses with this code (nil: it takes every pick).
+    var refuseOption: String?
+    func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite {
+        refuseOption.map { .refused(code: $0, message: "refused") } ?? .accepted(LinkJSON([:]))
+    }
+    /// The picks told to the host, as "agent model key=value".
+    private var _picks: [String] = []
+    var picks: [String] { lock.withLock { _picks } }
+    func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws {
+        lock.withLock { _picks.append("\(agent) \(modelId) \(key)=\(value)") }
+    }
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem { throw RPCError(code: "not_found", message: "") }
     func chatCommands(_ sessionId: String) async throws -> [ChatCommand] { [] }
-    func chatOptions(_ sessionId: String) async throws -> ChatOptions { throw RPCError(code: "not_found", message: "") }
+    /// What `agentSession.options` answers (nil: it fails).
+    var options: ChatOptions?
+    func chatOptions(_ sessionId: String) async throws -> ChatOptions {
+        guard let options else { throw RPCError(code: "not_found", message: "") }
+        return options
+    }
     func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String { "" }
     func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
     func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
@@ -337,6 +352,32 @@ extension ChatTests {
         #expect(reply(r, "off")?["ok"] == .bool(true))
         #expect(reply(r, "on")?["error"]?["code"]?.string == "unsupported")
         #expect(host.autoContinue == [false])
+        s.closed(id)
+    }
+
+    @Test func aModelOrEffortTheChatTookIsToldToTheHost() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        host.options = ChatOptions(LinkJSON(["current": ["model": "m-2"], "models": []]), permissionModes: false)
+        let (s, ch, id, key) = try await openOnFake(host)
+        var r: [WireValue] = []
+        for (rid, k, v) in [("a", "model", "m-2"), ("b", "effort", "high"), ("c", "permissionMode", "plan")] {
+            s.receive(id, #"{"id":"\#(rid)","type":"chat.setOption","key":"\#(key)","optionKey":"\#(k)","value":"\#(v)"}"#)
+            r += try await lines(ch) { ls in self.reply(ls, rid) != nil }
+        }
+        #expect(["a", "b", "c"].allSatisfy { reply(r, $0)?["ok"] == .bool(true) })
+        for _ in 0..<100 where host.picks.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        let agent = host.picks.first?.split(separator: " ").first.map(String.init) ?? ""
+        #expect(!agent.isEmpty)
+        #expect(host.picks == ["\(agent) m-2 model=m-2", "\(agent) m-2 effort=high"], "an effort goes under the chat's model; other options are not picks")
+
+        // A pick the chat refused is not told.
+        host.refuseOption = "invalid"
+        s.receive(id, #"{"id":"d","type":"chat.setOption","key":"\#(key)","optionKey":"model","value":"m-3"}"#)
+        let refused = try await lines(ch) { ls in self.reply(ls, "d") != nil }
+        #expect(reply(refused, "d")?["ok"] == .bool(false))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(host.picks.count == 2)
         s.closed(id)
     }
 

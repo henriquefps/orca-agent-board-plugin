@@ -65,6 +65,8 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite
     func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite
     func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite
+    /// A `model` or `effort` pick the chat took, told to the host so a bot keeps it and new Codex chats start with it.
+    func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem
     func chatCommands(_ sessionId: String) async throws -> [ChatCommand]
     func chatOptions(_ sessionId: String) async throws -> ChatOptions
@@ -106,6 +108,7 @@ extension ChatPort {
     public func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws {
         throw RPCError(code: "method_not_found", message: "No automatic continue here.")
     }
+    public func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws {}
 }
 
 extension OrcaLinkConnection: ChatPort {
@@ -287,6 +290,8 @@ public final class ChatHub {
     /// Where workers sent to a paired server run (`placed`), by Dispatch; and when a lookup last found nothing.
     var homes: [String: ChatWorkerHome] = [:]
     var homeMisses: [String: Date] = [:]
+    /// The agent of each chat made here, by session id, for chats opened before the board lists them.
+    var createdAgents: [String: String] = [:]
     static let maxOpen = 4
     /// The wait before each try to open an ended stream again; after the last, the browser hears `ended`.
     var retryDelays: [Double] = [1, 2, 4, 8]
@@ -383,7 +388,12 @@ public final class ChatHub {
             guard !answers.isEmpty else { throw IntentError.bad(L("Pick an answer first.")) }
             return try write(try await port.chatAnswer(sid, fence: fence, itemId: try Engine.str(m, "itemId"), revision: Int64(m["rev"]?.int ?? 1), answers: answers))
         case "chat.setOption":
-            return try write(try await port.chatSetOption(sid, fence: fence, key: try Engine.str(m, "optionKey"), value: try Engine.str(m, "value")))
+            let optionKey = try Engine.str(m, "optionKey"), value = try Engine.str(m, "value")
+            let w = try await port.chatSetOption(sid, fence: fence, key: optionKey, value: value)
+            if case .accepted = w, let agent = o.target.header.agent ?? createdAgents[sid] {
+                Task { await Self.rememberPick(port, sid, agent: agent, key: optionKey, value: value) }
+            }
+            return try write(w)
         case "chat.item": return wire(try await port.chatItem(sid, itemId: try Engine.str(m, "itemId")))
         case "chat.commands": return wire(try await port.chatCommands(sid))
         case "chat.options": return wire(try await port.chatOptions(sid))
@@ -736,6 +746,16 @@ public final class ChatHub {
         log("chat: browser \(client) left; \(chats.count) chat(s) closed")
     }
 
+    /// Tells the host a `model` or `effort` pick, as Orca's phone does after the chat took it; an effort goes under the
+    /// chat's current model. Never in the way: a host that refuses it, or a chat that can't say its model, changes nothing.
+    static func rememberPick(_ port: ChatPort, _ sid: String, agent: String, key: String, value: String) async {
+        guard key == "model" || key == "effort" else { return }
+        let model: String?
+        if key == "model" { model = value } else { model = try? await port.chatOptions(sid).model }
+        guard let model, !model.isEmpty else { return }
+        try? await port.chatRememberPick(sid, agent: agent, modelId: model, key: key, value: value)
+    }
+
     /// A new chat in a workspace (`agent` defaults to the host's first, usually Claude). Returns its key.
     func create(_ m: WireValue) async throws -> WireValue {
         let wid = try Engine.str(m, "workspaceId")
@@ -746,6 +766,8 @@ public final class ChatHub {
         var agent = m["agent"]?.string ?? ""
         if agent.isEmpty { agent = (try? await port.chatAgents())?.first { $0 == "claude" } ?? "claude" }
         let sid = try await port.chatCreate(worktree: "id:\(w.worktreeId)", agent: agent)
+        if createdAgents.count >= 64 { createdAgents.removeAll() }
+        createdAgents[sid] = agent
         Task { await engine.refresh() }
         return .object(["key": .string("\(w.id)|\(sid)")])
     }
