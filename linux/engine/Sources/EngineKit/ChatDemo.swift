@@ -309,6 +309,27 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     public func chatCreate(worktree: String, agent: String) async throws -> String { UUID().uuidString.lowercased() }
     public func chatAgents() async throws -> [String] { ["claude"] }
 
+    // `@`: the demo board's two bots (their chats are the board's), and a few of the workspace's paths.
+    public func chatMentionBots() async throws -> [ChatMentionBot] {
+        [ChatMentionBot(id: "bot-researcher", name: "Researcher", purpose: "Looks things up and writes short, sourced summaries"),
+         ChatMentionBot(id: "bot-release", name: "Release Watcher", purpose: "Follows releases and drafts their notes", avatar: "🚀")]
+    }
+    public func chatMentionBotChats(botId: String, callerSessionId: String) async throws -> [ChatMentionChat] {
+        let now = Self.now(), min: Int64 = 60_000
+        return botId == "bot-release"
+            ? [ChatMentionChat(id: "b-rel-home", title: "Home", home: true, at: now - 50 * min),
+               ChatMentionChat(id: "b-rel-notes", title: "Approve the 2.4 release notes", home: false, at: now - 8 * min)]
+            : [ChatMentionChat(id: "b-res-home", title: "Home", home: true, at: now - 90 * min),
+               ChatMentionChat(id: "b-res-log", title: "Summarise this week's changelog", home: false, at: now - 3 * min),
+               ChatMentionChat(id: "b-res-plans", title: "Compare three hosting plans", home: false, at: now - 40 * min)]
+    }
+    static let mentionPaths = ["src/", "src/checkout/", "src/checkout/Checkout.tsx", "src/checkout/totals.ts", "src/cart/Cart.tsx",
+                               "docs/", "docs/checkout.md", "README.md", "package.json", "tests/checkout.test.ts"]
+    public func chatMentionFiles(worktree: String, query: String, limit: Int) async throws -> [String] {
+        let q = query.lowercased()
+        return Array(Self.mentionPaths.filter { q.isEmpty || $0.lowercased().contains(q) }.prefix(limit))
+    }
+
     public func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution { DemoFiles.resolve(pathText) }
     public func fileStat(_ source: FileSource) async throws -> FileStat {
         guard let d = DemoFiles.file(source) else { throw RPCError(code: "not_found", message: "No such file.") }

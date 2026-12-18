@@ -696,6 +696,12 @@
 "Ask anything" = "Ask anything";
 "Start a chat with %@" = "Start a chat with %@";
 "Start a chat" = "Start a chat";
+"Chats of %@" = "Chats of %@";
+"For: %@" = "For: %@";
+"This bot's chats couldn't be read." = "This bot's chats couldn't be read.";
+"This bot has no other chats." = "This bot has no other chats.";
+"Home" = "Home";
+"This computer's Orca doesn't take a bot's chats from paired devices." = "This computer's Orca doesn't take a bot's chats from paired devices.";
 "Inbox" = "Inbox";
 "Tabs" = "Tabs";
 "Waiting on you · %d" = "Waiting on you · %d";

@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge } from './lib.js'
 import { goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -55,7 +55,8 @@ export function showChat(key, { at = null } = {}) {
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
-        declines: new Map(), compacting: false, limit: null, autoPending: null, cut: null }
+        declines: new Map(), compacting: false, limit: null, autoPending: null, cut: null,
+        picks: [], mentions: null, mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
     if (C?.key !== key || C.loaded || !sv?.items?.length) return
@@ -73,12 +74,15 @@ export function showChat(key, { at = null } = {}) {
   $('.rows', v)._keyed = new Map()
   const ta0 = $('#chat-text')
   const drafts = loadDrafts()
-  ta0.value = draftOf(drafts, key)
+  const draft = collapseMentions(draftOf(drafts, key))
+  ta0.value = draft.text
+  C.picks = draft.picks
   // Attachments kept with the draft are already on the chat's computer: ready again, the thumbnail read from there.
   C.attach = draftAttachOf(drafts, key).map((a) => ({ name: a.name, image: a.image, state: 'ready', path: a.path, url: a.image ? imageUrl(a.path) : null, restored: true }))
   grow(ta0)
   if (ta0.value) ta0.setSelectionRange(ta0.value.length, ta0.value.length)
   render()
+  drawMention()
   open()
   clearInterval(ticker)
   ticker = setInterval(() => { if ((C?.working || pillTicks) && !document.hidden) render() }, 1000)
@@ -178,6 +182,7 @@ function build() {
       <div class="attached"></div>
       <div class="quote-row"></div>
       <div class="sugg-row"></div>
+      <div class="mention-menu" hidden></div>
       <div class="cfield">
         <button class="icon-btn" data-c="plus" aria-label="${esc(t('Attach'))}">${icon('plus')}</button>
         <div class="tawrap">
@@ -215,7 +220,7 @@ function build() {
   }).observe($('.composer', v))
   new ResizeObserver(() => { if (pinned) scroll.scrollTop = scroll.scrollHeight }).observe(scroll)
   ta.addEventListener('focus', syncOpen)
-  ta.addEventListener('blur', () => setTimeout(syncOpen, 150)) // after the tap that took the focus has landed
+  ta.addEventListener('blur', () => setTimeout(() => { syncOpen(); syncMention() }, 150)) // after the tap that took the focus has landed
   scroll.addEventListener('scroll', () => {
     pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
     $('.jump', v).classList.toggle('hide', scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 300)
@@ -230,8 +235,9 @@ function build() {
     ui.toast(t('%@ is no longer on the computer.', a.name), 'danger')
     drawComposer()
   }, true)
-  ta.addEventListener('input', () => { grow(ta); drawComposer(); keepDraft(C?.key, ta.value) })
-  $('#editor-text', v).addEventListener('input', (e) => { ta.value = e.target.value; grow(ta); marks(e.target); drawComposer(); keepDraft(C?.key, ta.value) })
+  for (const x of [ta, $('#editor-text', v)]) x.addEventListener('beforeinput', () => { x._prev = x.value })
+  ta.addEventListener('input', () => { pickEdit(ta); grow(ta); drawComposer(); keepDraft(C?.key, ta.value); syncMention() })
+  $('#editor-text', v).addEventListener('input', (e) => { pickEdit(e.target); ta.value = e.target.value; grow(ta); marks(e.target); drawComposer(); keepDraft(C?.key, ta.value) })
   for (const x of v.querySelectorAll('textarea#chat-text, textarea#editor-text')) x.addEventListener('scroll', () => { x.previousElementSibling.scrollTop = x.scrollTop }, { passive: true })
   // Copy, Clear and Quote keep the field's focus (and the keyboard) and the transcript's selection while tapped.
   v.addEventListener('mousedown', (e) => { if (e.target.closest('[data-keep]')) e.preventDefault() })
@@ -278,7 +284,7 @@ function syncOpen() {
 function marks(ta) {
   const box = ta.previousElementSibling
   if (!box?.classList.contains('ta-marks')) return
-  const html = quoteMarks(ta.value)
+  const html = quoteMarks(ta.value, mentionHits(ta.value, C?.picks))
   ta.parentElement.classList.toggle('marked', !!html)
   if (!html) { if (box._html) { box.innerHTML = ''; box._html = '' } return }
   const cs = getComputedStyle(ta)
@@ -437,9 +443,11 @@ function userHtml(it) {
     : it.pending ? `<span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span>` : ''
   // Copy under a sent message, as under a reply: its words as written (none for an image-only message, none while sending).
   const copy = !it.pending && (it.text || '').trim() ? `<div class="user-acts"><button class="icon-btn" data-c="copy-msg" data-item="${esc(it.id)}" aria-label="${esc(t('Copy message'))}">${icon('copy')}</button></div>` : ''
-  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text)}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
+  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text, { chatTitle })}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
 }
 
+/** A bot's chat a mention names, by its title in the `@` list when it was read. */
+const chatTitle = (id) => C?.mentions?.agents?.find((a) => a.ref === `orca_session_id:${id}`)?.name
 const userParts = (it) => splitAttachments(it.text, t('Pasted text'))
 
 /** One attached file: its icon and name. A button (tap opens, long press offers Download and Copy path) once the chat's
@@ -607,12 +615,12 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
     // Delete on the far side from Send now, and it takes two taps (an armed one stays armed through redraws).
     const on = armed?.sel === deleteSel(q.id), dl = esc(t(on ? 'Tap again to delete' : 'Delete'))
     return `<div class="q"><button class="icon-btn${on ? ' armed' : ''}" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${dl}"${on ? ` title="${dl}"` : ''}>${icon('trash')}</button>
-    <span class="grow">${esc(q.text)}</span>
+    <span class="grow">${esc(collapseMentions(q.text, chatTitle).text)}</span>
     <button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${l}" title="${l}">${icon(stop ? 'stop' : 'paper-plane-right')}</button></div>` }).join('') : ''
   // A send the host has not taken yet, while the agent is busy: in the list at once, dimmed, with a clock.
   const waiting = C.pending.filter((p) => p.queued && p.state === 'sending')
   if (waiting.length) $('.queued', v).innerHTML = (queued.length ? $('.queued', v).innerHTML : `<div class="eyebrow">${esc(t('Queued'))}</div>`) +
-    waiting.map((p) => `<div class="q sending"><span class="grow">${esc(p.text.trim() || p.files.map((f) => f.split(/[\\/]/).at(-1)).join(', '))}</span><span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span></div>`).join('')
+    waiting.map((p) => `<div class="q sending"><span class="grow">${esc(collapseMentions(p.text, chatTitle).text.trim() || p.files.map((f) => f.split(/[\\/]/).at(-1)).join(', '))}</span><span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span></div>`).join('')
   $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}" data-i="${i}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
   const qr = $('.quote-row', v), qh = quoting() ? `<button class="quote-bar" data-c="quote" data-keep aria-label="${esc(t('Quote'))}">${icon('quotes')}<span class="qt">${esc(quoting().replace(/\s+/g, ' '))}</span><span class="pill">${esc(t('Quote'))}</span></button>` : ''
@@ -663,7 +671,7 @@ async function loadOptions() {
 async function sendMessage(text = null, { continuing = null } = {}) {
   const ta = $('#chat-text'), typed = text == null
   const ready = typed ? C.attach.filter((a) => a.state === 'ready') : []
-  const body = typed ? ta.value : text
+  const body = typed ? expandMentions(ta.value, C.picks) : text
   if (!body.trim() && !ready.length) return
   // Orca's own `/usage` runs here, as in Orca mobile: it opens the chat's usage and never reaches the agent.
   if (typed && !C.attach.length && isUsageCommand(ta.value, usageOffered(C))) {
@@ -677,6 +685,8 @@ async function sendMessage(text = null, { continuing = null } = {}) {
   C.suggestion = null // it answers the turn before; the stream's next frame says so too
   if (typed) {
     ta.value = ''
+    C.picks = []
+    closeMention()
     C.attach = C.attach.filter((a) => !ready.includes(a))
     keepDraft(key, '', true)
     grow(ta)
@@ -705,7 +715,9 @@ function restorePending(id) {
   if (!p) return
   C.pending = C.pending.filter((x) => x !== p)
   const ta = $('#chat-text')
-  ta.value = restoredText(p.text, ta.value)
+  const back = collapseMentions(p.text, chatTitle)
+  ta.value = restoredText(back.text, ta.value)
+  C.picks = [...back.picks, ...C.picks]
   C.attach.unshift(...p.attach)
   keepDraft(C.key, ta.value, true)
   grow(ta)
@@ -870,6 +882,138 @@ function quote() {
   ta.scrollTop = ta.scrollHeight
 }
 
+// MARK: @ mentions (docs/phone.md, "Mentions"). Typing `@` lists the owner's agent sessions (the board's, on every
+// machine), the chat's host's bots (and a bot's chats one level down) and the workspace's files and folders. A pick
+// shows as a chip in the field (lib.js mentionPick: its label there, its text in the message); a file goes in as `@path`.
+
+const RECENT_MENTIONS = 'ab.mention-recent'
+const recentMentions = () => { try { return JSON.parse(localStorage.getItem(RECENT_MENTIONS)) || [] } catch { return [] } }
+
+/** An edit that cut into a pick's label takes the whole label; picks whose label is gone are dropped. */
+function pickEdit(x) {
+  if (!C) return
+  const r = x._prev != null && mentionEdit(x._prev, x.value, C.picks)
+  x._prev = null
+  if (r) { x.value = r.text; x.setSelectionRange(r.caret, r.caret) }
+  C.picks = livePicks(x.value, C.picks)
+}
+
+/** Opens, follows or closes the list for the `@` at the composer's caret. */
+function syncMention() {
+  if (!C) return
+  const ta = $('#chat-text')
+  const at = document.activeElement === ta && ta.selectionStart === ta.selectionEnd ? mentionAt(ta.value, ta.selectionEnd, C.picks) : null
+  if (!at) return closeMention()
+  if (C.menu?.start !== at.start) C.menu = { start: at.start, bot: null }
+  C.menu.query = at.query
+  if (!C.mentions || Date.now() - C.mentionsAt > 30_000) loadMentions()
+  loadFiles(at.query)
+  drawMention()
+}
+
+function closeMention() {
+  if (!C?.menu) return
+  C.menu = null
+  drawMention()
+}
+
+async function loadMentions() {
+  if (C.mentionsLoading) return
+  const c = C
+  c.mentionsLoading = true
+  const r = await ui.send('chat.mentions', { key: c.key }, { quietly: true })
+  c.mentionsLoading = false
+  if (!r.ok) return
+  c.mentions = r.result
+  c.mentionsAt = Date.now()
+  if (C === c) drawMention()
+}
+
+let filesTimer = 0
+function loadFiles(query) {
+  clearTimeout(filesTimer)
+  if (/\s/.test(query) || C.fileHits.has(query)) return
+  const c = C
+  filesTimer = setTimeout(async () => {
+    const r = await ui.send('chat.mentionFiles', { key: c.key, query }, { quietly: true })
+    c.fileHits.set(query, r.ok ? r.result.paths || [] : [])
+    if (C === c && C.menu?.query === query) drawMention()
+  }, 150)
+}
+
+const agentMark = (a) => a ? `<span class="amark kind k-${esc(a)}">${esc(a[0].toUpperCase())}</span>` : `<span class="amark">${icon('robot')}</span>`
+const botMark = (av = {}) => av.kind === 'image' && av.path ? `<img class="amark" alt="" src="/avatars/${esc(av.path.split('/').pop())}">`
+  : `<span class="amark bot">${esc(av.text || '?')}</span>`
+const mentionRow = (i, lead, title, sub, trail = '') => `<div class="mrow"><button class="mpick" data-keep data-c="mention" data-i="${i}">${lead}<span class="mt"><span class="mn">${esc(title)}</span>${sub ? `<span class="ms">${esc(sub)}</span>` : ''}</span></button>${trail}</div>`
+
+function drawMention() {
+  const box = $('#chat .mention-menu')
+  if (!box) return
+  const m = C?.menu
+  let html = ''
+  C && (C.menuRows = [])
+  const add = (row) => C.menuRows.push(row) - 1
+  if (m?.bot) {
+    const b = m.bot
+    html = `<button class="mhead" data-keep data-c="mention-back">${icon('arrow-left')}<span>${esc(t('Chats of %@', b.name))}</span></button>`
+    html += b.chats === 'loading' ? `<div class="mnote">${icon('circle-notch', 'spin')}</div>`
+      : b.chats === 'error' ? `<div class="mnote">${esc(t('This bot\'s chats couldn\'t be read.'))}</div>`
+      : b.chats.length ? b.chats.map((c) => mentionRow(add({ kind: 'bot', id: b.id, name: b.name, chat: c }), icon(c.home ? 'house' : 'chat-circle'), c.home ? t('Home') : c.title || t('Chat'), c.at ? inboxAge(t, c.at) : '')).join('')
+      : `<div class="mnote">${esc(t('This bot has no other chats.'))}</div>`
+  } else if (m) {
+    const groups = mentionGroups(C.mentions, m.query, recentMentions(), C.fileHits.get(m.query) || [])
+    const title = { agent: t('Agents'), bot: t('Bots'), file: t('Files') }
+    html = groups.map((g) => `<div class="eyebrow">${esc(title[g.kind])}</div>` + g.rows.map((r) => {
+      const i = add(r)
+      if (r.kind === 'agent') return mentionRow(i, agentMark(r.agent), r.name, [r.place, r.machine, r.at ? inboxAge(t, r.at) : ''].filter(Boolean).join(' · '))
+      if (r.kind === 'bot') return mentionRow(i, botMark(r.avatar), r.name, r.purpose ? t('For: %@', r.purpose) : '',
+        C.mentions?.chats ? `<button class="icon-btn" data-keep data-c="mention-chats" data-i="${i}" aria-label="${esc(t('Chats of %@', r.name))}">${icon('caret-right')}</button>` : '')
+      const folder = r.path.endsWith('/'), name = r.path.replace(/\/$/, '').split('/').pop(), dir = r.path.slice(0, r.path.length - name.length - (folder ? 1 : 0))
+      return mentionRow(i, `<span class="amark">${icon(folder ? 'folder' : 'file-text')}</span>`, name + (folder ? '/' : ''), dir.replace(/\/$/, ''))
+    }).join('')).join('')
+  }
+  if (box._html === html) return
+  box._html = html
+  box.innerHTML = html
+  box.hidden = !html
+  if (html) box.scrollTop = 0
+}
+
+/** Puts the picked row where the `@` is being typed: a chip for an agent or a bot, `@path` for a file. */
+function pickMention(row) {
+  const ta = $('#chat-text'), m = C?.menu
+  if (!row || !m) return
+  const pick = row.kind === 'file' ? null : mentionPick(row)
+  const text = pick ? pick.label : fileRef(row.path)
+  if (!pick && row.kind !== 'file') return
+  const caret = ta.selectionEnd, rest = ta.value.slice(caret)
+  ta.value = `${ta.value.slice(0, m.start)}${text}${rest.startsWith(' ') ? '' : ' '}${rest}`
+  const to = m.start + text.length + 1
+  ta.setSelectionRange(to, to)
+  if (pick) {
+    C.picks.push(pick)
+    const key = row.kind === 'agent' ? `agent:${row.ref}` : `bot:${row.id}`
+    try { localStorage.setItem(RECENT_MENTIONS, JSON.stringify(rememberMention(recentMentions(), key))) } catch {}
+  }
+  closeMention()
+  grow(ta)
+  drawComposer()
+  keepDraft(C.key, ta.value)
+  ta.focus({ preventScroll: true })
+}
+
+/** One level down: the bot's chats (its Home first, then the newest), read from its host. */
+async function botChats(row) {
+  if (!row || !C?.menu) return
+  const c = C
+  c.menu.bot = { id: row.id, name: row.name, chats: 'loading' }
+  drawMention()
+  const r = await ui.send('chat.mentionChats', { key: c.key, botId: row.id }, { quietly: true })
+  if (C !== c || c.menu?.bot?.id !== row.id) return
+  c.menu.bot.chats = r.ok ? r.result.chats || [] : 'error'
+  drawMention()
+}
+
 // MARK: Two taps: Clear message and a queued message's Delete. The first tap arms the button (red, "Tap again to …"),
 // a second within 3 s does it. Clear empties the field and the draft; attachments stay.
 
@@ -898,6 +1042,8 @@ function clearTap() {
   if (!armTap(CLEAR, t('Tap again to clear'), t('Clear message'))) return
   const ta = $('#chat-text'), et = $('#editor-text')
   ta.value = ''
+  C.picks = []
+  closeMention()
   if (!$('#chat .editor').hidden) { et.value = ''; marks(et) }
   grow(ta)
   drawComposer()
@@ -913,7 +1059,7 @@ function loadDrafts() { try { return pruneDrafts(JSON.parse(localStorage.getItem
 function keepDraft(key, text, now = false) {
   clearTimeout(draftTimer)
   const attach = C?.key === key ? draftAttachments(C.attach) : []
-  const write = () => { try { const d = saveDraft(loadDrafts(), key, text, Date.now(), attach); Object.keys(d).length ? localStorage.setItem(DRAFTS, JSON.stringify(d)) : localStorage.removeItem(DRAFTS) } catch {} }
+  const write = () => { try { const d = saveDraft(loadDrafts(), key, C?.key === key ? expandMentions(text, C.picks) : text, Date.now(), attach); Object.keys(d).length ? localStorage.setItem(DRAFTS, JSON.stringify(d)) : localStorage.removeItem(DRAFTS) } catch {} }
   if (now) write(); else draftTimer = setTimeout(write, 400)
 }
 addEventListener('pagehide', () => { if (C) { clearTimeout(draftTimer); keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true) } })
@@ -1201,11 +1347,14 @@ async function onClick(e) {
     }
     case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a?.url) URL.revokeObjectURL(a.url); keepDraft(C.key, $('#chat-text').value); return drawComposer() }
     case 'sugg': return fillSuggestion($('#chat-text'), d.text)
+    case 'mention': return pickMention(C.menuRows[+d.i])
+    case 'mention-chats': return botChats(C.menuRows[+d.i])
+    case 'mention-back': if (C.menu) { C.menu.bot = null; drawMention() } return
     case 'send': return sendMessage()
     case 'go-ahead': return sendMessage(t('Go ahead'))
     case 'quote': return quote()
     case 'copy-all': {
-      const text = $('#chat-text').value
+      const text = expandMentions($('#chat-text').value, C.picks) // the tokens, so a paste keeps who is mentioned
       if (text) navigator.clipboard?.writeText(text).then(() => ui.toast(t('Copied'), 'success', 2))
       return
     }

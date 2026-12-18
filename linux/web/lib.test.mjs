@@ -994,3 +994,68 @@ test('applyFrame: compacting and the host\'s word on a usage limit', () => {
   applyFrame(chat, { limit: null })
   assert.equal(chat.limit, null)
 })
+
+test('mentions: a pick is a label in the field and its text in the message', async () => {
+  const { mentionPick, expandMentions, collapseMentions, livePicks, markdown } = await import('./lib.js')
+  const agent = mentionPick({ kind: 'agent', name: 'MCP (dev) @ work', ref: 'orca_session_id:62e9c311-a614-481f-a7d6-e98cfa8062eb' })
+  assert.deepEqual(agent, { label: '@MCP dev work', text: '@MCP dev work (orca_session_id:62e9c311-a614-481f-a7d6-e98cfa8062eb)' })
+  assert.equal(mentionPick({ kind: 'agent', name: 'x', ref: 'orca_session_id:a b' }), null)
+  const bot = mentionPick({ kind: 'bot', id: 'b1', name: 'Re[s]' }), chat = mentionPick({ kind: 'bot', id: 'b1', name: 'Scout', chat: { id: 'c-9', title: 'Home' } })
+  assert.deepEqual(bot, { label: '@Re[s]', text: '[Bot: Re\\[s\\]](bot:b1)' })
+  assert.deepEqual(chat, { label: '@Scout › Home', text: '[Bot: Scout](bot-chat:b1/c-9)' })
+  assert.equal(mentionPick({ kind: 'bot', id: 'b 1', name: 'x' }), null)
+  const field = `ask ${agent.label} and ${chat.label}, then ${bot.label}`
+  const sent = expandMentions(field, [bot, agent, chat])
+  assert.equal(sent, `ask ${agent.text} and ${chat.text}, then ${bot.text}`)
+  // A draft or a failed send comes back as labels (a bot's chat by its id) and the picks, in the text's order.
+  const back = collapseMentions(sent)
+  assert.equal(back.text, `ask ${agent.label} and @Scout › chat c-9, then ${bot.label}`)
+  assert.equal(expandMentions(back.text, back.picks), sent)
+  // A label typed by hand, or left after its pick, stays text; a removed label drops its pick.
+  assert.equal(expandMentions('@MCP dev work', []), '@MCP dev work')
+  assert.deepEqual(livePicks('ask nobody', [agent]), [])
+  // Longer labels first: "@MCP dev work" is not "@MCP".
+  const short = mentionPick({ kind: 'agent', name: 'MCP', ref: 'orca_session_id:s1' })
+  assert.equal(expandMentions(`${agent.label} ${short.label}`, [short, agent]), `${agent.text} ${short.text}`)
+  // Sent messages show the chips again; an e-mail or a handle is no mention.
+  const html = markdown(`${sent} me@x.com @someone`)
+  assert.match(html, /<span class="mention" title="orca_session_id:62e9c311-a614-481f-a7d6-e98cfa8062eb">@MCP dev work<\/span>/)
+  assert.match(html, /<span class="mention">@Scout › chat c-9<\/span>/)
+  assert.match(html, /<span class="mention">@Re\[s\]<\/span>/)
+  assert.match(html, /me@x\.com @someone<\/p>$/)
+  assert.doesNotMatch(markdown('`@A (orca_session_id:x)`'), /mention/)
+})
+
+test('mentions: editing, the @ at the caret and the list', async () => {
+  const { mentionPick, mentionEdit, mentionAt, mentionMatch, mentionGroups, rememberMention, quoteMarks, mentionHits } = await import('./lib.js')
+  const p = mentionPick({ kind: 'agent', name: 'MCP Developer', ref: 'orca_session_id:a1' })
+  // A backspace into a label removes the whole label; one after it, or typing next to it, is a plain edit.
+  assert.deepEqual(mentionEdit('x @MCP Developer y', 'x @MCP Develope y', [p]), { text: 'x  y', caret: 2 })
+  assert.deepEqual(mentionEdit('x @MCP Developer y', 'x @MZ Developer y', [p]), { text: 'x Z y', caret: 3 })
+  assert.equal(mentionEdit('x @MCP Developer y', 'x @MCP Developery', [p]), null)
+  assert.equal(mentionEdit('x @MCP Developer', 'x @MCP Developer!', [p]), null)
+  assert.equal(mentionEdit('x @MCP Developer y', 'y', [p]), null) // the whole label went with the selection
+  assert.deepEqual(mentionAt('hi @mcp de', 10), { start: 3, query: 'mcp de' })
+  assert.deepEqual(mentionAt('@', 1), { start: 0, query: '' })
+  assert.equal(mentionAt('me@x', 4), null)
+  assert.equal(mentionAt('@a\nb', 4), null)
+  assert.equal(mentionAt('@MCP Developer ', 15, [p]), null)
+  assert.ok(mentionMatch('MCP Developer', 'dev'))
+  assert.ok(mentionMatch('MCP Developer', 'mcp dev'))
+  assert.ok(mentionMatch('Revisão de código', 'revisao cod'))
+  assert.ok(!mentionMatch('MCP Developer', 'eloper'))
+  const m = {
+    agents: [{ ref: 'orca_session_id:a', name: 'Old chat', at: 1 }, { ref: 'orca_session_id:b', name: 'New chat', at: 9 }, { ref: 'orca_session_id:c', name: 'Picked chat', at: 5 }],
+    bots: [{ id: 'r', name: 'Researcher', purpose: 'Finds sources' }, { id: 'w', name: 'Watcher', purpose: 'Follows chat releases' }],
+  }
+  const g = mentionGroups(m, 'chat', rememberMention([], 'agent:orca_session_id:c'), ['chat.md', 'src/chat/'])
+  assert.deepEqual(g.map((x) => x.kind), ['agent', 'bot', 'file'])
+  assert.deepEqual(g[0].rows.map((r) => r.ref.slice(-1)), ['c', 'b', 'a'])
+  assert.deepEqual(g[1].rows.map((r) => r.id), ['w']) // by its purpose
+  assert.deepEqual(mentionGroups(m, 'finds sources', [], ['x']).map((x) => x.kind), ['bot'])
+  assert.deepEqual(mentionGroups(m, 'zzz', [], []), [])
+  assert.deepEqual(rememberMention(['a', 'b'], 'b'), ['b', 'a'])
+  // The field's backdrop draws the picks as chips, on their lines.
+  assert.equal(quoteMarks('a @MCP Developer\n> q', mentionHits('a @MCP Developer\n> q', [p])), '<div>a <span class="mention">@MCP Developer</span></div><div class="q">&gt; q</div>')
+  assert.equal(quoteMarks('plain', []), null)
+})

@@ -5,7 +5,7 @@
 // toast under the header and its swipe, other agents' messages as rows that open, the suggested reply filling the field,
 // cited files as links that open in the viewer, the subagents pill and its sheet, quoting a selection, quote lines in
 // the field, Copy all and Clear, the composer's two states and an empty chat's blank slate, the Queued list's Delete and
-// Send now; with a shots dir, its
+// Send now, @ mentions (Agents, Bots and their chats, Files; chips in the field and in the sent message); with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
 // read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's tap
 // opening the chat at the message or the whole message in place, the AI card at the end of the chat with its whole summary and
@@ -1147,6 +1147,59 @@ for (const dark of [false, true]) {
   const s2 = await seen()
   ok(!s2.queued && s2.rows.length === 1 && s2.rows[0].id === 'orca:steer-qm1' && !s2.rows[0].dim, `${tag}: the host's copy (in the running turn) replaces it, once (${JSON.stringify(s2.rows)})`)
   if (shots) await page.screenshot({ path: `${shots}/phone-queued-steered.png` })
+  await ctx.close()
+}
+
+// @ mentions (chat.js, lib.js mention*): typing `@` lists Agents, Bots and Files; a pick is a chip in the field (one unit
+// for Backspace) and its text in what is sent; a bot's chats one level down; sent messages show the chips again.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark })
+  const m = dark ? 'dark' : 'light', tag = `mentions ${m}`
+  await openChat(page)
+  await page.evaluate(() => localStorage.removeItem('ab.mention-recent'))
+  const field = () => page.evaluate(() => document.querySelector('#chat-text').value)
+  const menu = () => page.evaluate(() => { const b = document.querySelector('#chat .mention-menu')
+    return { shown: !b.hidden, groups: [...b.querySelectorAll('.eyebrow')].map((e) => e.textContent), rows: [...b.querySelectorAll('.mpick .mn')].map((r) => r.textContent) } })
+  const tapRow = (text) => page.locator('#chat .mention-menu .mrow').filter({ has: page.locator('.mn', { hasText: new RegExp(`^${text}$`) }) }).locator('.mpick').tap()
+  await page.tap('#chat-text')
+  await page.keyboard.type('Ask @'); await page.waitForTimeout(900)
+  const m0 = await menu()
+  ok(m0.shown && m0.groups.length === 3, `${tag}: @ lists Agents, Bots and Files (${m0.groups.join(', ')})`)
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${tag}: no sideways scroll with the list open`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-mentions-${m}.png` })
+  await page.keyboard.type('cart tot'); await page.waitForTimeout(300)
+  const m1 = await menu()
+  ok(m1.groups.length === 1 && m1.rows.some((r) => r.startsWith('Cart totals')), `${tag}: words typed find an agent by their starts (${m1.rows.join(', ')})`)
+  await tapRow('Cart totals'); await page.waitForTimeout(300)
+  ok(await field() === 'Ask @Cart totals ' && !(await menu()).shown && await page.evaluate(() => document.activeElement?.id === 'chat-text'), `${tag}: a pick puts its label in the field, closes the list and keeps the keyboard`)
+  ok(await page.evaluate(() => document.querySelector('#chat .ta-marks .mention')?.textContent === '@Cart totals'), `${tag}: the field draws the pick as a chip`)
+  await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.waitForTimeout(200)
+  ok(await field() === 'Ask ', `${tag}: Backspace into a chip removes it whole`)
+  await page.keyboard.type('@cart'); await page.waitForTimeout(300); await tapRow('Cart totals'); await page.waitForTimeout(200)
+  await page.keyboard.type('and @res'); await page.waitForTimeout(300)
+  const m2 = await page.evaluate(() => [...document.querySelectorAll('#chat .mention-menu .mrow')].map((r) => ({ t: r.querySelector('.mn').textContent, s: r.querySelector('.ms')?.textContent || '', chats: !!r.querySelector('[data-c="mention-chats"]') })))
+  const res = m2.find((r) => r.t === 'Researcher')
+  ok(res && res.s.includes(':') && res.chats, `${tag}: a bot shows what it is for and offers its chats (${res?.s})`)
+  await page.locator('#chat .mention-menu .mrow').filter({ has: page.locator('.mn', { hasText: /^Researcher$/ }) }).locator('[data-c="mention-chats"]').tap()
+  await page.waitForTimeout(500)
+  const m3 = await menu()
+  ok(m3.rows.length === 3 && await page.evaluate(() => !!document.querySelector('#chat .mention-menu .mhead')), `${tag}: a bot's chats, one level down (${m3.rows.length})`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-mention-chats-${m}.png` })
+  await tapRow("Summarise this week's changelog"); await page.waitForTimeout(200)
+  await page.keyboard.type('in @totals'); await page.waitForTimeout(700)
+  await page.locator('#chat .mention-menu .mrow').filter({ has: page.locator('.ms', { hasText: /^src\/checkout$/ }) }).locator('.mpick').tap()
+  await page.waitForTimeout(300)
+  ok(await field() === "Ask @Cart totals and @Researcher › Summarise this week's changelog in @src/checkout/totals.ts ", `${tag}: a bot's chat is a chip, a file goes in as @path (${await field()})`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-mention-field-${m}.png` })
+  const sent = 'Ask @Cart totals (orca_session_id:c-cart) and [Bot: Researcher](bot-chat:bot-researcher/b-res-log) in @src/checkout/totals.ts '
+  await page.tap('#chat .cfield [data-c="copy-all"]'); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => navigator.clipboard.readText()) === sent, `${tag}: Copy all copies what is sent, mentions as their tokens`)
+  await page.waitForTimeout(500)
+  ok(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('ab.chat-drafts') || '{}'))).then((d) => d.includes('orca_session_id:c-cart')), `${tag}: the draft keeps the mention`)
+  await page.tap('#chat .cfield [data-c="send"]'); await page.waitForTimeout(1500)
+  const chips = await page.evaluate(() => [...[...document.querySelectorAll('#chat .rows .r-user')].at(-1).querySelectorAll('.mention')].map((c) => [c.textContent, c.title]))
+  ok(chips.length === 2 && chips[0][1] === 'orca_session_id:c-cart' && chips[1][0].startsWith('@Researcher ›'), `${tag}: the sent message shows the chips again (${JSON.stringify(chips)})`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-mention-sent-${m}.png` })
   await ctx.close()
 }
 

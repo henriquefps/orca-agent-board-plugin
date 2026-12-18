@@ -219,11 +219,13 @@ const fileLink = (f, path, inner) =>
   `<button type="button" class="flink" data-c="file" data-t="${escapeHtml(f.token)}" data-path="${escapeHtml(path)}">${inner}</button>`
 
 function spans(text, o) {
-  // Links before escaping (their URL is checked), everything else escaped.
+  // Links before escaping (their URL is checked), everything else escaped. A bot's or an agent's mention is a chip.
   const re = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
   let html = '', last = 0, m
   while ((m = re.exec(text))) {
     html += paths(text.slice(last, m.index), o)
+    const bot = !m[3] && m[1].startsWith('Bot: ') && /^bot(?:-chat)?:/.test(m[2])
+    if (bot) { html += paths(m[0], o); last = re.lastIndex; continue } // paths() draws its chip
     const label = m[3] ?? m[1], href = safeHref(m[3] ?? m[2])
     const shown = emphasis(escapeHtml(m[0].startsWith('!') && label === '' ? (m[2] || '') : label))
     html += href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${shown}</a>` : shown
@@ -236,7 +238,9 @@ function spans(text, o) {
  *  emphasis runs (so an underscore in a path never turns into italics), then for its link. */
 function paths(text, o) {
   const links = []
-  const marked = text.replace(TEXT_PATH, (m, p, line) => {
+  const chip = (html) => { links.push(html); return `\uE000${links.length - 1}\uE001` }
+  const marked = text.replace(BOT_TOKEN, (m, name, bot, chatBot, chat) => chip(mentionChip(botLabel(name.replace(/\\(.)/g, '$1'), chat, chat && o?.chatTitle?.(chat)))))
+    .replace(SESSION_TOKEN, (m, name, ref) => chip(mentionChip(`@${name}`, ref))).replace(TEXT_PATH, (m, p, line) => {
     const path = p.replace(/\.+$/, '') // a sentence's full stop is not the path's
     if (!/^(?:~|[A-Za-z]:)?[\\/]/.test(path) && !HAS_EXT.test(path)) return m
     o?.found?.add(path)
@@ -264,7 +268,7 @@ const copyBlock = (o, src) => o?.copy
 /** Markdown to HTML for the chat, from untrusted text: everything is escaped, nothing the text holds becomes a tag or
  *  an attribute (raw HTML shows as text), links are http(s)/mailto only. Fenced code, headings, lists (nested by
  *  indentation), quotes, tables (in a box that scrolls sideways), rules and paragraphs. `o.files` (a Map of path to
- *  `{token}`) turns those paths into file links; `o.found` (a Set) collects every path the text cites. `o.copy` (`{ label, icon }`) puts a Copy button
+ *  `{token}`) turns those paths into file links; `o.found` (a Set) collects every path the text cites. `o.chatTitle(id)` names a bot's chat a mention picked. `o.copy` (`{ label, icon }`) puts a Copy button
  *  (`data-c="copy-block"`, the source in `data-src`) under each code block and each outermost quote. */
 export function markdown(src, o) {
   const lines = String(src ?? '').replace(/[\uE000\uE001]/g, '').replace(/\r\n?/g, '\n').split('\n')
@@ -972,13 +976,145 @@ export function appendQuote(draft, selected) {
 /** Whether a line of the composer reads as a quote (Markdown's `>`, up to 3 spaces in). */
 export const isQuoteLine = (line) => /^ {0,3}>/.test(line)
 
-/** The composer's backdrop: the text one line per `div`, quote lines marked, so it wraps as the field does; null
- *  when no line is a quote (the field then draws its own text). */
-export function quoteMarks(text) {
-  const lines = String(text ?? '').split('\n')
-  if (!lines.some(isQuoteLine)) return null
-  return lines.map((l) => `<div${isQuoteLine(l) ? ' class="q"' : ''}>${l ? escapeHtml(l) : '<br>'}</div>`).join('')
+/** The composer's backdrop: the text one line per `div`, quote lines marked and the picked mentions (`hits`, from
+ *  mentionHits) drawn as chips, so it wraps as the field does; null when there is neither (the field then draws its own
+ *  text). */
+export function quoteMarks(text, hits = []) {
+  const src = String(text ?? ''), lines = src.split('\n')
+  if (!hits.length && !lines.some(isQuoteLine)) return null
+  let pos = 0, h = 0
+  return lines.map((l) => {
+    const end = pos + l.length
+    let html = '', at = pos
+    for (; h < hits.length && hits[h].start < end; h++) {
+      html += `${escapeHtml(src.slice(at, hits[h].start))}<span class="mention">${escapeHtml(src.slice(hits[h].start, hits[h].end))}</span>`
+      at = hits[h].end
+    }
+    html += escapeHtml(src.slice(at, end))
+    pos = end + 1
+    return `<div${isQuoteLine(l) ? ' class="q"' : ''}>${html || '<br>'}</div>`
+  }).join('')
 }
+
+// MARK: @ mentions (docs/phone.md, "Mentions"). The field shows each pick as its label ("@MCP Developer") and edits it
+// as one unit; what is sent (and kept in the draft) is the pick's text: an agent session as
+// `@<title> (orca_session_id:<id>)`, which the receiving agent reads as that session's address, a bot as Orca's own
+// `[Bot: <name>](bot:<id>)` and one of its chats as `[Bot: <name>](bot-chat:<bot>/<chat>)`, which the bot's host
+// explains to the agent.
+
+/** An agent's title as its mention holds it: one line, without the brackets and `@` that end the mention. */
+const mentionName = (s) => String(s ?? '').replace(/[()[\]@\s]+/g, ' ').trim().slice(0, 80)
+const BOT_TOKEN = /\[Bot: ((?:\\[\\[\]]|[^\\[\]\n])+)\]\((?:bot:([\w-]+)(?:@(?:client:)?[\w-]+)?|bot-chat:([\w-]+)\/([\w-]+))\)/g
+const SESSION_TOKEN = /(?<=^|\s)@([^\s@()[\]](?:[^@()[\]\n]{0,78}[^\s@()[\]])?) \((orca_session_id:[\w-]+)\)/g
+const botLabel = (name, chatId, chatTitle) => `@${name}${chatId ? ` › ${chatTitle || `chat ${chatId.slice(0, 6)}`}` : ''}`
+
+/** A picked row as `{label, text}`: what the field shows and what the message carries. Rows: `{kind: 'agent', name,
+ *  ref}`, `{kind: 'bot', id, name, chat?: {id, title}}`. null for a row it can't address. */
+export function mentionPick(row) {
+  if (row?.kind === 'agent') {
+    const name = mentionName(row.name)
+    return name && /^orca_session_id:[\w-]+$/.test(row.ref || '') ? { label: `@${name}`, text: `@${name} (${row.ref})` } : null
+  }
+  if (row?.kind !== 'bot' || !/^[\w-]+$/.test(row.id || '') || (row.chat && !/^[\w-]+$/.test(row.chat.id || ''))) return null
+  const name = String(row.name ?? '').replace(/\n/g, ' ')
+  const target = row.chat ? `bot-chat:${row.id}/${row.chat.id}` : `bot:${row.id}`
+  return { label: botLabel(name, row.chat?.id, row.chat?.title), text: `[Bot: ${name.replace(/[\\[\]]/g, '\\$&')}](${target})` }
+}
+
+/** Where the picks' labels sit in `text`: `[{start, end, pick}]` in order, each pick used once (the first label in the
+ *  text takes the first pick with that label); longer labels first, so "@MCP Developer" is not "@MCP". */
+export function mentionHits(text, picks = []) {
+  if (!picks.length) return []
+  const byLabel = new Map()
+  for (const p of picks) byLabel.set(p.label, [...(byLabel.get(p.label) || []), p])
+  const re = new RegExp([...byLabel.keys()].sort((a, b) => b.length - a.length).map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g')
+  const hits = []
+  for (const m of String(text ?? '').matchAll(re)) {
+    const pick = byLabel.get(m[0])?.shift()
+    if (pick) hits.push({ start: m.index, end: m.index + m[0].length, pick })
+  }
+  return hits
+}
+
+/** The message `text` stands for: each picked label replaced by its pick's text. */
+export function expandMentions(text, picks = []) {
+  let out = '', at = 0
+  for (const h of mentionHits(text, picks)) { out += text.slice(at, h.start) + h.pick.text; at = h.end }
+  return out + String(text ?? '').slice(at)
+}
+
+/** The picks whose labels are still in `text` (an edit that removed one drops it). */
+export const livePicks = (text, picks = []) => mentionHits(text, picks).map((h) => h.pick)
+
+/** A message (a draft, a failed send given back) as the field shows it: each mention as its label, and the picks.
+ *  `chatTitle(id)`: a bot's chat's title when known (else Orca's "chat <id>"). */
+export function collapseMentions(text, chatTitle) {
+  const picks = []
+  const out = String(text ?? '').replace(BOT_TOKEN, (m, name, bot, chatBot, chat) => {
+    picks.push({ label: botLabel(name.replace(/\\(.)/g, '$1'), chat, chat && chatTitle?.(chat)), text: m })
+    return picks.at(-1).label
+  }).replace(SESSION_TOKEN, (m, name) => { picks.push({ label: `@${name}`, text: m }); return `@${name}` })
+  // The bot tokens were collapsed first: put the picks back in the text's order.
+  return { text: out, picks: mentionHits(out, picks).map((h) => h.pick) }
+}
+
+/** An edit (`prev` → `next`) that cut into a picked label removes the whole label: the new text and caret, else null. */
+export function mentionEdit(prev, next, picks = []) {
+  let a = 0
+  const max = Math.min(prev.length, next.length)
+  while (a < max && prev[a] === next[a]) a++
+  let b = 0
+  while (b < max - a && prev[prev.length - 1 - b] === next[next.length - 1 - b]) b++
+  const cut = prev.length - b
+  if (cut <= a) return null
+  const hit = mentionHits(prev, picks).filter((h) => h.start < cut && h.end > a && (h.start < a || h.end > cut))
+  if (!hit.length) return null
+  const lo = Math.min(a, hit[0].start), hi = Math.max(cut, hit.at(-1).end), typed = next.slice(a, next.length - b)
+  return { text: prev.slice(0, lo) + typed + prev.slice(hi), caret: lo + typed.length }
+}
+
+/** The `@` being typed at the caret (at the start or after a space, on one line, not a pick already): `{start, query}`. */
+export function mentionAt(text, caret, picks = []) {
+  const before = String(text ?? '').slice(0, caret), at = before.lastIndexOf('@')
+  if (at < 0 || (at > 0 && !/\s/.test(before[at - 1]))) return null
+  const query = before.slice(at + 1)
+  if (query.length > 60 || query.includes('\n') || /^\s/.test(query)) return null
+  return mentionHits(text, picks).some((h) => at >= h.start && at < h.end) ? null : { start: at, query }
+}
+
+const fold = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+const words = (s) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+
+/** Whether every word typed starts a word of `text` ("mcp dev" finds "MCP Developer"). */
+export function mentionMatch(text, query) {
+  const typed = words(query)
+  if (!typed.length) return true
+  const has = words(text)
+  return typed.every((w) => has.some((h) => h.startsWith(w)))
+}
+
+/** The `@` list for `query`: `[{kind, rows}]` for Agents (picked lately first, then the latest activity), Bots (by name
+ *  before by purpose, then picked lately, then the host's order) and Files (the host's order; none for a query with a
+ *  space), each at most `max` rows; empty groups left out. `recent`: the rows' keys picked lately, newest first. */
+export function mentionGroups(m, query, recent = [], files = [], max = 8) {
+  const seen = (key) => { const i = recent.indexOf(key); return i < 0 ? recent.length : i }
+  const agents = (m?.agents || []).filter((a) => mentionMatch(a.name, query))
+    .sort((a, b) => seen(`agent:${a.ref}`) - seen(`agent:${b.ref}`) || b.at - a.at)
+  const bots = (m?.bots || []).map((b, i) => ({ b, i, byName: mentionMatch(b.name, query) }))
+    .filter((x) => x.byName || (x.b.purpose && mentionMatch(x.b.purpose, query)))
+    .sort((x, y) => (y.byName - x.byName) || seen(`bot:${x.b.id}`) - seen(`bot:${y.b.id}`) || x.i - y.i).map((x) => x.b)
+  return [
+    { kind: 'agent', rows: agents.slice(0, max).map((a) => ({ kind: 'agent', ...a })) },
+    { kind: 'bot', rows: bots.slice(0, max).map((b) => ({ kind: 'bot', ...b })) },
+    { kind: 'file', rows: /\s/.test(query) ? [] : files.slice(0, max).map((path) => ({ kind: 'file', path })) },
+  ].filter((g) => g.rows.length)
+}
+
+/** A picked key in front of the recent ones (at most 30). */
+export const rememberMention = (recent, key) => [key, ...(recent || []).filter((k) => k !== key)].slice(0, 30)
+
+/** The chip a sent message shows for a mention's text (`spans()`, below). */
+const mentionChip = (label, title) => `<span class="mention"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(label)}</span>`
 
 /** `#settings` → `{ screen: null }`, `#settings/<screen>` → `{ screen }`, anything else null. */
 export function settingsOfHash(hash) {

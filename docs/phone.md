@@ -203,6 +203,27 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | The pill (light) | (dark) | The sheet (light) | (dark) |
   |---|---|---|---|
   | ![](screenshots/phone-chat-subagents-light.png) | ![](screenshots/phone-chat-subagents-dark.png) | ![](screenshots/phone-chat-subagents-sheet-light.png) | ![](screenshots/phone-chat-subagents-sheet-dark.png) |
+- **Mentions (`@`):** typing `@` at the start or after a space opens a list above the field, in three groups:
+  - **Agents:** the owner's Orca agent sessions on every machine the board reads (not this chat), by their title, with
+    their workspace (or bot), machine and last activity; the ones picked lately first, then the most recent. Picking
+    one sends `@<title> (orca_session_id:<id>)`, which the chat's agent reads as that session's address (Orca mobile
+    has no agents in its list; this is ours).
+  - **Bots** (where the chat's computer serves its bots to phones): each bot with what it is for ("For: …", from its
+    SOUL.md, as Orca mobile shows it); picking one sends Orca's own `[Bot: <name>](bot:<id>)`, and the computer tells
+    the agent who the bot is and how to ask it. Where the computer takes them, a bot's **›** lists its chats (its Home
+    first, then the newest, those that take messages now), and picking one sends `[Bot: <name>](bot-chat:<bot>/<chat>)`.
+  - **Files:** the chat's workspace's files and folders as its computer ranks them for what was typed (none once the
+    text has a space); a pick goes in as `@path`.
+
+  Each word typed must start a word of the name (a bot's purpose counts too): "mcp dev" finds "MCP Developer". An agent
+  or a bot shows in the field as a chip ("@MCP Developer"; a bot's chat "@Researcher › <its title>") that Backspace
+  removes whole, and comes back as a chip in the sent message. The draft, Copy all and a refused send keep the full
+  text, so the mention survives a reload (a bot's chat then reads "chat <id>" until the list is read again). The list
+  is the composer's only: the full-screen editor keeps the chips but has no list.
+
+  | The list (light) | A bot's chats (light) | Chips in the field (dark) | The sent message (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-mentions-light.png) | ![](screenshots/phone-chat-mention-chats-light.png) | ![](screenshots/phone-chat-mention-field-dark.png) | ![](screenshots/phone-chat-mention-sent-dark.png) |
 - **+:** Photos and Files (the phone's picker; photos show a preview while they upload to the chat's computer),
   Commands and skills (the chat's `/` list; a tap puts `/<name>` in the field) and Plan first.
 - **`/usage`:** as in Orca mobile, Orca's own command, first in the `/` list where the chat offers it (its computer's
@@ -519,7 +540,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
 - **Protocol** (`mac/Sources/OrcaLink/AgentSession.swift`, shared with the Mac): typed calls for
   `agentSession.subscribe`/`unsubscribe`, `history`, `send`, `cancel`, `queuedMessageDelete`, `queuedMessageSend`, `respondToApproval`,
   `respondToQuestion`, `item`, `commands`, `options`, `setOption`, `create`, `agents`, `accountUsage`,
-  `cancelUsageLimitContinue`, `resumeUsageLimitContinue`, `readVisual`,
+  `cancelUsageLimitContinue`, `resumeUsageLimitContinue`, `readVisual`, the `@` list's `bots.list`, `bots.roster`,
+  `bots.chats` and `files.searchPaths`,
   `readVisualImage` and `agentSessionAttachment.upload*`/`read`, and the models a chat view draws (`ChatItem`,
   `ChatPage`, `ChatFrame`, `ChatEdit`, `ChatOptions`, and `ChatFrom` for a message another agent sent). `ChatOptions` carries the current model's effort levels (its
   `efforts` and `chatEfforts`, weakest first) and the effort in use (the chat's pick, else what the agent reports,
@@ -556,7 +578,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `chat.autoContinue {turnItemId, resetsAt, on}`, `chat.send {…, continuing}` (the usage-limited turn Continue continues),
   `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}`, `chat.usage` (`/usage`:
   `{status, reason, provider, account, windows: [{label, usedPercent, resetsAt}], state, error, payPerUse}`),
-  `chat.create {workspaceId}` and `chat.files {key, paths}` (`{files: [{path, exists, kind, size, name, token}]}`).
+  `chat.create {workspaceId}`, `chat.files {key, paths}` (`{files: [{path, exists, kind, size, name, token}]}`) and
+  the `@` list's (below) `chat.mentions`, `chat.mentionChats {botId}` and `chat.mentionFiles {query}`.
   `chat.open` may name the item ids the browser already shows (`known`: its saved copy,
   or what it had before the connection dropped); the stream's first page then joins them as a reconnect does (the
   page plus the history in between as one batch, or the whole page when history doesn't reach them). Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
@@ -589,6 +612,21 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   under the host's chat-image rule, as Orca mobile reads them; two reads at a time, an image type from a fixed list
   (no SVG), `no-store`; 404 when the host refuses or lacks the method) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
   chat).
+- **Mentions** (`linux/engine/Sources/EngineKit/ChatMentions.swift`; the PWA's `mention*` functions in `lib.js`):
+  - `chat.mentions {key}` → `{agents: [{ref, name, agent, place, machine, at}], bots: [{id, name, purpose, avatar}],
+    chats}`. The agents are the engine's own board snapshot: every machine it reads (OrcaLink or the CLI), each
+    session with an Orca session id and a title, newest first, at most 300, the chat itself left out. They are the
+    same `worktree.ps` rows `orca worktree ps` and the owner's `orca-msg ls` read, already in memory, so they cost no
+    call. The bots are the chat's host's `bots.list` (unpaused ones) with `bots.roster {withoutChats: true}`'s
+    `specialty` as their purpose, read when the list opens (at most every 30 s), only where the host
+    advertises `bots.mobile.v1`; their picture is the board's. `chats` says the host advertises
+    `bots.chat-mentions.v1`, which reads a bot-chat token.
+  - `chat.mentionChats {key, botId}` → `{chats: [{id, title, home, at}]}`: `bots.chats {botId, callerSessionId}`,
+    without the closed ones and the asking chat, the Home Chat first.
+  - `chat.mentionFiles {key, query}` → `{paths}`: `files.searchPaths {worktree, query, limit: 16}` in the chat's
+    workspace (folders end in `/`); a host without it (`method_not_found`) gives none.
+  - The phone sends what each pick stands for (`expandMentions`): nothing is resolved on the engine. Orca's host reads
+    the bot tokens and adds the bot's context for the agent; the agent token is plain text.
 - **Other agents' messages:** Orca sends them as `role: user` messages; the host marks them with the message body's
   `from` (`kind: agent`, its `senders` with their saved name, agent kind and bot avatar, and `orchestration`: a
   `mail-notice` whose mails carry UTF-16 ranges of their subject, body and payload in the text, or a `task`) or
@@ -659,6 +697,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
     task of unknown kind stands for it. A task without a state is working (a monitor: monitoring), Orca's default.
   - The browser gets `chat.frame {key, tasks}` and `{key, workers}` (each only when it changed) and `lib.js`
     counts, sorts and keeps the ended ones 30 minutes.
+- `--demo`'s `@` list: the demo board's sessions, two bots (Researcher with three chats, Release Watcher) and a few
+  invented paths.
 - `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps (one failed, a compaction among them), a reply with code, a table and file paths, a
   worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent, a shell command (`npm run dev`), a monitor and two workers (one on the build server, waiting), and one worker finished a few minutes ago. "Webhook retries" stopped at its session limit (Orca continues it at the reset;
   the switch turns that off and on), "Coupon codes" waits on a plan and "Search filters" is compacting its context.
@@ -752,7 +792,9 @@ node --test linux/web                                                           
   then the chat; other agents' messages are closed one-line rows that open and close on a tap, nothing under 12 px; the
   reply's cited files are links and the missing one text, the image opens full screen and zooms on a double tap, the
   text file in the text view, the video seeks, a long press and the viewer's ⋯ offer Download and Copy path, Back
-  closes a sheet over the viewer, then the viewer), and what the phone keeps (its proxy can answer 502 as `tailscale
+  closes a sheet over the viewer, then the viewer; `@` lists Agents, Bots and Files, a pick is a chip Backspace removes
+  whole, a bot's chats one level down, Copy all and the draft keep the tokens, the sent message shows the chips), and
+  what the phone keeps (its proxy can answer 502 as `tailscale
   serve` does with the engine stopped: the saved board shows with Updating… and then Offline, a chat opened before
   reads offline and Send says it needs a connection, Clear saved data empties both), and the bottom bar and the
   Inbox (no sideways scroll on the list and in the chat with its card, the chips with rows, the badge, no finished row

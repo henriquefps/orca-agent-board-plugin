@@ -491,6 +491,12 @@ PT.update({
 "Quote": "Citar", "Copy": "Copiar", "Couldn't copy": "Não foi possível copiar", "Copy all": "Copiar tudo", "Copied": "Copiado", "Clear message": "Limpar mensagem", "Tap again to clear": "Toque de novo para limpar", "Tap again to delete": "Toque de novo para apagar",
 "Not sent": "Não enviada", "%@ is no longer on the computer.": "%@ não está mais no computador.", "Restore": "Restaurar", "Sending": "Enviando", "Ask anything": "Pergunte qualquer coisa", "Start a chat with %@": "Inicie um chat com %@", "Start a chat": "Inicie um chat",
 })
+# The chat's @ mentions (linux/web/chat.js; the engine's ChatMentions.swift).
+PT.update({
+"Chats of %@": "Chats de %@", "For: %@": "Para: %@", "This bot's chats couldn't be read.": "Não foi possível ler os chats deste bot.",
+"This bot has no other chats.": "Este bot não tem outros chats.", "Home": "Início",
+"This computer's Orca doesn't take a bot's chats from paired devices.": "O Orca deste computador não aceita chats de bots vindos de dispositivos pareados.",
+})
 # The phone's Inbox (linux/web/inbox.js, app.js's bottom bar, settings.js; the engine's Inbox.swift and Serve.swift).
 PT.update({
 "Inbox": "Caixa de entrada", "Tabs": "Abas",
