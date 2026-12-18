@@ -312,11 +312,14 @@ extension ChatTests {
         let host = FakeChatHost()
         host.snapshots = [FakeChatHost.page(["m1"])]
         let (s, ch, id, key) = try await openOnFake(host)
-        s.receive(id, #"{"id":"a","type":"chat.approve","key":"\#(key)","itemId":"p1","rev":2,"optionId":"deny","feedback":"  Use the draft flag.\n"}"#)
-        s.receive(id, #"{"id":"b","type":"chat.approve","key":"\#(key)","itemId":"p1","rev":2,"optionId":"allow","feedback":"   "}"#)
-        s.receive(id, #"{"id":"c","type":"chat.send","key":"\#(key)","text":"Continue","continuing":"t1"}"#)
-        s.receive(id, #"{"id":"d","type":"chat.send","key":"\#(key)","text":"Hi"}"#)
-        let r = try await lines(ch) { ls in ["a", "b", "c", "d"].allSatisfy { self.reply(ls, $0) != nil } }
+        // One at a time: each message runs in its own task, so sent together they may reach the host in any order.
+        var r: [WireValue] = []
+        for (rid, msg) in [("a", #""type":"chat.approve","itemId":"p1","rev":2,"optionId":"deny","feedback":"  Use the draft flag.\n""#),
+                           ("b", #""type":"chat.approve","itemId":"p1","rev":2,"optionId":"allow","feedback":"   ""#),
+                           ("c", #""type":"chat.send","text":"Continue","continuing":"t1""#), ("d", #""type":"chat.send","text":"Hi""#)] {
+            s.receive(id, #"{"id":"\#(rid)","key":"\#(key)",\#(msg)}"#)
+            r += try await lines(ch) { ls in self.reply(ls, rid) != nil }
+        }
         #expect(["a", "b", "c", "d"].allSatisfy { reply(r, $0)?["ok"] == .bool(true) })
         #expect(host.feedback == ["Use the draft flag.", nil], "the words trimmed; blank words are none")
         #expect(host.continuing == ["t1", nil])
