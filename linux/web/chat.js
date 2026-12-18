@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
 import { goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -253,6 +253,7 @@ function build() {
     fileSheet(b.dataset.path)
   })
   v.addEventListener('input', onAnswerInput)
+  suggestionSwipes(v)
   return v
 }
 
@@ -337,7 +338,7 @@ function render(scrollTo) {
   if (scrollTo === 'bottom' || (atBottom && scrollTo !== 'keep')) scroll.scrollTop = scroll.scrollHeight
   // Opened at a message (the Inbox's Open): there once it is drawn, until the live page has come.
   const at = C.at && $(`.rows [data-row="${CSS.escape(C.at)}"]`, v)
-  if (at) { scroll.scrollTop += at.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 8; if (C.live) C.at = null }
+  if (at) { scroll.scrollTop = rowScrollTop(scroll.scrollTop, at.getBoundingClientRect().top, scroll.getBoundingClientRect().top); if (C.live) C.at = null }
 }
 
 /** The Inbox's card after the last message, while the chat's row waits unanswered and the chat is not working: the
@@ -513,7 +514,7 @@ function replyHtml(it, live) {
         src="/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(p.visual)}&dark=${dark}"></iframe></figure>`
     : `<div class="md">${markdown(p.text, { files: C.files, copy: live ? null : copyOpt() })}</div>`).join('')
   return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}
-    ${!live && (it.text || '').trim() ? `<div class="reply-acts"><button class="icon-btn" data-c="copy-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Copy'))}">${icon('copy')}</button><span class="time">${esc(clock(it.at))}</span></div>` : ''}`
+    ${!live && (it.text || '').trim() ? `<div class="reply-acts"><button class="icon-btn" data-c="copy-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Copy'))}">${icon('copy')}</button><button class="icon-btn" data-c="reply-top" aria-label="${esc(t('Scroll this message to top'))}">${icon('arrow-up')}</button><span class="time">${esc(clock(it.at))}</span></div>` : ''}`
 }
 
 function stepsHtml(r) {
@@ -560,7 +561,29 @@ const imageUrl = (path) => `/chat/image?key=${encodeURIComponent(C.key)}&path=${
  *  Orca wrote, which this phone can't show. */
 const declineOption = (it) => it.subject && it.subject !== 'plan' && it.subject !== 'url' ? null : it.options?.find((o) => o.intent === 'reject_once') || null
 
+/** A sign-in request (an MCP server's or the agent's own): the page's host and link, Open sign-in page (opens it in the
+ *  browser and tells the agent) and Decline; once opened, "Opened…" with Open again, then "Sign-in finished". */
+function signInHtml(it) {
+  const state = signInState(it), page = signInTarget(it.url)
+  if (state === 'finished') return `<div class="prompt signin done"><div class="dim">${icon('check-circle')}${esc(it.detail ? t('Sign-in finished · %@', it.detail) : t('Sign-in finished'))}</div></div>`
+  let h = `<div class="prompt signin ${state === 'pending' ? 'pending' : ''}"><div class="ph">${icon('identification-badge', state === 'pending' ? 'c-waiting' : 'dim')}<b>${esc(t('Sign-in requested'))}</b></div>`
+  if (it.detail) h += `<div class="pd">${esc(it.detail)}</div>`
+  if (page) h += `<div class="target"><div class="host">${esc(page.host)}</div><div class="href">${esc(page.href)}</div></div>`
+  if (state === 'pending') {
+    h += `<div class="acts opts">${(it.options || []).map((o) => o.id === 'open'
+      ? `<button class="btn primary" data-c="signin" data-item="${esc(it.id)}" data-rev="${it.rev}" data-opt="open"${page ? '' : ' disabled'}>${icon('arrow-square-out')}${esc(t('Open sign-in page'))}</button>`
+      : `<button class="btn ${o.id === 'decline' ? 'quiet' : ''}" data-c="approve" data-item="${esc(it.id)}" data-rev="${it.rev}" data-opt="${esc(o.id)}">${esc(o.id === 'decline' ? t('Decline') : o.label)}</button>`).join('')}</div>`
+  } else if (state === 'opened') {
+    h += `<div class="acts"><span class="dim small">${esc(t('Opened the sign-in page in your browser.'))}</span>${page ? `<button class="btn quiet" data-c="signin-again" data-item="${esc(it.id)}">${esc(t('Open again'))}</button>` : ''}</div>`
+  } else h += `<div class="dim">${esc(state === 'cancelled' ? t('No longer asked') : t('Answered: %@', t('Decline')))}</div>`
+  return h + '</div>'
+}
+
+/** Opens a sign-in page outside the app, where neither the board nor the agent can read it. */
+const openSignIn = (it) => { const p = signInTarget(it?.url); if (p) window.open(p.href, '_blank', 'noopener,noreferrer'); return !!p }
+
 function approvalHtml(it) {
+  if (it.subject === 'url') return signInHtml(it)
   const pending = it.resolution === 'pending'
   const picked = it.options?.find((o) => it.picked?.includes(o.id))
   const deny = pending ? declineOption(it) : null, words = C.declines.get(it.id) || ''
@@ -631,6 +654,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   if (qr._html !== qh) { qr.innerHTML = qh; qr._html = qh }
   const sugg = suggestionChip(C, ui.cardOf(C.key)?.suggestion, ta.value, status)
   $('.sugg-row', v).innerHTML = sugg && !qh ? `<button class="sugg" data-c="sugg" data-text="${esc(sugg)}">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
+  $('.composer', v).classList.toggle('has-sugg', !!(sugg && !qh))
   const o = C.options
   const mode = o?.permissionMode
   // One chip in the toolbar: model · effort, the permission mode's shield and Plan first's bulb; the sheet holds them all.
@@ -675,7 +699,7 @@ async function loadOptions() {
 async function sendMessage(text = null, { continuing = null } = {}) {
   const ta = $('#chat-text'), typed = text == null
   const ready = typed ? C.attach.filter((a) => a.state === 'ready') : []
-  const body = typed ? expandMentions(ta.value, C.picks) : text
+  let body = typed ? expandMentions(ta.value, C.picks) : text
   if (!body.trim() && !ready.length) return
   // Orca's own `/usage` runs here, as in Orca mobile: it opens the chat's usage and never reaches the agent.
   if (typed && !C.attach.length && isUsageCommand(ta.value, usageOffered(C))) {
@@ -683,6 +707,20 @@ async function sendMessage(text = null, { continuing = null } = {}) {
     return usageSheet()
   }
   const key = C.key
+  // `/plan` (Codex: `/default` too) switches the chat's mode, as in Orca; with words after it, they go once the mode
+  // has switched, and stay in the field when it didn't.
+  const mode = typed ? interactionCommand(body, C.header?.agent, C.options?.plan != null) : null
+  if (mode && (mode.prompt.trim() || !C.attach.length)) {
+    if (C.switching) return
+    C.switching = true
+    const r = await ui.send('chat.setOption', { key, optionKey: 'interactionMode', value: mode.mode })
+    if (C?.key !== key) return
+    C.switching = false
+    loadOptions()
+    if (!r.ok) return r.error?.code === 'offline' ? null : ui.toast(r.error?.message || t('Not connected'), 'danger')
+    if (!mode.prompt.trim()) { ta.value = ''; C.picks = []; $('#editor-text').value = ''; closeEditor(); grow(ta); keepDraft(key, '', true); drawComposer(); return }
+    body = mode.prompt
+  }
   const p = newPending(`pending:${++C.pendingN}`, C, { text: body, files: ready.filter((a) => !a.image).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
   p.queued = chatStatus([...C.items.values()], C.working) !== 'done'
   C.pending.push(p)
@@ -872,7 +910,8 @@ function holdQuote() {
 }
 
 function quote() {
-  const ta = $('#chat-text'), r = appendQuote(ta.value, quoting())
+  const ta = $('#chat-text'), clean = stripHidden(quoting()), r = appendQuote(ta.value, clean.text)
+  if (clean.removed) hiddenToast(clean.removed)
   held = selected = ''
   clearTimeout(heldTimer)
   getSelection()?.removeAllRanges()
@@ -896,11 +935,22 @@ const recentMentions = () => { try { return JSON.parse(localStorage.getItem(RECE
 /** An edit that cut into a pick's label takes the whole label; picks whose label is gone are dropped. */
 function pickEdit(x) {
   if (!C) return
-  const r = x._prev != null && mentionEdit(x._prev, x.value, C.picks)
+  const prev = x._prev
   x._prev = null
-  if (r) { x.value = r.text; x.setSelectionRange(r.caret, r.caret) }
+  const set = (r) => { x.value = r.text; x.setSelectionRange(r.caret, r.caret) }
+  if (prev != null) {
+    // What the edit put in loses its hidden characters (a paste, a drop, a keyboard's insert), with a word on why.
+    const h = hiddenEdit(prev, x.value)
+    if (h) { set(h); if (h.removed) hiddenToast(h.removed) }
+    // A Return after a list item continues the list; on an empty item it ends it; in a code block it keeps the indent.
+    const r = mentionEdit(prev, x.value, C.picks) || markdownReturn(prev, x.value, x.selectionEnd)
+    if (r) set(r)
+  }
   C.picks = livePicks(x.value, C.picks)
 }
+
+const hiddenToast = (n) => ui.toast(n === 1 ? t("1 hidden character removed. Hidden characters can carry instructions you can't see.")
+  : t("%d hidden characters removed. Hidden characters can carry instructions you can't see.", n), 'info', 5)
 
 /** Opens, follows or closes the list for the `@` at the composer's caret. */
 function syncMention() {
@@ -1248,6 +1298,11 @@ async function onClick(e) {
     case 'back': return history.back()
     case 'others': return othersSheet()
     case 'menu': return menuSheet()
+    // ↑ under a reply: its start at the top of the view, as Orca's; the transcript stops following the latest.
+    case 'reply-top': {
+      const s = $('#chat .chat-scroll'), row = b.closest('.row')
+      return s.scrollTo({ top: rowScrollTop(s.scrollTop, row.getBoundingClientRect().top, s.getBoundingClientRect().top), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    }
     case 'jump': { const s = $('#chat .chat-scroll'); s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' }); return }
     case 'retry': C.error = null; C.ended = false; render(); return open()
     case 'orca': return ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile)
@@ -1309,7 +1364,21 @@ async function onClick(e) {
     }
     case 'files': return filesSheet(d.row)
     case 'file': return openFile(d.path)
-    case 'img': return openViewer({ kind: 'image', name: d.path.split(/[\\/]/).pop(), path: d.path, url: imageUrl(d.path) })
+    case 'img': {
+      // The chat's images in reading order, so a swipe steps to the next one or the one before.
+      const all = [...document.querySelectorAll('#chat .rows [data-c="img"]')], at = all.indexOf(b)
+      const set = all.map((x) => ({ kind: 'image', name: x.dataset.path.split(/[\\/]/).pop(), path: x.dataset.path, url: imageUrl(x.dataset.path) }))
+      return openViewer({ ...set[at], set, index: at })
+    }
+    case 'signin-again': return openSignIn(C.items.get(d.item))
+    case 'signin': {
+      // Opened first, inside the tap (a browser opens a page only from one); the agent hears "open" only if it did.
+      if (!openSignIn(C.items.get(d.item))) return
+      b.disabled = true
+      const r = await ui.send('chat.approve', { key: C.key, itemId: d.item, rev: +d.rev, optionId: d.opt })
+      if (!r.ok) { b.disabled = false; ui.toast(r.error?.message || t('Not connected'), 'danger') }
+      return
+    }
     case 'approve': {
       b.disabled = true
       const r = await ui.send('chat.approve', { key: C.key, itemId: d.item, rev: +d.rev, optionId: d.opt })
@@ -1374,6 +1443,28 @@ async function onClick(e) {
     case 'plus': return attachSheet()
     case 'model': return modelSheet()
     case 'subagents': return subagentsSheet()
+  }
+}
+
+/** A swipe right on the suggested reply, or on the empty field under it, takes it, as in Orca mobile (lib.js
+ *  `suggestionSwipe`): the chip follows the finger a little, then the suggestion fills the field as a tap on it does. */
+function suggestionSwipes(v) {
+  let g = null
+  const chip = () => $('.sugg-row .sugg', v)
+  const paint = (dx) => { const c = chip(); if (!c) return; c.style.transform = dx > 0 ? `translateX(${Math.min(22, dx * 0.45)}px)` : ''; c.style.opacity = dx > 0 ? String(0.7 + Math.min(1, dx / 40) * 0.3) : '' }
+  for (const el of [$('.sugg-row', v), $('#chat-text', v)]) {
+    el.addEventListener('pointerdown', (e) => {
+      g = e.pointerType !== 'mouse' && chip() && !(el.tagName === 'TEXTAREA' && el.value) ? { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId } : null
+    })
+    el.addEventListener('pointermove', (e) => { if (g?.id === e.pointerId) paint(e.clientX - g.x) })
+    el.addEventListener('pointerup', (e) => {
+      if (g?.id !== e.pointerId) return
+      const dx = e.clientX - g.x, take = suggestionSwipe({ dx, dy: e.clientY - g.y, v: dx / Math.max(1, e.timeStamp - g.t), startX: g.x }), text = chip()?.dataset.text
+      g = null
+      paint(0)
+      if (take && text != null) fillSuggestion($('#chat-text'), text)
+    })
+    el.addEventListener('pointercancel', () => { g = null; paint(0) })
   }
 }
 

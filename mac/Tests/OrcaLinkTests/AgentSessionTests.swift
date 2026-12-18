@@ -244,6 +244,19 @@ import Testing
         #expect(plain.subject == nil && plain.plan == nil && plain.declineFeedback == nil && plain.feedback == nil && plain.code == "{}")
     }
 
+    @Test func aSignInRequestCarriesItsPage() {
+        let open = Self.item(["kind": "approval", "title": "Sign-in requested", "description": "Sign in to GitHub", "personOnly": true, "detail": NSNull(),
+                              "subject": ["kind": "url", "url": "https://github.com/login/device"],
+                              "options": [["id": "open", "label": "Open sign-in page"], ["id": "decline", "label": "Decline"]],
+                              "resolution": ["state": "pending", "selectedOptionId": NSNull(), "resolvedBy": NSNull()]])
+        #expect(open.subject == "url" && open.url == "https://github.com/login/device" && open.urlFinished == nil && open.detail == "Sign in to GitHub")
+        #expect(open.options?.map(\.id) == ["open", "decline"] && open.plan == nil)
+        let done = Self.item(["kind": "approval", "title": "Sign-in requested", "detail": NSNull(), "options": [],
+                              "subject": ["kind": "url", "url": "https://github.com/login/device", "completedAt": 1_797_000_000_000],
+                              "resolution": ["state": "resolved", "selectedOptionId": "open", "resolvedBy": NSNull()]])
+        #expect(done.urlFinished == true && done.picked == ["open"])
+    }
+
     @Test func stepsSayWhatTheyWereFor() {
         let call = Self.item(["kind": "tool-call", "name": "Bash", "state": "failed", "endedAs": "interrupted",
                               "input": ["command": "swift test", "description": "Run the tests"]])

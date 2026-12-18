@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName } from './lib.js'
+import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName, viewerSwipe, viewerStep, interactionCommand, listReturn, markdownReturn, stripHidden, hiddenEdit, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -1070,4 +1070,100 @@ test('mentions: editing, the @ at the caret and the list', async () => {
   // The field's backdrop draws the picks as chips, on their lines.
   assert.equal(quoteMarks('a @MCP Developer\n> q', mentionHits('a @MCP Developer\n> q', [p])), '<div>a <span class="mention">@MCP Developer</span></div><div class="q">&gt; q</div>')
   assert.equal(quoteMarks('plain', []), null)
+})
+
+test('viewerSwipe and viewerStep: a sideways swipe at fit steps through the set, without wrapping', () => {
+  assert.equal(viewerSwipe(-100, 10, 400, 1), 1)
+  assert.equal(viewerSwipe(100, 10, 400, 1), -1)
+  assert.equal(viewerSwipe(-40, 5, 150, 1), 1, 'a short flick')
+  assert.equal(viewerSwipe(-40, 5, 400, 1), 0, 'short and slow')
+  assert.equal(viewerSwipe(-100, 90, 400, 1), 0, 'more down than sideways')
+  assert.equal(viewerSwipe(-200, 0, 100, 2), 0, 'zoomed in: a drag pans')
+  assert.equal(viewerStep(0, 3, 1), 1)
+  assert.equal(viewerStep(2, 3, 1), -1)
+  assert.equal(viewerStep(0, 3, -1), -1)
+  assert.equal(viewerStep(1, 3, -1), 0)
+})
+
+test('interactionCommand: /plan and Codex /default, alone or with a prompt, only where the chat has a plan mode', () => {
+  assert.deepEqual(interactionCommand('/plan', 'claude', true), { mode: 'plan', prompt: '' })
+  assert.deepEqual(interactionCommand('  /plan', 'claude', true), null, 'line-leading only')
+  assert.deepEqual(interactionCommand('/Plan   fix the crash\nthen test ', 'claude', true), { mode: 'plan', prompt: 'fix the crash\nthen test' })
+  assert.deepEqual(interactionCommand('/plan\n\nfix it', 'claude', true), { mode: 'plan', prompt: 'fix it' })
+  assert.deepEqual(interactionCommand('/default go', 'codex', true), { mode: 'default', prompt: 'go' })
+  assert.equal(interactionCommand('/default go', 'claude', true), null)
+  assert.equal(interactionCommand('/plan go', 'claude', false), null, 'no plan mode: the words go as written')
+  assert.equal(interactionCommand('/planning', 'claude', true), null)
+  assert.equal(interactionCommand('plan it', 'claude', true), null)
+})
+
+test('listReturn: Return continues a list, ends it on an empty item, keeps a code line indented', () => {
+  const at = (s) => listReturn(s.replace('|', ''), s.indexOf('|'))
+  assert.deepEqual(at('- one|'), { text: '- one\n- ', caret: 8 })
+  assert.deepEqual(at('* [x] done|'), { text: '* [x] done\n* [ ] ', caret: 17 })
+  assert.deepEqual(at('9. nine|'), { text: '9. nine\n10. ', caret: 12 })
+  assert.deepEqual(at('09) x|'), { text: '09) x\n10) ', caret: 10 })
+  assert.deepEqual(at('- one|two'), { text: '- one\n- two', caret: 8 }, 'the rest of the line goes to the new item')
+  assert.deepEqual(at('- one\n- |'), { text: '- one\n', caret: 6 }, 'an empty item ends the list')
+  assert.deepEqual(at('1. a\n   - b\n   - |'), { text: '1. a\n   - b\n2. ', caret: 15 }, 'a nested empty item becomes the parent list\'s next')
+  assert.equal(at('-| one'), null, 'a caret in the marker: a plain newline')
+  assert.equal(at('2024.|'), null, 'no space after the number: not an item')
+  assert.equal(at('plain|'), null)
+  assert.deepEqual(at('```\n  code|\n```'), { text: '```\n  code\n  \n```', caret: 13 })
+  assert.equal(at('```\n- not a list|\n```'), null, 'a list marker in code is code')
+  assert.deepEqual(at('```\nx\n```\n- after|'), { text: '```\nx\n```\n- after\n- ', caret: 20 }, 'after the closing fence lists work again')
+  assert.deepEqual(markdownReturn('- a', '- a\n', 4), { text: '- a\n- ', caret: 6 })
+  assert.deepEqual(markdownReturn('- a', '- a\n', 3), { text: '- a\n- ', caret: 6 }, 'the caret reported before it moved')
+  assert.equal(markdownReturn('- a', '- ab', 4), null, 'not a newline')
+  assert.equal(markdownReturn('- a', '- a\n\n', 5), null, 'two characters')
+})
+
+test('stripHidden: the characters Orca strips, keeping what real text needs', () => {
+  assert.deepEqual(stripHidden('a​b‮c\u{E0041}d­e\u0007'), { text: 'abcde', removed: 5 })
+  assert.deepEqual(stripHidden('a\r\nb\rc d'), { text: 'a\nb\nc\nd', removed: 0 })
+  assert.equal(stripHidden('\u{1F468}‍\u{1F469}').removed, 0, 'an emoji sequence keeps its joiner')
+  assert.equal(stripHidden('a‍b').removed, 1, 'a joiner between letters goes')
+  assert.equal(stripHidden('م‌م').removed, 0, 'Arabic keeps its non-joiner')
+  assert.equal(stripHidden('x‏y').removed, 1, 'a direction mark in left-to-right text goes')
+  assert.equal(stripHidden('א‏').removed, 0, 'in Hebrew it stays')
+  assert.equal(stripHidden('‏', 'x', 'א').removed, 0, 'the text around counts')
+  assert.equal(stripHidden('\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}').removed, 0, "Scotland's flag stays")
+  assert.equal(stripHidden('\u{1F3F4}\u{E0068}\u{E0069}\u{E007F}').removed, 3, 'any other tag run goes')
+  assert.equal(stripHidden('❤️').removed, 0, 'an emoji keeps its presentation selector')
+  assert.equal(stripHidden('a️').removed, 1, 'a letter has none to keep')
+  assert.equal(stripHidden('漢︀漢\u{E0100}').removed, 0, 'ideographs keep their variants')
+  assert.equal(stripHidden('a​​​b').removed, 3, 'a zero-width run goes whole')
+  assert.deepEqual(hiddenEdit('ab', 'a​xb'), { text: 'axb', caret: 2, removed: 1 })
+  assert.equal(hiddenEdit('ab', 'axb'), null)
+  assert.equal(hiddenEdit('\u{1F468}', '\u{1F468}‍\u{1F469}'), null, 'the draft before the edit counts as context')
+  assert.deepEqual(hiddenEdit('', 'a\r\nb'), { text: 'a\nb', caret: 3, removed: 0 })
+})
+
+test('signInTarget and signInState: an http(s) page and where the request stands', () => {
+  assert.deepEqual(signInTarget('https://linear.app/oauth?x=1'), { href: 'https://linear.app/oauth?x=1', host: 'linear.app' })
+  assert.equal(signInTarget('https://xn--pple-43d.com/').host, 'xn--pple-43d.com')
+  assert.equal(signInTarget('https://аpple.com/').host, 'xn--pple-43d.com', 'a look-alike shows as what it is')
+  assert.equal(signInTarget('javascript:alert(1)'), null)
+  assert.equal(signInTarget('file:///etc/passwd'), null)
+  assert.equal(signInTarget(undefined), null)
+  assert.equal(signInState({ resolution: 'pending' }), 'pending')
+  assert.equal(signInState({ resolution: 'resolved', picked: ['open'] }), 'opened')
+  assert.equal(signInState({ resolution: 'resolved', picked: ['open'], urlFinished: true }), 'finished')
+  assert.equal(signInState({ resolution: 'resolved', picked: ['decline'] }), 'declined')
+  assert.equal(signInState({ resolution: 'cancelled' }), 'cancelled')
+})
+
+test('rowScrollTop: a row\'s top just under its scroller\'s top', () => {
+  assert.equal(rowScrollTop(1000, -300, 60), 632)
+  assert.equal(rowScrollTop(1000, 200, 60), 1132)
+  assert.equal(rowScrollTop(10, -500, 60), 0)
+})
+
+test('suggestionSwipe: right, far or fast, not from the left edge', () => {
+  assert.equal(suggestionSwipe({ dx: 45, dy: 4, startX: 80 }), true)
+  assert.equal(suggestionSwipe({ dx: 20, dy: 2, v: 0.6, startX: 80 }), true, 'a flick')
+  assert.equal(suggestionSwipe({ dx: 20, dy: 2, v: 0.2, startX: 80 }), false)
+  assert.equal(suggestionSwipe({ dx: -60, dy: 0, startX: 200 }), false, 'left')
+  assert.equal(suggestionSwipe({ dx: 50, dy: 40, startX: 80 }), false, 'more a scroll')
+  assert.equal(suggestionSwipe({ dx: 60, dy: 0, startX: 10 }), false, 'the back gesture')
 })

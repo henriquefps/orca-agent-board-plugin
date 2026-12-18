@@ -433,6 +433,14 @@ pre.code code { background: none; padding: 0; font: inherit; }
   line-height: 1.35; outline: none; resize: none;
 }
 .prompt textarea.other:focus { border-color: var(--primary); }
+/* A sign-in request: the page's host to judge it by, then the whole link; Decline stays quiet. */
+.prompt.signin .target { display: grid; gap: 2px; min-width: 0; }
+.prompt.signin .host { font: 600 0.8125rem var(--mono); overflow-wrap: anywhere; }
+.prompt.signin .href { font: 0.75rem/1.4 var(--mono); color: var(--muted-fg); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.prompt.signin .btn.quiet { border-color: transparent; background: none; }
+.prompt.signin .acts .dim.small { flex: 1; align-self: center; }
+.prompt.signin.done { padding: 8px 14px; }
+.prompt.signin.done .dim { display: flex; align-items: center; gap: 6px; }
 .row.r-note .note { font-size: 0.8125rem; text-align: center; }
 /* Words sent with a decline: a field under the choices; with words in it, the choices give way to one button. */
 .prompt .decline { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
@@ -479,6 +487,9 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .att.failed { border-color: color-mix(in srgb, var(--failed) 55%, transparent); }
 .sugg-row .sugg { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; color: var(--muted-fg); font-style: italic; min-height: 2.25rem; padding: 0 6px; }
 .sugg-row .sugg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A swipe right on the suggestion (or the empty field under it) takes it: sideways moves are the page's there. */
+.sugg-row .sugg, .composer.has-sugg #chat-text { touch-action: pan-y; }
+.sugg-row .sugg { transition: transform .15s ease, opacity .15s ease; }
 /* The composer's box (as Orca mobile's): collapsed, one row (+, the field, Send); open (focused, or holding text,
    attachments or a quote), the field on top at full width and a toolbar under it (+, the model chip, Copy all and
    Clear, Send). The order is CSS only: the field is the same element in both. */
@@ -575,6 +586,13 @@ pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparen
 .vhead .sub { font-size: 0.75rem; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
 .vbody { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
 .viewer .stage { flex: 1; min-height: 0; overflow: hidden; position: relative; touch-action: none; opacity: calc(1 - var(--drop, 0) * .5); }
+/* Stepping through the chat's images: a round button each side, over the image; none past either end. */
+.viewer.v-image .vbody { position: relative; }
+.viewer .vstep { position: absolute; top: 50%; translate: 0 -50%; z-index: 1; width: 2.75rem; height: 2.75rem; border-radius: 50%; display: grid; place-items: center;
+  background: rgb(0 0 0 / .45); color: #fff; font-size: 1.25rem; }
+.viewer .vstep.prev { left: 8px; } .viewer .vstep.next { right: 8px; }
+.viewer .vstep.prev svg { rotate: 180deg; }
+.viewer .vstep[hidden] { display: none; }
 .viewer .stage img { width: 100%; height: 100%; object-fit: contain; transform-origin: 0 0; user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none; display: block; }
 .viewer video { flex: 1; min-height: 0; width: 100%; background: #000; }
 .viewer .audio { flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; }

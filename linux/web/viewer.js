@@ -1,8 +1,9 @@
 // The chat's full-screen file viewer (chat.js, docs/phone.md "Files in the chat"): an image (pinch or double tap to
-// zoom, drag to pan, a swipe down closes), a video or a sound in the browser's player (it seeks with Range requests), a
+// zoom, drag to pan, a swipe down closes; one of a set, the chat's images, steps to the next or the one before with a
+// sideways swipe or the side buttons), a video or a sound in the browser's player (it seeks with Range requests), a
 // text file in a scrollable view (Markdown drawn as the chat draws it). Back closes it: it holds a history entry, as
 // the full-screen editor does. What it shows is never stored on the phone (the engine answers `no-store`).
-import { escapeHtml as esc, markdown, viewerPan, viewerZoom } from './lib.js'
+import { escapeHtml as esc, markdown, viewerPan, viewerStep, viewerSwipe, viewerZoom } from './lib.js'
 
 let ui = null
 /** The open viewer: its element and the file. */
@@ -16,10 +17,15 @@ export function initViewer(u) {
   ui = u
   // A sheet opened over the viewer pops its own entry: the viewer's is then the current one again and stays.
   addEventListener('popstate', () => { if (entry && !history.state?.viewer) { entry = false; closeViewer(true) } })
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && V && !document.querySelector('#sheet-layer:not([hidden])')) { e.preventDefault(); closeViewer() } })
+  addEventListener('keydown', (e) => {
+    if (!V || document.querySelector('#sheet-layer:not([hidden])')) return
+    if (e.key === 'Escape') { e.preventDefault(); closeViewer() }
+    else if (V.step && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); V.step(e.key === 'ArrowLeft' ? -1 : 1) }
+  })
 }
 
-/** Opens `f` ({kind, name, path, url, more}) over the chat. */
+/** Opens `f` ({kind, name, path, url, more}) over the chat. An image may come with `set` ([{name, path, url}], the
+ *  chat's images in reading order) and `index`, its place in it. */
 export function openViewer(f) {
   closeViewer()
   const el = document.createElement('div')
@@ -34,7 +40,8 @@ export function openViewer(f) {
     </header><div class="vbody"></div>`
   const body = el.querySelector('.vbody')
   if (f.kind === 'image') {
-    body.innerHTML = `<div class="stage"><img alt="${esc(f.name || '')}" draggable="false" src="${esc(f.url)}"></div>`
+    body.innerHTML = `<div class="stage"><img alt="${esc(f.name || '')}" draggable="false" src="${esc(f.url)}"></div>${f.set?.length > 1
+      ? `<button class="vstep prev" data-v="prev" aria-label="${esc(t('Previous image'))}">${icon('caret-right')}</button><button class="vstep next" data-v="next" aria-label="${esc(t('Next image'))}">${icon('caret-right')}</button>` : ''}`
   } else if (f.kind === 'video') {
     body.innerHTML = `<video controls autoplay playsinline preload="metadata" src="${esc(f.url)}"></video>`
   } else if (f.kind === 'audio') {
@@ -46,13 +53,33 @@ export function openViewer(f) {
     const b = e.target.closest('[data-v]')
     if (b?.dataset.v === 'close') closeViewer()
     else if (b?.dataset.v === 'more') f.more?.()
+    else if (b?.dataset.v === 'prev' || b?.dataset.v === 'next') V?.step?.(b.dataset.v === 'prev' ? -1 : 1)
   })
   document.querySelector('#chat').append(el)
   V = { el, f }
   history.pushState({ viewer: true }, '', location.href)
   entry = true
   el.querySelector('[data-v="close"]').focus({ preventScroll: true })
-  if (f.kind === 'image') gestures(el.querySelector('.stage'))
+  if (f.kind === 'image') {
+    const set = f.set?.length > 1 ? f.set : null
+    let i = set ? Math.max(0, f.index || 0) : 0
+    const has = (step) => !!set && viewerStep(i, set.length, step) >= 0
+    const marks = () => { for (const [v, step] of [['prev', -1], ['next', 1]]) { const b = el.querySelector(`[data-v="${v}"]`); if (b) b.hidden = !has(step) } }
+    const reset = gestures(el.querySelector('.stage'), has, (step) => V?.step(step))
+    V.step = set && ((step) => {
+      if (!has(step)) return
+      i += step
+      const g = set[i]
+      el.querySelector('.stage img').src = g.url
+      el.querySelector('.stage img').alt = g.name || ''
+      el.querySelector('.vhead .title').textContent = g.name || g.path
+      el.querySelector('.vhead .sub').textContent = g.path
+      el.setAttribute('aria-label', g.name || g.path)
+      reset()
+      marks()
+    })
+    marks()
+  }
   if (f.kind === 'text') loadText(V)
 }
 
@@ -84,15 +111,17 @@ async function loadText(v) {
   }
 }
 
-/** Pinch and double tap zoom, a drag pans a zoomed image, and a drag down on an unzoomed one closes the viewer. */
-function gestures(stage) {
+/** Pinch and double tap zoom, a drag pans a zoomed image, a drag down on an unzoomed one closes the viewer and a
+ *  sideways one steps through the set (`has(step)`: there is an image that way; `onStep(step)` goes there). Returns
+ *  reset(), for the next image. */
+function gestures(stage, has, onStep) {
   const img = stage.querySelector('img')
   const pts = new Map()
-  let st = { s: 1, x: 0, y: 0 }, start = null, lastTap = 0, drop = 0
+  let st = { s: 1, x: 0, y: 0 }, start = null, lastTap = 0, drop = 0, side = 0
   const box = () => ({ w: stage.clientWidth, h: stage.clientHeight })
   const draw = (anim) => {
     img.style.transition = anim ? 'transform .2s ease' : 'none'
-    img.style.transform = `translate(${st.x}px, ${st.y + drop}px) scale(${st.s})`
+    img.style.transform = `translate(${st.x + side}px, ${st.y + drop}px) scale(${st.s})`
     stage.style.setProperty('--drop', String(Math.min(1, Math.abs(drop) / 300)))
   }
   const local = (e) => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
@@ -112,8 +141,11 @@ function gestures(stage) {
       st = viewerPan(st, p.m.x - start.m.x, p.m.y - start.m.y, w, h)
     } else if (pts.size === 1) {
       const q = local(e), dx = q.x - start.p.x, dy = q.y - start.p.y
+      // At fit, the first 10 px decide: sideways steps through the set (with a pull where it ends), down closes.
+      if (start.st.s <= 1 && !start.axis && Math.hypot(dx, dy) > 10) start.axis = Math.abs(dx) > Math.abs(dy) && (has(-1) || has(1)) ? 'x' : 'y'
       if (start.st.s > 1) st = viewerPan(start.st, dx, dy, w, h)
-      else drop = Math.max(0, dy)
+      else if (start.axis === 'x') side = has(dx < 0 ? 1 : -1) ? dx : dx * 0.3
+      else if (start.axis === 'y') drop = Math.max(0, dy)
     }
     draw(false)
   })
@@ -124,6 +156,11 @@ function gestures(stage) {
     const moved = start ? Math.hypot(local(e).x - start.p.x, local(e).y - start.p.y) : 0
     if (drop > 120 || (drop > 40 && e.timeStamp - start.t < 250)) { closeViewer(); return }
     drop = 0
+    if (start?.axis === 'x') {
+      const step = viewerSwipe(local(e).x - start.p.x, local(e).y - start.p.y, e.timeStamp - start.t, start.st.s)
+      side = 0
+      if (step && has(step)) { start = null; onStep(step); return }
+    }
     if (moved < 10 && e.timeStamp - start.t < 300) {
       // A double tap zooms in at the finger, or back out.
       if (e.timeStamp - lastTap < 320) { const { w, h } = box(); st = st.s > 1 ? { s: 1, x: 0, y: 0 } : viewerZoom(st, 2.5, local(e), w, h); lastTap = 0 }
@@ -134,4 +171,5 @@ function gestures(stage) {
   }
   stage.addEventListener('pointerup', up)
   stage.addEventListener('pointercancel', up)
+  return () => { pts.clear(); st = { s: 1, x: 0, y: 0 }; start = null; lastTap = 0; drop = 0; side = 0; draw(false) }
 }

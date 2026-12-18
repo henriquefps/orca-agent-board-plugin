@@ -151,9 +151,21 @@ extension ChatTests {
         let r = await get(DemoChat.screenshot)
         #expect(r.status == .ok && r.type == "image/png" && r.body == DemoFiles.all["docs/screenshots/profiles-empty.png"]?.data)
         #expect(header(r, "Cache-Control") == "no-store" && r.csp?.hasPrefix("sandbox") == true)
+        // The second screenshot, so the viewer has a set of the chat's images to step through.
+        #expect(await get(DemoChat.screenshotFixed).body == DemoChat.screenshotFixedPNG)
+        #expect(DemoChat.shared.items("c-x").compactMap { ChatItem(LinkJSON($0)).images }.flatMap { $0 } == [DemoChat.screenshot, DemoChat.screenshotFixed])
         #expect(await get("/work/profiles/other.png").status == .notFound)
         #expect(ChatRoutes.image(Data("<svg/>".utf8), mime: "image/svg+xml") == nil && ChatRoutes.image(Data("x".utf8), mime: "text/html") == nil)
         #expect(ChatRoutes.image(Data("x".utf8), mime: "IMAGE/WEBP")?.type == "image/webp")
+    }
+
+    /// "Search filters" waits on a sign-in too: an approval whose subject is a page to open, as Orca writes an agent's
+    /// URL request; the other chats have none.
+    @Test func theDemoAsksForASignIn() {
+        let urls = { (sid: String) in DemoChat.shared.items(sid).map { ChatItem(LinkJSON($0)) }.filter { $0.subject == "url" } }
+        let s = urls(DemoChat.compacting)
+        #expect(s.count == 1 && s[0].url?.hasPrefix("https://linear.app/") == true && s[0].resolution == "pending" && s[0].options?.map(\.id) == ["open", "decline"])
+        #expect(urls("c-x").isEmpty)
     }
 
     @Test func typesComeFromAFixedListAndNothingRunsAsAPage() {

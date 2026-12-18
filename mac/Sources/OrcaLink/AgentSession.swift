@@ -543,6 +543,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var subject: String?
     public var plan: String?
     public var planFile: String?
+    /// A `url` approval's page (a sign-in to open), and whether the agent said the work there finished (`completedAt`).
+    public var url: String?
+    public var urlFinished: Bool?
     /// The approval takes the person's words with its decline (`feedback` on respondToApproval).
     public var declineFeedback: Bool?
     /// The words sent with the answer.
@@ -602,6 +605,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
             feedback = b["resolution"]["feedback"].optString
             subject = b["subject"]["kind"].optString
             if subject == "plan" { plan = b["subject"]["text"].optString; planFile = b["subject"]["filePath"].optString }
+            if subject == "url" { url = b["subject"]["url"].optString; urlFinished = b["subject"]["completedAt"].isNull ? nil : true }
             declineFeedback = b["declineFeedback"].isTrue ? true : nil
         case "question":
             title = b["question"].optString

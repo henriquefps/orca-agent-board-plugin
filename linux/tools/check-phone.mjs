@@ -5,7 +5,9 @@
 // toast under the header and its swipe, other agents' messages as rows that open, the suggested reply filling the field,
 // cited files as links that open in the viewer, the subagents pill and its sheet, quoting a selection, quote lines in
 // the field, Copy all and Clear, the composer's two states and an empty chat's blank slate, the Queued list's Delete and
-// Send now, @ mentions (Agents, Bots and their chats, Files; chips in the field and in the sent message); with a shots dir, its
+// Send now, @ mentions (Agents, Bots and their chats, Files; chips in the field and in the sent message), swiping between
+// the chat's images, the ↑ under a reply, lists and code blocks on Return, hidden characters leaving pasted text, /plan,
+// the sign-in request card and a swipe right taking the suggested reply; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
 // read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's tap
 // opening the chat at the message or the whole message in place, the AI card at the end of the chat with its whole summary and
@@ -406,6 +408,17 @@ for (const dark of [false, true]) {
   await page.goBack(); await page.waitForTimeout(800)
   ok(await page.evaluate(() => location.hash.endsWith('c-main-new') && !document.querySelector('#chat .subs-pill').hidden), `${tag}: Back returns to the chat that started it, pill and all`)
   await ctx.close()
+}
+/** A one-finger swipe from `a` to `b` (touch events, as a phone's). */
+async function touchSwipe(page, a, b, steps = 8) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] })
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + (b.x - a.x) * i / steps, y: a.y + (b.y - a.y) * i / steps }] })
+    await page.waitForTimeout(16)
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
 }
 // The chat (chat.js): a card opens it; nothing overflows sideways (tables scroll in their own box); Back closes a sheet
 // first, then leaves the chat for the board at the scroll it had.
@@ -886,6 +899,19 @@ for (const dark of [false, true]) {
   ok(f.v === 'Ship it, then ↳ check the price' && f.sel, `${tag}: the chip fills the field a second time`)
   await page.keyboard.press('Backspace'); await page.waitForTimeout(200)
   ok(await page.evaluate(() => !!document.querySelector('#chat .sugg')), `${tag}: and comes back once more after the chat was marked read`)
+  // A swipe right takes it too, as Orca's: on the chip, and on the empty field under it; a swipe left doesn't.
+  for (const [sel, what] of [['#chat .sugg', 'the chip'], ['#chat-text', 'the empty field']]) {
+    await page.evaluate(() => document.activeElement?.blur()); await page.waitForTimeout(300)
+    const box = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 } }, sel)
+    await touchSwipe(page, box, { x: box.x - 60, y: box.y })
+    await page.waitForTimeout(400)
+    ok(await page.evaluate(() => document.querySelector('#chat-text').value === ''), `${tag}: a swipe left on ${what} leaves the suggestion`)
+    await touchSwipe(page, box, { x: box.x + 80, y: box.y })
+    await page.waitForTimeout(500)
+    f = await field('#chat-text')
+    ok(f.v === 'Ship it, then ↳ check the price' && f.sel, `${tag}: a swipe right on ${what} takes the suggestion`)
+    await page.keyboard.press('Backspace'); await page.waitForTimeout(300)
+  }
   await page.evaluate(() => { document.querySelector('#chat-text').value = ''; localStorage.removeItem('ab.chat-drafts') })
   await page.goBack(); await page.waitForTimeout(500)
   if (dark) { await ctx.close(); continue } // the card's Reply is there only while the demo's chat is unread: one pass
@@ -1215,6 +1241,129 @@ for (const dark of [false, true]) {
   const chips = await page.evaluate(() => [...[...document.querySelectorAll('#chat .rows .r-user')].at(-1).querySelectorAll('.mention')].map((c) => [c.textContent, c.title]))
   ok(chips.length === 2 && chips[0][1] === 'orca_session_id:c-cart' && chips[1][0].startsWith('@Researcher ›'), `${tag}: the sent message shows the chips again (${JSON.stringify(chips)})`)
   if (shots) await page.screenshot({ path: `${shots}/phone-chat-mention-sent-${m}.png` })
+  await ctx.close()
+}
+
+// The 0.0.78 small features: the viewer steps through the chat's images (a swipe at fit, the side buttons; a zoomed one
+// pans), ↑ under a reply puts its start at the top, Return continues a list and keeps a code line's indent, hidden
+// characters leave what goes into the field (with a word on why), /plan switches the mode before its words go, and
+// "Search filters" shows its sign-in request as a card (Open opens the page and tells the agent; then "Opened…" with
+// Open again, then "Sign-in finished"). Last, as /plan sends a message to the demo chat.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark })
+  const m = dark ? 'dark' : 'light', tag = `small features ${m}`
+  const sent = []
+  let signIn = 'pending'
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    const walk = (o, f) => { if (Array.isArray(o)) o.forEach((x) => walk(x, f)); else if (o && typeof o === 'object') { f(o); Object.values(o).forEach((x) => walk(x, f)) } }
+    server.onMessage((msg) => { let j; try { j = JSON.parse(msg) } catch { return ws.send(msg) }
+      if (j.type === 'chat.frame' && signIn !== 'pending') walk(j, (o) => { if (o.id === 'si1') Object.assign(o, { resolution: 'resolved', picked: ['open'], ...(signIn === 'finished' ? { urlFinished: true } : {}) }) })
+      ws.send(JSON.stringify(j)) })
+    ws.onMessage((msg) => { try { const j = JSON.parse(msg); if (/^chat\.(setOption|send|approve)$/.test(j.type)) sent.push(j) } catch {} server.send(msg) })
+  })
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items > *', { timeout: 15000 })
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt'))
+  await openChat(page)
+  // 1. The chat's images: two screenshots the agent read.
+  const viewer = () => page.evaluate(() => { const v = document.querySelector('.viewer'), img = v?.querySelector('img'), b = (x) => v?.querySelector(`[data-v="${x}"]`)
+    return v && { w: img.naturalWidth, title: v.querySelector('.vhead .title').textContent, prev: !!b('prev') && !b('prev').hidden, next: !!b('next') && !b('next').hidden, zoom: img.style.transform } })
+  const loaded = () => page.waitForFunction(() => { const i = document.querySelector('.viewer img'); return i?.complete && i.naturalWidth > 0 }, null, { timeout: 5000 }).catch(() => {})
+  ok(await page.evaluate(() => document.querySelectorAll('#chat .rows [data-c="img"]').length) === 2, `${tag}: the demo chat shows two images the agent read`)
+  await page.evaluate(() => document.querySelector('#chat .rows [data-c="img"]').scrollIntoView({ block: 'center' }))
+  await page.tap('#chat .rows [data-c="img"]'); await loaded()
+  let v = await viewer()
+  ok(v?.w === 480 && !v.prev && v.next, `${tag}: the first image opens with a next button only (${JSON.stringify(v)})`)
+  const mid = await page.evaluate(() => { const r = document.querySelector('.viewer .stage').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+  await touchSwipe(page, { x: mid.x + 100, y: mid.y }, { x: mid.x - 100, y: mid.y }); await page.waitForTimeout(300); await loaded()
+  v = await viewer()
+  ok(v?.w === 300 && v.title === 'profiles-fixed.png' && v.prev && !v.next, `${tag}: a swipe left steps to the next image, its name in the header (${JSON.stringify(v)})`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-viewer-set-${m}.png` })
+  await touchSwipe(page, { x: mid.x + 100, y: mid.y }, { x: mid.x - 100, y: mid.y }); await page.waitForTimeout(300)
+  ok((await viewer())?.w === 300, `${tag}: past the last image a swipe stays (no wrapping)`)
+  await page.tap('.viewer [data-v="prev"]'); await page.waitForTimeout(300); await loaded()
+  ok((await viewer())?.w === 480, `${tag}: the side button steps back`)
+  await page.touchscreen.tap(mid.x, mid.y); await page.waitForTimeout(80); await page.touchscreen.tap(mid.x, mid.y); await page.waitForTimeout(400)
+  await touchSwipe(page, { x: mid.x + 100, y: mid.y }, { x: mid.x - 100, y: mid.y }); await page.waitForTimeout(300)
+  v = await viewer()
+  ok(v?.w === 480 && /scale\(2\.5\)/.test(v.zoom), `${tag}: a zoomed image pans instead of stepping (${v?.zoom})`)
+  await page.goBack(); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => !document.querySelector('.viewer') && location.hash.startsWith('#chat=')), `${tag}: Back closes the viewer`)
+  // 2. ↑ under a finished reply: its start at the top of the view.
+  const up = await page.evaluate(() => { const b = document.querySelector('#chat .row.r-reply .reply-acts [data-c="reply-top"]'); return b && { label: b.getAttribute('aria-label'), svg: !!b.querySelector('svg') } })
+  if (up) {
+    ok(up.svg && up.label === (pt ? 'Rolar esta mensagem para o topo' : 'Scroll this message to top'), `${tag}: a finished reply has ↑ next to Copy (${up.label})`)
+    await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); s.scrollTop = s.scrollHeight })
+    await page.waitForTimeout(300)
+    await page.evaluate(() => document.querySelector('#chat .row.r-reply [data-c="reply-top"]').scrollIntoView({ block: 'end' }))
+    await page.waitForTimeout(200)
+    await page.tap('#chat .row.r-reply [data-c="reply-top"]'); await page.waitForTimeout(900)
+    const top = await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll').getBoundingClientRect().top, r = document.querySelector('#chat .row.r-reply').getBoundingClientRect().top; return Math.round(r - s) })
+    ok(top >= 0 && top <= 16, `${tag}: ↑ puts the reply's start at the top of the view (${top} px under it)`)
+  } else ok(false, `${tag}: a finished reply has ↑ next to Copy`)
+  // 3. Return in the composer: lists go on, an empty item ends them, a code line keeps its indent.
+  await page.tap('#chat-text')
+  await page.keyboard.type('Plan:'); await page.keyboard.press('Enter'); await page.keyboard.type('- one'); await page.keyboard.press('Enter')
+  ok(await page.evaluate(() => document.querySelector('#chat-text').value) === 'Plan:\n- one\n- ', `${tag}: Return after a list item starts the next one`)
+  await page.keyboard.type('two'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter')
+  ok(await page.evaluate(() => document.querySelector('#chat-text').value) === 'Plan:\n- one\n- two\n', `${tag}: Return on an empty item ends the list`)
+  await page.keyboard.type('1. first'); await page.keyboard.press('Enter')
+  ok(await page.evaluate(() => document.querySelector('#chat-text').value.endsWith('1. first\n2. ')), `${tag}: a numbered list counts on`)
+  await page.fill('#chat-text', ''); await page.keyboard.type('```'); await page.keyboard.press('Enter'); await page.keyboard.type('  - x'); await page.keyboard.press('Enter')
+  ok(await page.evaluate(() => document.querySelector('#chat-text').value) === '```\n  - x\n  ', `${tag}: in a code block Return keeps the indent and lists are code`)
+  // 4. Hidden characters leave what goes in, with a word on why.
+  await page.fill('#chat-text', ''); await page.focus('#chat-text')
+  await page.evaluate(() => navigator.clipboard.writeText('Read\u200B\u200Bthis\u202E now\u{E0041}\u{E0042}'))
+  await page.keyboard.press('ControlOrMeta+V'); await page.waitForTimeout(300)
+  const hid = await page.evaluate(() => ({ v: document.querySelector('#chat-text').value, toast: !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent }))
+  ok(hid.v === 'Readthis now' && /5 /.test(hid.toast || '') && (pt ? /ocultos/.test(hid.toast) : /hidden characters removed/.test(hid.toast)), `${tag}: hidden characters leave inserted text, and a toast says how many (${JSON.stringify(hid)})`)
+  await page.evaluate(() => navigator.clipboard.writeText(' \u{1F468}\u200D\u{1F469}'))
+  await page.keyboard.press('ControlOrMeta+V'); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => document.querySelector('#chat-text').value.endsWith('\u{1F468}\u200D\u{1F469}')), `${tag}: an emoji sequence keeps its joiner`)
+  // 5. /plan: the mode switches first, then its words go; alone it only switches.
+  await page.fill('#chat-text', '/plan'); await page.waitForTimeout(100)
+  await page.tap('#chat .cfield [data-c="send"]'); await page.waitForTimeout(800)
+  ok(sent.length === 1 && sent[0].type === 'chat.setOption' && sent[0].optionKey === 'interactionMode' && sent[0].value === 'plan' && await page.evaluate(() => document.querySelector('#chat-text').value === ''),
+    `${tag}: /plan alone switches the chat to plan mode and sends nothing (${JSON.stringify(sent.map((x) => x.type))})`)
+  sent.length = 0
+  await page.fill('#chat-text', '/plan Fix the crash first'); await page.waitForTimeout(100)
+  await page.tap('#chat .cfield [data-c="send"]'); await page.waitForTimeout(1200)
+  ok(sent.map((x) => x.type).join() === 'chat.setOption,chat.send' && sent[0].value === 'plan' && sent[1].text === 'Fix the crash first',
+    `${tag}: /plan <prompt> switches the mode, then sends the prompt without the command (${JSON.stringify(sent.map((x) => [x.type, x.value ?? x.text]))})`)
+  // 6. The sign-in request.
+  sent.length = 0
+  const openFilters = async () => {
+    await page.evaluate(() => { location.hash = '' }); await page.waitForTimeout(300)
+    const id = await page.evaluate(() => [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-filters'))?.dataset.id)
+    await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id)
+    await page.waitForSelector('#chat .prompt.signin', { timeout: 10000 }).catch(() => {})
+    await page.waitForTimeout(600)
+    await page.evaluate(() => document.querySelector('#chat .prompt.signin')?.scrollIntoView({ block: 'center' }))
+    await page.waitForTimeout(200)
+  }
+  await openFilters()
+  const card = () => page.evaluate(() => { const c = document.querySelector('#chat .prompt.signin'); return c && { title: c.querySelector('.ph b')?.textContent, host: c.querySelector('.host')?.textContent,
+    href: c.querySelector('.href')?.textContent, buttons: [...c.querySelectorAll('button')].map((b) => [b.dataset.c, b.textContent.trim(), b.classList.contains('primary')]), text: c.textContent,
+    fits: c.getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth } })
+  let c = await card()
+  ok(c?.title === (pt ? 'Login solicitado' : 'Sign-in requested') && c.host === 'linear.app' && c.href?.startsWith('https://linear.app/oauth/') && c.fits,
+    `${tag}: a sign-in request is a card with the page's host and link (${c?.title}, ${c?.host})`)
+  ok(JSON.stringify(c?.buttons) === JSON.stringify([['signin', pt ? 'Abrir página de login' : 'Open sign-in page', true], ['approve', pt ? 'Recusar' : 'Decline', false]]), `${tag}: Open sign-in page and a quiet Decline (${JSON.stringify(c?.buttons)})`)
+  if (shots) { await page.evaluate(() => { document.querySelector('#toast').hidden = true }); await page.screenshot({ path: `${shots}/phone-chat-signin-${m}.png` }) }
+  await page.evaluate(() => { window.opened = []; window.open = (u) => { window.opened.push(u); return null } })
+  await page.tap('#chat .prompt.signin [data-c="signin"]'); await page.waitForTimeout(600)
+  const opened = await page.evaluate(() => window.opened)
+  ok(opened.length === 1 && opened[0].startsWith('https://linear.app/oauth/') && sent.length === 1 && sent[0].type === 'chat.approve' && sent[0].itemId === 'si1' && sent[0].optionId === 'open',
+    `${tag}: Open opens the page and tells the agent (${JSON.stringify(sent.map((x) => x.optionId))})`)
+  signIn = 'opened'
+  await openFilters()
+  c = await card()
+  ok(c && (pt ? /aberta no navegador/ : /Opened the sign-in page/).test(c.text) && c.buttons.length === 1 && c.buttons[0][0] === 'signin-again', `${tag}: once opened, the card says so and offers Open again`)
+  signIn = 'finished'
+  await openFilters()
+  c = await card()
+  ok(c && c.text.trim() === (pt ? 'Login concluído · Sign in to Linear so the agent can read the issue.' : 'Sign-in finished · Sign in to Linear so the agent can read the issue.') && !c.buttons.length,
+    `${tag}: when the agent says it finished, the card is one line (${c?.text.trim()})`)
   await ctx.close()
 }
 
