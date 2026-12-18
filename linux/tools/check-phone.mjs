@@ -437,6 +437,14 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(cp.live || (cp.has && cp.svg && cp.label === (cp.pt ? 'Copiar' : 'Copy')), `${tag}: a finished reply has a Copy button (${cp.label})`)
   ok(!cp.live || !cp.has, `${tag}: a live reply has none`)
   ok(cp.inside, `${tag}: the Copy button lines up with the reply's text`)
+  // Under the demo reply's code block and quote: a Copy button each (none in the live reply, none for a nested quote).
+  const blk = await page.evaluate(() => {
+    const r = document.querySelector('#chat .row.r-reply'), live = !!r?.querySelector('.caret')
+    const q = r?.querySelector('.md > blockquote')
+    return { live, n: r?.querySelectorAll('[data-c="copy-block"]').length ?? 0, quote: q?.nextElementSibling?.querySelector('[data-c="copy-block"]')?.dataset.src ?? null,
+      code: r?.querySelector('.md > pre.code')?.nextElementSibling?.querySelector('[data-c="copy-block"]')?.dataset.src ?? null }
+  })
+  ok(blk.live || (blk.n === 2 && /^1\. Remove/m.test(blk.quote || '') && !/^>/m.test(blk.quote || '') && /guard let first/.test(blk.code || '')), `${tag}: a quote and a code block each have a Copy button (${blk.n})`)
   // The time each message arrived / was sent: beside Copy, and muted at the end of a user bubble; neither is selectable.
   const tm = await page.evaluate(() => {
     const t = (el) => el && { text: el.textContent.trim(), small: parseFloat(getComputedStyle(el).fontSize) < 14, sel: getComputedStyle(el).userSelect }

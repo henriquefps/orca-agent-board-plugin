@@ -367,7 +367,8 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .reply-acts { margin: 2px 0 0 -0.5rem; display: flex; align-items: center; gap: 4px; }
 .reply-acts .time, .bubble > .time { font: 0.75rem var(--mono); color: var(--muted-fg); user-select: none; -webkit-user-select: none; }
 .bubble > .time { justify-self: end; margin-top: -4px; }
-.reply-acts .icon-btn { width: 2rem; height: 2rem; font-size: 1rem; }
+.blk-acts { margin: -8px 0 2px -0.5rem; }
+.blk-acts .icon-btn, .reply-acts .icon-btn { width: 2rem; height: 2rem; font-size: 1rem; }
 @keyframes blink { 50% { opacity: 0; } }
 .visual { margin: 0 0 10px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--card); }
 .visual figcaption { font-size: 0.75rem; font-weight: 500; color: var(--muted-fg); padding: 8px 12px 0; }

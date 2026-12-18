@@ -103,6 +103,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard; the time the reply arrived sits next to it (a live reply has
   neither). Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
   still sending). Today's messages show the time only; older ones add the date. The time is not part of Copy or Quote.
+- **Copy a block:** under each quote and code block of a finished agent reply (or an opened agent message) sits the same quiet Copy button: a code block copies its code as written, a quote its markdown without the `>` markers. A nested quote has no button of its own; a code block inside a quote does.
 - **Live:** the reply's text grows while the agent writes it; while it works and the field is empty, the composer's
   Send button is **Stop** (■) and ends the turn; with text in the field it is Send again, which queues. "Working"
   shows once, in the steps row. The ↓

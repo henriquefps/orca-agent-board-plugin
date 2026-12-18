@@ -257,10 +257,15 @@ const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
 const cells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'))
 const LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
 
+/** The Copy button under a quote or code block, when `o.copy` (`{ label, icon }`) asks for one; `src` rides in data-src. */
+const copyBlock = (o, src) => o?.copy
+  ? `<div class="blk-acts"><button class="icon-btn" data-c="copy-block" data-src="${escapeHtml(src)}" aria-label="${escapeHtml(o.copy.label)}">${o.copy.icon}</button></div>` : ''
+
 /** Markdown to HTML for the chat, from untrusted text: everything is escaped, nothing the text holds becomes a tag or
  *  an attribute (raw HTML shows as text), links are http(s)/mailto only. Fenced code, headings, lists (nested by
  *  indentation), quotes, tables (in a box that scrolls sideways), rules and paragraphs. `o.files` (a Map of path to
- *  `{token}`) turns those paths into file links; `o.found` (a Set) collects every path the text cites. */
+ *  `{token}`) turns those paths into file links; `o.found` (a Set) collects every path the text cites. `o.copy` (`{ label, icon }`) puts a Copy button
+ *  (`data-c="copy-block"`, the source in `data-src`) under each code block and each outermost quote. */
 export function markdown(src, o) {
   const lines = String(src ?? '').replace(/[\uE000\uE001]/g, '').replace(/\r\n?/g, '\n').split('\n')
   const out = []
@@ -273,7 +278,8 @@ export function markdown(src, o) {
       i++
       while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++])
       i++
-      out.push(`<pre class="code"${fence[2] ? ` data-lang="${escapeHtml(fence[2])}"` : ''}><code>${escapeHtml(body.join('\n'))}</code></pre>`)
+      const code = body.join('\n')
+      out.push(`<pre class="code"${fence[2] ? ` data-lang="${escapeHtml(fence[2])}"` : ''}><code>${escapeHtml(code)}</code></pre>${copyBlock(o, code)}`)
       continue
     }
     if (!line.trim()) { i++; continue }
@@ -283,7 +289,8 @@ export function markdown(src, o) {
     if (/^\s{0,3}>/.test(line)) {
       const q = []
       while (i < lines.length && /^\s{0,3}>/.test(lines[i])) q.push(lines[i++].replace(/^\s{0,3}> ?/, ''))
-      out.push(`<blockquote>${markdown(q.join('\n'), o)}</blockquote>`)
+      const src = q.join('\n')
+      out.push(`<blockquote>${markdown(src, o && { ...o, inQuote: true })}</blockquote>${o?.inQuote ? '' : copyBlock(o, src)}`)
       continue
     }
     if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {

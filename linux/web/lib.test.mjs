@@ -876,3 +876,17 @@ test('/usage: reset times and meters', () => {
   assert.deepEqual(usageLevel(130), { pct: 100, band: 'full' })
   assert.deepEqual(usageLevel(-3), { pct: 0, band: 'ok' })
 })
+
+test('markdown: copy buttons under quotes and code blocks', () => {
+  const copy = { label: 'Copy', icon: '<svg></svg>' }
+  const src = 'Hi\n\n> Hello\n> 1. one\n> 2. two\n>\n> > nested\n\n```js\na < b\n```\n\n> ```\n> in quote\n> ```'
+  const n = (h) => (h.match(/data-c="copy-block"/g) || []).length
+  assert.equal(markdown(src), markdown(src, {}))
+  assert.equal(n(markdown(src)), 0)
+  assert.equal(n(markdown(src, { copy })), 4) // the first quote, the js block, the second quote and its code block (not the nested quote)
+  assert.equal(n(markdown('> a\n> > b', { copy })), 1)
+  const h = markdown('> a\n> 1. one\n> 2. two', { copy })
+  assert.match(h, /data-src="a\n1\. one\n2\. two"/)
+  assert.ok(!/data-src="[^"]*&gt;/.test(h))
+  assert.match(markdown('```\na < b\n```', { copy }), /data-src="a &lt; b"/)
+})

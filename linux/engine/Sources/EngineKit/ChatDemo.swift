@@ -56,6 +56,13 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     | `ProfileList.swift` | Guards the empty list before reading the first profile | +4 −1 |
     | `ProfileListTests.swift` | Three new tests: empty, one profile, a removed selection | +38 |
 
+    A note for the team:
+
+    > The profile list no longer crashes when it is empty.
+    > Steps to check:
+    > 1. Remove every profile
+    > 2. Open the list
+
     The tests pass. What I looked at:
 
     - the empty state: `docs/screenshots/profiles-empty.png`
