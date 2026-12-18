@@ -953,6 +953,16 @@ export const viewerPan = (st, dx, dy, w, h) => viewerClamp({ s: st.s, x: st.x + 
 
 export const viewerClamp = (st, w, h) => ({ s: st.s, x: Math.min(0, Math.max(w - w * st.s, st.x)), y: Math.min(0, Math.max(h - h * st.s, st.y)) })
 
+/** Where a sideways swipe on an image at fit (`s` 1) goes in the chat's set: 1 the next image, -1 the one before, 0
+ *  stays (too short and slow, more down than sideways, or zoomed in, where a drag pans). `ms`: how long it took. */
+export function viewerSwipe(dx, dy, ms, s) {
+  if (s > 1 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0
+  return Math.abs(dx) >= 80 || (Math.abs(dx) >= 30 && ms < 250) ? (dx < 0 ? 1 : -1) : 0
+}
+
+/** The image `step` away from `i` in a set of `n`, or -1 past either end (no wrapping, as in Orca). */
+export const viewerStep = (i, n, step) => (i + step >= 0 && i + step < n ? i + step : -1)
+
 // MARK: The composer's two states (as Orca mobile's): collapsed, one row (+, the field, Send), while it is empty and
 // unfocused; expanded, the field over a toolbar (+, the model chip, Copy all, Clear, Send), while it is focused or
 // holds anything (text, attachments, a quote on offer).
@@ -1311,6 +1321,175 @@ export function resetLabel(resetsAt, t, now = Date.now()) {
   const two = (a, b) => b ? `${a} ${b}` : a
   const span = m < 60 ? t('%dm', m) : h < 24 ? two(t('%dh', h), m % 60 && t('%dm', m % 60)) : two(t('%dd', d), h % 24 && t('%dh', h % 24))
   return t('Resets in %@', span)
+}
+
+// MARK: /plan <prompt> (Orca's interaction-mode commands)
+
+/** `/plan` at the start of a draft (and Codex's `/default`), in a chat whose agent has a plan mode (`offered`): the mode
+ *  it switches to and the prompt after it, '' for the command alone; else null (the draft goes as written). */
+export function interactionCommand(text, agent, offered) {
+  if (!offered) return null
+  const m = /^\/(\S+)(?:[^\S\n]*\n([\s\S]*)|[^\S\n]+([\s\S]*))?$/.exec(String(text ?? '').replace(/\r\n?/g, '\n').trimEnd())
+  const c = m?.[1].toLowerCase(), mode = c === 'plan' ? 'plan' : c === 'default' && agent === 'codex' ? 'default' : null
+  if (!mode) return null
+  return { mode, prompt: m[2] != null ? m[2].replace(/^(?:[^\S\n]*\n)+/, '') : (m[3] || '').trimStart() }
+}
+
+// MARK: Lists and code blocks in the composer (Orca's Markdown line edits, as a phone's Return sees them)
+
+const LIST_ITEM = /^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))[ \t]+(\[[ xX]\][ \t]+)?/
+const FENCE = /^[ \t]{0,3}(`{3,}|~{3,})/
+
+/** The line holding `at`: its start, end and text. */
+function lineAt(text, at) {
+  const start = text.lastIndexOf('\n', at - 1) + 1, nl = text.indexOf('\n', at), end = nl < 0 ? text.length : nl
+  return { start, end, text: text.slice(start, end) }
+}
+
+/** A list item's parts: its indent, the marker to give the next item, and where its own text starts. */
+function listItem(line) {
+  const m = LIST_ITEM.exec(line)
+  if (!m) return null
+  const next = m[2] || `${String(+m[3] + 1).padStart(m[3].length, '0')}${m[4]}`
+  return { indent: m[1], width: m[1].replace(/\t/g, '    ').length, next: `${m[1]}${next} ${m[5] ? '[ ] ' : ''}`, content: m[0].length }
+}
+
+/** Whether the line starting at `start` is inside a fenced code block (its opening fence included, its closing one not). */
+function inCode(text, start) {
+  let open = null
+  for (let i = 0; i <= start;) {
+    const nl = text.indexOf('\n', i), line = text.slice(i, nl < 0 ? text.length : nl), f = FENCE.exec(line)
+    if (f && !open) open = f[1]
+    else if (f && f[1][0] === open[0] && f[1].length >= open.length && !line.slice(f[0].length).trim()) { if (i === start) return false; open = null }
+    if (nl < 0) break
+    i = nl + 1
+  }
+  return !!open
+}
+
+/** What Return at `caret` (in `text` before the newline) writes instead of a plain newline, as Orca's composer: in a
+ *  code block, the line's indent again; after a list item's text, the next item (`- `, `2. `, `- [ ] `); on an empty
+ *  item, the parent list's next item or a plain empty line, which ends the list. `{text, caret}`, or null. */
+export function listReturn(text, caret) {
+  const line = lineAt(text, caret)
+  if (inCode(text, line.start)) {
+    const indent = /^[ \t]*/.exec(line.text)[0].slice(0, caret - line.start)
+    return indent ? { text: `${text.slice(0, caret)}\n${indent}${text.slice(caret)}`, caret: caret + 1 + indent.length } : null
+  }
+  const item = listItem(line.text)
+  if (!item || caret < line.start + item.content) return null
+  if (line.text.slice(item.content).trim()) return { text: `${text.slice(0, caret)}\n${item.next}${text.slice(caret)}`, caret: caret + 1 + item.next.length }
+  // An empty item: the nearest item above with less indent is its parent; an unindented line that is no item ends the list.
+  let parent = null
+  for (let s = line.start; s > 0 && !parent;) {
+    const above = lineAt(text, s - 1)
+    s = above.start
+    const it = listItem(above.text)
+    if (it && it.width < item.width) parent = it
+    else if (!it && above.text.trim() && !/^[ \t]/.test(above.text)) break
+  }
+  const mark = item.width && parent ? parent.next : ''
+  return { text: text.slice(0, line.start) + mark + text.slice(line.end), caret: line.start + mark.length }
+}
+
+/** A field's input that was one newline typed into `before` (now `after`, caret at `caret`): what `listReturn` writes
+ *  instead, or null when the plain newline stands. The browser may move the caret before or after it reports. */
+export function markdownReturn(before, after, caret) {
+  if (after.length !== before.length + 1) return null
+  const at = [caret - 1, caret].find((o) => after[o] === '\n' && after === `${before.slice(0, o)}\n${before.slice(o)}`)
+  return at == null ? null : listReturn(before, at)
+}
+
+// MARK: Hidden characters (Orca's prompt-hidden-characters): what can carry text a person reading the prompt never
+// sees (Unicode tags, zero-width runs, direction overrides, control characters) leaves pasted or typed text. Joiners,
+// direction marks and variation selectors stay where real text needs them.
+
+const INVISIBLE = /[\0-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFFB\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}\uD800-\uDFFF]/u
+// England, Scotland and Wales: the only tag sequences emoji fonts draw.
+const TAG_FLAG = /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/u
+const HIDDEN_SCAN = new RegExp(`(${TAG_FLAG.source})|${INVISIBLE.source}`, 'gu')
+const JOINING = /[\p{sc=Arabic}\p{sc=Syriac}\p{sc=Nko}\p{sc=Devanagari}\p{sc=Bengali}\p{sc=Gurmukhi}\p{sc=Gujarati}\p{sc=Oriya}\p{sc=Tamil}\p{sc=Telugu}\p{sc=Kannada}\p{sc=Malayalam}\p{sc=Sinhala}\p{sc=Myanmar}\p{sc=Khmer}\p{sc=Tibetan}\p{sc=Mongolian}]/u
+const RTL = /[\p{sc=Hebrew}\p{sc=Arabic}\p{sc=Syriac}\p{sc=Thaana}\p{sc=Nko}\p{sc=Adlam}]/u
+const SELECTOR = /[\u180B-\u180D\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u
+const invisible = (c) => c != null && INVISIBLE.test(c)
+
+/** Whether the invisible `c` does something here: a direction mark in right-to-left text, a joiner inside an emoji
+ *  sequence or a word of a script that joins, a variation selector on a base that has that variant. */
+function needed(c, prev, next, rtl) {
+  if (/[\u061C\u200E\u200F]/.test(c)) return rtl() && !(invisible(prev) && !SELECTOR.test(prev))
+  if (c === '\u200C' || c === '\u200D') {
+    return (c === '\u200D' && /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\uFE0F]/u.test(prev ?? '') && /\p{Extended_Pictographic}/u.test(next ?? ''))
+      || (JOINING.test(prev ?? '') && !invisible(next))
+  }
+  if (!SELECTOR.test(c) || prev == null || invisible(prev) || /\s/.test(prev)) return false
+  const cp = c.codePointAt(0)
+  if (cp === 0xFE0E || cp === 0xFE0F) return /\p{Emoji}/u.test(prev)
+  if (cp < 0xFE00) return /\p{sc=Mongolian}/u.test(prev)
+  // Ideographs register VS1 to VS3 and the supplementary selectors; any other pair draws nothing.
+  return /\p{Ideographic}/u.test(prev) && (cp >= 0xE0100 || cp <= 0xFE02)
+}
+
+/** `raw` without its hidden characters, line breaks as `\n`; `before` and `after`: the text either side of where it
+ *  goes. `{text, removed}`, `removed` the number of characters taken out. */
+export function stripHidden(raw, before = '', after = '') {
+  const s = String(raw ?? '').replace(/\r\n?|[\u2028\u2029]/g, '\n')
+  if (!INVISIBLE.test(s)) return { text: s, removed: 0 }
+  let removed = 0, kept = [...before].at(-1), scanned = 0, rtl
+  const isRtl = () => (rtl ??= RTL.test(s) || RTL.test(before) || RTL.test(after))
+  const text = s.replace(HIDDEN_SCAN, (c, flag, at) => {
+    const prev = at > scanned ? [...s.slice(Math.max(0, at - 2), at)].at(-1) : kept
+    scanned = at + c.length
+    if (flag || needed(c, prev, scanned < s.length ? String.fromCodePoint(s.codePointAt(scanned)) : [...after][0], isRtl)) { kept = flag ? '\u{1F3F4}' : c; return c }
+    kept = prev
+    removed++
+    return ''
+  })
+  return { text, removed }
+}
+
+/** An edit of a field (`prev` \u2192 `next`) with hidden characters in what it put in: the cleaned text, the caret after
+ *  the cleaned insertion and how many went; null when nothing did. */
+export function hiddenEdit(prev, next) {
+  if (!INVISIBLE.test(next) && !/[\r\u2028\u2029]/.test(next)) return null
+  let a = 0, b = 0
+  const max = Math.min(prev.length, next.length)
+  while (a < max && prev[a] === next[a]) a++
+  while (b < max - a && prev[prev.length - 1 - b] === next[next.length - 1 - b]) b++
+  // Never split a surrogate pair at either edge.
+  if (a > 0 && /[\uD800-\uDBFF]/.test(next[a - 1])) a--
+  if (b > 0 && /[\uDC00-\uDFFF]/.test(next[next.length - b])) b--
+  const tail = next.slice(next.length - b), r = stripHidden(next.slice(a, next.length - b), next.slice(0, a), tail)
+  return r.text === next.slice(a, next.length - b) ? null : { text: next.slice(0, a) + r.text + tail, caret: a + r.text.length, removed: r.removed }
+}
+
+// MARK: Sign-in requests (an approval whose subject is a page to open, Orca's URL elicitation)
+
+/** The page a sign-in request opens, http(s) only, and the host to judge it by (punycode, so a look-alike shows as
+ *  what it is); null for anything else, which is never opened. */
+export function signInTarget(url) {
+  try {
+    const u = new URL(url)
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.host ? { href: u.href, host: u.host } : null
+  } catch { return null }
+}
+
+/** Where a sign-in request stands: `pending`, `opened` (the person opened the page, the agent hasn't finished),
+ *  `finished`, `declined` or `cancelled`. */
+export function signInState(it) {
+  if (it.resolution === 'pending') return 'pending'
+  if (it.resolution === 'cancelled') return 'cancelled'
+  return it.picked?.includes('open') ? (it.urlFinished ? 'finished' : 'opened') : 'declined'
+}
+
+/** The scroll position that puts a row's top `gap` px under the top of its scroller (`rowTop`, `viewTop`: their
+ *  viewport tops now). */
+export const rowScrollTop = (scrollTop, rowTop, viewTop, gap = 8) => Math.max(0, Math.round(scrollTop + rowTop - viewTop - gap))
+
+/** Whether a finger's move on the suggested reply accepts it, as Orca's swipe right: sideways and to the right, far
+ *  (40 px) or a flick (16 px at 0.45 px/ms), not from the screen's left edge (the system's back gesture). */
+export function suggestionSwipe({ dx, dy, v = 0, startX = 100 }) {
+  if (startX < 20 || dx <= 0 || Math.abs(dy) > Math.max(10, dx * 0.6)) return false
+  return dx >= 40 || (v >= 0.45 && dx >= 16)
 }
 
 /** A window's used percent, rounded and kept in 0–100, and its band (Orca's colours: under 60, under 80, the rest). */

@@ -105,8 +105,10 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   (Send now on a queued one) shows where the turn took it in, as in Orca: the computer scopes it to that turn, and the
   turn's work before it folds into its own "Worked for …" row (its last reply shown), the work after it into the next.
 - **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
-- **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard; the time the reply arrived sits next to it (a live reply has
-  neither). The same button sits under each of your sent messages, on the bubble's right edge: it copies the message
+- **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard; next to
+  it **↑** ("Scroll this message to top", as in Orca mobile) puts the reply's start at the top of the view, and the
+  transcript stops following the latest until you scroll back down; then the time the reply arrived (a live reply has
+  none of them). The same button sits under each of your sent messages, on the bubble's right edge: it copies the message
   as you wrote it, attachment references included (`@path`, as Orca copies it); an image-only message and one still
   sending have none. Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
   still sending). Today's messages show the time only; older ones add the date. The time is not part of Copy or Quote.
@@ -142,8 +144,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   text and the draft's text, and the attachments stay in the field and the draft. Drafts older than 30 days are
   dropped and only the 50 most recent are kept. Orca's suggested reply shows as a `↳` line above the field
   whenever the field is empty and the chat is idle (not working, no pending approval or question), as Orca's composer:
-  a tap fills the field, selected, and the line is back each time the field is empty again, until Orca clears or
-  replaces the suggestion. It comes on the open chat's own stream (`chat.frame {suggestion}`); a host that doesn't send
+  a tap fills the field, selected, and so does a swipe right on the line or on the empty field under it (as Orca's
+  swipe to accept; not from the screen's left edge, which is the system's Back), and the line is back each time the
+  field is empty again, until Orca clears or replaces the suggestion. It comes on the open chat's own stream (`chat.frame {suggestion}`); a host that doesn't send
   it there falls back to the card's ↳ line. The model chip shows the model and its reasoning effort ("Opus 5.5 · High"), the permission mode's
   shield and, while it is on, Plan first's bulb; a tap opens the sheet with the model, the effort, the permission mode
   and Plan first. The effort lists only the levels the current model offers, and is hidden when the host or the
@@ -172,6 +175,17 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   saved and the selection cleared. Only text in the transcript counts (not the header, the field or a sheet); the
   bar replaces the suggested reply while it shows and goes away when the selection does. The full-screen editor
   covers the transcript, so quoting happens from the composer.
+- **Lists and code blocks:** Return in the composer or the editor adds a newline, as always, and in Markdown it does
+  what Orca's composer does: after a list item's text it starts the next item (`- `, `* `, `2. ` counting on, `- [ ] `
+  after a task), on an empty item it ends the list (a nested one becomes its parent list's next item), and inside a
+  fenced code block (```` ``` ```` or `~~~`) it keeps the line's indent, where a `- ` is code and not a list. Send still sends.
+- **Hidden characters:** what goes into the field (a paste, a drop, a keyboard's insert, a quote) loses the characters
+  that can hide text from the person reading it, the set Orca strips: Unicode tags (except the England, Scotland and
+  Wales flags), zero-width characters, direction overrides and isolates, control characters and other invisible ones.
+  Those real text needs stay: a joiner inside an emoji sequence or a word of a script that joins (Arabic, Indic…), a
+  direction mark in right-to-left text, a variation selector on an emoji, an ideograph or a Mongolian letter. Line
+  breaks become plain newlines. A toast says how many went and why ("3 hidden characters removed. Hidden characters
+  can carry instructions you can't see.").
 - **Quote lines in the field:** lines starting with `>` show muted with a rule, as quotes read in the chat, in the
   composer and the editor. A backdrop the field's size draws the text while the field's own letters are transparent,
   so typing, the keyboard, its composing underline, selection and scrolling stay the native field's.
@@ -233,6 +247,12 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   the account the chat runs on, then each usage window (5h, 7d, Fable's week, a model pool) with its meter (green,
   amber from 60%, red from 80%), percent used and when it resets. A reading Orca can't take says why (no quota for
   the account, pay per use, an old Codex or an API key) and a failed one offers Try again. Reset credits stay in Orca.
+- **`/plan`:** in a chat whose agent has a plan mode (the chat's options report `interactionMode`, which also gives
+  the sheet's Plan first), `/plan` at the start of the message is Orca's own command, as in Orca mobile: alone it
+  turns plan mode on and sends nothing; with words after it (`/plan fix the crash`, on the same line or the next) it
+  turns plan mode on and, once the computer took that, sends the words without the command. If the mode can't change,
+  nothing is sent and the text stays in the field. In a Codex chat `/default` turns plan mode off the same way. Where
+  the agent has no plan mode, `/plan` goes to the agent as written.
 
   | `/usage` (light) | (dark) |
   |---|---|
@@ -245,6 +265,16 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   them as its reason; any other gets the decline, then the words as your next message. The answered card shows the
   words under the answer. A question card shows each question with its options, and a free-text field when the
   question takes one; **Send answer** sends them. Nothing is sent without a tap.
+- **Sign-in requests:** when the agent (or one of its MCP servers) asks you to sign in on a web page, Orca's URL
+  request, the chat shows a **Sign-in requested** card, as in Orca mobile: what the agent says it is for, the page's
+  host (in its real, punycode form, so a look-alike domain shows as what it is) and the whole link. **Open sign-in
+  page** opens it in the phone's browser and tells the agent you opened it; **Decline** refuses. Only http and https
+  links open. Once opened, the card says "Opened the sign-in page in your browser." with **Open again**; when the agent
+  says the sign-in finished, it becomes one line, "Sign-in finished".
+
+  | A sign-in request (light) | (dark) |
+  |---|---|
+  | ![](screenshots/phone-chat-signin-light.png) | ![](screenshots/phone-chat-signin-dark.png) |
 
   | A plan (dark) | Words with a decline (light) |
   |---|---|
@@ -288,7 +318,13 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   never reaches the board), sized to its content; photos you attached show in your message. An image a turn's steps
   showed the agent (a screenshot it read, an image a tool returned) shows under the steps, as in Orca mobile: a
   thumbnail that loads when scrolled near (a fixed-size frame until then), the image placeholder if it can't load (an
-  older Orca, a file gone), and a tap opens it full screen.
+  older Orca, a file gone), and a tap opens it full screen. There, as in Orca mobile, a swipe left or right (or the round
+  buttons at the sides) steps to the chat's next image or the one before, in reading order and without wrapping; the
+  header names the one showing. A swipe steps only while the image is at fit: zoomed in, a drag pans it.
+
+  | Stepping through the chat's images (light) | (dark) |
+  |---|---|
+  | ![](screenshots/phone-viewer-set-light.png) | ![](screenshots/phone-viewer-set-dark.png) |
 - **Settings › Tapping a card opens:** Chat (Orca Agents' chat, the default) or Orca mobile. A card's **⋯** always has
   both. Terminal agents, chats on a machine not connected over OrcaLink, and hosts whose Orca offers no chats to
   paired devices open in Orca mobile.
@@ -593,7 +629,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   need. A tool call has `description` (its `input.description`, unless it reads as shell: Orca's test) and `endedAs`
   (`interrupted`: a stop cut it short, no failure); a turn its `outcome`; lib.js `turnSummary()` counts a settled
   turn's calls by Orca's tool categories (files edited by path first) and `failureLine()` picks a failed call's error
-  line. An approval has `subject` (`plan`, with `plan` and `planFile`), `declineFeedback` and the answer's `feedback`;
+  line. An approval has `subject` (`plan`, with `plan` and `planFile`; `url`, with `url` and `urlFinished`, set once the
+  subject has `completedAt`), `declineFeedback` and the answer's `feedback`;
   the words go in `respondToApproval`'s `feedback` (trimmed, at most 16,384 characters), part of the fingerprint
   fields as written, since the host hashes them verbatim. A status item has `limit {window, resetsAt}` (a
   `usageLimitReached` failure) or `compaction {before, after, idle}` (`presentation: compaction`; `failed, detail` for

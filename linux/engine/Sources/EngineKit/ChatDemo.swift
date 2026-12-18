@@ -6,7 +6,7 @@ import OrcaLink
 /// host's journal shape so it goes through the same parsing as a real chat. "Checkout redesign" also has background
 /// work running: an in-session subagent, a shell command, a monitor and two workers. "Webhook retries" stopped at its
 /// session limit (Orca continues it at the reset; the switch turns that off and on), "Coupon codes" waits on a plan
-/// and "Search filters" is compacting its context. Writes are accepted and a sent message joins the
+/// and "Search filters" is compacting its context and waits on a sign-in too. Writes are accepted and a sent message joins the
 /// transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
     public static let shared = DemoChat()
@@ -86,8 +86,10 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     Want me to open a pull request?
     """
 
-    /// The screenshot the demo's agent reads, shown under its steps.
+    /// The screenshots the demo's agent reads, shown under its steps: the empty state, then the fixed page.
     static let screenshot = "/work/profiles/docs/screenshots/profiles-empty.png"
+    static let screenshotFixed = "/work/profiles/docs/screenshots/profiles-fixed.png"
+    static let screenshotFixedPNG = DemoFiles.png(width: 300, height: 480)
 
     func items(_ sessionId: String) -> [[String: Any]] {
         let m: Int64 = 60_000
@@ -111,6 +113,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                 .merging(["sequenceIndex": 2]) { $1 },
             Self.item("t5", 8, 29 * m, turn: Self.turn1, Self.tool("Bash", ["command": "swift test --filter ProfileListTests", "description": "Run the new tests again"], "✔ Test emptyListShowsEmptyState() passed\n✔ Test oneProfileIsSelected() passed\n✔ Test removedSelectionFallsBack() passed\n✔ 3 tests passed")),
             Self.item("t5b", 8, 30 * m, turn: Self.turn1, Self.tool("Read", ["file_path": Self.screenshot], "")).merging(["sequenceIndex": 1]) { $1 },
+            Self.item("t5c", 8, 30 * m, turn: Self.turn1, Self.tool("Read", ["file_path": Self.screenshotFixed], "")).merging(["sequenceIndex": 2]) { $1 },
             Self.item("a1", 9, 31 * m, turn: Self.turn1, Self.text("assistant", Self.reply)),
             Self.item("m1", 10, 34 * m, turn: nil, Self.mail(from: ["address": "orca_session_id:demo-worker", "name": "Profile tests", "agent": "codex", "relation": "worker"],
                                                           type: "worker_done", subject: "Tests: empty and removed profiles covered",
@@ -155,8 +158,15 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                "options": [["id": "q1:main", "label": "main", "description": "The default branch"],
                                            ["id": "q1:release", "label": "release/0.11", "description": "The release in progress"]]]],
                 "resolution": ["state": "pending", "selectedOptionId": NSNull()]]),
-        ] + lock.withLock { sent }
+        ] + (sessionId == Self.compacting ? [Self.signIn] : []) + lock.withLock { sent }
     }
+
+    /// An MCP server's sign-in, as Orca writes an agent's URL request: a page to open, Open or Decline.
+    static let signIn = item("si1", 17, 43 * 60_000, turn: turn2, [
+        "kind": "approval", "title": "Sign-in requested", "description": "Sign in to Linear so the agent can read the issue.", "personOnly": true, "detail": NSNull(),
+        "subject": ["kind": "url", "url": "https://linear.app/oauth/authorize?client_id=demo&scope=read"],
+        "options": [["id": "open", "label": "Open sign-in page"], ["id": "decline", "label": "Decline"]],
+        "resolution": ["state": "pending", "selectedOptionId": NSNull()]])
 
     func page(_ sessionId: String) -> [String: Any] {
         let limited = sessionId == Self.limited
@@ -305,7 +315,8 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     public func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
     public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
     public func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? {
-        path == Self.screenshot ? DemoFiles.all["docs/screenshots/profiles-empty.png"].map { ($0.data, "image/png") } : nil
+        path == Self.screenshot ? DemoFiles.all["docs/screenshots/profiles-empty.png"].map { ($0.data, "image/png") }
+            : path == Self.screenshotFixed ? (Self.screenshotFixedPNG, "image/png") : nil
     }
     public func chatCreate(worktree: String, agent: String) async throws -> String { UUID().uuidString.lowercased() }
     public func chatAgents() async throws -> [String] { ["claude"] }

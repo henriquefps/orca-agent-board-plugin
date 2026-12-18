@@ -816,3 +816,15 @@
 "Tell %@ instead…" = "Tell %@ instead…";
 "Or tell %@ what to change…" = "Or tell %@ what to change…";
 "Your note goes with %@" = "Your note goes with %@";
+"Scroll this message to top" = "Scroll this message to top";
+"Previous image" = "Previous image";
+"Next image" = "Next image";
+"1 hidden character removed. Hidden characters can carry instructions you can't see." = "1 hidden character removed. Hidden characters can carry instructions you can't see.";
+"%d hidden characters removed. Hidden characters can carry instructions you can't see." = "%d hidden characters removed. Hidden characters can carry instructions you can't see.";
+"Sign-in requested" = "Sign-in requested";
+"Open sign-in page" = "Open sign-in page";
+"Decline" = "Decline";
+"Opened the sign-in page in your browser." = "Opened the sign-in page in your browser.";
+"Open again" = "Open again";
+"Sign-in finished" = "Sign-in finished";
+"Sign-in finished · %@" = "Sign-in finished · %@";

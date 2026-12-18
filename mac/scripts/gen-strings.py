@@ -559,6 +559,12 @@ PT.update({
 "Deny and send": "Negar e enviar", "Send and keep planning": "Enviar e continuar planejando",
 "Tell %@ instead…": "Dizer a %@ em vez disso…", "Or tell %@ what to change…": "Ou diga a %@ o que alterar…",
 "Your note goes with %@": "Sua nota vai junto com %@",
+"Scroll this message to top": "Rolar esta mensagem para o topo", "Previous image": "Imagem anterior", "Next image": "Próxima imagem",
+"1 hidden character removed. Hidden characters can carry instructions you can't see.": "1 caractere oculto removido. Caracteres ocultos podem levar instruções que você não vê.",
+"%d hidden characters removed. Hidden characters can carry instructions you can't see.": "%d caracteres ocultos removidos. Caracteres ocultos podem levar instruções que você não vê.",
+"Sign-in requested": "Login solicitado", "Open sign-in page": "Abrir página de login", "Decline": "Recusar",
+"Opened the sign-in page in your browser.": "A página de login foi aberta no navegador.", "Open again": "Abrir de novo",
+"Sign-in finished": "Login concluído", "Sign-in finished · %@": "Login concluído · %@",
 })
 used = set()
 # The Linux engine reads the same strings (linux/engine).
