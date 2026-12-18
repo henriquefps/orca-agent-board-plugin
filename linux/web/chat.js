@@ -498,7 +498,11 @@ function agentHtml(r) {
   return h
 }
 
-const copyOpt = () => ({ label: t('Copy'), icon: icon('copy') })
+const WRAP_KEY = 'ab.wrap-code'
+const wrapOn = () => { try { return localStorage.getItem(WRAP_KEY) === '1' } catch { return false } }
+const applyWrap = () => document.documentElement.classList.toggle('wrap-code', wrapOn())
+applyWrap()
+const copyOpt = () => ({ label: t('Copy'), icon: icon('copy'), wrapLabel: t('Wrap lines'), wrapIcon: icon('arrow-elbow-down-left'), wrapOn: wrapOn() })
 
 function replyHtml(it, live) {
   const dark = document.documentElement.classList.contains('dark') ? 1 : 0
@@ -1259,6 +1263,12 @@ async function onClick(e) {
       return copyText(b, !it?.text || it.truncated ? null : it.text)
     }
     case 'copy-block': return copyText(b, d.src)
+    case 'wrap-code': {
+      try { localStorage.setItem(WRAP_KEY, wrapOn() ? '0' : '1') } catch {}
+      applyWrap()
+      document.querySelectorAll('[data-c="wrap-code"]').forEach((x) => x.setAttribute('aria-pressed', String(wrapOn())))
+      return
+    }
     case 'copy-msg': {
       let it = C.items.get(d.item)
       if (it?.truncated) {

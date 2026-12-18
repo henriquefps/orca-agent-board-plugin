@@ -60,6 +60,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     ```swift
     guard let first = profiles.first else { return .empty }
     selection = selection ?? first.id
+    // An empty list shows the empty state instead of reading the first profile, which used to crash the page on launch.
     ```
 
     | File | Change | Lines |

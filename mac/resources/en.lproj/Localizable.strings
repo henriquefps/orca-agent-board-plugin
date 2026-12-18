@@ -681,6 +681,7 @@
 "Image" = "Image";
 "Pasted text" = "Pasted text";
 "Shows once the chat is connected." = "Shows once the chat is connected.";
+"Wrap lines" = "Wrap lines";
 "Quote" = "Quote";
 "Copy" = "Copy";
 "Couldn't copy" = "Couldn't copy";

@@ -110,7 +110,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   as you wrote it, attachment references included (`@path`, as Orca copies it); an image-only message and one still
   sending have none. Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
   still sending). Today's messages show the time only; older ones add the date. The time is not part of Copy or Quote.
-- **Copy a block:** under each quote and code block of a finished agent reply (or an opened agent message) sits the same quiet Copy button: a code block copies its code as written, a quote its markdown without the `>` markers. A nested quote has no button of its own; a code block inside a quote does.
+- **Copy a block:** under each quote and code block of a finished agent reply (or an opened agent message) sits the same quiet Copy button: a code block copies its code as written, a quote its markdown without the `>` markers. A nested quote has no button of its own; a code block inside a quote does. A code block also has a Wrap button (`aria-label` "Wrap lines", `aria-pressed` shows the state) beside Copy: one setting for the whole app, kept on the device and off by default, that wraps long lines in every code block instead of scrolling sideways.
 - **Live:** the reply's text grows while the agent writes it; while it works and the field is empty, the composer's
   Send button is **Stop** (■) and ends the turn; with text in the field it is Send again, which queues. "Working"
   shows once, in the steps row. The ↓

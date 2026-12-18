@@ -445,6 +445,21 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
       code: r?.querySelector('.md > pre.code')?.nextElementSibling?.querySelector('[data-c="copy-block"]')?.dataset.src ?? null }
   })
   ok(blk.live || (blk.n === 2 && /^1\. Remove/m.test(blk.quote || '') && !/^>/m.test(blk.quote || '') && /guard let first/.test(blk.code || '')), `${tag}: a quote and a code block each have a Copy button (${blk.n})`)
+  // Wrap toggle beside the code block's Copy button: one setting for every code block, kept on the device.
+  const wrapState = () => page.evaluate(() => {
+    const r = document.querySelector('#chat .row.r-reply'), pre = r?.querySelector('.md > pre.code'), b = pre?.nextElementSibling?.querySelector('[data-c="wrap-code"]')
+    return { live: !!r?.querySelector('.caret'), has: !!b, pressed: b?.getAttribute('aria-pressed'), label: b?.getAttribute('aria-label'), scrolls: !!pre && pre.scrollWidth > pre.clientWidth, saved: localStorage.getItem('ab.wrap-code') }
+  })
+  const w0 = await wrapState()
+  if (!w0.live) {
+    ok(w0.has && w0.pressed === 'false' && w0.scrolls, `${tag}: the code block scrolls sideways by default, Wrap is off (${w0.pressed}, ${w0.scrolls})`)
+    await page.click('#chat .row.r-reply .md > pre.code + .blk-acts [data-c="wrap-code"]')
+    const w1 = await wrapState()
+    ok(w1.pressed === 'true' && !w1.scrolls && w1.saved === '1', `${tag}: Wrap makes the block fit the screen and is saved (${w1.pressed}, scrolls ${w1.scrolls})`)
+    await page.click('#chat .row.r-reply .md > pre.code + .blk-acts [data-c="wrap-code"]')
+    const w2 = await wrapState()
+    ok(w2.pressed === 'false' && w2.scrolls, `${tag}: tapping Wrap again restores sideways scrolling (${w2.pressed}, scrolls ${w2.scrolls})`)
+  }
   // The time each message arrived / was sent: beside Copy, and muted at the end of a user bubble; neither is selectable.
   const tm = await page.evaluate(() => {
     const t = (el) => el && { text: el.textContent.trim(), small: parseFloat(getComputedStyle(el).fontSize) < 14, sel: getComputedStyle(el).userSelect }
