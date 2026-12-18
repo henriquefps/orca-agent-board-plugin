@@ -12,7 +12,7 @@ the board, and **Inbox**, what waits on you across every conversation on main.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.78 (2026-12-18). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.79 (2026-12-18). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -147,7 +147,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   it there falls back to the card's ↳ line. The model chip shows the model and its reasoning effort ("Opus 5.5 · High"), the permission mode's
   shield and, while it is on, Plan first's bulb; a tap opens the sheet with the model, the effort, the permission mode
   and Plan first. The effort lists only the levels the current model offers, and is hidden when the host or the
-  model offers none.
+  model offers none. A model or effort the chat took is told to the computer, as Orca's phone does: a bot's chat keeps
+  it on the bot, and a Codex chat's pick is what the next new Codex chat starts with.
 
   | Collapsed (light) | Open (dark) | Grown, scrolling (dark) | An empty chat (light) |
   |---|---|---|---|
@@ -545,7 +546,10 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `readVisualImage` and `agentSessionAttachment.upload*`/`read`, and the models a chat view draws (`ChatItem`,
   `ChatPage`, `ChatFrame`, `ChatEdit`, `ChatOptions`, and `ChatFrom` for a message another agent sent). `ChatOptions` carries the current model's effort levels (its
   `efforts` and `chatEfforts`, weakest first) and the effort in use (the chat's pick, else what the agent reports,
-  else the model's default); `chat.setOption {optionKey: "effort"}` changes it. Writes carry Orca's mutation envelope: an operation id
+  else the model's default); `chat.setOption {optionKey: "effort"}` changes it. Once the chat takes a `model` or
+  `effort`, the engine tells the host with `settings.mutateNativeChatSessionOptions {type: "apply-picks", agent,
+  sessionId, picks: [{modelId, optionId, value}]}` (an effort under the chat's current model); an older host refuses it
+  and nothing changes. Writes carry Orca's mutation envelope: an operation id
   (`<ms>-<32 hex>`), the fence the stream last gave, and the payload's fingerprint (sha256 of `{method, sessionId,
   fields}` with sorted keys, as JavaScript's `JSON.stringify` writes it). Tests run on frames captured from a real
   host (`mac/Tests/OrcaLinkTests/Fixtures`).
