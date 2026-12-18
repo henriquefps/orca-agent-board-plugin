@@ -445,9 +445,11 @@ function agentHtml(r) {
   let h = `<button class="agent-head" data-c="agent" data-row="${esc(r.id)}" aria-expanded="${open}">${senderMark(a)}
     <span class="at"><span class="title">${esc(m.title)}</span><span class="meta">${meta.map((x, i) => `<span${i === 0 && type ? ' class="type"' : ''}>${esc(x)}</span>`).join('')}</span></span>
     <span class="time">${esc(clock(r.item.at))}</span>${icon(open ? 'caret-down' : 'caret-right', 'dim')}</button>`
-  if (open) h += `<div class="agent-body">${m.body.trim() ? `<div class="md">${markdown(m.body, { files: C.files })}</div>` : `<div class="dim small">${esc(t('No text.'))}</div>`}</div>`
+  if (open) h += `<div class="agent-body">${m.body.trim() ? `<div class="md">${markdown(m.body, { files: C.files, copy: copyOpt() })}</div>` : `<div class="dim small">${esc(t('No text.'))}</div>`}</div>`
   return h
 }
+
+const copyOpt = () => ({ label: t('Copy'), icon: icon('copy') })
 
 function replyHtml(it, live) {
   const dark = document.documentElement.classList.contains('dark') ? 1 : 0
@@ -456,7 +458,7 @@ function replyHtml(it, live) {
     ? `<figure class="visual off">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="dim small">${icon('image')}${esc(t('Shows once the chat is connected.'))}</div></figure>`
     : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<iframe sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
         src="/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(p.visual)}&dark=${dark}"></iframe></figure>`
-    : `<div class="md">${markdown(p.text, { files: C.files })}</div>`).join('')
+    : `<div class="md">${markdown(p.text, { files: C.files, copy: live ? null : copyOpt() })}</div>`).join('')
   return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}
     ${!live && (it.text || '').trim() ? `<div class="reply-acts"><button class="icon-btn" data-c="copy-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Copy'))}">${icon('copy')}</button><span class="time">${esc(clock(it.at))}</span></div>` : ''}`
 }
@@ -1014,6 +1016,17 @@ async function setOption(optionKey, value) {
 
 // MARK: Taps
 
+/** Puts `text` on the clipboard (null: nothing to copy) and shows it on button `b`: a toast and a check for 1.5 s. */
+async function copyText(b, text) {
+  try {
+    if (text == null) throw new Error('no text')
+    await navigator.clipboard.writeText(text)
+  } catch { return ui.toast(t("Couldn't copy"), 'danger', 2) }
+  ui.toast(t('Copied'), 'success', 2)
+  b.innerHTML = icon('check')
+  setTimeout(() => { if (b.isConnected) b.innerHTML = icon('copy') }, 1500)
+}
+
 async function onClick(e) {
   const b = e.target.closest('[data-c]')
   if (!b || !C) return
@@ -1034,15 +1047,9 @@ async function onClick(e) {
         const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
         if (r.ok && r.result.kind === 'message') { it = { ...r.result, truncated: false }; C.items.set(it.id, it) }
       }
-      try {
-        if (!it?.text || it.truncated) throw new Error('no text')
-        await navigator.clipboard.writeText(it.text)
-      } catch { return ui.toast(t("Couldn't copy"), 'danger', 2) }
-      ui.toast(t('Copied'), 'success', 2)
-      b.innerHTML = icon('check')
-      setTimeout(() => { if (b.isConnected) b.innerHTML = icon('copy') }, 1500)
-      return
+      return copyText(b, !it?.text || it.truncated ? null : it.text)
     }
+    case 'copy-block': return copyText(b, d.src)
     case 'full': {
       const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
       if (!r.ok) return ui.toast(r.error?.message || t('Not connected'), 'danger')
