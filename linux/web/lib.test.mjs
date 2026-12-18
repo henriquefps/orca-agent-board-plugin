@@ -891,6 +891,18 @@ test('markdown: copy buttons under quotes and code blocks', () => {
   assert.match(markdown('```\na < b\n```', { copy }), /data-src="a &lt; b"/)
 })
 
+test('markdown: the Wrap toggle sits beside a code block\'s Copy button, not a quote\'s', () => {
+  const copy = { label: 'Copy', icon: '<svg></svg>', wrapLabel: 'Wrap lines', wrapIcon: '<svg></svg>' }
+  const w = (h) => (h.match(/data-c="wrap-code"/g) || []).length
+  const code = markdown('```\nx\n```', { copy })
+  assert.equal(w(code), 1)
+  assert.match(code, /data-c="wrap-code" aria-label="Wrap lines" aria-pressed="false"/)
+  assert.match(markdown('```\nx\n```', { copy: { ...copy, wrapOn: true } }), /aria-pressed="true"/)
+  assert.equal(w(markdown('> a', { copy })), 0)
+  assert.equal(w(markdown('> ```\n> x\n> ```', { copy })), 1)
+  assert.equal(w(markdown('```\nx\n```')), 0)
+})
+
 import { stepWords, stepFailed, failureLine, toolCategory, turnSummary, turnSummaryWords, usageLimitCut, limitFor, limitTitle, limitCard, tokenCount, compactionLabel } from './lib.js'
 const tw = (s, ...a) => format(s, a)
 

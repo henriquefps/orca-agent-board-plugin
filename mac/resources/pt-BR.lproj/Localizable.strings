@@ -681,6 +681,7 @@
 "Image" = "Imagem";
 "Pasted text" = "Texto colado";
 "Shows once the chat is connected." = "Aparece quando o chat estiver conectado.";
+"Wrap lines" = "Quebrar linhas";
 "Quote" = "Citar";
 "Copy" = "Copiar";
 "Couldn't copy" = "Não foi possível copiar";
