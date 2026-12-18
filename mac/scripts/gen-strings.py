@@ -533,6 +533,27 @@ PT.update({
 "When this month's spend reaches it, the computer turns AI analysis off. Turned back on by hand, it stays on until next month or a new limit. Empty: no limit.":
     "Quando o gasto do mês chega a ele, o computador desliga a análise por IA. Religada à mão, ela fica ligada até o mês seguinte ou um novo limite. Vazio: sem limite.",
 })
+# The chat's steps, usage limits, compaction rows and approvals with words (linux/web/chat.js, lib.js; Orca mobile's own words).
+PT.update({
+"1 file edited": "1 arquivo editado", "%d files edited": "%d arquivos editados", "1 file read": "1 arquivo lido", "%d files read": "%d arquivos lidos",
+"1 search": "1 busca", "%d searches": "%d buscas", "1 folder listed": "1 pasta listada", "%d folders listed": "%d pastas listadas",
+"1 command": "1 comando", "%d commands": "%d comandos", "1 web search": "1 busca na web", "%d web searches": "%d buscas na web",
+"1 integration call": "1 chamada de integração", "%d integration calls": "%d chamadas de integração", "plan updated": "plano atualizado",
+"1 tool": "1 ferramenta", "%d tools": "%d ferramentas",
+"Usage limit": "Limite de uso", "Session limit": "Limite da sessão", "Weekly limit": "Limite semanal", "Weekly model limit": "Limite semanal do modelo",
+"Extra usage limit": "Limite de uso extra", "Reset": "Limite redefinido", "Resets %@": "Redefinição: %@",
+"Auto-continue": "Continuar automaticamente", "Auto-continue at %@": "Continuar automaticamente: %@", "Continue": "Continuar",
+"Couldn't change auto-continue. Try again.": "Não foi possível alterar a opção de continuar automaticamente. Tente novamente.",
+"%@ hit its usage limit · switching accounts…": "%@ atingiu o limite de uso · trocando de conta…",
+"This computer's Orca doesn't take this from paired devices.": "O Orca deste computador não aceita isso de dispositivos pareados.",
+"Context compacted": "Contexto compactado", "Context compacted while idle": "Contexto compactado enquanto ocioso",
+"%@ → %@ tokens": "%@ → %@ tokens", "from %@ tokens": "de %@ tokens", "now %@ tokens": "agora %@ tokens",
+"Compacting context…": "Compactando o contexto…", "Compaction failed.": "Falha na compactação.", "Compaction failed: %@.": "Falha na compactação: %@.",
+"Copy message": "Copiar mensagem", "the agent": "o agente", "Plan file: %@": "Arquivo do plano: %@",
+"Deny and send": "Negar e enviar", "Send and keep planning": "Enviar e continuar planejando",
+"Tell %@ instead…": "Dizer a %@ em vez disso…", "Or tell %@ what to change…": "Ou diga a %@ o que alterar…",
+"Your note goes with %@": "Sua nota vai junto com %@",
+})
 used = set()
 # The Linux engine reads the same strings (linux/engine).
 for f in glob.glob("Sources/**/*.swift", recursive=True) + glob.glob("../linux/engine/Sources/**/*.swift", recursive=True):

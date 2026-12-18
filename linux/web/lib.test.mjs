@@ -890,3 +890,107 @@ test('markdown: copy buttons under quotes and code blocks', () => {
   assert.ok(!/data-src="[^"]*&gt;/.test(h))
   assert.match(markdown('```\na < b\n```', { copy }), /data-src="a &lt; b"/)
 })
+
+import { stepWords, stepFailed, failureLine, toolCategory, turnSummary, turnSummaryWords, usageLimitCut, limitFor, limitTitle, limitCard, tokenCount, compactionLabel } from './lib.js'
+const tw = (s, ...a) => format(s, a)
+
+test('steps: what each was for first, and a failure by its own fault only', () => {
+  assert.deepEqual(stepWords({ description: 'Run the tests', summary: 'swift test' }), { title: 'Run the tests', sub: 'swift test' })
+  assert.deepEqual(stepWords({ summary: 'swift test' }), { title: 'swift test', sub: null })
+  assert.ok(stepFailed({ kind: 'tool-call', state: 'failed' }))
+  assert.ok(!stepFailed({ kind: 'tool-call', state: 'failed', endedAs: 'interrupted' }))
+  assert.ok(!stepFailed({ kind: 'tool-call', state: 'completed' }))
+})
+
+test('steps: a failed step\'s error line, as Orca mobile picks it', () => {
+  assert.equal(failureLine('Building...\nerror: no such module\nnote: see above'), 'error: no such module')
+  assert.equal(failureLine('one\ntwo\n'), 'two')
+  assert.equal(failureLine('one\ntwo\n… (2143 bytes)'), null)
+  assert.equal(failureLine('one\nfatal: bad\n… (2,143 bytes)'), 'fatal: bad')
+  assert.equal(failureLine(''), null)
+})
+
+test('steps: a turn says what it did in Orca\'s words', () => {
+  assert.equal(toolCategory('Bash'), 'command')
+  assert.equal(toolCategory('mcp__github__create_pr'), 'mcp')
+  assert.equal(toolCategory('MultiEdit'), 'fileChange')
+  assert.equal(toolCategory('TodoWrite'), 'todoList')
+  assert.equal(toolCategory('Frobnicate'), 'other')
+  const call = (name, extra = {}) => ({ kind: 'tool-call', name, state: 'completed', ...extra })
+  const sum = turnSummary([call('Bash'), call('Read'), call('Edit', { edits: [{ path: 'a.swift' }] }), call('Write', { edits: [{ path: 'a.swift' }] }),
+    call('Write', { edits: [{ path: 'b.swift' }] }), call('Bash', { state: 'failed' }), call('Bash', { state: 'failed', endedAs: 'interrupted' }),
+    call('Edit', { state: 'failed', edits: [{ path: 'c.swift' }] }), { kind: 'message', role: 'reasoning', text: 'x' }])
+  assert.deepEqual(sum, { clauses: [['fileChange', 2], ['command', 3], ['read', 1]], failed: 2 })
+  assert.deepEqual(turnSummaryWords(sum, tw), { words: '2 files edited · 3 commands · 1 file read', failed: '2 failed' })
+  assert.deepEqual(turnSummaryWords(turnSummary([call('TodoWrite'), call('Task')]), tw), { words: 'plan updated · 1 agent', failed: null })
+  assert.deepEqual(turnSummaryWords(turnSummary([]), tw), { words: null, failed: null })
+})
+
+test('usage limit: the cut is the latest root turn a limit failed, with nothing sent since', () => {
+  const user = { id: 'u', kind: 'message', role: 'user', seq: 1 }
+  const turn = { id: 't', kind: 'turn', state: 'completed', outcome: 'failure', seq: 2 }
+  const row = { id: 'l', kind: 'status', turn: 't', limit: { window: 'session', resetsAt: 5000 }, seq: 3 }
+  assert.deepEqual(usageLimitCut([user, turn, row], false), { turnItemId: 't', row: 'l', resetsAt: 5000, window: 'session' })
+  assert.equal(usageLimitCut([user, turn, row], true), null, 'not while working')
+  assert.equal(usageLimitCut([user, { ...turn, outcome: 'success' }, row], false), null)
+  assert.equal(usageLimitCut([user, turn, row, { id: 'u2', kind: 'message', role: 'user', seq: 4 }], false), null, 'a message sent since')
+  assert.ok(usageLimitCut([user, turn, row, { id: 's', kind: 'message', role: 'user', turn: 't', seq: 4 }], false), 'a steered message is no new request')
+  assert.equal(usageLimitCut([user, turn, { ...row, limit: null }], false), null)
+  assert.deepEqual(usageLimitCut([user, turn, { ...row, limit: {} }], false), { turnItemId: 't', row: 'l', resetsAt: null, window: null })
+  // Rows: the limit's card and the compaction's divider instead of notes.
+  const rows = chatRows([user, turn, row, { id: 'c', kind: 'status', turn: 't', text: 'Context compacted', compaction: { before: 1, after: 2 }, seq: 4 }])
+  assert.deepEqual(rows.map((r) => r.kind), ['user', 'limit', 'compaction'])
+})
+
+test('usage limit: the card, its switch and Continue, as Orca mobile shows them', () => {
+  const cut = { turnItemId: 't', resetsAt: 10_000 }
+  const caps = ['agent-session.usage-limit-auto-continue.phone-cancel.v1', 'agent-session.usage-limit-auto-continue.phone-resume.v1']
+  const pub = (state, more = {}) => ({ turnItemId: 't', resetsAt: 10_000, state, ...more })
+  assert.equal(limitFor(pub('scheduled'), { ...cut, resetsAt: 9_000 }), null, 'another reset is another cut')
+  assert.equal(limitFor(pub('scheduled'), { ...cut, resetsAt: null }), null)
+  // Waiting, Orca continues it: the switch, on; no Continue yet.
+  assert.deepEqual(limitCard(cut, pub('scheduled'), caps, 5_000), { at: 10_000, passed: false, account: null, auto: { on: true }, continue: false })
+  // Without the capability to flip it, no switch; turned off and no way back on, none either.
+  assert.equal(limitCard(cut, pub('scheduled'), [], 5_000).auto, null)
+  assert.equal(limitCard(cut, pub('cancelled'), caps.slice(0, 1), 5_000).auto, null)
+  assert.deepEqual(limitCard(cut, pub('cancelled'), caps, 5_000).auto, { on: false })
+  // Past the reset: Continue; a cancelled one no longer offers the switch.
+  assert.deepEqual(limitCard(cut, pub('cancelled'), caps, 11_000), { at: 10_000, passed: true, account: null, auto: null, continue: true })
+  assert.equal(limitCard(cut, pub('failed'), caps, 5_000).auto, null)
+  // The chat moved to an account that is out too: its time, and Continue only then.
+  const moved = limitCard(cut, pub('scheduled', { continueAt: 20_000, limitedAccount: 'Work' }), caps, 15_000)
+  assert.deepEqual([moved.at, moved.passed, moved.account, moved.continue], [20_000, false, 'Work', false])
+  // An earlier continue after an account switch.
+  assert.equal(limitCard(cut, pub('scheduled', { continueAt: 4_000 }), caps, 5_000).continue, true)
+  // No word from the host: the card's own reset.
+  assert.deepEqual(limitCard(cut, null, caps, 5_000), { at: 10_000, passed: false, account: null, auto: null, continue: false })
+  assert.deepEqual(limitCard({ turnItemId: 't', resetsAt: null }, null, caps, 5_000), { at: null, passed: false, account: null, auto: null, continue: false })
+  assert.equal(limitTitle('weeklyModel', tw), 'Weekly model limit')
+  assert.equal(limitTitle(undefined, tw), 'Usage limit')
+})
+
+test('compaction: sizes as Orca writes them', () => {
+  assert.equal(tokenCount(981), '981')
+  assert.equal(tokenCount(18_600), '18.6k')
+  assert.equal(tokenCount(40_000), '40k')
+  assert.equal(tokenCount(999_960), '1M')
+  assert.equal(tokenCount(1_250_000), '1.3M')
+  assert.equal(compactionLabel({ before: 182_400, after: 40_100 }, tw), 'Context compacted · 182.4k → 40.1k tokens')
+  assert.equal(compactionLabel({ before: 182_400, idle: true }, tw), 'Context compacted while idle · from 182.4k tokens')
+  assert.equal(compactionLabel({ after: 40_000 }, tw), 'Context compacted · now 40k tokens')
+  assert.equal(compactionLabel({}, tw), 'Context compacted')
+  assert.equal(compactionLabel({ failed: true }, tw), 'Compaction failed.')
+  assert.equal(compactionLabel({ failed: true, detail: 'too long' }, tw), 'Compaction failed: too long.')
+})
+
+test('applyFrame: compacting and the host\'s word on a usage limit', () => {
+  const chat = { items: new Map(), compacting: false, limit: null }
+  applyFrame(chat, { compacting: true })
+  assert.equal(chat.compacting, true)
+  applyFrame(chat, { items: [] })
+  assert.equal(chat.compacting, true, 'absent keeps it')
+  applyFrame(chat, { limit: { turnItemId: 't', state: 'scheduled' } })
+  assert.equal(chat.limit.state, 'scheduled')
+  applyFrame(chat, { limit: null })
+  assert.equal(chat.limit, null)
+})

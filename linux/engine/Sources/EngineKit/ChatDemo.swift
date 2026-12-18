@@ -1,16 +1,27 @@
 import Foundation
 import OrcaLink
 
-/// `--demo`: one invented chat behind every card (a fix, its steps, a reply with code, a table and file paths, then a turn that
-/// waits on a permission and a question, with a queued message), in the host's journal shape so it goes through the
-/// same parsing as a real chat. "Checkout redesign" also has background work running: an in-session subagent, a shell command, a monitor and two workers. Writes are accepted and a sent message joins the transcript; nothing leaves the engine.
+/// `--demo`: one invented chat behind every card (a fix, its steps with one that failed and a compaction, a reply with
+/// code, a table and file paths, then a turn that waits on a permission and a question, with a queued message), in the
+/// host's journal shape so it goes through the same parsing as a real chat. "Checkout redesign" also has background
+/// work running: an in-session subagent, a shell command, a monitor and two workers. "Webhook retries" stopped at its
+/// session limit (Orca continues it at the reset; the switch turns that off and on), "Coupon codes" waits on a plan
+/// and "Search filters" is compacting its context. Writes are accepted and a sent message joins the
+/// transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
     public static let shared = DemoChat()
     private let lock = NSLock()
     private var sent: [[String: Any]] = []
     private var sinks: [UUID: AsyncThrowingStream<ChatFrame, Error>.Continuation] = [:]
+    private var feeds: [UUID: AsyncThrowingStream<[ChatLimitChange], Error>.Continuation] = [:]
     /// Send now took the queued message: it left the queue for the running turn.
     private var steered = false
+    /// The limited chat's automatic continue: on until the person turns it off.
+    private var autoContinue = true
+    /// The chat that hit its session limit, the one waiting on a plan, and the one compacting its context.
+    static let limited = "c-hooks", planning = "c-coupons", compacting = "c-filters"
+    /// When the limited chat's session limit resets: two hours after the engine started, on the minute.
+    static let limitReset = Double((now() + 2 * 3_600_000) / 60_000 * 60_000)
     static let queuedText = "Also mention the crash in the changelog."
 
     static let t0: Int64 = 1_797_000_000_000
@@ -22,8 +33,8 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         return o
     }
     static func text(_ role: String, _ s: String) -> [String: Any] { ["kind": "message", "role": role, "blocks": [["type": "text", "text": s]]] }
-    static func tool(_ name: String, _ input: [String: Any], _ out: String) -> [String: Any] {
-        ["kind": "tool-call", "name": name, "input": input, "state": "completed", "output": ["head": out, "byteLength": out.utf8.count, "truncated": false]]
+    static func tool(_ name: String, _ input: [String: Any], _ out: String, state: String = "completed") -> [String: Any] {
+        ["kind": "tool-call", "name": name, "input": input, "state": state, "output": ["head": out, "byteLength": out.utf8.count, "truncated": false]]
     }
 
     /// Orca's orchestration mail as a chat receives it: the header, subject and body in the text, and `from` with the
@@ -77,21 +88,27 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     /// The screenshot the demo's agent reads, shown under its steps.
     static let screenshot = "/work/profiles/docs/screenshots/profiles-empty.png"
 
-    var items: [[String: Any]] {
+    func items(_ sessionId: String) -> [[String: Any]] {
         let m: Int64 = 60_000
         let base: [[String: Any]] = [
             Self.item("u1", 1, 0, turn: nil, Self.text("user", "The settings page crashes when the profile list is empty. Can you fix it and add a test? Screenshot and plan: @\"\(DemoFiles.attachedImage)\" @\"\(DemoFiles.attachedPlan)\" @\(DemoFiles.attachedGone) @\"\(DemoFiles.attachedLong)\"")),
             Self.item(Self.turn1, 2, 0, turn: nil, ["kind": "turn", "state": "completed", "startedAt": Self.t0 + 1000, "completedAt": Self.t0 + 1000 + 31 * m + 1000]),
             Self.item("r1", 3, 2000, turn: Self.turn1, ["kind": "message", "role": "reasoning", "state": "completed",
                                                         "blocks": [["type": "text", "text": "Looking for where the list reads its first profile."]]]),
-            Self.item("t1", 4, 3 * m, turn: Self.turn1, Self.tool("Bash", ["command": "rg -n 'profiles\\[0\\]' Sources"], "Sources/Settings/ProfileList.swift:42:        let first = profiles[0]")),
+            Self.item("t1", 4, 3 * m, turn: Self.turn1, Self.tool("Bash", ["command": "rg -n 'profiles\\[0\\]' Sources", "description": "Find where the list reads its first profile"],
+                                                                "Sources/Settings/ProfileList.swift:42:        let first = profiles[0]")),
             Self.item("t2", 5, 5 * m, turn: Self.turn1, Self.tool("Read", ["file_path": "Sources/Settings/ProfileList.swift"], "40  var body: some View {\n41      List {\n42          let first = profiles[0]")),
             Self.item("t3", 6, 9 * m, turn: Self.turn1, Self.tool("Edit", ["file_path": "Sources/Settings/ProfileList.swift",
                                                                           "old_string": "        let first = profiles[0]",
                                                                           "new_string": "        guard let first = profiles.first else { return .empty }\n        selection = selection ?? first.id\n        // An empty list shows the empty state.\n        let rows = profiles"], "The file was updated.")),
             Self.item("t4", 7, 14 * m, turn: Self.turn1, Self.tool("Write", ["file_path": "Tests/SettingsTests/ProfileListTests.swift",
                                                                            "content": (1...38).map { "// test line \($0)" }.joined(separator: "\n") + "\n"], "File created.")),
-            Self.item("t5", 8, 29 * m, turn: Self.turn1, Self.tool("Bash", ["command": "swift test --filter ProfileListTests"], "✔ Test emptyListShowsEmptyState() passed\n✔ Test oneProfileIsSelected() passed\n✔ Test removedSelectionFallsBack() passed\n✔ 3 tests passed")),
+            Self.item("t4c", 7, 20 * m, turn: Self.turn1, ["kind": "status", "text": "Context compacted", "presentation": "compaction",
+                                                           "compaction": ["tokensBefore": 182_400, "tokensAfter": 40_100]]).merging(["sequenceIndex": 1]) { $1 },
+            Self.item("t4f", 7, 24 * m, turn: Self.turn1, Self.tool("Bash", ["command": "swift test --filter ProfileListTests", "description": "Run the new tests"],
+                                                                 "Building for debugging...\nerror: cannot find 'EmptyState' in scope\nerror: fatal error encountered while building", state: "failed"))
+                .merging(["sequenceIndex": 2]) { $1 },
+            Self.item("t5", 8, 29 * m, turn: Self.turn1, Self.tool("Bash", ["command": "swift test --filter ProfileListTests", "description": "Run the new tests again"], "✔ Test emptyListShowsEmptyState() passed\n✔ Test oneProfileIsSelected() passed\n✔ Test removedSelectionFallsBack() passed\n✔ 3 tests passed")),
             Self.item("t5b", 8, 30 * m, turn: Self.turn1, Self.tool("Read", ["file_path": Self.screenshot], "")).merging(["sequenceIndex": 1]) { $1 },
             Self.item("a1", 9, 31 * m, turn: Self.turn1, Self.text("assistant", Self.reply)),
             Self.item("m1", 10, 34 * m, turn: nil, Self.mail(from: ["address": "orca_session_id:demo-worker", "name": "Profile tests", "agent": "codex", "relation": "worker"],
@@ -100,10 +117,33 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             Self.item("m2", 11, 36 * m, turn: nil, Self.mail(from: ["address": "ci-gate"], type: "status", subject: "CI: build and tests green on fix/empty-profiles",
                                                           body: "macOS 2 min 10 s, Linux 3 min 4 s.")),
             Self.item("u2", 12, 40 * m, turn: nil, Self.text("user", "Yes, open a pull request with a short description.")),
+        ]
+        if sessionId == Self.limited {
+            return base + [
+                Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "state": "completed", "outcome": "failure", "startedAt": Self.t0 + 40 * m, "completedAt": Self.t0 + 43 * m]),
+                Self.item("t6", 14, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles", "description": "Push the branch"],
+                                                                    "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
+                Self.item("l1", 15, 43 * m, turn: Self.turn2, ["kind": "status", "text": "Claude hit its session limit.", "tone": "warning",
+                                                              "failure": ["kind": "usageLimitReached", "usageLimit": ["window": "session", "resetsAt": Self.limitReset]]]),
+            ] + lock.withLock { sent }
+        }
+        if sessionId == Self.planning {
+            return base + [
+                Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "state": "running", "startedAt": Self.t0 + 40 * m]),
+                Self.item("p2", 14, 42 * m, turn: Self.turn2, [
+                    "kind": "approval", "title": "Ready to code?", "toolName": "ExitPlanMode", "declineFeedback": true, "detail": NSNull(),
+                    "subject": ["kind": "plan", "filePath": "~/.claude/plans/pull-request.md",
+                                "text": "## Open the pull request\n\n1. Push `fix/empty-profiles`\n2. Write a short description: the crash, the guard, the three tests\n3. Ask for a review from the settings owners\n\nNo other files change."],
+                    "options": [["id": "acceptEdits", "label": "Yes, and accept edits", "intent": "allow_always"], ["id": "default", "label": "Yes, and ask before edits", "intent": "allow_once"],
+                                ["id": "keepPlanning", "label": "No, keep planning", "intent": "reject_once"]],
+                    "resolution": ["state": "pending", "selectedOptionId": NSNull()]]),
+            ] + lock.withLock { sent }
+        }
+        return base + [
             Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "state": "running", "startedAt": Self.t0 + 40 * m]),
             Self.item("t6", 14, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
             Self.item("p1", 15, 42 * m, turn: Self.turn2, [
-                "kind": "approval", "title": "Allow Bash?", "toolName": "Bash", "description": "Open the pull request",
+                "kind": "approval", "title": "Allow Bash?", "toolName": "Bash", "description": "Open the pull request", "declineFeedback": true,
                 "detail": "{\n  \"command\": \"gh pr create --fill --base main\"\n}",
                 "options": [["id": "allow", "label": "Allow", "intent": "allow_once"], ["id": "allowForSession", "label": "Allow for this session", "intent": "allow_always"],
                             ["id": "deny", "label": "Deny", "intent": "reject_once"]],
@@ -114,13 +154,13 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                "options": [["id": "q1:main", "label": "main", "description": "The default branch"],
                                            ["id": "q1:release", "label": "release/0.11", "description": "The release in progress"]]]],
                 "resolution": ["state": "pending", "selectedOptionId": NSNull()]]),
-        ]
-        return base + lock.withLock { sent }
+        ] + lock.withLock { sent }
     }
 
     func page(_ sessionId: String) -> [String: Any] {
-        let queued: [[String: Any]] = lock.withLock { steered } ? [] : [["messageId": "qm1", "body": Self.text("user", Self.queuedText)]]
-        var p: [String: Any] = ["items": items, "fence": 1, "hasOlder": false, "working": true, "queuedMessages": queued]
+        let limited = sessionId == Self.limited
+        let queued: [[String: Any]] = lock.withLock { steered } || limited || sessionId == Self.planning ? [] : [["messageId": "qm1", "body": Self.text("user", Self.queuedText)]]
+        var p: [String: Any] = ["items": items(sessionId), "fence": 1, "hasOlder": false, "working": !limited, "queuedMessages": queued]
         if sessionId == Self.coordinator {
             p["backgroundTasks"] = ["state": "monitoring", "workerDock": ["revision": "1", "open": true],
                                     "tasks": [["id": "demo-task-1", "kind": "agent", "description": "Find every caller of the old checkout API",
@@ -162,16 +202,47 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             cont.yield(.page(ChatPage(LinkJSON(page(sessionId)))))
             lock.withLock { sinks[id] = cont }
         }
-        return ChatStream(frames: frames, stop: { [weak self] in
+        let compacting = sessionId == Self.compacting
+        let events = AsyncThrowingStream<ChatEvent, Error> { cont in
+            let t = Task {
+                do { for try await f in frames { cont.yield(ChatEvent(f, compacting: compacting ? true : nil)) }; cont.finish() } catch { cont.finish(throwing: error) }
+            }
+            cont.onTermination = { _ in t.cancel() }
+        }
+        return ChatStream(events: events, suggestions: false, stop: { [weak self] in
             guard let self else { return }
             self.lock.withLock { self.sinks.removeValue(forKey: id) }?.finish()
         })
     }
 
+    /// The limited chat's automatic continue, as the host's status stream says it.
+    func limitNews() -> [ChatLimitChange] {
+        let on = lock.withLock { autoContinue }
+        let summary: [String: Any] = ["sessionId": Self.limited, "usageLimitContinue": ["turnItemId": Self.turn2, "resetsAt": Self.limitReset,
+                                                                                       "state": on ? "scheduled" : "cancelled"]]
+        return [ChatLimitChange(Self.limited, ChatLimit(summary: LinkJSON(summary)))]
+    }
+
+    public func chatLimitFeed() -> AsyncThrowingStream<[ChatLimitChange], Error> {
+        let id = UUID()
+        return AsyncThrowingStream { cont in
+            cont.yield(limitNews())
+            lock.withLock { feeds[id] = cont }
+            cont.onTermination = { [weak self] _ in _ = self?.lock.withLock { self?.feeds.removeValue(forKey: id) } }
+        }
+    }
+
+    public func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws {
+        guard sessionId == Self.limited, turnItemId == Self.turn2, resetsAt == Self.limitReset else { throw RPCError(code: "not_found", message: "No such limit.") }
+        let conts = lock.withLock { autoContinue = on; return Array(feeds.values) }
+        let news = limitNews()
+        for c in conts { c.yield(news) }
+    }
+
     public func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage { ChatPage(LinkJSON(["items": [Any]()])) }
     public func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { ChatPage(LinkJSON(page(sessionId))) }
 
-    public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite {
+    public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite {
         let item = lock.withLock { () -> [String: Any] in
             let it = Self.item("s\(sent.count)", 100 + sent.count, 50 * 60_000 + Int64(sent.count) * 1000, turn: nil, Self.text("user", text))
             sent.append(it)
@@ -195,12 +266,12 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         for c in conts { c.yield(.batch(items: [ChatItem(LinkJSON(item))], removed: [], fence: 1, queued: [], working: true)) }
         return .accepted(LinkJSON([:]))
     }
-    public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
 
     public func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem {
-        guard let it = items.first(where: { $0["itemId"] as? String == itemId }) else { throw RPCError(code: "not_found", message: "No such item.") }
+        guard let it = items(sessionId).first(where: { $0["itemId"] as? String == itemId }) else { throw RPCError(code: "not_found", message: "No such item.") }
         return ChatItem(LinkJSON(it))
     }
 

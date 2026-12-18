@@ -25,6 +25,9 @@ public enum ChatMethod {
     public static let agents = "agentSession.agents"
     /// The chat's account and its usage windows (`/usage`).
     public static let accountUsage = "agentSession.accountUsage"
+    /// Turns off, or back on, the host's automatic continue of a chat a usage limit stopped (`{sessionId, turnItemId, resetsAt}`).
+    public static let cancelLimitContinue = "agentSession.cancelUsageLimitContinue"
+    public static let resumeLimitContinue = "agentSession.resumeUsageLimitContinue"
     public static let uploadStart = "agentSessionAttachment.uploadStart"
     public static let uploadAppend = "agentSessionAttachment.uploadAppend"
     public static let uploadCommit = "agentSessionAttachment.uploadCommit"
@@ -52,6 +55,14 @@ public enum ChatCapability {
     public static let liveText = "agent-session.live-text-viewer.v1"
     /// `agentSession.accountUsage` from a phone (older hosts report `accountUsage` in options but refuse the call).
     public static let accountUsage = "agent-session.account-usage.phone.v1"
+    /// The host continues a usage-limited chat at its reset and says so on `agentSession.subscribeStatus`
+    /// (`usageLimitContinue`, `usageLimitSwitch`).
+    public static let limitContinue = "agent-session.usage-limit-auto-continue.v1"
+    /// A phone may turn that automatic continue off (`cancelUsageLimitContinue`), and back on (`resumeUsageLimitContinue`).
+    public static let limitCancel = "agent-session.usage-limit-auto-continue.phone-cancel.v1"
+    public static let limitResume = "agent-session.usage-limit-auto-continue.phone-resume.v1"
+    /// `usageLimitContinuationOfTurnItemId` on send: the message continues that usage-limited turn.
+    public static let limitContinuation = "agent-session.send-usage-limit-continuation.v1"
 }
 
 // MARK: The mutation envelope
@@ -179,13 +190,17 @@ extension OrcaLinkConnection {
     }
 
     /// A message (text, then images by their host path), queued when the chat is busy and the host can queue.
-    public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String] = [], queue: Bool) async throws -> ChatWrite {
+    /// `continuing`: the usage-limited turn this message continues (Continue on the limit's card), named where the host
+    /// takes it.
+    public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String] = [], queue: Bool,
+                         continuing: String? = nil) async throws -> ChatWrite {
         var blocks: [[String: Any]] = []
         let stored = text.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
         if !stored.isEmpty { blocks.append(["type": "text", "text": stored]) }
         for p in imagePaths { blocks.append(["type": "image-ref", "path": p]) }
         var fields: [String: Any] = ["body": ["kind": "message", "role": "user", "blocks": blocks]]
         if queue { fields["delivery"] = "queue-if-active" }
+        if let continuing, supports(ChatCapability.limitContinuation) { fields["usageLimitContinuationOfTurnItemId"] = continuing }
         return try await chatWrite(ChatMethod.send, sessionId: sessionId, fence: fence, fields: fields)
     }
 
@@ -203,10 +218,20 @@ extension OrcaLinkConnection {
         try await chatWrite(ChatMethod.queuedSend, sessionId: sessionId, fence: fence, fields: ["messageId": messageId])
     }
 
-    /// An approval's answer: one of its options.
-    public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite {
-        try await chatWrite(ChatMethod.respondToApproval, fingerprintMethod: "agentSession.respondTo:approval", sessionId: sessionId, fence: fence,
-                            fields: ["itemId": itemId, "expectedRevision": revision, "optionId": optionId])
+    /// An approval's answer: one of its options. `feedback`: the person's words sent with a decline, for an approval
+    /// that takes them (`declineFeedback`); part of the fingerprint as written (the host hashes it verbatim).
+    public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String,
+                            feedback: String? = nil) async throws -> ChatWrite {
+        var fields: [String: Any] = ["itemId": itemId, "expectedRevision": revision, "optionId": optionId]
+        if let feedback, !feedback.isEmpty { fields["feedback"] = feedback }
+        return try await chatWrite(ChatMethod.respondToApproval, fingerprintMethod: "agentSession.respondTo:approval", sessionId: sessionId, fence: fence,
+                                   fields: fields)
+    }
+
+    /// Turns the host's automatic continue of a usage-limited turn off, or back on. Not a journal write: no envelope.
+    public func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws {
+        _ = try await call(on ? ChatMethod.resumeLimitContinue : ChatMethod.cancelLimitContinue,
+                           params: ["sessionId": sessionId, "turnItemId": turnItemId, "resetsAt": resetsAt])
     }
 
     /// A question's answers. Without `agent-session.question-answers.v1` one option id is sent (the first answer's).
@@ -443,6 +468,11 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var name: String?
     /// One line about the call: its command, file, pattern or URL.
     public var summary: String?
+    /// What the call was for, in the agent's words (Claude's Bash sends one); nil when it has none or it reads as a
+    /// command itself.
+    public var description: String?
+    /// How a failed call ended, when not by its own fault (`interrupted`: a stop cut it short).
+    public var endedAs: String?
     public var output: String?
     /// The output or patch was cut for this copy (`agentSession.item` has it whole).
     public var truncated: Bool?
@@ -459,9 +489,25 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var resolution: String?
     /// The option ids picked (an approval's one; a question's answers).
     public var picked: [String]?
+    /// What an approval asks about beyond its call: `plan` (with `plan`, the plan's Markdown, and `planFile`), `url`, or a
+    /// kind a newer host wrote.
+    public var subject: String?
+    public var plan: String?
+    public var planFile: String?
+    /// The approval takes the person's words with its decline (`feedback` on respondToApproval).
+    public var declineFeedback: Bool?
+    /// The words sent with the answer.
+    public var feedback: String?
+    // status
+    /// A usage limit ended the turn: `{window, resetsAt}` as the host gave them (either may be missing).
+    public var limit: ChatLimitHit?
+    /// A compaction row: the sizes around it, or why it failed.
+    public var compaction: ChatCompaction?
     // turn
     public var startedAt: Int64?
     public var endedAt: Int64?
+    /// The provider's verdict on the turn (`success`, `failure`, `cancellation`, …), when it gave one.
+    public var outcome: String?
 
     public init(_ j: LinkJSON) {
         id = j["itemId"].string; rev = j["revision"].int; seq = j["sequence"].int; idx = j["sequenceIndex"].int
@@ -484,7 +530,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
         case "tool-call":
             name = b["name"].optString
             summary = Self.summary(b["input"])
+            description = Self.description(b["input"])
             state = b["state"].optString
+            endedAs = b["endedAs"].optString
             output = b["output"]["head"].optString
             truncated = b["output"]["truncated"].isTrue || cut ? true : nil
             edits = ChatEdit.of(tool: name ?? "", input: b["input"]).map { [$0] }
@@ -502,6 +550,10 @@ public struct ChatItem: Codable, Equatable, Sendable {
             options = b["options"].array.map(ChatOption.init)
             resolution = b["resolution"]["state"].optString
             picked = b["resolution"]["selectedOptionId"].optString.map { [$0] }
+            feedback = b["resolution"]["feedback"].optString
+            subject = b["subject"]["kind"].optString
+            if subject == "plan" { plan = b["subject"]["text"].optString; planFile = b["subject"]["filePath"].optString }
+            declineFeedback = b["declineFeedback"].isTrue ? true : nil
         case "question":
             title = b["question"].optString
             var qs = b["questions"].array.map(ChatQuestion.init)
@@ -518,8 +570,23 @@ public struct ChatItem: Codable, Equatable, Sendable {
             picked = answered.isEmpty ? b["resolution"]["selectedOptionId"].optString.map { [$0] } : answered
         case "status":
             text = b["text"].optString
+            let failure = b["failure"]
+            switch failure["kind"].string {
+            case "usageLimitReached":
+                let l = failure["usageLimit"]
+                limit = ChatLimitHit(window: l["window"].optString, resetsAt: ChatUsage.number(l["resetsAt"]))
+            case "compactionFailed", "compactionUnconfirmed":
+                compaction = ChatCompaction(failed: true, detail: failure["detail"].optString)
+            default:
+                if b["presentation"].string == "compaction" {
+                    let c = b["compaction"]
+                    compaction = ChatCompaction(before: ChatUsage.number(c["tokensBefore"]), after: ChatUsage.number(c["tokensAfter"]),
+                                                idle: c["idle"].isTrue ? true : nil)
+                }
+            }
         case "turn":
             state = b["state"].optString
+            outcome = b["outcome"].optString
             startedAt = b["startedAt"].isNull ? nil : b["startedAt"].int
             endedAt = b["completedAt"].isNull ? nil : b["completedAt"].int
         default: break
@@ -552,9 +619,83 @@ public struct ChatItem: Codable, Equatable, Sendable {
         return nil
     }
 
+    /// The agent's own words for a call (`input.description`), unless they read as shell: Orca's test for text a person
+    /// wouldn't write as a label (shell marks, an assignment, a path).
+    static func description(_ input: LinkJSON) -> String? {
+        guard let d = (input.object["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty,
+              d.range(of: #"(?:&&|\|\||[;|<>`]|\$\(|\$\{|^\s*[\w.-]+=|^\s*[~/.])"#, options: .regularExpression) == nil else { return nil }
+        return oneLine(d)
+    }
+
     static func oneLine(_ s: String) -> String {
         let line = s.split(whereSeparator: \.isNewline).first.map(String.init) ?? s
         return line.count > 200 ? String(line.prefix(200)) + "…" : line
+    }
+}
+
+/// Where a usage limit stopped a turn: which window (`session`, `weekly`, `weeklyModel`, `credits`) and when it resets
+/// (Unix ms), when the provider said.
+public struct ChatLimitHit: Codable, Equatable, Sendable {
+    public var window: String?
+    public var resetsAt: Double?
+}
+
+/// A compaction row: the context sizes the provider reported around it (`idle`: done while the chat was idle), or
+/// that it failed (`detail`: the provider's words).
+public struct ChatCompaction: Codable, Equatable, Sendable {
+    public var before: Double?
+    public var after: Double?
+    public var idle: Bool?
+    public var failed: Bool?
+    public var detail: String?
+    public init(before: Double? = nil, after: Double? = nil, idle: Bool? = nil, failed: Bool? = nil, detail: String? = nil) {
+        self.before = before; self.after = after; self.idle = idle; self.failed = failed; self.detail = detail
+    }
+}
+
+/// What `agentSession.subscribeStatus` says of a usage-limited chat: the host's automatic continue for the turn the
+/// limit stopped (`state`: `scheduled`, `cancelled`, `failed` or `off`; `continueAt`, a later reset the account still
+/// shows spent, or an earlier one after an account switch; `limitedAccount`, the account it moved to that is out
+/// too), and `switching`, the turn Orca is moving to another saved account.
+public struct ChatLimit: Codable, Equatable, Sendable {
+    public var turnItemId: String?
+    public var resetsAt: Double?
+    public var continueAt: Double?
+    public var limitedAccount: String?
+    public var state: String?
+    public var switching: String?
+
+    /// nil when the summary says neither.
+    public init?(summary s: LinkJSON) {
+        let c = s["usageLimitContinue"]
+        switching = s["usageLimitSwitch"]["turnItemId"].optString
+        turnItemId = c["turnItemId"].optString
+        guard turnItemId != nil || switching != nil else { return nil }
+        resetsAt = ChatUsage.number(c["resetsAt"])
+        continueAt = ChatUsage.number(c["continueAt"])
+        limitedAccount = c["limitedAccount"].optString
+        state = c["state"].optString
+    }
+
+    /// One status frame's news: each chat it names and what it now says (nil: nothing, or the chat is gone).
+    /// `snapshot` and `status` carry whole summaries; `removed` drops chats.
+    public static func changes(_ f: LinkJSON) -> [(sessionId: String, limit: ChatLimit?)] {
+        switch f["type"].string {
+        case "snapshot": return f["sessions"].array.compactMap { s in s["sessionId"].optString.map { ($0, ChatLimit(summary: s)) } }
+        case "status": return f["session"]["sessionId"].optString.map { [($0, ChatLimit(summary: f["session"]))] } ?? []
+        case "removed": return f["sessionIds"].array.compactMap(\.optString).map { ($0, nil) }
+        default: return []
+        }
+    }
+}
+
+/// What the agent is doing beyond its items, from a frame's `activity` (`{turnId, text, retry}`): only whether it is
+/// compacting its context (Orca's own words for it), which the chat draws as a running compaction row.
+public enum ChatActivity {
+    /// nil when the frame doesn't say (keep what it was).
+    public static func compacting(_ f: LinkJSON) -> Bool? {
+        guard f.object.keys.contains("activity") else { return nil }
+        return f["activity"]["text"].string.trimmingCharacters(in: .whitespacesAndNewlines) == "Compacting the conversation"
     }
 }
 

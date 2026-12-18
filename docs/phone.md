@@ -12,7 +12,7 @@ the board, and **Inbox**, what waits on you across every conversation on main.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.65 (2026-12-16). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.78 (2026-12-18). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -94,14 +94,21 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   avatar or initial, the agent's initial, else a generic agent), the subject or first line as the title, the type
   (done, question, status, handoff, task…) and the sender under it, the time and a chevron. A tap opens the whole
   message below the row as Markdown; another closes it. Several mails delivered together are one row ("+1 message").
-- **Steps:** each turn's tool calls, thinking and intermediate replies fold into one row, "Worked for 31m 1s · 6
-  steps" (or "Working for 2m 3s" with a spinner). A tap lists each call with one line (its command, file or pattern);
-  a call's tap shows its output, and **Show full output** fetches it whole. A message steered into a running turn
+- **Steps:** each turn's tool calls, thinking and intermediate replies fold into one row. A finished turn says what it
+  did in Orca's words, "2 files edited · 3 commands · 2 files read", its failed calls apart in red ("· 1 failed") and
+  then how long it took ("· 31m 1s"); a turn that called no tools says "Worked for 31m 1s · 2 steps", a running one
+  "Working for 2m 3s" with a spinner. A tap lists each call: what it was for in the agent's own words when it gave
+  them (Claude's commands carry a description: "Run the new tests"), with the command under it, else the tool and
+  its command, file or pattern. A call that failed shows in red with its error line under it (the last line of its
+  output that names an error, else its last line); one a stop cut short is not a failure. A call's tap shows its
+  output, and **Show full output** fetches it whole. A message steered into a running turn
   (Send now on a queued one) shows where the turn took it in, as in Orca: the computer scopes it to that turn, and the
   turn's work before it folds into its own "Worked for …" row (its last reply shown), the work after it into the next.
 - **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
 - **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard; the time the reply arrived sits next to it (a live reply has
-  neither). Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
+  neither). The same button sits under each of your sent messages, on the bubble's right edge: it copies the message
+  as you wrote it, attachment references included (`@path`, as Orca copies it); an image-only message and one still
+  sending have none. Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
   still sending). Today's messages show the time only; older ones add the date. The time is not part of Copy or Quote.
 - **Copy a block:** under each quote and code block of a finished agent reply (or an opened agent message) sits the same quiet Copy button: a code block copies its code as written, a quote its markdown without the `>` markers. A nested quote has no button of its own; a code block inside a quote does.
 - **Live:** the reply's text grows while the agent writes it; while it works and the field is empty, the composer's
@@ -209,8 +216,32 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   |---|---|
   | ![](screenshots/phone-chat-usage-light.png) | ![](screenshots/phone-chat-usage-dark.png) |
 - **Permissions and questions:** a permission card shows what the agent asks to run, with its options (Allow, Allow
-  for this session, Deny). A question card shows each question with its options, and a free-text field when the
+  for this session, Deny). A plan the agent asks to carry out (Claude's plan mode) reads as Markdown, with its file
+  under it. Under the options, as in Orca mobile, a field takes your own words ("Tell Claude instead…", for a plan "Or
+  tell Claude what to change…"): with words in it, the options give way to "Your note goes with Deny" and one button,
+  **Deny and send** (for a plan **Send and keep planning**). An agent that takes words with a decline (Claude) gets
+  them as its reason; any other gets the decline, then the words as your next message. The answered card shows the
+  words under the answer. A question card shows each question with its options, and a free-text field when the
   question takes one; **Send answer** sends them. Nothing is sent without a tap.
+
+  | A plan (dark) | Words with a decline (light) |
+  |---|---|
+  | ![](screenshots/phone-chat-plan-dark.png) | ![](screenshots/phone-chat-decline-light.png) |
+- **Usage limits:** a turn a usage limit stopped ends in a card, as in Orca mobile: the limit ("Session limit",
+  "Weekly limit"…) and when it resets ("Resets 3:40 PM", "Reset" once past). On the latest one, while nothing was
+  sent since: when the chat's computer will continue the chat by itself at the reset, an **Auto-continue** switch
+  turns that off and back on (only where that computer takes the change from a paired device); from the reset on,
+  **Continue** sends Orca's own words ("Continue where you left off. Retry with the same models you were using,
+  including for subagents."). When the chat moved to another account that is out too, the card names that account and
+  its reset. While Orca moves the chat to another saved account, one line says so ("Claude hit its usage limit ·
+  switching accounts…") instead of the card.
+- **Compaction:** where the agent compacted its context, a quiet line across the transcript says so with the sizes
+  ("Context compacted · 182.4k → 40.1k tokens"; "while idle" when it happened between turns); while it compacts, the
+  line has a spinner and says "Compacting context…"; one that failed says why, in red.
+
+  | A usage limit (dark) | Compacting (light) | Steps (light) | Copy your message (light) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-limit-dark.png) | ![](screenshots/phone-chat-compacting-light.png) | ![](screenshots/phone-chat-steps-light.png) | ![](screenshots/phone-chat-copy-message-light.png) |
 - **Files the agent cites:** a path in a reply or another agent's message (in `code` or plain text: absolute,
   `~/…`, a Windows drive, or relative to the chat's folder with an extension, like `docs/shot.png`) is a link when
   the file is on the chat's computer, inside the workspace or anywhere else on it (Downloads included); a path that
@@ -487,7 +518,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
 
 - **Protocol** (`mac/Sources/OrcaLink/AgentSession.swift`, shared with the Mac): typed calls for
   `agentSession.subscribe`/`unsubscribe`, `history`, `send`, `cancel`, `queuedMessageDelete`, `queuedMessageSend`, `respondToApproval`,
-  `respondToQuestion`, `item`, `commands`, `options`, `setOption`, `create`, `agents`, `accountUsage`, `readVisual`,
+  `respondToQuestion`, `item`, `commands`, `options`, `setOption`, `create`, `agents`, `accountUsage`,
+  `cancelUsageLimitContinue`, `resumeUsageLimitContinue`, `readVisual`,
   `readVisualImage` and `agentSessionAttachment.upload*`/`read`, and the models a chat view draws (`ChatItem`,
   `ChatPage`, `ChatFrame`, `ChatEdit`, `ChatOptions`, and `ChatFrom` for a message another agent sent). `ChatOptions` carries the current model's effort levels (its
   `efforts` and `chatEfforts`, weakest first) and the effort in use (the chat's pick, else what the agent reports,
@@ -499,7 +531,9 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   Queueing (`agent-session.queued-messages.v2`), attachments (`agent-session.attachments.phone.v1`), full items,
   commands, permission modes, structured answers (`agent-session.question-answers.v1`) and `/usage`
   (`agent-session.account-usage.phone.v1`, with the chat's options reporting `accountUsage`) each follow their own
-  capability; the reply's live text needs `agent-session.live-text-viewer.v1` (the stream says it is a shown viewer),
+  capability, as do the usage limit's status stream (`agent-session.usage-limit-auto-continue.v1`), its switch
+  (`….phone-cancel.v1` to turn it off, `….phone-resume.v1` to turn it back on) and Continue naming its turn
+  (`agent-session.send-usage-limit-continuation.v1`; without it, Continue is a plain message); the reply's live text needs `agent-session.live-text-viewer.v1` (the stream says it is a shown viewer),
   else a reply appears when it is saved. The suggested reply needs `agent-session.prompt-suggestions.v1`: the open
   chat's stream asks for it (`promptSuggestion` on its frames, parsed by the board's `SuggestionFrame`), and the engine
   puts the current one on every `chat.frame` page and batch (`null` for none; absent where the host doesn't offer
@@ -518,7 +552,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   host's end frame, the stream closing, or an error code) and the session's first 8 characters.
 - **WebSocket messages** (each with an `id`, answered by a `reply`): `chat.open {key}` (the card id; the header and
   its capabilities), `chat.close`, `chat.older {key, cursor}`, `chat.send {key, text, images, files}`, `chat.cancel`,
-  `chat.queue.delete {messageId}`, `chat.queue.send {messageId}`, `chat.approve {itemId, rev, optionId}`, `chat.answer {itemId, rev, answers}`,
+  `chat.queue.delete {messageId}`, `chat.queue.send {messageId}`, `chat.approve {itemId, rev, optionId, feedback?}`, `chat.answer {itemId, rev, answers}`,
+  `chat.autoContinue {turnItemId, resetsAt, on}`, `chat.send {…, continuing}` (the usage-limited turn Continue continues),
   `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}`, `chat.usage` (`/usage`:
   `{status, reason, provider, account, windows: [{label, usedPercent, resetsAt}], state, error, payPerUse}`),
   `chat.create {workspaceId}` and `chat.files {key, paths}` (`{files: [{path, exists, kind, size, name, token}]}`).
@@ -526,7 +561,25 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   or what it had before the connection dropped); the stream's first page then joins them as a reconnect does (the
   page plus the history in between as one batch, or the whole page when history doesn't reach them). Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
   working}` (update), `{key, reconnecting}` (the stream ended and is opening again) and `{key, ended}` (every try
-  failed).
+  failed), plus `{key, compacting}` and `{key, limit}` (below) when they change.
+- **Steps, approvals with words, usage limits, compaction** (Orca mobile 0.0.65–0.0.78): `ChatItem` carries what they
+  need. A tool call has `description` (its `input.description`, unless it reads as shell: Orca's test) and `endedAs`
+  (`interrupted`: a stop cut it short, no failure); a turn its `outcome`; lib.js `turnSummary()` counts a settled
+  turn's calls by Orca's tool categories (files edited by path first) and `failureLine()` picks a failed call's error
+  line. An approval has `subject` (`plan`, with `plan` and `planFile`), `declineFeedback` and the answer's `feedback`;
+  the words go in `respondToApproval`'s `feedback` (trimmed, at most 16,384 characters), part of the fingerprint
+  fields as written, since the host hashes them verbatim. A status item has `limit {window, resetsAt}` (a
+  `usageLimitReached` failure) or `compaction {before, after, idle}` (`presentation: compaction`; `failed, detail` for
+  a `compactionFailed` one). The limit the person can act on is the latest root turn whose verdict is a failure and
+  that holds a limit, with nothing sent since (lib.js `usageLimitCut()`, Orca's rule). What the host does about it is
+  only on `agentSession.subscribeStatus` (`usageLimitContinue {turnItemId, resetsAt, continueAt, limitedAccount,
+  state}`, `usageLimitSwitch {turnItemId}`): the first time an open chat shows a limit on a host that advertises the
+  automatic continue, the engine opens one status stream on that connection (`ChatLimit` reads it) and keeps it while
+  the connection lives, since the host can't end one status stream alone; each open chat gets what it says of its
+  session as `chat.frame {key, limit}` (`null` for nothing). Its state counts only for the cut it names (same turn,
+  same reset). The switch calls `cancelUsageLimitContinue`/`resumeUsageLimitContinue {sessionId, turnItemId,
+  resetsAt}` (no envelope); the switch waits for the stream to say the change, 5 s at most. The frame's `activity`
+  with Orca's "Compacting the conversation" is `compacting` (`ChatActivity`), the running row.
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
@@ -606,8 +659,10 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
     task of unknown kind stands for it. A task without a state is working (a monitor: monitoring), Orca's default.
   - The browser gets `chat.frame {key, tasks}` and `{key, workers}` (each only when it changed) and `lib.js`
     counts, sorts and keeps the ended ones 30 minutes.
-- `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps, a reply with code, a table and file paths, a
-  worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent, a shell command (`npm run dev`), a monitor and two workers (one on the build server, waiting), and one worker finished a few minutes ago. Other writes are accepted and go nowhere.
+- `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps (one failed, a compaction among them), a reply with code, a table and file paths, a
+  worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent, a shell command (`npm run dev`), a monitor and two workers (one on the build server, waiting), and one worker finished a few minutes ago. "Webhook retries" stopped at its session limit (Orca continues it at the reset;
+  the switch turns that off and on), "Coupon codes" waits on a plan and "Search filters" is compacting its context.
+  Other writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 

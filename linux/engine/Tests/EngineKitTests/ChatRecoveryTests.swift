@@ -36,11 +36,18 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     func end(_ i: Int) { let c = lock.withLock { conts[i] }; c.yield(ChatEvent(.end)); c.finish() }
     func emit(_ i: Int, _ f: ChatFrame, suggestion: SuggestionFrame = SuggestionFrame()) { _ = lock.withLock { conts[i] }.yield(ChatEvent(f, suggestion: suggestion)) }
 
-    func supports(_ capability: String) -> Bool { true }
+    /// Capabilities this host doesn't advertise (every other one it does).
+    var refused: Set<String> = []
+    func supports(_ capability: String) -> Bool { !refused.contains(capability) }
+    /// The session of the last subscription.
+    private var _session = ""
+    var session: String { lock.withLock { _session } }
+    func emit(_ i: Int, compacting: Bool) { _ = lock.withLock { conts[i] }.yield(ChatEvent(.other, compacting: compacting)) }
     func chatStream(_ sessionId: String) -> ChatStream {
         var cont: AsyncThrowingStream<ChatEvent, Error>.Continuation!
         let events = AsyncThrowingStream<ChatEvent, Error> { cont = $0 }
         let first: ChatPage? = lock.withLock {
+            _session = sessionId
             conts.append(cont)
             return refuse ? nil : (conts.count <= snapshots.count ? snapshots[conts.count - 1] : snapshots.last)
         }
@@ -50,11 +57,30 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage {
         lock.withLock { _history += 1; return older[cursor.sequence] ?? Self.page([]) }
     }
-    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    /// What the writes carried: each send's `continuing`, each approval's words; the automatic-continue changes asked.
+    private var _continuing: [String?] = [], _feedback: [String?] = [], _autoContinue: [Bool] = []
+    var continuing: [String?] { lock.withLock { _continuing } }
+    var feedback: [String?] { lock.withLock { _feedback } }
+    var autoContinue: [Bool] { lock.withLock { _autoContinue } }
+    /// The status streams the chat opened, and news to send on them.
+    private var feeds: [AsyncThrowingStream<[ChatLimitChange], Error>.Continuation] = []
+    var feedsOpened: Int { lock.withLock { feeds.count } }
+    func pushLimits(_ news: [ChatLimitChange]) { for c in lock.withLock({ feeds }) { c.yield(news) } }
+    func chatLimitFeed() -> AsyncThrowingStream<[ChatLimitChange], Error> {
+        AsyncThrowingStream { c in lock.withLock { feeds.append(c) } }
+    }
+    func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws { lock.withLock { _autoContinue.append(on) } }
+    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite {
+        lock.withLock { _continuing.append(continuing) }
+        return .accepted(LinkJSON([:]))
+    }
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { lock.withLock { _cancels += 1 }; return .accepted(LinkJSON([:])) }
     func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
-    func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite {
+        lock.withLock { _feedback.append(feedback) }
+        return .accepted(LinkJSON([:]))
+    }
     func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem { throw RPCError(code: "not_found", message: "") }
@@ -267,6 +293,93 @@ extension ChatTests {
         let ls = try await lines(ch) { ls in self.frames(ls).contains { $0["items"] != nil } }
         let f = try #require(frames(ls).last { $0["items"] != nil })
         #expect(f["suggestion"] == nil, "absent: the browser falls back to the board card")
+        s.closed(id)
+    }
+}
+
+/// Declining with words, Continue after a usage limit, the host's automatic continue and the compaction under way.
+extension ChatTests {
+    static func limitPage() -> ChatPage {
+        let items: [[String: Any]] = [
+            DemoChat.item("u1", 1, 0, turn: nil, DemoChat.text("user", "Go")),
+            DemoChat.item("t1", 2, 0, turn: nil, ["kind": "turn", "state": "completed", "outcome": "failure"]),
+            DemoChat.item("l1", 3, 1000, turn: "t1", ["kind": "status", "text": "Limit.", "failure": ["kind": "usageLimitReached", "usageLimit": ["resetsAt": 5000]]]),
+        ]
+        return ChatPage(LinkJSON(["items": items, "fence": 1, "working": false]))
+    }
+
+    @Test func aDeclineCarriesItsWordsAndContinueItsTurn() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        let (s, ch, id, key) = try await openOnFake(host)
+        s.receive(id, #"{"id":"a","type":"chat.approve","key":"\#(key)","itemId":"p1","rev":2,"optionId":"deny","feedback":"  Use the draft flag.\n"}"#)
+        s.receive(id, #"{"id":"b","type":"chat.approve","key":"\#(key)","itemId":"p1","rev":2,"optionId":"allow","feedback":"   "}"#)
+        s.receive(id, #"{"id":"c","type":"chat.send","key":"\#(key)","text":"Continue","continuing":"t1"}"#)
+        s.receive(id, #"{"id":"d","type":"chat.send","key":"\#(key)","text":"Hi"}"#)
+        let r = try await lines(ch) { ls in ["a", "b", "c", "d"].allSatisfy { self.reply(ls, $0) != nil } }
+        #expect(["a", "b", "c", "d"].allSatisfy { reply(r, $0)?["ok"] == .bool(true) })
+        #expect(host.feedback == ["Use the draft flag.", nil], "the words trimmed; blank words are none")
+        #expect(host.continuing == ["t1", nil])
+        s.closed(id)
+    }
+
+    @Test func theAutoContinueSwitchNeedsTheHostsCapability() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        host.refused = [ChatCapability.limitResume]
+        let (s, ch, id, key) = try await openOnFake(host)
+        s.receive(id, #"{"id":"off","type":"chat.autoContinue","key":"\#(key)","turnItemId":"t1","resetsAt":5000,"on":false}"#)
+        s.receive(id, #"{"id":"on","type":"chat.autoContinue","key":"\#(key)","turnItemId":"t1","resetsAt":5000,"on":true}"#)
+        let r = try await lines(ch) { ls in self.reply(ls, "off") != nil && self.reply(ls, "on") != nil }
+        #expect(reply(r, "off")?["ok"] == .bool(true))
+        #expect(reply(r, "on")?["error"]?["code"]?.string == "unsupported")
+        #expect(host.autoContinue == [false])
+        s.closed(id)
+    }
+
+    @Test func aUsageLimitReadsTheHostsStatusStreamOnce() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [Self.limitPage()]
+        let (s, ch, id, key) = try await openOnFake(host)
+        let sid = host.session
+        #expect(host.feedsOpened == 1, "a limit in the first page opens the status stream")
+        let summary: [String: Any] = ["sessionId": sid, "usageLimitContinue": ["turnItemId": "t1", "resetsAt": 5000, "state": "scheduled"]]
+        host.pushLimits([ChatLimitChange("someone-else", nil), ChatLimitChange(sid, ChatLimit(summary: LinkJSON(summary)))])
+        let got = try await lines(ch) { ls in self.frames(ls).contains { $0["limit"]?["state"] != nil } }
+        let f = try #require(frames(got).first { $0["limit"]?["state"] != nil })
+        #expect(f["key"]?.string == key && f["limit"]?["turnItemId"]?.string == "t1" && f["limit"]?["state"]?.string == "scheduled")
+        // The same news again sends nothing; the chat opened again doesn't open a second stream.
+        host.pushLimits([ChatLimitChange(sid, ChatLimit(summary: LinkJSON(summary)))])
+        s.receive(id, #"{"id":"o2","type":"chat.open","key":"\#(key)"}"#)
+        let again = try await lines(ch) { ls in self.reply(ls, "o2") != nil && self.frames(ls).contains { $0["page"] != nil } }
+        #expect(host.feedsOpened == 1)
+        #expect(frames(again).contains { $0["limit"]?["state"]?.string == "scheduled" }, "the reopened chat hears where its limit stands")
+        s.closed(id)
+    }
+
+    @Test func noStatusStreamWithoutALimitOrTheCapability() async throws {
+        let plain = FakeChatHost()
+        plain.snapshots = [FakeChatHost.page(["m1"])]
+        let (s1, _, id1, _) = try await openOnFake(plain)
+        #expect(plain.feedsOpened == 0)
+        s1.closed(id1)
+        let old = FakeChatHost()
+        old.snapshots = [Self.limitPage()]
+        old.refused = [ChatCapability.limitContinue]
+        let (s2, _, id2, _) = try await openOnFake(old)
+        #expect(old.feedsOpened == 0)
+        s2.closed(id2)
+    }
+
+    @Test func compactingGoesToTheBrowserWhenItChanges() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        let (s, ch, id, _) = try await openOnFake(host)
+        host.emit(0, compacting: true)
+        host.emit(0, compacting: true)
+        host.emit(0, compacting: false)
+        let got = try await lines(ch) { ls in self.frames(ls).contains { $0["compacting"] == .bool(false) } }
+        #expect(frames(got).compactMap { $0["compacting"] } == [.bool(true), .bool(false)])
         s.closed(id)
     }
 }

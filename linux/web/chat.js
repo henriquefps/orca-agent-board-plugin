@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT } from './lib.js'
 import { goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -54,7 +54,8 @@ export function showChat(key, { at = null } = {}) {
   disarm()
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
-        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at }
+        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
+        declines: new Map(), compacting: false, limit: null, autoPending: null, cut: null }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
     if (C?.key !== key || C.loaded || !sv?.items?.length) return
@@ -131,6 +132,7 @@ export function chatRedraw() { if (C) render() }
 export function chatLine(m) {
   if (m.type !== 'chat.frame' || !C || m.key !== C.key) return
   applyFrame(C, m)
+  if ('limit' in m) C.autoPending = null // the host said where the automatic continue stands now
   if (C.pending.length) C.pending = settlePending(C.pending, C)
   if (C.ended) C.error = t('The chat\'s stream ended.')
   if (m.tasks || m.workers) redrawSubagentsSheet()
@@ -308,7 +310,11 @@ function render(scrollTo) {
     : !C.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
     : !C.live && ui.offline() ? `<div class="empty reconnecting" data-saved="offline">${icon('wifi-slash')}<span>${esc(offlineLabel(t, C.savedAt))}</span></div>`
     : !C.live ? `<div class="empty reconnecting" data-saved="updating">${icon('circle-notch', 'spin')}<span>${esc(t('Updating…'))}</span></div>` : ''
-  const rows = chatRows([...items, ...shown])
+  const all = [...items, ...shown], rows = chatRows(all)
+  // The usage limit the person can act on, and the agent compacting its context (a running row at the end).
+  C.cut = usageLimitCut(all, C.working)
+  if (C.compacting && C.working) rows.push({ kind: 'compacting', id: 'compacting' })
+  limitTimer()
   syncRows($('.rows', v), rows)
   // A chat with nothing in it yet: the agent's mark and "Start a chat with Claude", centred above the composer.
   const blank = $('.blank', v), empty = C.loaded && !C.error && !C.reconnecting && !C.hasOlder && !rows.length
@@ -387,8 +393,41 @@ function rowHtml(r) {
     case 'files': return `<button class="files" data-c="files" data-row="${esc(r.id)}">${icon('file-text')}<span>${esc(t(r.files.length === 1 ? '%d file changed' : '%d files changed', r.files.length))}</span>
       <span class="add">+${r.added}</span><span class="del">−${r.removed}</span>${icon('caret-right', 'dim')}</button>`
     case 'note': return `<div class="note dim">${esc(r.item.text)}</div>`
+    case 'limit': return limitHtml(r.item)
+    case 'compaction': return dividerHtml(compactionLabel(r.item.compaction, t), r.item.compaction.failed ? 'failed' : null)
+    case 'compacting': return dividerHtml(t('Compacting context…'), 'running')
   }
   return ''
+}
+
+/** A quiet line across the transcript with its label in the middle: a compaction, one running, or one that failed. */
+const dividerHtml = (label, state) => `<div class="divider${state ? ` ${state}` : ''}" role="note"><span class="rule"></span>${state === 'running' ? icon('circle-notch', 'spin') : state === 'failed' ? icon('warning-circle') : ''}<span class="dl">${esc(label)}</span><span class="rule"></span></div>`
+
+const agentLabel = () => { const k = C.header?.agent; return k ? AGENT_KIND[k] || k[0].toUpperCase() + k.slice(1) : t('the agent') }
+
+/** A usage limit's card, as Orca mobile draws it: the limit and when it resets; on the limit the chat stopped at, the
+ *  host's Auto-continue as a switch while it waits (only where the host takes the change from a phone) and Continue once
+ *  the reset has come. While Orca moves the chat to another saved account, one line says so instead. */
+function limitHtml(it) {
+  if (C.limit?.switching && C.limit.switching === it.turn) return dividerHtml(t('%@ hit its usage limit · switching accounts…', agentLabel()), 'running')
+  const cut = C.cut?.row === it.id ? C.cut : null
+  const card = limitCard(cut || { turnItemId: it.turn, resetsAt: it.limit.resetsAt ?? null }, cut ? C.limit : null, C.header?.caps || [])
+  const meta = card.at == null ? '' : card.passed ? t('Reset') : card.account ? `${card.account} · ${clock(card.at)}` : t('Resets %@', clock(card.at))
+  let h = `<div class="limit"><div class="lh">${icon('hourglass-medium', card.passed ? 'dim' : 'c-working')}<b>${esc(limitTitle(it.limit.window, t))}</b><span class="meta">${esc(meta)}</span></div>`
+  if (cut && card.auto) {
+    const on = C.autoPending?.turn === cut.turnItemId ? C.autoPending.on : card.auto.on
+    const label = card.at != null && !card.passed ? t('Auto-continue at %@', clock(card.at)) : t('Auto-continue')
+    h += `<button class="lrow" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-c="auto" data-turn="${esc(cut.turnItemId)}" data-reset="${cut.resetsAt}" data-on="${!on}"${C.autoPending ? ' disabled' : ''}><span>${esc(t('Auto-continue'))}</span><span class="switch" aria-hidden="true"></span></button>`
+  }
+  if (cut && card.continue) h += `<div class="lacts"><button class="btn primary" data-c="continue" data-turn="${esc(cut.turnItemId)}">${icon('paper-plane-right')}${esc(t('Continue'))}</button></div>`
+  return h + '</div>'
+}
+
+/** The limit card changes when the reset it names comes: one redraw then. */
+function limitTimer() {
+  clearTimeout(C.limitTimer)
+  const at = C.cut?.resetsAt, wait = at == null ? -1 : at - Date.now()
+  if (wait > 0 && wait < 2 ** 31) C.limitTimer = setTimeout(() => render(), wait + 500)
 }
 
 function userHtml(it) {
@@ -396,7 +435,9 @@ function userHtml(it) {
   const { text, attachments } = userParts(it)
   const mark = it.pending === 'failed' ? `<div class="unsent c-failed">${icon('warning-circle')}<span>${esc(t('Not sent'))}</span><button class="btn" data-c="restore" data-id="${esc(it.id)}">${esc(t('Restore'))}</button><button class="icon-btn" data-c="dismiss" data-id="${esc(it.id)}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></div>`
     : it.pending ? `<span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span>` : ''
-  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text)}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>`
+  // Copy under a sent message, as under a reply: its words as written (none for an image-only message, none while sending).
+  const copy = !it.pending && (it.text || '').trim() ? `<div class="user-acts"><button class="icon-btn" data-c="copy-msg" data-item="${esc(it.id)}" aria-label="${esc(t('Copy message'))}">${icon('copy')}</button></div>` : ''
+  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text)}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
 }
 
 const userParts = (it) => splitAttachments(it.text, t('Pasted text'))
@@ -465,9 +506,12 @@ function replyHtml(it, live) {
 
 function stepsHtml(r) {
   const open = C.open.has(r.id)
-  const label = r.running ? t('Working for %@', duration(r.ms)) : t('Worked for %@', duration(r.ms))
-  let h = `<button class="steps-head" data-c="steps" data-row="${esc(r.id)}" aria-expanded="${open}">${r.running ? icon('circle-notch', 'spin c-working') : ''}<span>${esc(label)}</span>
-    ${r.items.length ? `<span class="dim">· ${esc(t(r.items.length === 1 ? '%d step' : '%d steps', r.items.length))}</span>${icon(open ? 'caret-down' : 'caret-right', 'dim')}` : ''}</button>`
+  // A settled turn says what it did ("1 file edited · 4 commands", its failures in red) and how long it took.
+  const said = r.summary && turnSummaryWords(r.summary, t)
+  const label = r.running ? t('Working for %@', duration(r.ms)) : said?.words || (said?.failed ? '' : t('Worked for %@', duration(r.ms)))
+  const tail = said?.words || said?.failed ? `${said.failed ? `<span class="c-failed">${label ? ' · ' : ''}${esc(said.failed)}</span>` : ''}<span class="dim"> · ${esc(duration(r.ms))}</span>`
+    : r.items.length ? `<span class="dim"> · ${esc(t(r.items.length === 1 ? '%d step' : '%d steps', r.items.length))}</span>` : ''
+  let h = `<button class="steps-head" data-c="steps" data-row="${esc(r.id)}" aria-expanded="${open}">${r.running ? icon('circle-notch', 'spin c-working') : ''}<span class="said">${esc(label)}${tail}</span>${r.items.length ? icon(open ? 'caret-down' : 'caret-right', 'dim') : ''}</button>`
   if (!open) return h
   h += '<div class="steps">'
   for (const s of r.items) {
@@ -477,8 +521,12 @@ function stepsHtml(r) {
     }
     const shown = C.tools.has(s.id)
     const full = C.full.get(s.id)
-    const st = s.state === 'failed' ? icon('x-circle', 'c-failed') : s.state === 'running' ? icon('circle-notch', 'spin c-working') : icon('check', 'dim')
-    h += `<div class="step"><button class="tool" data-c="tool" data-item="${esc(s.id)}" aria-expanded="${shown}">${st}<span class="name">${esc(s.name || s.kind)}</span><span class="sum mono">${esc(s.summary || s.path || '')}</span></button>`
+    // What the step was for first (the agent's words), its command under it; a failed one in red with its error line.
+    const failed = stepFailed(s), w = stepWords(s), err = failed && !shown ? failureLine(s.output) : null
+    const st = failed ? icon('x-circle', 'c-failed') : s.state === 'running' ? icon('circle-notch', 'spin c-working') : s.state === 'failed' ? icon('stop', 'dim') : icon('check', 'dim')
+    h += `<div class="step${failed ? ' failed' : ''}"><button class="tool" data-c="tool" data-item="${esc(s.id)}" aria-expanded="${shown}">${st}${s.description ? `<span class="what"><span class="for">${esc(w.title)}</span>${w.sub ? `<span class="sum mono">${esc(w.sub)}</span>` : ''}</span>`
+      : `<span class="name">${esc(s.name || s.kind)}</span><span class="sum mono">${esc(w.title)}</span>`}</button>`
+    if (err) h += `<div class="err mono">${esc(err)}</div>`
     if (shown) {
       const out = full?.output ?? s.output
       h += out ? `<pre class="code out"><code>${esc(out)}</code></pre>` : `<div class="dim small">${esc(t('No output.'))}</div>`
@@ -496,16 +544,31 @@ const imagesHtml = (r) => `<div class="viewed">${r.images.map((p) => `<button cl
 
 const imageUrl = (path) => `/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(path)}`
 
+/** The option a decline's words go with (the one refusing just this request), unless the approval is of a kind a newer
+ *  Orca wrote, which this phone can't show. */
+const declineOption = (it) => it.subject && it.subject !== 'plan' && it.subject !== 'url' ? null : it.options?.find((o) => o.intent === 'reject_once') || null
+
 function approvalHtml(it) {
   const pending = it.resolution === 'pending'
   const picked = it.options?.find((o) => it.picked?.includes(o.id))
-  let h = `<div class="prompt ${pending ? 'pending' : ''}"><div class="ph">${icon('shield-check', pending ? 'c-waiting' : 'dim')}<b>${esc(it.title || t('Permission'))}</b></div>`
+  const deny = pending ? declineOption(it) : null, words = C.declines.get(it.id) || ''
+  let h = `<div class="prompt ${pending ? 'pending' : ''}${deny && words.trim() ? ' typed' : ''}"><div class="ph">${icon(it.plan != null ? 'lightbulb' : 'shield-check', pending ? 'c-waiting' : 'dim')}<b>${esc(it.title || t('Permission'))}</b></div>`
   if (it.detail) h += `<div class="pd">${esc(it.detail)}</div>`
-  if (it.code) h += `<pre class="code"><code>${esc(it.code)}</code></pre>`
+  // A plan reads as the agent wrote it, in Markdown.
+  if (it.plan != null) h += `<div class="md plan">${markdown(it.plan, { files: C.files })}</div>${it.planFile ? `<div class="pd small">${esc(t('Plan file: %@', it.planFile))}</div>` : ''}`
+  else if (it.code) h += `<pre class="code"><code>${esc(it.code)}</code></pre>`
   if (pending) {
-    h += `<div class="acts">${(it.options || []).map((o) => `<button class="btn ${o.intent === 'allow_once' ? 'primary' : ''}" data-c="approve" data-item="${esc(it.id)}" data-rev="${it.rev}" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`
+    h += `<div class="acts opts">${(it.options || []).map((o) => `<button class="btn ${o.intent === 'allow_once' ? 'primary' : ''}" data-c="approve" data-item="${esc(it.id)}" data-rev="${it.rev}" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`
+    // Words typed here go with the decline: the choices give way to a note and one button, as in Orca mobile.
+    if (deny) {
+      const plan = it.subject === 'plan', send = t(plan ? 'Send and keep planning' : 'Deny and send')
+      h += `<div class="pd small hint">${esc(t('Your note goes with %@', deny.label))}</div>
+        <div class="decline"><textarea class="decline-words" rows="1" maxlength="16384" data-item="${esc(it.id)}" aria-label="${esc(send)}" placeholder="${esc(t(plan ? 'Or tell %@ what to change…' : 'Tell %@ instead…', agentLabel()))}">${esc(words)}</textarea>
+        <button class="btn primary" data-c="decline" data-item="${esc(it.id)}" data-rev="${it.rev}" data-opt="${esc(deny.id)}">${esc(send)}</button></div>`
+    }
   } else {
     h += `<div class="dim">${esc(it.resolution === 'cancelled' ? t('No longer asked') : t('Answered: %@', picked?.label || '—'))}</div>`
+    if (it.feedback) h += `<div class="feedback">${esc(it.feedback)}</div>`
   }
   return h + '</div>'
 }
@@ -597,7 +660,7 @@ async function loadOptions() {
 /** Send empties the field at once and the message shows in the transcript (or the Queued list, when the agent is busy)
  *  as a dimmed bubble until the host's copy arrives (settlePending). A refused send gives the text and files back.
  *  `text`: a fixed reply (the card's Go ahead), sent without touching the composer. */
-async function sendMessage(text = null) {
+async function sendMessage(text = null, { continuing = null } = {}) {
   const ta = $('#chat-text'), typed = text == null
   const ready = typed ? C.attach.filter((a) => a.state === 'ready') : []
   const body = typed ? ta.value : text
@@ -621,7 +684,7 @@ async function sendMessage(text = null) {
     closeEditor()
   }
   render('bottom')
-  const r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files })
+  const r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}) })
   if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) keepDraft(key, p.text, true); return }
   if (r.ok) {
     p.ok = true
@@ -1050,6 +1113,37 @@ async function onClick(e) {
       return copyText(b, !it?.text || it.truncated ? null : it.text)
     }
     case 'copy-block': return copyText(b, d.src)
+    case 'copy-msg': {
+      let it = C.items.get(d.item)
+      if (it?.truncated) {
+        const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
+        if (r.ok && r.result.kind === 'message') { it = { ...r.result, truncated: false }; C.items.set(it.id, it) }
+      }
+      return copyText(b, !it?.text || it.truncated ? null : it.text)
+    }
+    case 'decline': {
+      // With an approval that takes words, they go with the decline; else the decline goes, then the words as the next message.
+      const it = C.items.get(d.item), words = (C.declines.get(d.item) || '').trim()
+      if (!words) return
+      b.disabled = true
+      const r = await ui.send('chat.approve', { key: C.key, itemId: d.item, rev: +d.rev, optionId: d.opt, ...(it?.declineFeedback ? { feedback: words } : {}) })
+      if (!r.ok) { b.disabled = false; return ui.toast(r.error?.message || t('Not connected'), 'danger') }
+      C.declines.delete(d.item)
+      if (!it?.declineFeedback) sendMessage(words)
+      return render('keep')
+    }
+    case 'auto': {
+      const on = d.on === 'true'
+      C.autoPending = { turn: d.turn, on }
+      render('keep')
+      const r = await ui.send('chat.autoContinue', { key: C.key, turnItemId: d.turn, resetsAt: +d.reset, on })
+      if (!r.ok && r.error?.code !== 'offline') ui.toast(t("Couldn't change auto-continue. Try again."), 'danger')
+      // Held until the host's status stream says the change (or a few seconds), so the switch doesn't bounce back.
+      if (!r.ok) C.autoPending = null
+      else setTimeout(() => { if (C?.autoPending?.turn === d.turn) { C.autoPending = null; render('keep') } }, 5000)
+      return render('keep')
+    }
+    case 'continue': return sendMessage(LIMIT_CONTINUE_TEXT, { continuing: d.turn })
     case 'full': {
       const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
       if (!r.ok) return ui.toast(r.error?.message || t('Not connected'), 'danger')
@@ -1137,6 +1231,14 @@ function fillSuggestion(ta, text) {
 }
 
 function onAnswerInput(e) {
+  const dw = e.target.closest('textarea.decline-words')
+  if (dw && C) {
+    // Typed words turn the card's choices into the decline with them (CSS on `.typed`); the row keeps the field while it is focused.
+    C.declines.set(dw.dataset.item, dw.value)
+    dw.closest('.prompt')?.classList.toggle('typed', !!dw.value.trim())
+    dw.style.height = 'auto'; dw.style.height = `${Math.min(dw.scrollHeight, 128)}px`
+    return
+  }
   const ta = e.target.closest('textarea.other')
   if (!ta || !C) return
   const st = C.answers.get(ta.dataset.item) || new Map()
