@@ -36,6 +36,12 @@ public enum ChatMethod {
     /// An image a chat names on its host (a screenshot an agent read), under Orca's chat-image rule. No capability:
     /// an older host answers `method_not_found` and the image isn't shown.
     public static let readChatImage = "files.readChatImage"
+    /// `@` in a chat: what each bot is for (`{withoutChats: true}` → `{bots: [{id, specialty}]}`), one bot's chats
+    /// (`{botId, callerSessionId}`), and the workspace's files and folders (`{worktree, query, limit}`; no capability, an
+    /// older host answers `method_not_found`).
+    public static let botsRoster = "bots.roster"
+    public static let botChats = "bots.chats"
+    public static let searchPaths = "files.searchPaths"
 }
 
 /// What the host advertises for each chat feature.
@@ -63,6 +69,10 @@ public enum ChatCapability {
     public static let limitResume = "agent-session.usage-limit-auto-continue.phone-resume.v1"
     /// `usageLimitContinuationOfTurnItemId` on send: the message continues that usage-limited turn.
     public static let limitContinuation = "agent-session.send-usage-limit-continuation.v1"
+    /// The host serves its bots to phones (`bots.list`, `bots.roster`) and reads `[Bot: <name>](bot:<id>)` in a message.
+    public static let bots = "bots.mobile.v1"
+    /// The host reads `[Bot: <name>](bot-chat:<bot>/<chat>)` (one of a bot's chats) and serves `bots.chats`.
+    public static let botChatMentions = "bots.chat-mentions.v1"
 }
 
 // MARK: The mutation envelope
@@ -340,6 +350,34 @@ extension OrcaLinkConnection {
     public func chatAccountUsage(_ sessionId: String) async -> ChatUsage {
         guard let r = try? await call(ChatMethod.accountUsage, params: ["sessionId": sessionId], timeout: 45) else { return ChatUsage(LinkJSON(nil)) }
         return ChatUsage(r)
+    }
+
+    /// The bots `@` offers: `bots.list`'s unpaused ones, in its order, with what each is for (`bots.roster`, read again
+    /// each time, as Orca mobile does; without it, no purposes).
+    public func chatMentionBots() async throws -> [ChatMentionBot] {
+        let list = try await call(LinkMethod.botsList, params: [String: Any](), timeout: 15)
+        if list["botsEnabled"].optBool == false { return [] }
+        let roster = (try? await call(ChatMethod.botsRoster, params: ["withoutChats": true], timeout: 10))?["bots"].array ?? []
+        let purposes = Dictionary(roster.compactMap { b in b["specialty"].optString.map { (b["id"].string, $0) } }, uniquingKeysWith: { a, _ in a })
+        return list["bots"].array.compactMap { b in
+            guard let id = b["id"].optString, let name = b["name"].optString, !b["paused"].isTrue else { return nil }
+            return ChatMentionBot(id: id, name: name, purpose: purposes[id], avatar: b["avatar"].optString)
+        }
+    }
+
+    /// One bot's chats a pick can name (`bots.chats`): those that take mail now, not the asking chat; the Home Chat first,
+    /// then the newest.
+    public func chatMentionBotChats(botId: String, callerSessionId: String) async throws -> [ChatMentionChat] {
+        let rows = try await call(ChatMethod.botChats, params: ["botId": botId, "callerSessionId": callerSessionId], timeout: 15)["chats"].array
+        return rows.filter { !$0["closed"].isTrue && !$0["self"].isTrue && !$0["id"].string.isEmpty }
+            .map { ChatMentionChat(id: $0["id"].string, title: $0["title"].optString, home: $0["home"].isTrue, at: $0["lastActivityAt"].int) }
+            .sorted { $0.home != $1.home ? $0.home : $0.at > $1.at }
+    }
+
+    /// The workspace's files and folders (`dir/`) for `query`, as the host ranks them (at most 32).
+    public func chatMentionFiles(worktree: String, query: String, limit: Int = 16) async throws -> [String] {
+        try await call(ChatMethod.searchPaths, params: ["worktree": worktree, "query": String(query.prefix(256)), "limit": min(limit, 32)], timeout: 15)["files"]
+            .array.compactMap { $0["relativePath"].optString }
     }
 
     /// The host's chat agents (for a new chat), in its order.
@@ -880,6 +918,24 @@ public struct ChatCommand: Codable, Equatable, Sendable {
         name = j["name"].string; kind = j["kind"].optString ?? "command"
         description = j["description"].optString; hint = j["argumentHint"].optString
     }
+}
+
+/// A bot `@` offers. `avatar`: `bots.list`'s reference (`mascot:…`, `upload:…`, an emoji) or nil.
+public struct ChatMentionBot: Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var purpose: String?
+    public var avatar: String?
+    public init(id: String, name: String, purpose: String? = nil, avatar: String? = nil) { self.id = id; self.name = name; self.purpose = purpose; self.avatar = avatar }
+}
+
+/// One of a bot's chats `@` offers; `id` is its Orca session id. `at`: last activity, ms since 1970.
+public struct ChatMentionChat: Codable, Equatable, Sendable {
+    public var id: String
+    public var title: String?
+    public var home: Bool
+    public var at: Int64
+    public init(id: String, title: String?, home: Bool, at: Int64) { self.id = id; self.title = title; self.home = home; self.at = at }
 }
 
 public struct ChatChoice: Codable, Equatable, Sendable {

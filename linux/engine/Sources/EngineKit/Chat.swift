@@ -90,6 +90,10 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatLimitFeed() -> AsyncThrowingStream<[ChatLimitChange], Error>
     /// Turns the host's automatic continue of a usage-limited turn off or back on.
     func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws
+    /// `@`: the host's bots, one bot's chats, the workspace's paths (ChatMentions.swift).
+    func chatMentionBots() async throws -> [ChatMentionBot]
+    func chatMentionBotChats(botId: String, callerSessionId: String) async throws -> [ChatMentionChat]
+    func chatMentionFiles(worktree: String, query: String, limit: Int) async throws -> [String]
 }
 
 extension ChatPort {
@@ -383,6 +387,9 @@ public final class ChatHub {
         case "chat.item": return wire(try await port.chatItem(sid, itemId: try Engine.str(m, "itemId")))
         case "chat.commands": return wire(try await port.chatCommands(sid))
         case "chat.options": return wire(try await port.chatOptions(sid))
+        case "chat.mentions": return await mentions(o.target)
+        case "chat.mentionChats": return try await mentionChats(o.target, botId: try Engine.str(m, "botId"))
+        case "chat.mentionFiles": return try await mentionFiles(o.target, query: m["query"]?.string ?? "")
         case "chat.usage":
             // Older hosts report `accountUsage` in options but refuse the call from a paired device.
             guard port.supports(ChatCapability.accountUsage) else { throw IntentError("unsupported", L("This computer's Orca doesn't show this chat's usage to paired devices.")) }

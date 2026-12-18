@@ -688,3 +688,21 @@ html.tab-inbox #ib-top { background: var(--group-back); }
 .uwin progress::-moz-progress-bar { background: currentColor; border-radius: 999px; }
 .uwin progress.high { color: var(--working); }
 .uwin progress.full { color: var(--failed); }
+
+/* @ mentions: the list above the field (Agents, Bots, Files), and a pick's chip in the field and in sent messages. In
+   the field the chip only colours the text behind it (the backdrop), so its letters keep the field's width. */
+.mention-menu { max-height: min(18rem, 40vh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 14px; background: var(--card); padding: 2px 4px 4px; }
+.mention-menu .eyebrow { margin: 6px 8px 2px; }
+.mrow { display: flex; align-items: center; min-width: 0; }
+.mpick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 2.75rem; padding: 4px 8px; text-align: left; border-radius: 10px; }
+.mpick:active, .mhead:active { background: var(--muted); }
+.mpick .mt { flex: 1; min-width: 0; display: grid; }
+.mpick .mn, .mpick .ms { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpick .mn { font-size: 0.9375rem; }
+.mpick .ms { font-size: 0.75rem; color: var(--muted-fg); }
+.mpick img.amark { object-fit: cover; }
+.mrow .icon-btn { width: 2.75rem; height: 2.75rem; flex: none; }
+.mhead { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 2.75rem; padding: 4px 8px; font-weight: 600; border-radius: 10px; text-align: left; }
+.mnote { padding: 8px 12px; color: var(--muted-fg); font-size: 0.8125rem; }
+.mention { color: var(--unread); background: color-mix(in srgb, var(--unread) 14%, transparent); border-radius: 4px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--unread) 14%, transparent); font-weight: 500; }
+.ta-marks .mention { font-weight: inherit; }
