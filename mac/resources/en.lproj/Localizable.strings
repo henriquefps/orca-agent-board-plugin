@@ -552,6 +552,7 @@
 "Plan first" = "Plan first";
 "Question" = "Question";
 "Queued" = "Queued";
+"Send all" = "Send all";
 "Send now" = "Send now";
 "Interrupt & send" = "Interrupt & send";
 "Remove" = "Remove";
@@ -828,3 +829,15 @@
 "Open again" = "Open again";
 "Sign-in finished" = "Sign-in finished";
 "Sign-in finished · %@" = "Sign-in finished · %@";
+"The queue changed. Check the latest messages and try again." = "The queue changed. Check the latest messages and try again.";
+"Wait for the agent to stop before sending the queue." = "Wait for the agent to stop before sending the queue.";
+"Wait for the agent to finish before sending the queue." = "Wait for the agent to finish before sending the queue.";
+"Wait for the conversation to be ready before sending the queue." = "Wait for the conversation to be ready before sending the queue.";
+"Answer the pending request before sending the queue." = "Answer the pending request before sending the queue.";
+"Finish editing the queued message before sending the queue." = "Finish editing the queued message before sending the queue.";
+"A queued message is held and must be sent on its own." = "A queued message is held and must be sent on its own.";
+"Queued slash commands must be sent on their own." = "Queued slash commands must be sent on their own.";
+"A queued message must be delivered separately." = "A queued message must be delivered separately.";
+"Queued messages use different settings." = "Queued messages use different settings.";
+"The queued messages exceed the limits for one message." = "The queued messages exceed the limits for one message.";
+"The full queue must be loaded to send all messages." = "The full queue must be loaded to send all messages.";

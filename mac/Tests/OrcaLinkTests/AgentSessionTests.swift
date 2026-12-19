@@ -147,6 +147,25 @@ import Testing
         #expect(ChatQueued(LinkJSON(["messageId": "q", "state": "waiting", "steers": true, "body": ["blocks": []]])).steers == true)
     }
 
+    /// Send all: the queue's revision and blocker ride on its first card, another agent's mail is marked, and a turn row
+    /// carries its own id (what a batch names to join the running turn).
+    @Test func queueBatchFieldsAndTurnIds() {
+        let head = ChatQueued(LinkJSON(["messageId": "a", "state": "waiting", "batchRevision": "rev-1", "batchBlock": "held",
+                                        "body": ["kind": "message", "role": "user", "blocks": [["type": "text", "text": "one"]]]]))
+        #expect(head.batchRevision == "rev-1" && head.batchBlock == "held" && head.mail == nil)
+        let mail = ChatQueued(LinkJSON(["messageId": "b", "body": ["kind": "message", "role": "user", "blocks": [], "from": ["kind": "agent", "senders": []]]]))
+        #expect(mail.mail == true && mail.batchRevision == nil)
+        let turn = ChatItem(LinkJSON(["itemId": "t", "revision": 1, "sequence": 3, "body": ["kind": "turn", "turnId": "run-7", "state": "running"]]))
+        #expect(turn.turnId == "run-7" && turn.state == "running")
+    }
+
+    /// The batch's fingerprint is Orca's: sha256 of `{fields: {batch}, method, sessionId}` in canonical JSON.
+    @Test func sendAllFingerprintCoversTheBatch() {
+        let batch: [String: Any] = ["revision": "rev-1", "messageIds": ["a", "b"], "liveTurnId": "run-7"]
+        #expect(ChatFingerprint.canonical(["method": ChatMethod.queuedSendAll, "sessionId": "s", "fields": ["batch": batch]])
+            == #"{"fields":{"batch":{"liveTurnId":"run-7","messageIds":["a","b"],"revision":"rev-1"}},"method":"agentSession.queuedMessagesSendAll","sessionId":"s"}"#)
+    }
+
     @Test func editsCountLines() {
         let e = ChatEdit.of(tool: "Edit", input: LinkJSON(["file_path": "a.swift", "old_string": "x\ny", "new_string": "x\nz\nw"]))
         #expect(e?.added == 3 && e?.removed == 2 && e?.patch == "-x\n-y\n+x\n+z\n+w")

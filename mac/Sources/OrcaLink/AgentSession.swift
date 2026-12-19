@@ -12,6 +12,8 @@ public enum ChatMethod {
     public static let cancel = "agentSession.cancel"
     public static let queuedDelete = "agentSession.queuedMessageDelete"
     public static let queuedSend = "agentSession.queuedMessageSend"
+    /// Send all: the whole queue as one message (`{batch: {revision, messageIds, liveTurnId?}}`).
+    public static let queuedSendAll = "agentSession.queuedMessagesSendAll"
     public static let respondToApproval = "agentSession.respondToApproval"
     public static let respondToQuestion = "agentSession.respondToQuestion"
     public static let item = "agentSession.item"
@@ -52,6 +54,10 @@ public enum ChatCapability {
     public static let structured = "agent-session.structured.v1"
     /// `delivery: queue-if-active` on send, and the queued-message methods.
     public static let queued = "agent-session.queued-messages.v2"
+    /// `agentSession.queuedMessagesSendAll`, and the queue's `batchRevision` and `batchBlock` on its first card.
+    public static let queueBatch = "agent-session.queue-batch.v1"
+    /// Send all may join the running turn (`liveTurnId`); older hosts refuse it until the agent finishes.
+    public static let queueBatchLive = "agent-session.queue-batch-live.v1"
     public static let attachments = "agent-session.attachments.phone.v1"
     /// `agentSession.item`: one item whole ("Show full output").
     public static let item = "agent-session.item-detail.v1"
@@ -229,6 +235,15 @@ extension OrcaLinkConnection {
     /// Sends a queued message now: the host steers it into the running turn, or interrupts the turn and sends it.
     public func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite {
         try await chatWrite(ChatMethod.queuedSend, sessionId: sessionId, fence: fence, fields: ["messageId": messageId])
+    }
+
+    /// Send all: the queued messages (`messageIds`, in order, as of the queue's `revision`) go as one message.
+    /// `liveTurnId`: the running turn it joins, where the host advertises `queue-batch-live.v1`.
+    public func chatSendAllQueued(_ sessionId: String, fence: Int64?, revision: String, messageIds: [String],
+                                  liveTurnId: String?) async throws -> ChatWrite {
+        var batch: [String: Any] = ["revision": revision, "messageIds": messageIds]
+        if let liveTurnId { batch["liveTurnId"] = liveTurnId }
+        return try await chatWrite(ChatMethod.queuedSendAll, sessionId: sessionId, fence: fence, fields: ["batch": batch])
     }
 
     /// An approval's answer: one of its options. `feedback`: the person's words sent with a decline, for an approval
@@ -556,6 +571,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// A compaction row: the sizes around it, or why it failed.
     public var compaction: ChatCompaction?
     // turn
+    /// The turn's own id (what Send all names to join it); `compact:…` for a command's turn.
+    public var turnId: String?
     public var startedAt: Int64?
     public var endedAt: Int64?
     /// The provider's verdict on the turn (`success`, `failure`, `cancellation`, …), when it gave one.
@@ -639,6 +656,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
             }
         case "turn":
             state = b["state"].optString
+            turnId = b["turnId"].optString
             outcome = b["outcome"].optString
             startedAt = b["startedAt"].isNull ? nil : b["startedAt"].int
             endedAt = b["completedAt"].isNull ? nil : b["completedAt"].int
@@ -1111,9 +1129,18 @@ public struct ChatQueued: Codable, Equatable, Sendable {
     /// Send now steered it into the running turn, which has yet to take it in (the host says so only of a waiting,
     /// unheld message).
     public var steers: Bool?
+    /// Another agent's mail waiting in the queue: Send all leaves it to be delivered on its own.
+    public var mail: Bool?
+    /// On the first card, where the host takes Send all: the queue's revision, and why it can't go as one now
+    /// (`held`, `command`, `separate`, `settings`, `working`, … Orca's `QUEUE_BATCH_BLOCK_COPY` keys).
+    public var batchRevision: String?
+    public var batchBlock: String?
     public init(_ j: LinkJSON) {
         targetAgent = j["targetAgent"].optString
         steers = j["steers"].isTrue ? true : nil
+        mail = j["body"]["from"]["kind"].string == "agent" ? true : nil
+        batchRevision = j["batchRevision"].optString
+        batchBlock = j["batchBlock"].optString
         id = j["messageId"].optString ?? j["id"].string
         let blocks = j["body"]["blocks"].array + j["blocks"].array
         text = blocks.filter { $0["type"].string == "text" }.map { $0["text"].string }.joined(separator: "\n")

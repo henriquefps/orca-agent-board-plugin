@@ -61,6 +61,8 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite
     func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
     func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
+    /// Send all: the queue as one message (`liveTurnId`: the running turn it joins).
+    func chatSendAllQueued(_ sessionId: String, fence: Int64?, revision: String, messageIds: [String], liveTurnId: String?) async throws -> ChatWrite
     /// `feedback`: the person's words sent with a decline (an approval that takes them).
     func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite
     func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite
@@ -109,6 +111,9 @@ extension ChatPort {
         throw RPCError(code: "method_not_found", message: "No automatic continue here.")
     }
     public func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws {}
+    public func chatSendAllQueued(_ sessionId: String, fence: Int64?, revision: String, messageIds: [String], liveTurnId: String?) async throws -> ChatWrite {
+        throw RPCError(code: "method_not_found", message: "No Send all here.")
+    }
 }
 
 extension OrcaLinkConnection: ChatPort {
@@ -210,7 +215,7 @@ extension Engine {
             throw IntentError("unavailable", L("%@ is not connected over OrcaLink: open the chat in Orca mobile.", w.host))
         }
         guard port.supports(ChatCapability.structured) else { throw IntentError("unsupported", L("This computer's Orca has no chats for paired devices.")) }
-        let caps = [ChatCapability.queued, ChatCapability.attachments, ChatCapability.item, ChatCapability.commands,
+        let caps = [ChatCapability.queued, ChatCapability.queueBatch, ChatCapability.queueBatchLive, ChatCapability.attachments, ChatCapability.item, ChatCapability.commands,
                     ChatCapability.modelCatalog, ChatCapability.permissionModes, ChatCapability.accountUsage,
                     ChatCapability.limitCancel, ChatCapability.limitResume].filter(port.supports)
         let others = w.agents.filter { $0.kind == .chat }.sorted { $0.updatedAt > $1.updatedAt }.map {
@@ -367,6 +372,12 @@ public final class ChatHub {
             return r
         case "chat.cancel": return try write(try await port.chatCancel(sid, fence: fence))
         case "chat.queue.send": return try write(try await port.chatSendQueued(sid, fence: fence, messageId: try Engine.str(m, "messageId")))
+        case "chat.queue.sendAll":
+            guard port.supports(ChatCapability.queueBatch) else { throw IntentError("unsupported", L("This computer's Orca doesn't take this from paired devices.")) }
+            let ids = m["messageIds"]?.strings ?? []
+            guard ids.count >= 2 else { throw IntentError.bad("messageIds needs two messages at least.") }
+            let live = port.supports(ChatCapability.queueBatchLive) ? m["liveTurnId"]?.string : nil
+            return try write(try await port.chatSendAllQueued(sid, fence: fence, revision: try Engine.str(m, "revision"), messageIds: ids, liveTurnId: live))
         case "chat.queue.delete": return try write(try await port.chatDeleteQueued(sid, fence: fence, messageId: try Engine.str(m, "messageId")))
         case "chat.approve":
             let words = m["feedback"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)

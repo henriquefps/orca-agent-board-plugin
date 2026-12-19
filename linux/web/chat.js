@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy } from './lib.js'
 import { goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -638,7 +638,12 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const ta = $('#chat-text', v)
   ta.placeholder = t('Ask anything')
   const steered = steering(C), queued = C.queued.filter((q) => !steered.includes(q))
-  $('.queued', v).innerHTML = queued.length ? `<div class="eyebrow">${esc(t('Queued'))}</div>` + queued.map((q) => { const stop = sendNowInterrupts(q, status === 'working', C.options, C.header?.agent), l = esc(t(stop ? 'Interrupt & send' : 'Send now'))
+  // Send all in the Queued header, as Orca's: disabled with Orca's reason while it can't go as one message.
+  const all = sendAllOffer(C, queued, { caps: C.header?.caps, status, connected: !C.reconnecting && !C.ended,
+    busy: C.sendingAll || C.pending.some((p) => p.state === 'sending'), agent: C.header?.agent })
+  const head = `<div class="q-head"><span class="eyebrow">${esc(t('Queued'))}</span>${all ? `<button class="btn" data-c="sendall" ${all.batch ? '' : 'disabled'}>${C.sendingAll ? icon('circle-notch', 'spin') : icon('paper-plane-right')}${esc(t('Send all'))}</button>` : ''}</div>` +
+    (all?.block && !C.sendingAll ? `<div class="q-why dim">${esc(sendAllWhy(all.block, t))}</div>` : '')
+  $('.queued', v).innerHTML = queued.length ? head + queued.map((q) => { const stop = sendNowInterrupts(q, status === 'working', C.options, C.header?.agent), l = esc(t(stop ? 'Interrupt & send' : 'Send now'))
     // Delete on the far side from Send now, and it takes two taps (an armed one stays armed through redraws).
     const on = armed?.sel === deleteSel(q.id), dl = esc(t(on ? 'Tap again to delete' : 'Delete'))
     return `<div class="q"><button class="icon-btn${on ? ' armed' : ''}" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${dl}"${on ? ` title="${dl}"` : ''}>${icon('trash')}</button>
@@ -1416,6 +1421,19 @@ async function onClick(e) {
       // Shown at once as the person's message (dimmed) until the host's copy comes (lib.js steering).
       else { const q = C.queued.find((x) => x.id === d.id); if (q) Object.assign(q, { steers: true, sent: true }); render('bottom') }
       return
+    }
+    case 'sendall': {
+      const steered = steering(C), all = sendAllOffer(C, C.queued.filter((q) => !steered.includes(q)), { caps: C.header?.caps,
+        status: chatStatus([...C.items.values()], C.working), busy: C.pending.some((p) => p.state === 'sending'), agent: C.header?.agent })
+      const chat = C
+      if (!all?.batch || chat.sendingAll) return
+      chat.sendingAll = true; drawComposer()
+      const r = await ui.send('chat.queue.sendAll', { key: chat.key, ...all.batch })
+      chat.sendingAll = false
+      if (!r.ok) ui.toast(r.error?.message || t('Not connected'), 'danger')
+      // The host's copy (one message) comes in its next frame; the cards it took leave the list now.
+      else chat.queued = chat.queued.filter((q) => !all.batch.messageIds.includes(q.id))
+      return C === chat && drawComposer()
     }
     case 'unqueue': {
       if (!armTap(deleteSel(d.id), t('Tap again to delete'), t('Delete'))) return
