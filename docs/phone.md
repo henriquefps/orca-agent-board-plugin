@@ -39,17 +39,24 @@ is kept on this phone, and each tab comes back where it was scrolled; a tap on t
 chat and Settings cover the whole screen, without the bar.
 
 - **One row per conversation** on the default branch (main checkouts, the floating workspace and the bots; Settings ›
-  Inbox › All branches adds every workspace), holding the conversation's last turn end. Groups: *Waiting on you* (a
-  decision, a plan, a question or an approval, something for you to do yourself, a failed, interrupted or blocked
-  turn: every state but finished) and *For your information* (finished), newest first.
+  Inbox › All branches adds every workspace), holding the conversation's last turn end. With the AI analysis on and a
+  plan from the computer, three groups in the plan's order: **Now** (what to do first; a row that waits but came after
+  the last plan sits on top, with no reason, until the next one), **Later**, and **No pending ask** (folded by default
+  with its count on the heading, a tap opens it; kept per phone): the plan's stale or nothing-to-do rows, then the
+  finished and answered ones, newest first. Without AI or without a plan: *Waiting on you* (a decision, a plan, a
+  question or an approval, something for you to do yourself, a failed, interrupted or blocked turn: every state but
+  finished) and *For your information* (finished and answered), newest first.
 - **Header:** the profile picker (the board's: picking one here picks it there too) and Settings; under them the
   chips: Waiting on you · N, Not answered, Decisions, Plans, Finished and Archived, each with its count and shown only
   when it has rows (Decisions and Plans come from the AI analysis, and count only rows not answered yet). A tap filters the list to that chip; another tap
   clears it.
 - **A row:** the state (decision, plan, question, action, blocked, finished), the conversation's title, age and **⋯**
-  (Open in Orca mobile, Archive); the project and branch; the message's first three lines as plain text, or, for a
-  long message the AI analysis summarized, its summary after a sparkle (read out as "Summary"): what the conversation
-  is about and what it needs from you. When the AI analysis says a plain yes answers the turn, **Go ahead** ("Pode
+  (Open in Orca mobile, Archive); the project and branch. With a brief (the AI analysis's, for the newest turn end):
+  what the conversation is for, in one dimmed line; what it needs from you now as the main line (up to 3 lines); a
+  small chip with the effort and the minutes ("Quick · 1 min", "Decide · 5 min", "Outside the chat · 10 min"); and
+  the plan's reason, dimmed, after a sparkle (read out as "Why"). Without one, the message's first three lines as
+  plain text (or the summary an older engine wrote, after a sparkle). When the AI analysis says a plain yes answers
+  the turn, **Go ahead** ("Pode
   seguir") sends that to the chat, with a toast. A row a message of yours answered shows an *Answered* pill
   (*Working* while the conversation runs again) instead of its old state, with no Go ahead and its text dimmed, and
   leaves *Waiting on you* by itself: from here, the board, the chat, Orca or Orca mobile. Nothing is marked by hand.
@@ -58,13 +65,15 @@ chat and Settings cover the whole screen, without the bar.
 - **Archive:** a swipe to the left past a third of the row, or ⋯ › Archive. The row moves under the Archived chip,
   and comes back when the conversation ends another turn (or with ⋯ › Unarchive).
 - **The AI card in the chat:** a chat whose Inbox row is not answered yet, while it is not working, ends with a card
-  after the agent's last message, opened from the Inbox or from the board: the state pill and age, the summary with
-  its sparkle (the whole summary, never clamped) and Go ahead when the row offers it; without a
-  summary it is the pill row alone. It is no message: it is never copied, quoted or queued, and the transcript stays
+  after the agent's last message, opened from the Inbox or from the board: the state pill, the effort chip and the
+  age, the whole brief (**About**, **Where it stands**, **Needs from you**, and **Unblocks** when it says something;
+  never clamped) and Go ahead when the row offers it; without a brief it is the pill row alone (or an older engine's
+  summary). It is no message: it is never copied, quoted or queued, and the transcript stays
   scrolled to the bottom under it. It goes once you answer (Go ahead or any message) or the chat works again, and
   follows the row live.
 - **Back from a chat** opened from the Inbox returns there, not to the board.
-- **Notifications:** a row entering *Waiting on you* notifies under **Needs you** (see Notifications); its tap opens
+- **Notifications:** a row entering *Waiting on you* notifies under **Needs you** (see Notifications), its body the
+  brief's ask when there is one, else the message; its tap opens
   the chat, or the Inbox tab when the chat does not open on the phone.
 
 ### The chat
@@ -394,10 +403,12 @@ the current value and a chevron, opening its own screen at `#settings/<screen>`.
 - **Preferences:** Appearance (System, Light, Dark) and Text size (90 to 125%).
 - **Board:** Notifications (On or Off; see below), Tapping a card opens (Chat or Orca mobile) and Inbox: **All
   branches** (the conversations the Inbox gathers) and **AI analysis** (on by default; off, nothing is sent to the
-  models and new turn ends get the states from Orca without a summary; when the monthly limit turned it off, it says
-  "Off: monthly limit of US$X reached"). Under the switch, today's line ("Today US$0.0123", then the analyses and any
-  failed calls) opens **AI costs**; a note names a key the computer lacks, and without both keys the switch is
-  disabled. The computer keeps these settings, so they apply to every phone ([inbox.md](inbox.md#costs)).
+  models and new turn ends get the states from Orca, with no brief and no new order; when the monthly limit turned it
+  off, it says "Off: monthly limit of US$X reached"). Under the switch, today's line ("Today US$0.0123", then the
+  analyses and any failed calls) opens **AI costs**; a note names a key the computer lacks, and without both keys the
+  switch is disabled. Under them, the models: **Briefs** and **Order**, each Haiku 5.5 (the default) or Sonnet 5.5,
+  with a note that Sonnet writes a little better and costs about 20× more. The computer keeps these settings, so they
+  apply to every phone ([inbox.md](inbox.md#costs)).
 
 | Settings › Inbox (light) | (dark) |
 |---|---|
@@ -405,7 +416,7 @@ the current value and a chevron, opening its own screen at `#settings/<screen>`.
 
 - **AI costs** (`#settings/ai-costs`, from Settings › Inbox): what the AI analysis spent, computed by the engine from
   each call's tokens, in US dollars with enough decimals for small amounts. Totals for today, the last 7 days, this
-  month and last month; the last 30 days as bars stacked by provider (TypeSafe Jev, Claude Haiku), a tap on a bar
+  month and last month; the last 30 days as bars stacked by provider (TypeSafe Jev, Anthropic Claude), a tap on a bar
   shows that day's amounts, with the same numbers as a table under it; chips for Last 7 days, This month (the default)
   and Last month, giving that period's spend, analyses, average per analysis, calls and failed calls, and its split by
   model and by project. Calls to a model missing from the computer's price table count as "unknown", never guessed.
@@ -803,7 +814,7 @@ then enables and starts the user service and runs `tailscale serve --bg --https=
 | The PWA | `~/.local/share/agent-board/web` |
 | Its log | `~/.local/state/agent-board/serve.log`, and `journalctl --user -u agent-board-serve` |
 | Phones' notification subscriptions | `~/.config/agent-board/push-subscriptions.json` |
-| The Inbox's rows and its settings (All branches, AI analysis, today's counts) | `~/.config/agent-board/inbox/` |
+| The Inbox's rows (with their briefs), its plan and its settings (All branches, AI analysis, the models, today's counts) | `~/.config/agent-board/inbox/` |
 | The Inbox's AI keys | the `skv` vault: groups `typesafe` and `anthropic` (the service starts through `agent-board-serve.sh`) |
 | The Web Push key | the Secret Service, `dev.hfps.agent-board.push` / `vapid` |
 
@@ -848,8 +859,9 @@ node --test linux/web                                                           
   reads offline and Send says it needs a connection, Clear saved data empties both), and the bottom bar and the
   Inbox (no sideways scroll on the list and in the chat with its card, the chips with rows, the badge, no finished row
   under Waiting on you, the tab kept after a reload, no detail screen route, a row's tap opening the chat at the
-  message and Back to the Inbox, a row with no chat opening in place, the AI card at the end of the chat with its whole summary,
-  Go ahead answering the row and the card going, Archive and Unarchive, a summary, Settings › Inbox's AI switch).
+  message and Back to the Inbox, a row with no chat opening in place, the plan's groups with No pending ask folded and
+  opening, a row's brief, effort chip and reason, the AI card at the end of the chat with its whole brief, Go ahead
+  answering the row and the card going, Archive and Unarchive, Settings › Inbox's AI switch and models).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.

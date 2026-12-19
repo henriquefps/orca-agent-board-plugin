@@ -658,6 +658,15 @@ html.tab-inbox #ib-top { background: var(--group-back); }
 /* The AI analysis's summary, after a sparkle; a row whose agent is gone opens its whole message in place. */
 .imsg.isum { white-space: normal; }
 .isum-ic { margin-right: 5px; color: var(--primary); }
+/* A row's brief: what the conversation is for (one dimmed line), what it needs from you now (the main line), then the
+   effort chip and the plan's reason, dimmed, after the sparkle. */
+.iabout { color: var(--muted-fg); font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.iask { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.inote { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; font-size: 0.8125rem; }
+.ieffort { flex: none; font-size: 0.75rem; font-weight: 500; padding: 0 8px; border-radius: 999px; background: var(--muted); color: var(--fg); }
+.ireason { color: var(--muted-fg); min-width: 0; overflow-wrap: anywhere; flex: 1 1 12rem; }
+.ifold { display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; color: var(--muted-fg); text-align: left; min-height: 2rem; }
+.ib-body .ifold { margin: 10px 15px 2px; }
 .imd { display: block; padding: 2px 0 4px; min-width: 0; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ir1 .more { flex: none; margin: -10px -10px -10px -4px; }
@@ -672,6 +681,11 @@ html.tab-inbox #ib-top { background: var(--group-back); }
 .ibc-head { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; }
 .ibc-head .time { font: 0.75rem var(--mono); color: var(--muted-fg); }
 .ibc-sum { color: var(--muted-fg); overflow-wrap: anywhere; }
+.ibc-ai { margin-left: auto; }
+.ibc-ai .isum-ic { margin: 0; }
+.ibc-f { display: grid; gap: 1px; min-width: 0; }
+.ibc-k { font-size: 0.75rem; font-weight: 500; color: var(--muted-fg); }
+.ibc-v { overflow-wrap: anywhere; }
 .ibc .igo { justify-self: start; min-height: 2.25rem; }
 
 /* Settings › Inbox › AI costs (settings.js): the last 30 days as bars stacked by provider, a tap shows a day. */

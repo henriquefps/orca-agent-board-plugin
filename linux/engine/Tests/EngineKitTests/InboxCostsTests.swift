@@ -13,7 +13,9 @@ extension InboxTests {
         defer { try? FileManager.default.removeItem(atPath: dir) }
         let inbox = Inbox(store: InboxStore(dir: dir))
         inbox.classifier = FakeJudge(answer: InboxJudgment(state: .question, goAhead: 0.9, usage: Self.jevUse))
-        inbox.summarizer = FakeSummarizer(answer: InboxSummary(summary: "Secret summary", usage: Self.haikuUse))
+        let writer = FakeWriter(InboxBrief(about: "Secret about", status: "Secret status", ask: "Secret ask"))
+        writer.usage = Self.haikuUse
+        inbox.writer = writer
         inbox.clock = { NOW + 10 * Self.m }
         inbox.observe(snap([agent(.done, at: NOW, last: "Done.")]), now: NOW)
         inbox.observe(snap([agent(.done, at: NOW + Self.m, last: Self.long)]), now: NOW + Self.m)

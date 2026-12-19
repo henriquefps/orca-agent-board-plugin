@@ -3,13 +3,14 @@
 // `inbox` lines (all of them, then the rows that changed); this page groups and filters them (lib.js `inboxView`). A
 // row's tap opens its conversation: the phone's chat at the message, else Orca mobile, else (the agent is gone) the
 // whole message in place. Answered is the engine's: a message of yours after the turn end. With the AI analysis, a
-// long message shows its summary (marked with a sparkle), and a turn a plain yes answers offers Go ahead. The open
+// row shows its conversation's brief (what it is for, what it needs from you now, the effort), the plan orders the
+// rows into Now, Later and No pending ask with a reason each, and a turn a plain yes answers offers Go ahead. The open
 // chat shows the same row as a card after its last message (chat.js).
-import { applyInbox, inboxAge, inboxShownState, inboxView, markdown, offersGoAhead, plainText, waitsOnYou } from './lib.js'
+import { applyInbox, effortLabel, inboxAge, inboxShownState, inboxView, markdown, offersGoAhead, plainText, rowBrief, waitsOnYou } from './lib.js'
 
 let ui = null
 const rows = new Map()
-const I = { loaded: false, allBranches: false, ai: null, expanded: new Set() }
+const I = { loaded: false, allBranches: false, ai: null, plan: null, expanded: new Set() }
 const $ = (sel, el = document) => el.querySelector(sel)
 
 /** What app.js lends: send, strings, icons, toasts, sheets, grouped rows, the chat's route and the tab store. */
@@ -21,10 +22,12 @@ export function inboxLine(m) {
   I.loaded = true
   I.allBranches = !!m.allBranches
   I.ai = m.ai || null
+  I.plan = m.plan || null
 }
 
 export const inboxBranches = () => I.allBranches
-/** The AI analysis: `{on, missing, analysed, failed}` (today's counts), or null before the first line. */
+/** The AI analysis: `{on, missing, analysed, failed, usd, unknown, limit, offByLimit, models}` (today's counts and
+ *  spend, the brief's and the plan's models), or null before the first line. */
 export const inboxAI = () => I.ai
 /** The row of a card's conversation (the chat's card), or undefined. */
 export const inboxRowOfCard = (cardId) => [...rows.values()].find((r) => r.cardId === cardId)
@@ -39,7 +42,8 @@ const CHIP = {
   waiting: ['hand-palm', 'c-waiting', 'Waiting on you · %d'], unanswered: ['circle-dashed', 'c-unread', 'Not answered · %d'], decision: ['signpost', 'c-waiting', 'Decisions · %d'], plan: ['lightbulb', 'c-unread', 'Plans · %d'],
   finished: ['check-circle', 'c-done', 'Finished · %d'], archived: ['archive', 'c-done', 'Archived · %d'],
 }
-const GROUP = { waiting: 'Waiting on you', fyi: 'For your information', decision: 'Decisions', plan: 'Plans', finished: 'Finished', unanswered: 'Not answered', archived: 'Archived' }
+const GROUP = { waiting: 'Waiting on you', fyi: 'For your information', now: 'Now', later: 'Later', clear: 'No pending ask',
+  decision: 'Decisions', plan: 'Plans', finished: 'Finished', unanswered: 'Not answered', archived: 'Archived' }
 
 /** The state pill. An answered turn end no longer has that state: "Answered", or "Working" when the board shows the
  *  conversation going again (the old state stays in the data). */
@@ -50,8 +54,12 @@ export function inboxPill(turn, working = false) {
   return `<span class="ipill ${tone}">${ui.icon(ic)}${ui.esc(ui.t(label))}</span>`
 }
 
-/** The summary's mark, or nothing. */
-export const inboxSparkle = (turn) => turn.summary ? `${ui.icon('sparkle', 'isum-ic')}<span class="sr-only">${ui.esc(ui.t('Summary'))}: </span>` : ''
+/** The AI's mark (its words for a screen reader: `label`). */
+export const sparkle = (label) => `${ui.icon('sparkle', 'isum-ic')}<span class="sr-only">${ui.esc(ui.t(label))}: </span>`
+/** v3's summary's mark, or nothing. */
+export const inboxSparkle = (turn) => turn.summary ? sparkle('Summary') : ''
+/** A brief's effort chip ("Quick · 1 min"), or nothing. */
+export const effortChip = (b) => { const l = effortLabel(ui.t, b); return l ? `<span class="ieffort">${ui.esc(l)}</span>` : '' }
 
 export const inboxWhen = (turn) => `<span class="time">${ui.esc(inboxAge(ui.t, turn.at))}</span>`
 
@@ -75,7 +83,9 @@ export function renderInbox() {
     initSwipe($('#ib-body', box))
   }
   $('#ib-profile').textContent = S.header?.profile?.title || t('All')
-  const v = inboxView(rows.values(), store.get('inboxChip', null))
+  // The plan orders the groups while AI is on.
+  const v = inboxView(rows.values(), store.get('inboxChip', null), I.ai?.on ? I.plan : null)
+  const open = store.get('inboxClearOpen', false)
   const set = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html } } // a redraw mid-swipe would drop it
   set($('#ib-chips'), v.chips.map((c) => {
     const [ic, tone, label] = CHIP[c.key]
@@ -84,19 +94,31 @@ export function renderInbox() {
   $('#ib-chips').hidden = !v.chips.length
   set($('#ib-body'), !I.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
     : !v.groups.length ? `<div class="empty">${icon('tray')}<span>${esc(t(I.allBranches ? 'Nothing here yet: each conversation shows once it ends a turn.' : 'Nothing here yet: each conversation on main shows once it ends a turn.'))}</span></div>`
-    : v.groups.map((g) => `<section aria-label="${esc(t(GROUP[g.key]))}"><div class="eyebrow">${esc(t(GROUP[g.key]))}</div><div class="list">${g.rows.map(rowHtml).join('')}</div></section>`).join(''))
+    : v.groups.map((g) => {
+      const name = esc(t(GROUP[g.key])), shut = g.collapsed && !open
+      // No pending ask folds away (its count on the heading), open or shut per phone.
+      const head = g.collapsed ? `<button class="eyebrow ifold" data-act="ib-fold" aria-expanded="${!shut}">${name} · ${g.rows.length}${icon(shut ? 'caret-down' : 'caret-up')}</button>`
+        : `<div class="eyebrow">${name}</div>`
+      return `<section aria-label="${name}">${head}${shut ? '' : `<div class="list">${g.rows.map((r) => rowHtml(r, v.reasons.get(r.key))).join('')}</div>`}</section>`
+    }).join(''))
 }
 
-function rowHtml(r) {
+/** A row: the state, title, age and ⋯, where it lives, then its brief (what it is for, dimmed; what it needs from you
+ *  now; the effort) and the plan's reason; without a brief, its message (or v3's summary), dimmed once answered. */
+function rowHtml(r, reason) {
   const { esc, icon, t } = ui
   const open = I.expanded.has(r.key) && !r.chat && !r.mobile
+  const b = !open && rowBrief(r)
   const text = r.turn.summary || plainText(r.turn.text)
+  const chip = b ? effortChip(b) : ''
   return `<div class="irow ${waitsOnYou(r) ? 'waits' : ''}" data-row="${esc(r.key)}" data-act="ib-open"${!r.chat && !r.mobile ? ` aria-expanded="${open}"` : ''}>
     <div class="ir1">${inboxPill(r.turn, r.working)}<span class="ititle">${esc(r.title)}</span>${inboxWhen(r.turn)}
       <button class="icon-btn more" data-act="ib-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button></div>
     <div class="iwhere">${esc([r.project, r.branch].filter(Boolean).join(' · '))}</div>
     ${open ? `<div class="md imd">${r.turn.text ? markdown(r.turn.text) : `<span class="dim">${esc(t('No text.'))}</span>`}</div>`
+      : b ? `${b.about ? `<div class="iabout">${esc(b.about)}</div>` : ''}<div class="iask">${esc(b.ask)}</div>`
       : text ? `<div class="imsg ${r.turn.summary ? 'isum' : ''} ${r.turn.answeredAt ? 'dim' : ''}">${inboxSparkle(r.turn)}${esc(text)}</div>` : ''}
+    ${chip || reason ? `<div class="inote">${chip}${reason ? `<span class="ireason">${sparkle('Why')}${esc(reason)}</span>` : ''}</div>` : ''}
     ${offersGoAhead(r) ? `<div class="iacts">${goAheadButton('data-act="ib-go"')}</div>` : ''}</div>`
 }
 
@@ -163,6 +185,7 @@ export async function inboxAct(act, d, target) {
   const r = rows.get(d.row || target.closest('[data-row]')?.dataset.row)
   switch (act) {
     case 'ib-chip': ui.store.set('inboxChip', ui.store.get('inboxChip', null) === d.chip ? null : d.chip); renderInbox(); return true
+    case 'ib-fold': ui.store.set('inboxClearOpen', !ui.store.get('inboxClearOpen', false)); renderInbox(); return true
     case 'ib-open': if (r && !target.closest('.irow')?._swiped) openRow(r); return true
     case 'ib-go': if (r) await goAhead(r, target); return true
     case 'ib-orca': ui.closeSheet(); if (r) ui.openOrca(r.mobile); return true

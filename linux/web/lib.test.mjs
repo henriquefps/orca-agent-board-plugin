@@ -742,7 +742,7 @@ test('sendNowInterrupts: only while working, when the agent queues or the messag
   assert.equal(sendNowInterrupts({ targetAgent: 'codex' }, true, null, undefined), false)
 })
 
-import { applyInbox, inboxAge, inboxCardShown, inboxShownState, inboxView, offersGoAhead, plainText, waitsOnYou } from './lib.js'
+import { applyInbox, effortLabel, inboxAge, inboxCardShown, inboxShownState, inboxView, offersGoAhead, plainText, rowBrief, waitsOnYou } from './lib.js'
 
 test('plainText: markdown as a row\'s plain lines', () => {
   assert.equal(plainText('## Done\n\nI **fixed** the `cart_total` and *the* [docs](https://x.y).\n\n- one\n- two\n\n> quoted'),
@@ -779,6 +779,46 @@ test('the inbox: rows, chips, groups and the badge', () => {
   assert.equal(waitsOnYou(rows.get('b')), false)
   assert.equal(inboxView(rows.values()).waiting, 0)
   assert.equal(rows.has('q'), false)
+})
+
+test('the inbox with a plan: Now (unranked first), Later, No pending ask', () => {
+  const row = (key, at, turn, extra = {}) => ({ key, turn: { at, state: 'question', waiting: true, ...turn }, ...extra })
+  const rows = applyInbox(new Map(), { full: true, rows: [
+    row('a', 5), row('b', 6), row('c', 7), row('d', 8), // d is new since the plan
+    row('stale', 2),
+    row('ans', 9, { answeredAt: 10 }), row('done', 4, { state: 'finished', waiting: false }),
+    row('arch', 11, {}, { archived: true }),
+  ] })
+  const plan = { at: 1, model: 'claude-haiku-5-5', order: [
+    { row: 'b', group: 'now', reason: 'Quick, unblocks it.' }, { row: 'a', group: 'now', reason: 'Matters.' },
+    { row: 'c', group: 'later', reason: 'Can wait.' }, { row: 'stale', group: 'clear', reason: 'Stale.' },
+    { row: 'ans', group: 'now', reason: 'Answered since: out.' }, { row: 'arch', group: 'now', reason: 'Archived: out.' }, { row: 'gone', group: 'now', reason: 'x' },
+  ] }
+  const v = inboxView(rows.values(), null, plan)
+  assert.deepEqual(v.groups.map((g) => [g.key, g.rows.map((r) => r.key), !!g.collapsed]),
+    [['now', ['d', 'b', 'a'], false], ['later', ['c'], false], ['clear', ['stale', 'ans', 'done'], true]])
+  assert.equal(v.reasons.get('b'), 'Quick, unblocks it.')
+  assert.equal(v.reasons.has('d'), false) // unranked: no reason until the next plan
+  assert.equal(v.reasons.has('ans'), false)
+  assert.equal(v.waiting, 5)
+  // A chip still shows its rows alone; without a plan, v3's two groups.
+  assert.deepEqual(inboxView(rows.values(), 'archived', plan).groups.map((g) => g.key), ['archived'])
+  assert.deepEqual(inboxView(rows.values()).groups.map((g) => g.key), ['waiting', 'fyi'])
+  // An empty plan: every waiting row is unranked, at the top of Now.
+  assert.deepEqual(inboxView(rows.values(), null, { order: [] }).groups.map((g) => [g.key, g.rows.length]), [['now', 5], ['clear', 2]])
+})
+
+test('a row\'s brief and its effort chip', () => {
+  const t = (s, n) => s.replace('%d', n)
+  const brief = { about: 'A', status: 'S', ask: 'Pick one.', effort: 'outside', minutes: 5 }
+  assert.equal(rowBrief({ brief, turn: { at: 1 } }), brief)
+  assert.equal(rowBrief({ brief, turn: { at: 1, answeredAt: 2 } }), null) // answered: the message, dimmed
+  assert.equal(rowBrief({ turn: { at: 1 } }), null)
+  assert.equal(effortLabel(t, brief), 'Outside the chat · 5 min')
+  assert.equal(effortLabel(t, { effort: 'quick', minutes: 1 }), 'Quick · 1 min')
+  assert.equal(effortLabel(t, { effort: 'decide', minutes: 0 }), 'Decide')
+  assert.equal(effortLabel(t, { effort: 'none', minutes: 0 }), '')
+  assert.equal(effortLabel(t, null), '')
 })
 
 test('an answered row drops the old state, its Go ahead and its card in the chat', () => {

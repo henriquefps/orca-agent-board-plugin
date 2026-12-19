@@ -76,11 +76,10 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
 ## Inbox (phone first)
 
 A second tab, Inbox: every orchestrator's turn ends in one place, what waits on you first, with optional AI
-states and summaries that can be switched off. Design in [inbox.md](inbox.md). The tab and the AI analysis are done.
+states, a brief per conversation and an order of what to do first, all switched off with one switch. Design in
+[inbox.md](inbox.md). The tab, the AI analysis and the briefs and order are done.
 Next:
 
-- The AI tag and summary as a card at the end of the conversation's chat, with a row opening the chat directly, and
-  summaries that tell you what the conversation is about and what it needs from you.
 - The Inbox in the desktop apps, read from the computer that serves it (an "Inbox server" setting with its Tailscale
   address), so the analysis runs, and is paid for, once.
 

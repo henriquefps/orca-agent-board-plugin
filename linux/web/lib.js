@@ -1273,9 +1273,25 @@ export const offersGoAhead = (r) => !!r?.chat && !!r.turn?.goAhead && waitsOnYou
  *  board's or the chat's own state), the same rule that keeps the row's state pill. */
 export const inboxCardShown = (r, chatWorking = false) => !!r?.turn && !r.turn.answeredAt && !r.working && !chatWorking
 
-/** What the Inbox shows: its chips (only those with rows, `on` the picked one), its groups (Waiting on you and For
- *  your information, or the picked chip's rows; newest first, archived rows only under Archived) and the badge's count. */
-export function inboxView(rows, chip = null) {
+/** The brief a row shows: the conversation's (the engine sends it when it reflects the newest turn end), while the row
+ *  is not answered (an answered row shows its message, dimmed). */
+export const rowBrief = (r) => (r?.brief && r.turn && !r.turn.answeredAt ? r.brief : null)
+
+/** A brief's effort, as its chip says it (through `t`). */
+export const INBOX_EFFORT = { quick: 'Quick', decide: 'Decide', review: 'Review', outside: 'Outside the chat' }
+/** "Quick · 1 min", "Outside the chat · 5 min", "Decide"; '' for no effort. */
+export function effortLabel(t, b) {
+  if (!b || !INBOX_EFFORT[b.effort]) return ''
+  return [t(INBOX_EFFORT[b.effort]), b.minutes > 0 ? t('%d min', b.minutes) : ''].filter(Boolean).join(' · ')
+}
+
+/** What the Inbox shows: its chips (only those with rows, `on` the picked one), its groups and the badge's count.
+ *  With a `plan` (the AI analysis's order; the caller passes it only while AI is on): Now (the rows that wait but the
+ *  plan doesn't rank yet, newest first, then the plan's `now` in its order), Later, and No pending ask (`clear`,
+ *  collapsed: the plan's `clear` rows, then every row that doesn't wait, newest first); `reasons` has the plan's reason
+ *  per row. Without one: Waiting on you and For your information. A picked chip shows its rows alone, newest first;
+ *  archived rows show only under Archived. */
+export function inboxView(rows, chip = null, plan = null) {
   const newest = (a, b) => b.turn.at - a.turn.at
   const all = [...rows].filter((r) => r.turn).sort(newest)
   const live = all.filter((r) => !r.archived), archived = all.filter((r) => r.archived)
@@ -1283,9 +1299,23 @@ export function inboxView(rows, chip = null) {
   counts.archived = archived.length
   const chips = INBOX_CHIPS.filter((k) => counts[k] > 0).map((k) => ({ key: k, count: counts[k], on: k === chip }))
   const on = chips.some((c) => c.on) ? chip : null
-  const groups = on ? [{ key: on, rows: on === 'archived' ? archived : live.filter(CHIP_MATCH[on]) }]
-    : [{ key: 'waiting', rows: live.filter(waitsOnYou) }, { key: 'fyi', rows: live.filter((r) => !waitsOnYou(r)) }].filter((g) => g.rows.length)
-  return { chips, groups, chip: on, waiting: counts.waiting }
+  const reasons = new Map()
+  let groups
+  if (on) groups = [{ key: on, rows: on === 'archived' ? archived : live.filter(CHIP_MATCH[on]) }]
+  else if (plan) {
+    const waiting = new Map(live.filter(waitsOnYou).map((r) => [r.key, r]))
+    const ranked = { now: [], later: [], clear: [] }
+    for (const e of plan.order || []) {
+      const r = waiting.get(e.row)
+      if (!r || reasons.has(r.key) || !ranked[e.group]) continue
+      reasons.set(r.key, e.reason || '')
+      ranked[e.group].push(r)
+    }
+    groups = [{ key: 'now', rows: [...[...waiting.values()].filter((r) => !reasons.has(r.key)), ...ranked.now] },
+      { key: 'later', rows: ranked.later },
+      { key: 'clear', rows: [...ranked.clear, ...live.filter((r) => !waitsOnYou(r))], collapsed: true }].filter((g) => g.rows.length)
+  } else groups = [{ key: 'waiting', rows: live.filter(waitsOnYou) }, { key: 'fyi', rows: live.filter((r) => !waitsOnYou(r)) }].filter((g) => g.rows.length)
+  return { chips, groups, chip: on, waiting: counts.waiting, reasons }
 }
 
 /** "now", "5m", "3h", "2d" (the board's own short ages, through `t`). */

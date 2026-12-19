@@ -111,12 +111,14 @@ public enum EngineMain {
                 : Inbox(store: InboxStore(dir: "\(paths.config)/agent-board/inbox"))
             inbox.onChange = { [unowned engine] in engine.changed() }
             inbox.readWhole = { [unowned engine] machine, sid in await engine.wholeReply(machine: machine, sessionId: sid) }
+            inbox.readTranscript = { [unowned engine] machine, sid in await engine.chatTranscript(machine: machine, sessionId: sid) }
             // The AI analysis: the models the keys in the environment allow (the unit starts the engine through skv).
             if opts.demo { // the demo: the screenshots' counts and a month and a half of invented costs
                 inbox.today = (Inbox.day(Engine.clock), 14, 1)
                 inbox.costs = InboxCosts(dir: nil, now: Engine.clock, records: InboxCosts.demo(now: Engine.clock))
+                inbox.plan = Inbox.demoPlan(Array(inbox.rows.values), now: Engine.clock)
             } else {
-                (inbox.classifier, inbox.summarizer, inbox.missingKeys) = InboxAI.clients()
+                (inbox.classifier, inbox.writer, inbox.missingKeys) = InboxAI.clients()
                 log("inbox: AI analysis " + (inbox.missingKeys.count == 2 ? "unavailable (no keys)" : "\(inbox.aiSetting ? "on" : "off")"
                     + (inbox.missingKeys.isEmpty ? "" : ", missing \(inbox.missingKeys.joined(separator: ", "))")))
             }
