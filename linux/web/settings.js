@@ -57,19 +57,25 @@ const usd = (v) => ui.t('US$%@', usdNumber(v, ui.S.locale || 'en'))
 /** A total with its calls of unknown cost (a model missing from the computer's price table). */
 const money = (x) => usd(x.usd) + (x.unknown ? ` + ${ui.t('%d unknown', x.unknown)}` : '')
 
-/** Inbox › AI analysis: the computer's switch (every phone; the monthly limit can turn it off), the keys it lacks, and
- *  today's spend and counts, which open AI costs (never any text). */
+/** Inbox › AI analysis: the computer's switch (every phone; the monthly limit can turn it off), the keys it lacks,
+ *  today's spend and counts, which open AI costs (never any text), and the brief's and the order's models. */
 function aiGroup() {
   const { t, row, group } = ui
   const ai = inboxAI()
   if (!ai) return ''
   const none = ai.missing.length === 2
   const counts = [t('%d analysed', ai.analysed), ai.failed ? t(ai.failed === 1 ? '%d failed call' : '%d failed calls', ai.failed) : ''].filter(Boolean).join(' · ')
+  const models = (part, title, note) => group(INBOX_MODELS.map(([id, name]) => row(name, { act: 'inbox-model', data: { part, model: id },
+    checked: (ai.models?.[part] || INBOX_MODELS[0][0]) === id, disabled: none || ai.missing.includes('ANTHROPIC_API_KEY') })), { title: t(title), note })
   return group([row(t('AI analysis'), { on: ai.on && !none, act: 'inbox-ai', disabled: none,
-    sub: ai.offByLimit ? t('Off: monthly limit of %@ reached', usd(ai.limit)) : t('Sorts each new turn end into a decision, plan, question, action, blocked or finished, and sums up long messages: what the conversation is about and what it needs from you. Off, nothing is sent to the models.') }),
+    sub: ai.offByLimit ? t('Off: monthly limit of %@ reached', usd(ai.limit)) : t('Sorts each new turn end into a decision, plan, question, action, blocked or finished, keeps a brief of each conversation (what it is for, where it stands, what it needs from you) and orders what waits on you. Off, nothing is sent to the models.') }),
   row(t('Today %@', money(ai)), { to: 'ai-costs', sub: counts })],
-  { note: ai.missing.length ? t('Missing on the computer: %@', ai.missing.join(', ')) : '' })
+  { note: ai.missing.length ? t('Missing on the computer: %@', ai.missing.join(', ')) : '' }) +
+    models('brief', 'Briefs') + models('plan', 'Order', t('Sonnet 5.5 writes a little better and costs about 20× more than Haiku 5.5.'))
 }
+
+/** The models the computer offers for the brief and the order, the default first. */
+const INBOX_MODELS = [['claude-haiku-5-5', 'Haiku 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5']]
 
 // MARK: AI costs (`#settings/ai-costs`): the engine's totals for a period (`inbox.costs`), never the records.
 

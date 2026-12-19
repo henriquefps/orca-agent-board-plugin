@@ -123,8 +123,13 @@ import Testing
         let rows = Inbox.demoRows(demoSnapshot(now: NOW), now: NOW)
         let turns = rows.flatMap(\.turns)
         #expect(Set(turns.map(\.state)).isSuperset(of: [.decision, .plan, .question, .action, .blocked, .finished]))
-        // A long summary (shown whole in the phone's card), a go-ahead, and a row whose agent is gone (no chat).
-        #expect(turns.contains { ($0.summary?.count ?? 0) > 250 } && rows.contains { $0.turns.first?.goAhead == true && $0.turns.first?.waiting == true })
+        // Briefs on what waits (an optional ask, a stale bot), a go-ahead, and a row whose agent is gone (no chat).
+        #expect(rows.filter { $0.turns.first?.waiting == true && $0.turns.first?.answeredAt == nil && $0.archivedAt == nil }.allSatisfy { $0.brief?.at == $0.turns.first?.at })
+        #expect(rows.contains { $0.brief?.optional == true && $0.turns.first?.waiting == true } && rows.contains { $0.brief?.stale == true })
+        #expect(rows.contains { $0.turns.first?.goAhead == true && $0.turns.first?.waiting == true } && turns.allSatisfy { $0.summary == nil })
+        // The plan: now, later and clear, on the rows that wait.
+        let plan = Inbox.demoPlan(rows, now: NOW)
+        #expect(Set(plan.order.map(\.group)) == [.now, .later, .clear] && plan.order.allSatisfy { e in rows.contains { $0.key == e.row && $0.turns.first?.waiting == true } })
         #expect(rows.contains { r in !r.cardId.isEmpty && findAgent(id: r.cardId, in: demoSnapshot(now: NOW)) == nil })
         #expect(rows.contains { $0.archivedAt != nil })
         #expect(rows.contains { $0.turns.first?.answeredAt != nil } && rows.contains { $0.turns.first?.waiting == true && $0.turns.first?.answeredAt == nil })
@@ -162,6 +167,7 @@ import Testing
         e.fanout = { full in s.fanout(full: full) }
         await e.refresh()
         let inbox = Inbox(store: nil, rows: Inbox.demoRows(e.inputs.snapshot, now: NOW))
+        inbox.plan = Inbox.demoPlan(Array(inbox.rows.values), now: NOW)
         inbox.onChange = { e.changed() }
         s.inbox = inbox
         let a = EmbeddedChannel(), b = EmbeddedChannel()
@@ -176,6 +182,13 @@ import Testing
         let first = try #require(all["rows"]?.array?.first { $0["turn"]?["waiting"] == .bool(true) && $0["turn"]?["answeredAt"] == nil })
         #expect(first["chat"] == .bool(true) && first["turn"]?["text"]?.string?.isEmpty == false)
         #expect(all["ai"]?["on"] == .bool(true) && all["ai"]?["missing"] == .array([]))
+        // The brief on the rows that have one, the plan on the rows this browser gets, the models in the AI settings.
+        #expect(all["rows"]?.array?.contains { $0["brief"]?["ask"]?.string?.isEmpty == false && $0["brief"]?["effort"] != nil } == true)
+        #expect(all["plan"]?["order"]?.array?.count == inbox.plan?.order.count && all["ai"]?["models"]?["brief"]?.string == "claude-haiku-5-5")
+        let someRows = Set(some["rows"]?.array?.compactMap { $0["key"]?.string } ?? [])
+        #expect(some["plan"]?["order"]?.array?.allSatisfy { someRows.contains($0["row"]?.string ?? "") } == true)
+        s.receive(ia, #"{"id":"m","type":"inbox.setModel","part":"plan","model":"claude-sonnet-5-5"}"#)
+        #expect(try await line(b) { $0["type"]?.string == "inbox" && $0["ai"]?["models"]?["plan"]?.string == "claude-sonnet-5-5" } != nil)
         // The AI switch is the computer's: every browser hears it.
         s.receive(ia, #"{"id":"0","type":"inbox.setAI","on":false}"#)
         #expect(try await line(b) { $0["type"]?.string == "inbox" && $0["ai"]?["on"] == .bool(false) } != nil)

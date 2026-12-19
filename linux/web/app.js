@@ -834,6 +834,7 @@ document.addEventListener('click', async (e) => {
     case 'tab': return d.tab === tab() ? scrollTo({ top: 0, behavior: 'smooth' }) : setTab(d.tab)
     case 'inbox-branches': return act('inbox.setAllBranches', { on: t0.getAttribute('aria-checked') !== 'true' })
     case 'inbox-ai': return act('inbox.setAI', { on: t0.getAttribute('aria-checked') !== 'true' })
+    case 'inbox-model': return act('inbox.setModel', { part: d.part, model: d.model })
     case 'costs-period': return costsPeriod(d.period)
     case 'costs-day': return costsDay(d.i)
     case 'link': return

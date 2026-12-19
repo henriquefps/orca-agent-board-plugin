@@ -5,8 +5,8 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy } from './lib.js'
-import { goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen } from './inbox.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy } from './lib.js'
+import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 
@@ -342,13 +342,16 @@ function render(scrollTo) {
 }
 
 /** The Inbox's card after the last message, while the chat's row waits unanswered and the chat is not working: the
- *  state pill and time, the whole AI summary and Go ahead. */
+ *  state pill, the effort and the time, the whole brief (About, Where it stands, Needs from you, Unblocks; never
+ *  clamped) and Go ahead; without a brief, v3's summary or the pill row alone. */
 function drawCard(v, status) {
   const box = $('.ib-card', v), r = inboxRowOfCard(C.key)
   const show = C.loaded && $('.rows', v).childElementCount > 0 && inboxCardShown(r, status === 'working')
-  const sum = show && r.turn.summary
-  const html = !show ? '' : `<div class="ibc${sum ? '' : ' small'}" role="note" aria-label="${esc(t('Inbox'))}">
-    <div class="ibc-head">${inboxPill(r.turn, r.working)}${inboxWhen(r.turn)}</div>
+  const b = show && rowBrief(r), sum = show && !b && r.turn.summary
+  const field = (label, text) => text ? `<div class="ibc-f"><div class="ibc-k">${esc(t(label))}</div><div class="ibc-v">${esc(text)}</div></div>` : ''
+  const html = !show ? '' : `<div class="ibc${b || sum ? '' : ' small'}" role="note" aria-label="${esc(t('Inbox'))}">
+    <div class="ibc-head">${inboxPill(r.turn, r.working)}${b ? effortChip(b) : ''}${inboxWhen(r.turn)}${b ? `<span class="ibc-ai">${sparkle('Brief')}</span>` : ''}</div>
+    ${b ? field('About', b.about) + field('Where it stands', b.status) + field('Needs from you', b.ask) + field('Unblocks', b.unblocks) : ''}
     ${sum ? `<div class="ibc-sum">${inboxSparkle(r.turn)}${esc(sum)}</div>` : ''}
     ${offersGoAhead(r) ? goAheadButton('data-c="go-ahead"') : ''}</div>`
   box.hidden = !show

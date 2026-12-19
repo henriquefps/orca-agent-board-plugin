@@ -512,12 +512,21 @@ PT.update({
 "All branches": "Todos os branches", "Main only": "Só a main",
 "Which conversations the Inbox tab gathers, and whether AI reads them.": "Quais conversas a aba Caixa de entrada reúne, e se a IA as lê.",
 "Summary": "Resumo", "AI analysis": "Análise por IA",
-"Sorts each new turn end into a decision, plan, question, action, blocked or finished, and sums up long messages: what the conversation is about and what it needs from you. Off, nothing is sent to the models.": "Classifica cada novo fim de turno em decisão, plano, pergunta, ação, bloqueado ou concluído, e resume mensagens longas: do que a conversa trata e o que ela precisa de você. Desligado, nada é enviado aos modelos.",
+"Sorts each new turn end into a decision, plan, question, action, blocked or finished, keeps a brief of each conversation (what it is for, where it stands, what it needs from you) and orders what waits on you. Off, nothing is sent to the models.":
+    "Classifica cada novo fim de turno em decisão, plano, pergunta, ação, bloqueado ou concluído, mantém um resumo de cada conversa (para que serve, em que pé está, o que precisa de você) e ordena o que espera por você. Desligado, nada é enviado aos modelos.",
 "Missing on the computer: %@": "Falta no computador: %@",
 "Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots.":
     "Inclui as conversas de todos os workspaces. Desligado, só as da main: checkouts principais, o workspace flutuante e os bots.",
 "The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn.":
     "O computador guarda a caixa de entrada, então isso vale para todos os celulares. Uma conversa aparece quando termina um turno.",
+})
+# The Inbox's briefs and order (linux/web/inbox.js, chat.js, lib.js, settings.js).
+PT.update({
+"Now": "Agora", "Later": "Depois", "No pending ask": "Nada pendente",
+"Quick": "Rápido", "Decide": "Decidir", "Outside the chat": "Fora do chat", "%d min": "%d min",
+"Why": "Por quê", "Brief": "Resumo", "Where it stands": "Em que pé está", "Needs from you": "Precisa de você", "Unblocks": "Destrava",
+"Briefs": "Resumos", "Order": "Ordem",
+"Sonnet 5.5 writes a little better and costs about 20× more than Haiku 5.5.": "O Sonnet 5.5 escreve um pouco melhor e custa cerca de 20× mais que o Haiku 5.5.",
 })
 # Settings › Inbox › AI costs (linux/web/settings.js; the engine's InboxCosts.swift).
 PT.update({

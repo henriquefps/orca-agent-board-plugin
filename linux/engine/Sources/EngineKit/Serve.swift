@@ -307,7 +307,8 @@ public final class Server {
     }
 
     /// `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.setAllBranches {on}`, `inbox.setAI {on}`, `inbox.costs {period}` (the AI costs page's totals, computed
-    /// here: `7d`, `month` or `lastMonth`) and `inbox.setLimit {usd}` (null: none); nil when the row is gone.
+    /// here: `7d`, `month` or `lastMonth`), `inbox.setLimit {usd}` (null: none) and `inbox.setModel {part, model}` (`brief`
+    /// or `plan`; `claude-haiku-5-5` or `claude-sonnet-5-5`); nil when the row is gone.
     func inboxIntent(_ inbox: Inbox, _ type: String, _ m: WireValue) -> WireValue? {
         let key = m["row"]?.string ?? ""
         switch type {
@@ -326,6 +327,9 @@ public final class Server {
         case "inbox.setLimit":
             inbox.setLimit(m["usd"]?.double)
             return .object([:])
+        case "inbox.setModel":
+            inbox.setModel(part: m["part"]?.string ?? "", model: m["model"]?.string ?? "")
+            return .object([:])
         default: return nil
         }
     }
@@ -336,7 +340,7 @@ public final class Server {
         let scope = profileScope(engine.prefs.profiles, active: engine.prefs.activeProfile)
         var now: [String: Data] = [:]
         var vms: [String: InboxRowVM] = [:]
-        for r in inbox.rows.values where scope?.contains(r.member) ?? true {
+        for r in inbox.rows.values where (scope?.contains(r.member) ?? true) && !inbox.outOfScope.contains(r.key) {
             guard let vm = engine.inboxRowVM(r), let d = try? Wire.encoder.encode(vm) else { continue }
             now[r.key] = d; vms[r.key] = vm
         }
@@ -349,12 +353,19 @@ public final class Server {
         let ai = WireValue.object(["on": .bool(inbox.aiSetting), "missing": .array(inbox.missingKeys.map(WireValue.string)),
                                    "analysed": .int(Int64(today.analysed)), "failed": .int(Int64(today.failed)),
                                    "usd": .double(spent.usd), "unknown": .int(Int64(spent.unknown)),
-                                   "limit": inbox.monthlyLimit.map(WireValue.double) ?? .null, "offByLimit": .bool(inbox.offByLimit)])
-        let settings = WireValue.object(["allBranches": .bool(inbox.allBranches), "ai": ai])
+                                   "limit": inbox.monthlyLimit.map(WireValue.double) ?? .null, "offByLimit": .bool(inbox.offByLimit),
+                                   "models": .object(["brief": .string(inbox.models.brief), "plan": .string(inbox.models.plan)])])
+        // The plan (the order of the rows that wait), on the rows this browser gets.
+        let plan: WireValue = inbox.plan.map { p in
+            .object(["at": .int(p.at), "model": .string(p.model), "order": .array(p.order.filter { now[$0.row] != nil }.map {
+                .object(["row": .string($0.row), "group": .string($0.group.rawValue), "reason": .string($0.reason)])
+            })])
+        } ?? .null
+        let settings = WireValue.object(["allBranches": .bool(inbox.allBranches), "ai": ai, "plan": plan])
         guard first || !changed.isEmpty || !removed.isEmpty || c.inboxSettings != settings else { return }
         c.inbox = now
         c.inboxSettings = settings
-        send(c, Wire.line(["type": WireValue.string("inbox"), "full": .bool(first), "allBranches": .bool(inbox.allBranches), "ai": ai,
+        send(c, Wire.line(["type": WireValue.string("inbox"), "full": .bool(first), "allBranches": .bool(inbox.allBranches), "ai": ai, "plan": plan,
                            "rows": .array(changed.compactMap { vms[$0].map(wire) }), "removed": .array(removed.map(WireValue.string))]))
     }
 

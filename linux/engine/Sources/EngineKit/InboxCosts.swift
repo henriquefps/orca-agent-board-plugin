@@ -1,6 +1,6 @@
 import Foundation
 
-// What the Inbox's AI analysis spends (docs/inbox.md, "Costs"). One record per call the API answered with usage
+// What the Inbox's AI analysis (Jev, the briefs and the plan) spends (docs/inbox.md, "Costs"). One record per call the API answered with usage
 // (successful or not): when, which provider and model, the tokens, the cost in USD (nil when the model is not in the
 // price table: shown as unknown, never guessed), the row's project and whether it worked. Never any text. Kept in
 // `~/.config/agent-board/inbox/costs/` (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`), appended, 13 months.
@@ -33,11 +33,14 @@ public struct InboxUsage: Sendable, Equatable {
 /// - `jev-1.14.0`: https://docs.typesafe.ai/models ($0.042 input, output free).
 /// - `claude-haiku-5-5`: https://platform.claude.com/docs/en/about-claude/pricing ($0.10 input, $0.50 output for
 ///   prompts up to 100K tokens, which the inbox's never reach; cache reads 0.1x input, 5-minute cache writes 1.25x).
+/// - `claude-sonnet-5-5`, checked 2026-12-19: https://platform.claude.com/docs/en/about-claude/pricing ($2 input, $10
+///   output, $0.10 cache reads, $2.50 5-minute cache writes; one price for every prompt size).
 /// A model missing here records its tokens with the cost unknown.
 public enum InboxPrices {
     static let table: [String: (input: Double, output: Double, cacheRead: Double, cacheWrite: Double)] = [
         "jev-1.14.0": (0.042, 0, 0, 0),
         "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+        "claude-sonnet-5-5": (2, 10, 0.10, 2.50),
     ]
 
     public static func usd(_ u: InboxUsage) -> Double? {
@@ -233,8 +236,9 @@ public final class InboxCosts {
 // MARK: Demo data
 
 extension InboxCosts {
-    /// `--demo`: about 45 days of invented calls (Jev on every analysis, Haiku on the long messages, a few failed
-    /// calls, three on an older Jev with no price), today's 14 analyses matching Settings' demo counts.
+    /// `--demo`: about 45 days of invented calls (Jev and a brief on every analysis, a few plans a day, the last week's
+    /// plans on Sonnet, a few failed calls, three on an older Jev with no price), today's 14 analyses matching Settings'
+    /// demo counts.
     static func demo(now: Int64) -> [InboxCostRecord] {
         var seed: UInt64 = 42
         func rnd(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
@@ -249,9 +253,12 @@ extension InboxCosts {
                 let old = back > 40 && i < 1 && back < 44
                 out.append(InboxCostRecord(at: at, usage: InboxUsage(provider: "typesafe", model: old ? "jev-1.13.0" : "jev-1.14.0", input: 700 + rnd(2400), output: 18),
                                            project: project, ok: rnd(60) != 0, run: run))
-                if rnd(10) < 6 {
-                    out.append(InboxCostRecord(at: at + 1200, usage: InboxUsage(provider: "anthropic", model: "claude-haiku-5-5", input: 500 + rnd(3500), output: 50 + rnd(140)),
-                                               project: project, ok: rnd(80) != 0, run: run))
+                out.append(InboxCostRecord(at: at + 1200, usage: InboxUsage(provider: "anthropic", model: "claude-haiku-5-5", input: 1500 + rnd(6000), output: 150 + rnd(300)),
+                                           project: project, ok: rnd(80) != 0, run: run))
+                if i % 4 == 3 {
+                    out.append(InboxCostRecord(at: at + 61_000, usage: InboxUsage(provider: "anthropic", model: back < 7 ? "claude-sonnet-5-5" : "claude-haiku-5-5",
+                                                                                   input: 1500 + rnd(3000), output: 300 + rnd(500)),
+                                               project: "", ok: true, run: "p\(back)-\(i)"))
                 }
             }
         }

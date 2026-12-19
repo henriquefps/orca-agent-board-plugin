@@ -10,8 +10,9 @@
 // the sign-in request card and a swipe right taking the suggested reply; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
 // read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's tap
-// opening the chat at the message or the whole message in place, the AI card at the end of the chat with its whole summary and
-// Go ahead, Archive, the AI summaries, Settings › Inbox's AI switch and AI costs; with a shots dir, the Inbox's, the
+// opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
+// row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
+// Inbox's AI switch, models and AI costs; with a shots dir, the Inbox's, the
 // chat card's and AI costs' screenshots). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
@@ -269,9 +270,11 @@ if (shots) for (const dark of [false, true]) {
   await page.screenshot({ path: `${shots}/phone-${dark ? 'projects' : 'list'}-${m}.png` })
   await page.tap('#tabs [data-tab="inbox"]'); await page.waitForTimeout(500)
   await page.screenshot({ path: `${shots}/phone-inbox-${m}.png` })
+  await page.click('#ib-body [data-act="ib-fold"]'); await page.waitForTimeout(300) // No pending ask, opened
   await page.evaluate(() => { const r = [...document.querySelectorAll('#ib-body .irow')].find((x) => x.querySelector('.ipill .ph, .ipill')?.textContent.trim() === 'Answered'); r?.scrollIntoView({ block: 'center' }) })
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${shots}/phone-inbox-answered-${m}.png` })
+  await page.click('#ib-body [data-act="ib-fold"]'); await page.waitForTimeout(300)
   await page.evaluate(() => scrollTo(0, 0))
   await page.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === 'Webhook retries').querySelector('.ititle').click())
   await page.waitForSelector('#chat .ib-card:not([hidden]) .ibc', { timeout: 10000 }); await page.waitForTimeout(800)
@@ -1029,14 +1032,28 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.tap('#tabs [data-tab="inbox"]'); await page.waitForTimeout(500)
   const list = await page.evaluate(() => ({
     shown: getComputedStyle(document.querySelector('#inbox')).display !== 'none' && getComputedStyle(document.querySelector('#board')).display === 'none',
-    groups: [...document.querySelectorAll('#ib-body .eyebrow')].length, rows: document.querySelectorAll('#ib-body .irow').length,
+    groups: [...document.querySelectorAll('#ib-body .eyebrow')].map((e) => e.textContent.trim()), rows: document.querySelectorAll('#ib-body .irow').length,
+    fold: document.querySelector('#ib-body [data-act="ib-fold"]')?.getAttribute('aria-expanded'),
     waits: document.querySelectorAll('#ib-body .irow.waits').length, badge: document.querySelector('#tabs .badge').textContent,
     chips: [...document.querySelectorAll('#ib-chips [data-chip]')].map((c) => c.dataset.chip),
     // One state decides the group: no finished pill under Waiting on you.
     finishedWaiting: [...document.querySelectorAll('#ib-body section:first-child .irow .ipill')].some((p) => /^(finished|terminou)$/.test(p.textContent.trim())),
     over: document.documentElement.scrollWidth <= document.documentElement.clientWidth }))
-  ok(list.shown && list.groups === 2 && list.rows >= 4, `${tag}: the Inbox shows Waiting on you and For your information (${list.rows} rows)`)
-  ok(list.waits > 0 && String(list.waits) === list.badge, `${tag}: the badge counts the rows waiting on you (${list.badge})`)
+  ok(list.shown && list.groups.length === 3 && /^(No pending ask|Nada pendente) · \d+$/.test(list.groups[2]) && list.fold === 'false' && list.rows >= 4,
+    `${tag}: with the plan the Inbox shows Now, Later and No pending ask, folded with its count (${list.groups.join(' | ')}, ${list.rows} rows)`)
+  // A row with a brief: what it is for (dimmed), what it needs (the main line), the effort chip and the plan's reason.
+  // (A row archived and back by an earlier round left the plan: it sits unranked on top of Now, with no reason.)
+  const briefRow = await page.evaluate(() => { const r = [...document.querySelectorAll('#ib-body .irow')].find((x) => x.querySelector('.ititle').textContent === 'Webhook retries')
+    return { about: !!r.querySelector('.iabout'), ask: r.querySelector('.iask')?.textContent, chip: r.querySelector('.ieffort')?.textContent, reason: !!r.querySelector('.ireason .isum-ic'),
+      now: r.closest('section').querySelector('.eyebrow').textContent.trim() } })
+  ok(briefRow.about && /dashboard/.test(briefRow.ask) && /^(Outside the chat|Fora do chat) · 10 min$/.test(briefRow.chip) && briefRow.reason && /^(Now|Agora)$/.test(briefRow.now),
+    `${tag}: a row shows its brief, the effort chip and the plan's reason, in Now (${JSON.stringify(briefRow)})`)
+  await page.click('#ib-body [data-act="ib-fold"]'); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => { const f = document.querySelector('#ib-body [data-act="ib-fold"]')
+    return f.getAttribute('aria-expanded') === 'true' && String(document.querySelectorAll('#ib-body section:last-child .irow').length) === f.textContent.split('·').pop().trim() }),
+    `${tag}: No pending ask opens its rows`)
+  const waits = await page.evaluate(() => document.querySelectorAll('#ib-body .irow.waits').length)
+  ok(waits > 0 && String(waits) === list.badge, `${tag}: the badge counts the rows waiting on you (${list.badge})`)
   ok(!list.finishedWaiting, `${tag}: no finished row under Waiting on you`)
   // (the chat checks above answer the signing-keys decision, so Decisions may be gone by now)
   ok(list.chips.filter((c) => c !== 'decision').join() === 'waiting,unanswered,plan,finished,archived', `${tag}: only the chips with rows (${list.chips.join()})`)
@@ -1051,8 +1068,9 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(await page.evaluate(() => document.documentElement.classList.contains('tab-inbox')), `${tag}: the open tab stays after a reload`)
   const rowOf = (title) => `#ib-body .irow:has(.ititle:text-is("${title}"))`
   const titled = (title) => page.evaluate((x) => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === x).querySelector('.ititle').click(), title)
-  // A long message's summary, marked as one; Go ahead on the row a plain yes answers.
-  ok(await page.locator(`${rowOf('Draft the onboarding survey')} .imsg.isum .isum-ic`).count() === 1, `${tag}: a long message shows its summary`)
+  // The brief's ask in place of the message; Go ahead on the row a plain yes answers.
+  ok(await page.locator(`${rowOf('Draft the onboarding survey')} .iask`).count() === 1 && await page.locator(`${rowOf('Draft the onboarding survey')} .imsg`).count() === 0,
+    `${tag}: a row with a brief shows its ask, not the message`)
   ok(await page.locator(`${rowOf('Port the CSV importer')} [data-act="ib-go"]`).count() === 1, `${tag}: the row a plain yes answers offers Go ahead`)
   // A row's tap: the chat at the row's message (no detail screen), Back to the Inbox.
   await titled('Checkout redesign')
@@ -1077,23 +1095,25 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(!gone.hash && gone.open === 'true' && gone.md && gone.over, `${tag}: a row with no chat opens its whole message in place (${JSON.stringify(gone)})`)
   await titled('Move images to the new CDN'); await page.waitForTimeout(300)
   ok(await page.locator(`${rowOf('Move images to the new CDN')}[aria-expanded="false"] .imsg`).count() === 1, `${tag}: a second tap closes it`)
-  // The AI card at the end of the chat: the state pill, the whole summary, after the last message.
+  // The AI card at the end of the chat: the state pill, the effort, the whole brief, after the last message.
   await titled('Webhook retries')
   await page.waitForSelector('#chat .ib-card:not([hidden]) .ibc', { timeout: 10000 }); await page.waitForTimeout(600)
   const card = await page.evaluate(() => { const c = document.querySelector('#chat .ib-card'), sc = document.querySelector('#chat .chat-scroll'), s = c.querySelector('.ibc-sum')
-    const last = document.querySelector('#chat .rows').lastElementChild
+    const last = document.querySelector('#chat .rows').lastElementChild, f = [...c.querySelectorAll('.ibc-f')]
     return { after: !!c.previousElementSibling?.classList.contains('rows') && c.getBoundingClientRect().top >= last.getBoundingClientRect().bottom - 1,
-      action: /^(action|ação)$/.test(c.querySelector('.ipill').textContent.trim()), sum: !!s?.querySelector('.isum-ic'),
-      whole: !!s && s.scrollHeight <= s.clientHeight + 1 && !c.querySelector('.ibc-more, [data-c="card-more"]'), bottom: Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight),
+      action: /^(action|ação)$/.test(c.querySelector('.ipill').textContent.trim()), sum: !s && !!c.querySelector('.ibc-ai .isum-ic') && /10 min/.test(c.querySelector('.ieffort')?.textContent),
+      fields: f.map((x) => x.querySelector('.ibc-k').textContent).join('|'),
+      whole: f.length === 4 && f.every((x) => x.scrollHeight <= x.clientHeight + 1) && !c.querySelector('.ibc-more, [data-c="card-more"]'), bottom: Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight),
       over: sc.scrollWidth <= sc.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth } })
-  ok(card.after && card.action && card.sum && card.whole, `${tag}: the chat ends with the row's AI card: action, the whole summary, no clamp or See more (${JSON.stringify(card)})`)
+  ok(card.after && card.action && card.sum && card.whole && /^(About|Sobre)\|(Where it stands|Em que pé está)\|(Needs from you|Precisa de você)\|(Unblocks|Destrava)$/.test(card.fields),
+    `${tag}: the chat ends with the row's AI card: action, the effort, the whole brief, no clamp or See more (${JSON.stringify(card)})`)
   ok(card.bottom < 80, `${tag}: the chat stays scrolled to the bottom, card included (${card.bottom})`)
   ok(card.over, `${tag}: the chat with its card has no sideways scroll`)
   await page.goBack(); await page.waitForTimeout(500)
   if (dark && width === 390) { // the last round: Go ahead answers the row, so its card goes
     await titled('Port the CSV importer')
     await page.waitForSelector('#chat .ib-card:not([hidden]) [data-c="go-ahead"]', { timeout: 10000 })
-    ok(await page.evaluate(() => document.querySelector('#chat .ibc').classList.contains('small')), `${tag}: a card with no summary is the pill row only`)
+    ok(await page.evaluate(() => !document.querySelector('#chat .ibc').classList.contains('small') && /PR #71/.test(document.querySelector('#chat .ibc').textContent)), `${tag}: the card shows the row's brief with Go ahead`)
     await page.click('#chat [data-c="go-ahead"]')
     await page.waitForSelector('#chat .ib-card[hidden]', { state: 'attached', timeout: 5000 }).catch(() => {})
     ok(await page.evaluate(() => document.querySelector('#chat .ib-card').hidden && [...document.querySelectorAll('#chat .row.r-user, #chat .queued .q')].some((r) => /Go ahead|Pode seguir/.test(r.textContent))),
@@ -1119,6 +1139,14 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     await page.click('#settings [data-act="inbox-ai"]'); await page.waitForTimeout(600)
     ok(await sw() === 'false', `${tag}: the AI switch turns off`)
     await page.click('#settings [data-act="inbox-ai"]'); await page.waitForTimeout(600)
+    // The brief's and the order's models: Haiku 5.5 by default, Sonnet 5.5 picked and back (the computer's setting).
+    const picked = () => page.evaluate(() => [...document.querySelectorAll('#settings [data-act="inbox-model"]')].map((b) => `${b.dataset.part}:${b.textContent.trim()}:${b.getAttribute('aria-checked')}`).join(','))
+    ok(await picked() === 'brief:Haiku 5.5:true,brief:Sonnet 5.5:false,plan:Haiku 5.5:true,plan:Sonnet 5.5:false' && /20×/.test(await page.evaluate(() => document.querySelector('#settings [data-pane="screen"]').textContent)),
+      `${tag}: Settings › Inbox offers the models, Haiku 5.5 picked, and says Sonnet costs about 20× more`)
+    await page.click('#settings [data-act="inbox-model"][data-part="plan"][data-model="claude-sonnet-5-5"]'); await page.waitForTimeout(600)
+    ok((await picked()).includes('plan:Sonnet 5.5:true') && (await picked()).includes('brief:Haiku 5.5:true'), `${tag}: Order › Sonnet 5.5 is picked`)
+    await page.click('#settings [data-act="inbox-model"][data-part="plan"][data-model="claude-haiku-5-5"]'); await page.waitForTimeout(600)
+    ok((await picked()).includes('plan:Haiku 5.5:true'), `${tag}: and back to Haiku 5.5`)
     // Today's line opens AI costs: totals, 30 bars, the period chips, a tapped day in the legend; Back returns.
     await page.click('#settings [data-screen="ai-costs"]'); await page.waitForSelector('#settings .cbars')
     ok(await page.evaluate(() => location.hash === '#settings/ai-costs' && document.querySelectorAll('#settings .cday').length === 30 && document.querySelectorAll('#settings .cday.on').length === 1),
