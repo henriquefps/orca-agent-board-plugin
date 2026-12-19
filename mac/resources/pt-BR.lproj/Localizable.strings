@@ -552,6 +552,7 @@
 "Plan first" = "Planejar antes";
 "Question" = "Pergunta";
 "Queued" = "Na fila";
+"Send all" = "Enviar tudo";
 "Send now" = "Enviar agora";
 "Interrupt & send" = "Interromper e enviar";
 "Remove" = "Remover";
@@ -828,3 +829,15 @@
 "Open again" = "Abrir de novo";
 "Sign-in finished" = "Login concluído";
 "Sign-in finished · %@" = "Login concluído · %@";
+"The queue changed. Check the latest messages and try again." = "A fila mudou. Veja as mensagens mais recentes e tente de novo.";
+"Wait for the agent to stop before sending the queue." = "Espere o agente parar antes de enviar a fila.";
+"Wait for the agent to finish before sending the queue." = "Espere o agente terminar antes de enviar a fila.";
+"Wait for the conversation to be ready before sending the queue." = "Espere a conversa ficar pronta antes de enviar a fila.";
+"Answer the pending request before sending the queue." = "Responda ao pedido pendente antes de enviar a fila.";
+"Finish editing the queued message before sending the queue." = "Termine de editar a mensagem na fila antes de enviar a fila.";
+"A queued message is held and must be sent on its own." = "Uma mensagem da fila está retida e precisa ser enviada sozinha.";
+"Queued slash commands must be sent on their own." = "Comandos com barra na fila precisam ser enviados sozinhos.";
+"A queued message must be delivered separately." = "Uma mensagem da fila precisa ser entregue separadamente.";
+"Queued messages use different settings." = "As mensagens da fila usam configurações diferentes.";
+"The queued messages exceed the limits for one message." = "As mensagens da fila passam dos limites de uma mensagem.";
+"The full queue must be loaded to send all messages." = "A fila inteira precisa estar carregada para enviar todas as mensagens.";

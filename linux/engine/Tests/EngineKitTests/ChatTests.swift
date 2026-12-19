@@ -47,6 +47,33 @@ import Testing
 
     func reply(_ ls: [WireValue], _ id: String) -> WireValue? { ls.first { $0["type"]?.string == "reply" && $0["id"]?.string == id } }
 
+    /// Send all: the demo's chat that queues while it works lists two cards (the first with the queue's revision) and its
+    /// running turn's id; `chat.queue.sendAll` joins them to the turn as one message, and the queue empties.
+    @Test func sendAllJoinsTheQueueToTheRunningTurn() async throws {
+        let (_, s) = await served()
+        let ch = EmbeddedChannel()
+        let id = s.open(ch)
+        s.receive(id, #"{"type":"client.hello"}"#)
+        let first = try await lines(ch) { ls in ls.contains { $0["board"] != nil } }
+        let cards = first.first { $0["board"] != nil }?["board"]?["items"]?.array ?? []
+        let key = try #require(cards.first { $0["chat"] == .bool(true) && $0["id"]?.string?.hasSuffix("|c-price") == true }?["id"]?.string)
+        s.receive(id, #"{"id":"1","type":"chat.open","key":"\#(key)"}"#)
+        let opened = try await lines(ch) { ls in self.reply(ls, "1") != nil && ls.contains { $0["type"]?.string == "chat.frame" } }
+        #expect(reply(opened, "1")?["result"]?["caps"]?.strings?.contains("agent-session.queue-batch-live.v1") == true)
+        let page = try #require(opened.first { $0["type"]?.string == "chat.frame" }?["page"])
+        let queued = page["queued"]?.array ?? []
+        #expect(queued.compactMap { $0["id"]?.string } == ["qb1", "qb2"] && queued.first?["batchRevision"]?.string == "demo-queue-1")
+        #expect(page["items"]?.array?.contains { $0["kind"]?.string == "turn" && $0["turnId"]?.string == "demo-run-2" } == true)
+        s.receive(id, #"{"id":"2","type":"chat.queue.sendAll","key":"\#(key)","revision":"demo-queue-1","messageIds":["qb1"]}"#)
+        s.receive(id, #"{"id":"3","type":"chat.queue.sendAll","key":"\#(key)","revision":"demo-queue-1","messageIds":["qb1","qb2"],"liveTurnId":"demo-run-2"}"#)
+        // Other tests share the demo and write to their own chats: look for this chat's frame by its text.
+        let joined = { (f: WireValue) in f["type"]?.string == "chat.frame" && f["items"]?.array?.first?["text"]?.string?.contains("price of zero") == true }
+        let sent = try await lines(ch) { ls in self.reply(ls, "2") != nil && self.reply(ls, "3") != nil && ls.contains(where: joined) }
+        #expect(reply(sent, "2")?["ok"] == .bool(false))
+        #expect(reply(sent, "3")?["ok"] == .bool(true))
+        #expect(sent.first(where: joined)?["queued"]?.array?.isEmpty == true)
+    }
+
     @Test func aBrowserOpensAChatGetsItsFramesAndWrites() async throws {
         let (_, s) = await served()
         let ch = EmbeddedChannel()

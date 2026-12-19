@@ -6,20 +6,28 @@ import OrcaLink
 /// host's journal shape so it goes through the same parsing as a real chat. "Checkout redesign" also has background
 /// work running: an in-session subagent, a shell command, a monitor and two workers. "Webhook retries" stopped at its
 /// session limit (Orca continues it at the reset; the switch turns that off and on), "Coupon codes" waits on a plan
-/// and "Search filters" is compacting its context and waits on a sign-in too. Writes are accepted and a sent message joins the
+/// and "Search filters" is compacting its context and waits on a sign-in too; "Price check for the promo" works with nothing
+/// to answer and two queued messages, which Send all joins to the running turn. Writes are accepted and a sent message joins the
 /// transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
     public static let shared = DemoChat()
     private let lock = NSLock()
     private var sent: [[String: Any]] = []
     private var sinks: [UUID: AsyncThrowingStream<ChatFrame, Error>.Continuation] = [:]
+    /// Which chat each stream shows: Send all's message goes to its own chat's streams only.
+    private var sinkChats: [UUID: String] = [:]
     private var feeds: [UUID: AsyncThrowingStream<[ChatLimitChange], Error>.Continuation] = [:]
     /// Send now took the queued message: it left the queue for the running turn.
     private var steered = false
+    /// Send all took the two queued messages of the chat that queues while it works: its one message.
+    private var batched: [String: Any]?
     /// The limited chat's automatic continue: on until the person turns it off.
     private var autoContinue = true
     /// The chat that hit its session limit, the one waiting on a plan, and the one compacting its context.
     static let limited = "c-hooks", planning = "c-coupons", compacting = "c-filters"
+    /// The chat that works with nothing to answer and two messages queued: Send all joins them to the running turn.
+    static let batching = "c-price"
+    static let batchText = "And add a test for a price of zero."
     /// When the limited chat's session limit resets: two hours after the engine started, on the minute.
     static let limitReset = Double((now() + 2 * 3_600_000) / 60_000 * 60_000)
     static let queuedText = "Also mention the crash in the changelog."
@@ -133,7 +141,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         }
         if sessionId == Self.planning {
             return base + [
-                Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "state": "running", "startedAt": Self.t0 + 40 * m]),
+                Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]),
                 Self.item("p2", 14, 42 * m, turn: Self.turn2, [
                     "kind": "approval", "title": "Ready to code?", "toolName": "ExitPlanMode", "declineFeedback": true, "detail": NSNull(),
                     "subject": ["kind": "plan", "filePath": "~/.claude/plans/pull-request.md",
@@ -143,8 +151,14 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                     "resolution": ["state": "pending", "selectedOptionId": NSNull()]]),
             ] + lock.withLock { sent }
         }
+        if sessionId == Self.batching {
+            return base + [
+                Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]),
+                Self.item("t6", 14, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
+            ] + lock.withLock { sent + (batched.map { [$0] } ?? []) }
+        }
         return base + [
-            Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "state": "running", "startedAt": Self.t0 + 40 * m]),
+            Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]),
             Self.item("t6", 14, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
             Self.item("p1", 15, 42 * m, turn: Self.turn2, [
                 "kind": "approval", "title": "Allow Bash?", "toolName": "Bash", "description": "Open the pull request", "declineFeedback": true,
@@ -170,7 +184,11 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
 
     func page(_ sessionId: String) -> [String: Any] {
         let limited = sessionId == Self.limited
-        let queued: [[String: Any]] = lock.withLock { steered } || limited || sessionId == Self.planning ? [] : [["messageId": "qm1", "body": Self.text("user", Self.queuedText)]]
+        var queued: [[String: Any]] = lock.withLock { steered } || limited || sessionId == Self.planning ? [] : [["messageId": "qm1", "body": Self.text("user", Self.queuedText)]]
+        if sessionId == Self.batching {
+            queued = lock.withLock { batched } != nil ? [] : [["messageId": "qb1", "batchRevision": "demo-queue-1", "body": Self.text("user", Self.queuedText)],
+                                                       ["messageId": "qb2", "body": Self.text("user", Self.batchText)]]
+        }
         var p: [String: Any] = ["items": items(sessionId), "fence": 1, "hasOlder": false, "working": !limited, "queuedMessages": queued]
         if sessionId == Self.coordinator {
             p["backgroundTasks"] = ["state": "monitoring", "workerDock": ["revision": "1", "open": true],
@@ -211,7 +229,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         let id = UUID()
         let frames = AsyncThrowingStream<ChatFrame, Error> { cont in
             cont.yield(.page(ChatPage(LinkJSON(page(sessionId)))))
-            lock.withLock { sinks[id] = cont }
+            lock.withLock { sinks[id] = cont; sinkChats[id] = sessionId }
         }
         let compacting = sessionId == Self.compacting
         let events = AsyncThrowingStream<ChatEvent, Error> { cont in
@@ -222,7 +240,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         }
         return ChatStream(events: events, suggestions: false, stop: { [weak self] in
             guard let self else { return }
-            self.lock.withLock { self.sinks.removeValue(forKey: id) }?.finish()
+            self.lock.withLock { self.sinkChats.removeValue(forKey: id); return self.sinks.removeValue(forKey: id) }?.finish()
         })
     }
 
@@ -276,6 +294,19 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         }
         for c in conts { c.yield(.batch(items: [ChatItem(LinkJSON(item))], removed: [], fence: 1, queued: [], working: true)) }
         return .accepted(LinkJSON([:]))
+    }
+    /// As Orca's host joins a batch to the running turn: the queue empties and its messages come as one of the person's.
+    public func chatSendAllQueued(_ sessionId: String, fence: Int64?, revision: String, messageIds: [String], liveTurnId: String?) async throws -> ChatWrite {
+        guard sessionId == Self.batching, revision == "demo-queue-1", messageIds == ["qb1", "qb2"] else {
+            return .refused(code: "agent_session_operation_invalid", message: "The queue changed. Check the latest messages and try again.")
+        }
+        let (item, conts) = lock.withLock { () -> ([String: Any], [AsyncThrowingStream<ChatFrame, Error>.Continuation]) in
+            let it = Self.item("orca:batch-demo", 99, 50 * 60_000, turn: Self.turn2, Self.text("user", Self.queuedText + "\n\n" + Self.batchText))
+            batched = it
+            return (it, sinks.filter { sinkChats[$0.key] == sessionId }.map(\.value))
+        }
+        for c in conts { c.yield(.batch(items: [ChatItem(LinkJSON(item))], removed: [], fence: 1, queued: [], working: true)) }
+        return .accepted(LinkJSON(["clientMessageId": "orca:batch-demo"]))
     }
     public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }

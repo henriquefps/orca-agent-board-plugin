@@ -12,7 +12,7 @@ the board, and **Inbox**, what waits on you across every conversation on main.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.79 (2026-12-18). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.79 (2026-12-19). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -128,7 +128,12 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   in that time deletes. Send now has the computer steer the message into the running turn, or interrupt the turn and
   send it (the button shows a stop icon and "Interrupt & send" when it will stop the turn); the message leaves Queued
   at once and shows in the transcript as a dimmed bubble while the turn has yet to take it in (the host marks the
-  queued message `steers`, lib.js `steering`), then as the computer's copy. **Send empties the field at once** (and its draft, and
+  queued message `steers`, lib.js `steering`), then as the computer's copy. With two queued messages or more, the
+  Queued header has **Send all**, as Orca's: the computer sends the whole queue as one message, into the running turn
+  while the agent works (where the host takes that, `agent-session.queue-batch-live.v1`; else it waits for the turn to
+  end). While it can't, the button is disabled with Orca's reason under it ("Answer the pending request before sending
+  the queue.", "A queued message must be delivered separately." for another agent's mail, …; lib.js `sendAllOffer`,
+  `sendAllWhy`). **Send empties the field at once** (and its draft, and
   closes the open box): the message shows in the transcript right away as a dimmed bubble with a small clock, or in
   Queued with the clock while the agent is busy, without waiting for the computer to take it. When the computer's copy
   arrives it replaces the dimmed one (lib.js `settlePending`: the first newer message with the same text; an accepted
@@ -575,7 +580,7 @@ The engine holds each open chat's stream on the chat's host, over the OrcaLink c
 paired-device channel Orca's own phone app uses), and forwards it to the browser that opened it.
 
 - **Protocol** (`mac/Sources/OrcaLink/AgentSession.swift`, shared with the Mac): typed calls for
-  `agentSession.subscribe`/`unsubscribe`, `history`, `send`, `cancel`, `queuedMessageDelete`, `queuedMessageSend`, `respondToApproval`,
+  `agentSession.subscribe`/`unsubscribe`, `history`, `send`, `cancel`, `queuedMessageDelete`, `queuedMessageSend`, `queuedMessagesSendAll`, `respondToApproval`,
   `respondToQuestion`, `item`, `commands`, `options`, `setOption`, `create`, `agents`, `accountUsage`,
   `cancelUsageLimitContinue`, `resumeUsageLimitContinue`, `readVisual`, the `@` list's `bots.list`, `bots.roster`,
   `bots.chats` and `files.searchPaths`,
@@ -590,7 +595,9 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   fields}` with sorted keys, as JavaScript's `JSON.stringify` writes it). Tests run on frames captured from a real
   host (`mac/Tests/OrcaLinkTests/Fixtures`).
 - **Capabilities, never versions:** the chat opens only where the host advertises `agent-session.structured.v1`.
-  Queueing (`agent-session.queued-messages.v2`), attachments (`agent-session.attachments.phone.v1`), full items,
+  Queueing (`agent-session.queued-messages.v2`), Send all (`agent-session.queue-batch.v1`: the queue's
+  `batchRevision` and `batchBlock` ride on its first card; joining a running turn, `liveTurnId` from the turn row's
+  `turnId`, needs `agent-session.queue-batch-live.v1`), attachments (`agent-session.attachments.phone.v1`), full items,
   commands, permission modes, structured answers (`agent-session.question-answers.v1`) and `/usage`
   (`agent-session.account-usage.phone.v1`, with the chat's options reporting `accountUsage`) each follow their own
   capability, as do the usage limit's status stream (`agent-session.usage-limit-auto-continue.v1`), its switch
@@ -614,7 +621,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   host's end frame, the stream closing, or an error code) and the session's first 8 characters.
 - **WebSocket messages** (each with an `id`, answered by a `reply`): `chat.open {key}` (the card id; the header and
   its capabilities), `chat.close`, `chat.older {key, cursor}`, `chat.send {key, text, images, files}`, `chat.cancel`,
-  `chat.queue.delete {messageId}`, `chat.queue.send {messageId}`, `chat.approve {itemId, rev, optionId, feedback?}`, `chat.answer {itemId, rev, answers}`,
+  `chat.queue.delete {messageId}`, `chat.queue.send {messageId}`, `chat.queue.sendAll {revision, messageIds, liveTurnId?}`, `chat.approve {itemId, rev, optionId, feedback?}`, `chat.answer {itemId, rev, answers}`,
   `chat.autoContinue {turnItemId, resetsAt, on}`, `chat.send {…, continuing}` (the usage-limited turn Continue continues),
   `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}`, `chat.usage` (`/usage`:
   `{status, reason, provider, account, windows: [{label, usedPercent, resetsAt}], state, error, payPerUse}`),
@@ -742,8 +749,9 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   invented paths.
 - `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps (one failed, a compaction among them), a reply with code, a table and file paths, a
   worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent, a shell command (`npm run dev`), a monitor and two workers (one on the build server, waiting), and one worker finished a few minutes ago. "Webhook retries" stopped at its session limit (Orca continues it at the reset;
-  the switch turns that off and on), "Coupon codes" waits on a plan and "Search filters" is compacting its context.
-  Other writes are accepted and go nowhere.
+  the switch turns that off and on), "Coupon codes" waits on a plan, "Search filters" is compacting its context, and
+  "Price check for the promo" works with nothing to answer and two queued messages (Send all joins them to the running
+  turn as one message). Other writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 

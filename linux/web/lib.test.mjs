@@ -1167,3 +1167,34 @@ test('suggestionSwipe: right, far or fast, not from the left edge', () => {
   assert.equal(suggestionSwipe({ dx: 50, dy: 40, startX: 80 }), false, 'more a scroll')
   assert.equal(suggestionSwipe({ dx: 60, dy: 0, startX: 10 }), false, 'the back gesture')
 })
+
+test('sendAllOffer: Send all shows from two queued messages on a host that takes it, joins a running turn where it can, and says why it waits', async () => {
+  const { sendAllOffer, sendAllWhy, runningTurnId } = await import('./lib.js')
+  const turn = (turnId, state, seq) => ({ id: `t${seq}`, kind: 'turn', turnId, state, seq, idx: 0 })
+  const chat = (items = [turn('run-1', 'completed', 1), turn('run-2', 'running', 5)], working = true) => ({ items: new Map(items.map((it) => [it.id, it])), working })
+  const cards = [{ id: 'a', text: 'one', batchRevision: 'r1' }, { id: 'b', text: 'two' }]
+  const caps = ['agent-session.queue-batch.v1', 'agent-session.queue-batch-live.v1']
+  assert.equal(runningTurnId([...chat().items.values()]), 'run-2')
+  assert.equal(runningTurnId([turn('compact:x', 'running', 2)]), null)
+  assert.equal(runningTurnId([turn('run-2', 'running', 1), turn('run-3', 'completed', 2)]), null)
+  // Hidden: an older host, or one message.
+  assert.equal(sendAllOffer(chat(), cards, { caps: ['agent-session.queued-messages.v2'], status: 'working' }), null)
+  assert.equal(sendAllOffer(chat(), cards.slice(0, 1), { caps, status: 'working' }), null)
+  // Working: joins the running turn where the host takes it live, else waits for it.
+  assert.deepEqual(sendAllOffer(chat(), cards, { caps, status: 'working' }), { batch: { revision: 'r1', messageIds: ['a', 'b'], liveTurnId: 'run-2' } })
+  assert.deepEqual(sendAllOffer(chat(), cards, { caps: caps.slice(0, 1), status: 'working' }), { block: 'working' })
+  assert.deepEqual(sendAllOffer(chat([], false), cards, { caps, status: 'done' }), { batch: { revision: 'r1', messageIds: ['a', 'b'] } })
+  // Blocked: a prompt, a send out, offline, the host's reason (an unknown one reads as not ready), no revision, mail, another agent's card mid-turn.
+  assert.deepEqual(sendAllOffer(chat(), cards, { caps, status: 'waiting' }), { block: 'prompt' })
+  assert.deepEqual(sendAllOffer(chat(), cards, { caps, status: 'working', busy: true }), { block: 'working' })
+  assert.deepEqual(sendAllOffer(chat(), cards, { caps, status: 'working', connected: false }), { block: 'unavailable' })
+  assert.deepEqual(sendAllOffer(chat(), [{ ...cards[0], batchBlock: 'held' }, cards[1]], { caps, status: 'working' }), { block: 'held' })
+  assert.deepEqual(sendAllOffer(chat(), [{ ...cards[0], batchBlock: 'newer-reason' }, cards[1]], { caps, status: 'working' }), { block: 'unavailable' })
+  assert.deepEqual(sendAllOffer(chat(), [{ id: 'a' }, cards[1]], { caps, status: 'working' }), { block: 'changed' })
+  assert.deepEqual(sendAllOffer(chat(), [cards[0], { ...cards[1], mail: true }], { caps, status: 'working' }), { block: 'separate' })
+  assert.deepEqual(sendAllOffer(chat(), [cards[0], { ...cards[1], targetAgent: 'codex' }], { caps, status: 'working', agent: 'claude' }), { block: 'settings' })
+  assert.deepEqual(sendAllOffer(chat([], false), [cards[0], { ...cards[1], targetAgent: 'codex' }], { caps, status: 'done', agent: 'claude' }).batch?.messageIds, ['a', 'b'])
+  const t = (s) => `«${s}»`
+  assert.equal(sendAllWhy('prompt', t), '«Answer the pending request before sending the queue.»')
+  assert.equal(sendAllWhy('whatever', t), '«Wait for the conversation to be ready before sending the queue.»')
+})

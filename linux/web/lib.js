@@ -540,6 +540,50 @@ export function sendNowInterrupts(q, working, options, agent) {
  *  tap's own mark until the host answers): the person's dimmed message in the transcript, not a Queued row, as Orca. */
 export const steering = (chat) => (chat.queued || []).filter((q) => q.steers && (chat.working || q.sent))
 
+/** Orca's words for why Send all can't go now (its `QUEUE_BATCH_BLOCK_COPY`), by the host's or this phone's reason. */
+export function sendAllWhy(block, t) {
+  switch (block) {
+    case 'changed': return t('The queue changed. Check the latest messages and try again.')
+    case 'stopping': return t('Wait for the agent to stop before sending the queue.')
+    case 'working': return t('Wait for the agent to finish before sending the queue.')
+    case 'prompt': return t('Answer the pending request before sending the queue.')
+    case 'editing': return t('Finish editing the queued message before sending the queue.')
+    case 'held': return t('A queued message is held and must be sent on its own.')
+    case 'command': return t('Queued slash commands must be sent on their own.')
+    case 'separate': return t('A queued message must be delivered separately.')
+    case 'settings': return t('Queued messages use different settings.')
+    case 'limits': return t('The queued messages exceed the limits for one message.')
+    case 'incomplete': return t('The full queue must be loaded to send all messages.')
+    default: return t('Wait for the conversation to be ready before sending the queue.')
+  }
+}
+const SEND_ALL_BLOCKS = new Set(['changed', 'stopping', 'working', 'unavailable', 'prompt', 'editing', 'held', 'command', 'separate', 'settings', 'limits', 'incomplete'])
+
+/** The running turn's own id, from its newest turn row (null when none runs, or it is a command's `compact:` turn). */
+export function runningTurnId(items) {
+  let last = null
+  for (const it of items) if (it.kind === 'turn' && (!last || it.seq > last.seq || (it.seq === last.seq && it.idx > last.idx))) last = it
+  return last?.state === 'running' && last.turnId && !last.turnId.startsWith('compact:') ? last.turnId : null
+}
+
+/** Send all, as Orca's queue header offers it (`queueBatchOffer`): null when it isn't shown (a host without
+ *  `queue-batch.v1`, fewer than two queued `cards`); else `{block}` (why it waits, worded by `sendAllWhy`; the button
+ *  disabled) or `{batch}` (`{revision, messageIds, liveTurnId?}`). While the agent works it joins the running turn where
+ *  the host advertises `queue-batch-live.v1`, else it waits for the turn to end. `busy`: a send of this phone's is out. */
+export function sendAllOffer(chat, cards, { caps = [], status, connected = true, busy = false, agent } = {}) {
+  if (!caps.includes('agent-session.queue-batch.v1') || cards.length < 2) return null
+  const working = status === 'working'
+  const turnId = working && caps.includes('agent-session.queue-batch-live.v1') ? runningTurnId([...chat.items.values()]) : null
+  const head = cards[0]
+  const block = !connected ? 'unavailable' : status === 'waiting' ? 'prompt' : busy || (working && !turnId) ? 'working'
+    : head.batchBlock ? (SEND_ALL_BLOCKS.has(head.batchBlock) ? head.batchBlock : 'unavailable')
+    : !head.batchRevision ? 'changed'
+    : cards.some((q) => q.mail) ? 'separate'
+    : turnId && cards.some((q) => q.targetAgent && agent && q.targetAgent !== agent) ? 'settings' : null
+  if (block) return { block }
+  return { batch: { revision: head.batchRevision, messageIds: cards.map((q) => q.id), ...(turnId ? { liveTurnId: turnId } : {}) } }
+}
+
 /** The transcript item that shows a steering queued message (after everything the host holds). */
 export const steerItem = (q, n = 0) => ({ id: `steer:${q.id}`, kind: 'message', role: 'user', text: q.text, pending: 'sending', seq: Number.MAX_SAFE_INTEGER, idx: n })
 

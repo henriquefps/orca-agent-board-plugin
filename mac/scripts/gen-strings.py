@@ -410,7 +410,7 @@ PT.update({
 "No workspace with this id on the board.": "Nenhum workspace com esse id no quadro.", "Nothing to send.": "Nada para enviar.",
 "Open chat": "Abrir chat", "Or write an answer": "Ou escreva uma resposta", "Permission": "Permissão", "Permissions": "Permissões",
 "Photos": "Fotos", "Pick an answer first.": "Escolha uma resposta primeiro.", "Plan first": "Planejar antes", "Question": "Pergunta",
-"Queued": "Na fila", "Send now": "Enviar agora", "Interrupt & send": "Interromper e enviar", "Remove": "Remover", "Send answer": "Enviar resposta", "Show full message": "Mostrar a mensagem inteira",
+"Queued": "Na fila", "Send all": "Enviar tudo", "Send now": "Enviar agora", "Interrupt & send": "Interromper e enviar", "Remove": "Remover", "Send answer": "Enviar resposta", "Show full message": "Mostrar a mensagem inteira",
 "Show full output": "Mostrar a saída inteira", "Skill": "Skill", "Stop": "Parar",
 "Structured chats open here; terminal agents open in Orca mobile.": "Os chats estruturados abrem aqui; agentes em terminal abrem no Orca mobile.",
 "Tapping a card opens": "Tocar em um cartão abre",
@@ -565,6 +565,21 @@ PT.update({
 "Sign-in requested": "Login solicitado", "Open sign-in page": "Abrir página de login", "Decline": "Recusar",
 "Opened the sign-in page in your browser.": "A página de login foi aberta no navegador.", "Open again": "Abrir de novo",
 "Sign-in finished": "Login concluído", "Sign-in finished · %@": "Login concluído · %@",
+})
+# The Queued list's Send all and why it waits (linux/web/chat.js, lib.js sendAllWhy; Orca's own words).
+PT.update({
+"The queue changed. Check the latest messages and try again.": "A fila mudou. Veja as mensagens mais recentes e tente de novo.",
+"Wait for the agent to stop before sending the queue.": "Espere o agente parar antes de enviar a fila.",
+"Wait for the agent to finish before sending the queue.": "Espere o agente terminar antes de enviar a fila.",
+"Wait for the conversation to be ready before sending the queue.": "Espere a conversa ficar pronta antes de enviar a fila.",
+"Answer the pending request before sending the queue.": "Responda ao pedido pendente antes de enviar a fila.",
+"Finish editing the queued message before sending the queue.": "Termine de editar a mensagem na fila antes de enviar a fila.",
+"A queued message is held and must be sent on its own.": "Uma mensagem da fila está retida e precisa ser enviada sozinha.",
+"Queued slash commands must be sent on their own.": "Comandos com barra na fila precisam ser enviados sozinhos.",
+"A queued message must be delivered separately.": "Uma mensagem da fila precisa ser entregue separadamente.",
+"Queued messages use different settings.": "As mensagens da fila usam configurações diferentes.",
+"The queued messages exceed the limits for one message.": "As mensagens da fila passam dos limites de uma mensagem.",
+"The full queue must be loaded to send all messages.": "A fila inteira precisa estar carregada para enviar todas as mensagens.",
 })
 used = set()
 # The Linux engine reads the same strings (linux/engine).
