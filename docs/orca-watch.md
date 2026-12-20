@@ -77,6 +77,8 @@ git -C $O log --oneline <mobileCommit>..$NEW_COMMIT -- mobile/                  
 git -C $O log --oneline <protocolCommit>..$NEW_COMMIT -- $(linux/tools/orca-watch/precheck.sh --paths)   # the protocol
 ```
 
+- Read [the backlog](orca-watch-backlog.md): its **next run** items are part of this run's work, next to what is new.
+  Items **waiting for a decision** are not.
 - Read the commits and the code they touch with `git show` and by reading files at `upstream/main`
   (`git -C $O show <ref>:<path>`). Never check out, reset, switch branches in or build Orca's clone.
 - Learn from Orca's source; write our own code. Never copy, vendor, `import` or load Orca's JavaScript.
@@ -89,7 +91,7 @@ git -C $O log --oneline <protocolCommit>..$NEW_COMMIT -- $(linux/tools/orca-watc
 |---|---|---|
 | **protocol fix** | something we call or read changed: a method's params or result, an item's shape, a capability renamed or retired, the mutation envelope | must adapt |
 | **feature** | a small or medium chat feature worth having in our chat (a new item kind, a new action on a message, a new option chip) | implement |
-| **big feature** | a new screen or a large flow (a new sheet with its own navigation, a new kind of session) | do not implement; write a proposal (step 5) |
+| **big feature** | a new screen or a large flow (a new sheet with its own navigation, a new kind of session) | do not implement; write a proposal (step 5) and add it to the backlog as **waiting for a decision** |
 | **ignore** | not the chat, cosmetic in Orca's own UI, Orca-only (desktop, bots, billing, its own stores) | nothing |
 
 ### 3. Implement fixes and small/medium features
@@ -99,10 +101,11 @@ git -C $O log --oneline <protocolCommit>..$NEW_COMMIT -- $(linux/tools/orca-watc
 - `linux/web/**`
 - the engine's chat: `linux/engine/Sources/EngineKit/Chat*.swift` and their tests (`linux/engine/Tests/EngineKitTests/Chat*.swift`)
 - `mac/Sources/OrcaLink/AgentSession.swift`, its tests (`mac/Tests/OrcaLinkTests/AgentSessionTests.swift`) and fixtures (`mac/Tests/OrcaLinkTests/Fixtures/`)
-- `docs/phone.md`, `docs/screenshots/phone-*`
+- `docs/phone.md`, `docs/orca-watch-backlog.md`, `docs/screenshots/phone-*`
 - strings: the table in `mac/scripts/gen-strings.py` and the files it writes (`mac/resources/*.lproj/Localizable.strings`)
 
-Follow the repository's style; keep each change as small as the feature allows. Then test:
+Implement the backlog's **next run** items as well. A feature you leave for later goes in the backlog as **next run**,
+with its Orca PR or commit and the capability it needs. Follow the repository's style; keep each change as small as the feature allows. Then test:
 
 1. **CI's checks, locally** (see `.github/workflows/ci.yml`): `python3 mac/scripts/gen-strings.py` (and commit what it
    writes), `node --test linux/web/*.test.mjs`, `node linux/tools/check-contrast.mjs`, `cd mac && swift build && swift
@@ -124,7 +127,8 @@ One PR per run, at most, to `main`. Its body has:
 - the range read (mobile `<mobileVersion>..<NEW_VERSION>`, `<mobileCommit>..<newCommit>` and `<protocolCommit>..<newCommit>`, short shas);
 - the classification table: each relevant Orca commit, its class, and what this PR does about it;
 - the evidence: the test counts, the live check's steps and results (no chat text);
-- proposals for big features (step 5).
+- proposals for big features (step 5);
+- the backlog changes: what shipped left `docs/orca-watch-backlog.md`, what came in.
 
 Then:
 
@@ -159,7 +163,8 @@ Then:
 For each big feature: what Orca added (the user-visible behaviour), where in Orca's code (paths and commits), what it
 would take here (engine, PWA, protocol calls, capabilities), and a rough size. Put it in the PR's body. With nothing
 else to ship, open an issue on this repository labelled `orca-watch` instead, with the proposal as a markdown file
-attached (or as its body), and no PR.
+attached (or as its body), and no PR. Either way, add it to the backlog; with no PR, the backlog line goes in the next
+run's PR.
 
 ### 6. Record the run
 

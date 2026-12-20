@@ -1,0 +1,30 @@
+# Orca watch: backlog
+
+Orca mobile features that a run of the [Orca watch](orca-watch.md) found and did not ship. Every run reads this file
+(step 1), works on what is marked **next run**, and updates it in its PR (step 4): what shipped leaves the file, and
+what it found and did not ship comes in. All of these are official Orca mobile features; the ones that need the
+protocol are gated on the capability the host advertises.
+
+States:
+
+- **next run:** a small or medium feature to implement in the next run that has room for it.
+- **waiting for a decision:** the owner decides whether and when; a run does not implement it. Big features always
+  start here, as a proposal.
+
+## Medium
+
+| Feature | Orca | Capability | State |
+|---|---|---|---|
+| Step details in sheets (a sheet rises from below with a step's full input and output) | #71165 | none (UI only) | waiting for a decision |
+| Attachments when answering an agent's question | #57313 | `question-answer-attachments.v1` | waiting for a decision |
+| Syntax colours and changed-word highlights in diffs | #57266 | none (UI only) | waiting for a decision |
+
+## Big (proposals)
+
+| Feature | Orca | Capability | State |
+|---|---|---|---|
+| Edit and resend: rewind the chat to one of your messages, optionally restoring the files | #59602, #57132 | `agent-session.rewind.phone.v1`, `rewind-files.v1` | waiting for a decision |
+| `/mcp` screen: the chat's MCP servers, sign in and reconnect (Claude and Codex chats) | #42224, #51236 | `agent-session.mcp.v1` | waiting for a decision |
+| Switch the agent inside a chat (Claude ↔ Codex), queued while it works | #54304, #68844, #68972 | `switch-provider.v2`, `staged-target-selection.v1` | waiting for a decision |
+| `/fork`: a new chat from this one, with its history | #44250 | chat command | waiting for a decision |
+| Switch account from the usage-limit card | #69188 | host accounts | waiting for a decision |
