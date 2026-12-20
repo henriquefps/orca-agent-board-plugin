@@ -429,7 +429,7 @@ public final class Inbox {
     func note(_ row: InboxRow, _ turn: InboxTurn, group: PushGroup) -> PushNote {
         let what = turn.state == .blocked ? L("blocked: needs you") : L("needs you")
         var body = "\(what) · \(row.project) · \(row.machine)"
-        let m = pushShorten(row.brief.flatMap { $0.at == turn.at ? $0.ask : nil } ?? turn.text)
+        let m = pushShorten(row.brief.flatMap { $0.at == turn.at && !$0.ask.isEmpty ? $0.ask : nil } ?? turn.text)
         if !m.isEmpty { body += "\n" + m }
         return PushNote(cardId: row.cardId, kind: .needsYou, title: pushShorten(row.title, 80), body: body, group: group,
                         member: row.member, inbox: row.key)
@@ -459,13 +459,32 @@ public final class Inbox {
 
     /// Queues one analysis of a turn end (`judge`: Jev's state too; the backfill only briefs); at most
     /// `InboxAI.maxRunning` run at once.
-    func analyse(_ key: String, turnId: String, prompt: String = "", judge: Bool = true) {
-        briefing[key, default: 0] += 1
+    func analyse(_ key: String, turnId: String, prompt: String = "", judge: Bool = true, retry: Bool = true, counted: Bool = false) {
+        if !counted { briefing[key, default: 0] += 1 }
         aiQueue.append { [weak self] in
-            await self?.runAnalysis(key, turnId: turnId, prompt: prompt, judge: judge)
-            self?.doneBriefing(key)
+            guard let self else { return }
+            if await self.runAnalysis(key, turnId: turnId, prompt: prompt, judge: judge, retry: retry), retry {
+                self.retryBrief(key, turnId: turnId, prompt: prompt)
+            } else {
+                self.doneBriefing(key)
+            }
         }
         pump()
+    }
+
+    /// How long a failed brief waits before its one retry.
+    var retryDelay: () async -> Void = { try? await Task.sleep(nanoseconds: InboxAI.retryAfterNs) }
+
+    /// The brief's one retry, after the delay and outside the queue's slots; the row stays "briefing" meanwhile (the plan
+    /// waits). Skipped when the switch is off, the row was answered or archived, or a newer turn end replaced this one.
+    func retryBrief(_ key: String, turnId: String, prompt: String) {
+        Task { @MainActor [weak self] in
+            await self?.retryDelay()
+            guard let self else { return }
+            guard self.aiOn, self.writer != nil, let row = self.rows[key], row.archivedAt == nil,
+                  let top = row.turns.first, top.id == turnId, top.answeredAt == nil else { return self.doneBriefing(key) }
+            self.analyse(key, turnId: turnId, prompt: prompt, judge: false, retry: false, counted: true)
+        }
     }
 
     func doneBriefing(_ key: String) {
@@ -488,12 +507,14 @@ public final class Inbox {
     /// Jev's state and the brief, side by side; a failed call leaves what was there. A row without a brief gets its
     /// first one from the conversation's transcript (its chat history, else its stored turn ends); one with a brief gets
     /// it updated from the previous brief, the person's last prompt, the earlier turn ends and the new message.
-    func runAnalysis(_ key: String, turnId: String, prompt: String = "", judge: Bool = true) async {
-        guard aiOn, let row = rows[key], let at = row.turns.firstIndex(where: { $0.id == turnId }) else { return }
+    /// Returns true when the brief failed in a way worth one more try.
+    @discardableResult
+    func runAnalysis(_ key: String, turnId: String, prompt: String = "", judge: Bool = true, retry: Bool = true) async -> Bool {
+        guard aiOn, let row = rows[key], let at = row.turns.firstIndex(where: { $0.id == turnId }) else { return false }
         let turn = row.turns[at]
         let earlier = row.turns[(at + 1)...].prefix(InboxAI.earlierTurns).map { InboxAI.clip($0.text, InboxAI.earlierChars) }
         let classifier = judge ? self.classifier : nil, writer = self.writer, model = models.brief
-        guard classifier != nil || writer != nil else { return }
+        guard classifier != nil || writer != nil else { return false }
         var toBrief: InboxBriefInput?
         if writer != nil {
             var i = InboxBriefInput(project: row.project, title: row.title, message: InboxAI.clip(turn.text, InboxAI.messageChars))
@@ -507,7 +528,7 @@ public final class Inbox {
             }
             toBrief = i
         }
-        guard aiOn else { return } // turned off while the history was read
+        guard aiOn else { return false } // turned off while the history was read
         let input = InboxAIInput(message: turn.text, earlier: earlier, project: row.project), briefIn = toBrief
         async let jev = Self.timed(classifier.map { c in { @Sendable in try await c.classify(input) } })
         async let brief = Self.timed(writer.flatMap { w in briefIn.map { i in { @Sendable in try await w.brief(i, model: model) } } })
@@ -519,10 +540,11 @@ public final class Inbox {
             costs.add(InboxCostRecord(at: now, usage: t.0, project: row.project, ok: t.1, run: run))
         }
         checkLimit()
-        let briefReport = b.report(InboxAI.name(model))
+        let retrying = retry && (b.error.map(InboxAI.retryable) ?? false)
+        let briefReport = b.report(InboxAI.name(model)).map { retrying && aiOn ? $0 + ", retrying" : $0 }
         log(judge ? "inbox: analysed 1 (" + [j.report("Jev"), briefReport.map { "brief " + $0 }].compactMap { $0 }.joined(separator: ", ") + ")"
             : "inbox: brief 1 (\(briefReport ?? "none"))")
-        guard var row = rows[key], let i = row.turns.firstIndex(where: { $0.id == turnId }) else { return }
+        guard var row = rows[key], let i = row.turns.firstIndex(where: { $0.id == turnId }) else { return false }
         // A brief for an older turn end than the row's never replaces a newer one.
         if var nb = b.value?.brief, (row.brief?.at ?? .min) <= turn.at { nb.at = turn.at; row.brief = nb }
         if let judgment = j.value {
@@ -537,6 +559,7 @@ public final class Inbox {
         }
         rows[key] = row
         save([key])
+        return retrying
     }
 
     /// Briefs for the rows that wait without one (in scope, not archived, unanswered, newer than 7 days), newest first,
