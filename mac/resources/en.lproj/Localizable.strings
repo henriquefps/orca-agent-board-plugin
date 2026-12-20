@@ -824,6 +824,12 @@
 "Compacting context…" = "Compacting context…";
 "Compaction failed." = "Compaction failed.";
 "Compaction failed: %@." = "Compaction failed: %@.";
+"Rate limited" = "Rate limited";
+"Server busy" = "Server busy";
+"Connection problem" = "Connection problem";
+"Temporary error" = "Temporary error";
+"retrying" = "retrying";
+"retrying in %@" = "retrying in %@";
 "Copy message" = "Copy message";
 "the agent" = "the agent";
 "Plan file: %@" = "Plan file: %@";

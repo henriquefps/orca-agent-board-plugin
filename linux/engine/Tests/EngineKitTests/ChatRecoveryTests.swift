@@ -42,7 +42,7 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     /// The session of the last subscription.
     private var _session = ""
     var session: String { lock.withLock { _session } }
-    func emit(_ i: Int, compacting: Bool) { _ = lock.withLock { conts[i] }.yield(ChatEvent(.other, compacting: compacting)) }
+    func emit(_ i: Int, compacting: Bool, retry: ChatRetry? = nil) { _ = lock.withLock { conts[i] }.yield(ChatEvent(.other, compacting: compacting, retry: retry)) }
     func chatStream(_ sessionId: String) -> ChatStream {
         var cont: AsyncThrowingStream<ChatEvent, Error>.Continuation!
         let events = AsyncThrowingStream<ChatEvent, Error> { cont = $0 }
@@ -424,6 +424,23 @@ extension ChatTests {
         host.emit(0, compacting: false)
         let got = try await lines(ch) { ls in self.frames(ls).contains { $0["compacting"] == .bool(false) } }
         #expect(frames(got).compactMap { $0["compacting"] } == [.bool(true), .bool(false)])
+        s.closed(id)
+    }
+
+    @Test func aRetryGoesToTheBrowserWhenItChanges() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        let (s, ch, id, _) = try await openOnFake(host)
+        let busy = ChatRetry(kind: "server_error", attempt: 1, maxAttempts: 10)
+        host.emit(0, compacting: false, retry: busy)
+        host.emit(0, compacting: false, retry: busy)
+        host.emit(0, compacting: false, retry: ChatRetry(kind: "server_error", attempt: 2, maxAttempts: 10))
+        host.emit(0, compacting: false)
+        let got = try await lines(ch) { ls in self.frames(ls).contains { $0["retry"] == .null } }
+        let retries = frames(got).compactMap { $0["retry"] }
+        // The first try, the second, then none; the repeated first try isn't sent.
+        #expect(retries.count == 3 && retries[2] == .null)
+        #expect(retries[0]["attempt"] == .int(1) && retries[1]["attempt"] == .int(2) && retries[1]["kind"] == .string("server_error"))
         s.closed(id)
     }
 }

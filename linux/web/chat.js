@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -55,7 +55,7 @@ export function showChat(key, { at = null } = {}) {
   C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
-        declines: new Map(), compacting: false, limit: null, autoPending: null, cut: null,
+        declines: new Map(), compacting: false, retry: null, limit: null, autoPending: null, cut: null,
         picks: [], mentions: null, mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
@@ -318,9 +318,11 @@ function render(scrollTo) {
     : !C.live && ui.offline() ? `<div class="empty reconnecting" data-saved="offline">${icon('wifi-slash')}<span>${esc(offlineLabel(t, C.savedAt))}</span></div>`
     : !C.live ? `<div class="empty reconnecting" data-saved="updating">${icon('circle-notch', 'spin')}<span>${esc(t('Updating…'))}</span></div>` : ''
   const all = [...items, ...shown], rows = chatRows(all)
-  // The usage limit the person can act on, and the agent compacting its context (a running row at the end).
+  // The usage limit the person can act on, and a running row at the end: the provider retry the agent waits on (Orca
+  // shows it over the rest), else the agent compacting its context.
   C.cut = usageLimitCut(all, C.working)
-  if (C.compacting && C.working) rows.push({ kind: 'compacting', id: 'compacting' })
+  if (C.retry && C.working) rows.push({ kind: 'retry', id: 'retry' })
+  else if (C.compacting && C.working) rows.push({ kind: 'compacting', id: 'compacting' })
   limitTimer()
   syncRows($('.rows', v), rows)
   // A chat with nothing in it yet: the agent's mark and "Start a chat with Claude", centred above the composer.
@@ -406,11 +408,14 @@ function rowHtml(r) {
     case 'limit': return limitHtml(r.item)
     case 'compaction': return dividerHtml(compactionLabel(r.item.compaction, t), r.item.compaction.failed ? 'failed' : null)
     case 'compacting': return dividerHtml(t('Compacting context…'), 'running')
+    case 'retry': return dividerHtml(retryLabel(C.retry, Date.now(), t), 'running')
+    case 'switched': return dividerHtml(switchLabel(r.item.switched, t, clock))
   }
   return ''
 }
 
-/** A quiet line across the transcript with its label in the middle: a compaction, one running, or one that failed. */
+/** A quiet line across the transcript with its label in the middle: a compaction or a switch, a running row, or a
+ *  compaction that failed. */
 const dividerHtml = (label, state) => `<div class="divider${state ? ` ${state}` : ''}" role="note"><span class="rule"></span>${state === 'running' ? icon('circle-notch', 'spin') : state === 'failed' ? icon('warning-circle') : ''}<span class="dl">${esc(label)}</span><span class="rule"></span></div>`
 
 const agentLabel = () => { const k = C.header?.agent; return k ? AGENT_KIND[k] || k[0].toUpperCase() + k.slice(1) : t('the agent') }

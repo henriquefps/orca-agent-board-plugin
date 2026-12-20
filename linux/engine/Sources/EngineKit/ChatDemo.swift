@@ -7,7 +7,8 @@ import OrcaLink
 /// work running: an in-session subagent, a shell command, a monitor and two workers. "Webhook retries" stopped at its
 /// session limit (Orca continues it at the reset; the switch turns that off and on), "Coupon codes" waits on a plan
 /// and "Search filters" is compacting its context and waits on a sign-in too; "Price check for the promo" works with nothing
-/// to answer and two queued messages, which Send all joins to the running turn. Writes are accepted and a sent message joins the
+/// to answer and two queued messages, which Send all joins to the running turn, after a model switch made from the
+/// command line, while its provider retries a dropped connection. Writes are accepted and a sent message joins the
 /// transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
     public static let shared = DemoChat()
@@ -153,6 +154,11 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         }
         if sessionId == Self.batching {
             return base + [
+                // The model changed from the command line before the last message (Orca's switch divider).
+                Self.item("sw1", 11, 38 * m, turn: nil, ["kind": "status", "presentation": "model-switched", "text": "Switched from Opus 5.5 to Sonnet 5.5",
+                                                         "harnessSwitch": ["fromAgent": "claude", "toAgent": "claude", "fromModel": "claude-opus-5-5", "toModel": "claude-sonnet-5-5",
+                                                                           "fromModelLabel": "Opus 5.5", "changedBy": ["at": Self.t0 + 38 * m, "via": "cli"]]])
+                    .merging(["sequenceIndex": 1]) { $1 },
                 Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]),
                 Self.item("t6", 14, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
             ] + lock.withLock { sent + (batched.map { [$0] } ?? []) }
@@ -232,9 +238,14 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             lock.withLock { sinks[id] = cont; sinkChats[id] = sessionId }
         }
         let compacting = sessionId == Self.compacting
+        // The chat that queues while it works waits on its provider: a dropped connection, the second try of ten.
+        let retry = sessionId == Self.batching ? ChatRetry(kind: "connection_error", attempt: 2, maxAttempts: 10) : nil
         let events = AsyncThrowingStream<ChatEvent, Error> { cont in
             let t = Task {
-                do { for try await f in frames { cont.yield(ChatEvent(f, compacting: compacting ? true : nil)) }; cont.finish() } catch { cont.finish(throwing: error) }
+                do {
+                    for try await f in frames { cont.yield(ChatEvent(f, compacting: compacting ? true : retry != nil ? false : nil, retry: retry)) }
+                    cont.finish()
+                } catch { cont.finish(throwing: error) }
             }
             cont.onTermination = { _ in t.cancel() }
         }

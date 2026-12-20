@@ -1238,3 +1238,43 @@ test('sendAllOffer: Send all shows from two queued messages on a host that takes
   assert.equal(sendAllWhy('prompt', t), '«Answer the pending request before sending the queue.»')
   assert.equal(sendAllWhy('whatever', t), '«Wait for the conversation to be ready before sending the queue.»')
 })
+
+import { retryLabel, modelLabel, switchLabel } from './lib.js'
+
+test('retry: Orca turn status words for a provider retry', () => {
+  const now = 1_797_000_000_000
+  assert.equal(retryLabel({ kind: 'rate_limited', attempt: 2, maxAttempts: 10, retryAt: now + 7_200 }, now, tw), 'Rate limited · retrying in 8s (2/10)')
+  assert.equal(retryLabel({ kind: 'server_error', retryAt: now - 1 }, now, tw), 'Server busy · retrying')
+  assert.equal(retryLabel({ kind: 'connection_error', attempt: 2, maxAttempts: 10 }, now, tw), 'Connection problem · retrying (2/10)')
+  assert.equal(retryLabel({ kind: 'temporary_error', httpStatus: 502, retryAt: now + 65_000 }, now, tw), 'Temporary error · retrying in 1m 5s (HTTP 502)')
+  assert.equal(retryLabel({ kind: 'temporary_error' }, now, tw), 'Temporary error · retrying')
+  assert.equal(retryLabel({ kind: 'rate_limited', httpStatus: 429, attempt: 3, maxAttempts: 2 }, now, tw), 'Rate limited · retrying')
+  assert.equal(retryLabel({ kind: 'quota_gone' }, now, tw), 'Server busy · retrying')
+})
+
+test('switch dividers: models, the command line and when', () => {
+  assert.equal(modelLabel('claude', 'claude-opus-5-5'), 'Opus 5.5')
+  assert.equal(modelLabel('codex', 'gpt-5.5-codex'), 'GPT 5.5 Codex')
+  assert.equal(modelLabel('claude', 'claude-sonnet-4-5-20250929'), 'Sonnet 4.5 20250929')
+  assert.equal(modelLabel('gemini', 'gemini-2.5-flash-preview-05-20'), 'Gemini 2.5 Flash Preview 05 20')
+  const at = (ms) => `@${ms}`
+  assert.equal(switchLabel({ fromAgent: 'claude', toAgent: 'claude', fromModel: 'claude-opus-5-5', toModel: 'claude-sonnet-5-5', toModelLabel: 'Sonnet', via: 'cli', at: 5 }, tw, at),
+    'Opus 5.5 → Sonnet · via CLI · @5')
+  assert.equal(switchLabel({ fromAgent: 'claude', toAgent: 'codex', toModel: 'gpt-5.5', via: 'composer', at: 5 }, tw, at), 'Claude → GPT 5.5 · @5')
+  // An older row names agents only, whatever models it carries.
+  assert.equal(switchLabel({ fromAgent: 'claude', toAgent: 'codex', fromModel: 'claude-opus-5-5' }, tw, at), 'Claude → Codex')
+})
+
+test('applyFrame: the retry the engine sends, and none', () => {
+  const chat = applyFrame({}, { page: { items: [], working: true }, compacting: false, retry: { kind: 'rate_limited' } })
+  assert.deepEqual(chat.retry, { kind: 'rate_limited' })
+  applyFrame(chat, { items: [] })
+  assert.deepEqual(chat.retry, { kind: 'rate_limited' })
+  applyFrame(chat, { compacting: false, retry: null })
+  assert.equal(chat.retry, null)
+})
+
+test('chatRows: a switch is a divider row', () => {
+  const sw = { id: 's', kind: 'status', seq: 1, text: 'Switched from Claude to Codex', switched: { fromAgent: 'claude', toAgent: 'codex' } }
+  assert.deepEqual(chatRows([sw]).map((r) => r.kind), ['switched'])
+})
