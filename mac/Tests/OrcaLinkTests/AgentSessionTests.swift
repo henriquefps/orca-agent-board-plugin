@@ -326,4 +326,26 @@ import Testing
         #expect(ChatActivity.compacting(LinkJSON(["type": "batch", "activity": NSNull()])) == false)
         #expect(ChatActivity.compacting(LinkJSON(["type": "batch"])) == nil)
     }
+
+    @Test func retryIsTheActivitysRetry() {
+        let f = LinkJSON(["type": "batch", "activity": ["turnId": "t", "text": "Retrying", "retry": ["kind": "temporary_error", "httpStatus": 502, "attempt": 2,
+                                                                                                     "maxAttempts": 10, "retryAt": 1_797_000_008_000, "rawMessage": "Bad gateway"]]])
+        #expect(ChatActivity.retry(f) == ChatRetry(kind: "temporary_error", httpStatus: 502, attempt: 2, maxAttempts: 10, retryAt: 1_797_000_008_000))
+        #expect(ChatActivity.retry(LinkJSON(["type": "batch", "activity": ["turnId": "t", "text": "x", "retry": ["kind": "rate_limited"]]])) == ChatRetry(kind: "rate_limited"))
+        #expect(ChatActivity.retry(LinkJSON(["type": "batch", "activity": ["turnId": "t", "text": "Reading files"]])) == nil)
+        #expect(ChatActivity.retry(LinkJSON(["type": "batch", "activity": NSNull()])) == nil)
+    }
+
+    @Test func switchDividers() {
+        let sw = Self.item(["kind": "status", "presentation": "model-switched", "text": "Switched from Opus 5.5 to Sonnet 5.5",
+                            "harnessSwitch": ["fromAgent": "claude", "toAgent": "claude", "fromModel": "claude-opus-5-5", "toModel": "claude-sonnet-5-5",
+                                              "toModelLabel": "Sonnet 5.5", "changedBy": ["at": 1_797_000_000_000, "via": "cli", "by": ["kind": "device", "deviceId": "d"]]]])
+        #expect(sw.switched?.fromAgent == "claude" && sw.switched?.toModel == "claude-sonnet-5-5" && sw.switched?.fromModelLabel == nil)
+        #expect(sw.switched?.toModelLabel == "Sonnet 5.5" && sw.switched?.via == "cli" && sw.switched?.at == 1_797_000_000_000)
+        let old = Self.item(["kind": "status", "presentation": "harness-switched", "text": "Switched from Claude to Codex",
+                             "harnessSwitch": ["fromAgent": "claude", "toAgent": "codex"]])
+        #expect(old.switched?.toAgent == "codex" && old.switched?.at == nil && old.switched?.via == nil && old.text == "Switched from Claude to Codex")
+        #expect(Self.item(["kind": "status", "presentation": "harness-switched", "text": "Switched"]).switched == nil)
+        #expect(Self.item(["kind": "status", "text": "Note", "harnessSwitch": ["fromAgent": "claude", "toAgent": "codex"]]).switched == nil)
+    }
 }

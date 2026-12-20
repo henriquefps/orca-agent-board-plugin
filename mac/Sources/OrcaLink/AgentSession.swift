@@ -570,6 +570,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var limit: ChatLimitHit?
     /// A compaction row: the sizes around it, or why it failed.
     public var compaction: ChatCompaction?
+    /// A switch of agent or model inside the chat (Orca's switch divider).
+    public var switched: ChatSwitch?
     // turn
     /// The turn's own id (what Send all names to join it); `compact:…` for a command's turn.
     public var turnId: String?
@@ -648,6 +650,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
             case "compactionFailed", "compactionUnconfirmed":
                 compaction = ChatCompaction(failed: true, detail: failure["detail"].optString)
             default:
+                if ["harness-switched", "model-switched"].contains(b["presentation"].string) { switched = ChatSwitch(b["harnessSwitch"]) }
                 if b["presentation"].string == "compaction" {
                     let c = b["compaction"]
                     compaction = ChatCompaction(before: ChatUsage.number(c["tokensBefore"]), after: ChatUsage.number(c["tokensAfter"]),
@@ -724,6 +727,29 @@ public struct ChatCompaction: Codable, Equatable, Sendable {
     }
 }
 
+/// A switch divider's two ends (`AgentSessionHarnessSwitchRow`): the agents, their models (ids, and labels when the
+/// host had them) and, on rows that say it, when the change was made and where (`composer`, `settings`, `cli`). A row
+/// without `at` is an older, agent-only one.
+public struct ChatSwitch: Codable, Equatable, Sendable {
+    public var fromAgent: String
+    public var toAgent: String
+    public var fromModel: String?
+    public var toModel: String?
+    public var fromModelLabel: String?
+    public var toModelLabel: String?
+    public var via: String?
+    public var at: Double?
+
+    init?(_ j: LinkJSON) {
+        guard let from = j["fromAgent"].optString, let to = j["toAgent"].optString else { return nil }
+        fromAgent = from; toAgent = to
+        fromModel = j["fromModel"].optString; toModel = j["toModel"].optString
+        fromModelLabel = j["fromModelLabel"].optString; toModelLabel = j["toModelLabel"].optString
+        via = j["changedBy"]["via"].optString
+        at = ChatUsage.number(j["changedBy"]["at"])
+    }
+}
+
 /// What `agentSession.subscribeStatus` says of a usage-limited chat: the host's automatic continue for the turn the
 /// limit stopped (`state`: `scheduled`, `cancelled`, `failed` or `off`; `continueAt`, a later reset the account still
 /// shows spent, or an earlier one after an account switch; `limitedAccount`, the account it moved to that is out
@@ -760,13 +786,38 @@ public struct ChatLimit: Codable, Equatable, Sendable {
     }
 }
 
-/// What the agent is doing beyond its items, from a frame's `activity` (`{turnId, text, retry}`): only whether it is
-/// compacting its context (Orca's own words for it), which the chat draws as a running compaction row.
+/// What the agent is doing beyond its items, from a frame's `activity` (`{turnId, text, retry}`): whether it is
+/// compacting its context (Orca's own words for it) and the provider retry it waits on, which the chat draws as a
+/// running row.
 public enum ChatActivity {
     /// nil when the frame doesn't say (keep what it was).
     public static func compacting(_ f: LinkJSON) -> Bool? {
         guard f.object.keys.contains("activity") else { return nil }
         return f["activity"]["text"].string.trimmingCharacters(in: .whitespacesAndNewlines) == "Compacting the conversation"
+    }
+
+    /// The retry the frame's activity names; nil for none (or when the frame doesn't say: read it with `compacting`).
+    public static func retry(_ f: LinkJSON) -> ChatRetry? { ChatRetry(f["activity"]["retry"]) }
+}
+
+/// A provider retry the agent waits on (`AgentSessionTurnRetryActivity`): why (`rate_limited`, `server_error`, and on
+/// newer hosts `connection_error` and `temporary_error`), the HTTP status a temporary error carried, the try out of
+/// how many, and when the next one is (host epoch ms). Each but the kind is nil when the provider doesn't say.
+public struct ChatRetry: Codable, Equatable, Sendable {
+    public var kind: String
+    public var httpStatus: Int?
+    public var attempt: Int?
+    public var maxAttempts: Int?
+    public var retryAt: Double?
+
+    public init(kind: String, httpStatus: Int? = nil, attempt: Int? = nil, maxAttempts: Int? = nil, retryAt: Double? = nil) {
+        self.kind = kind; self.httpStatus = httpStatus; self.attempt = attempt; self.maxAttempts = maxAttempts; self.retryAt = retryAt
+    }
+
+    init?(_ j: LinkJSON) {
+        guard let kind = j["kind"].optString else { return nil }
+        func int(_ k: String) -> Int? { ChatUsage.number(j[k]).flatMap { Int(exactly: $0) } }
+        self.init(kind: kind, httpStatus: int("httpStatus"), attempt: int("attempt"), maxAttempts: int("maxAttempts"), retryAt: ChatUsage.number(j["retryAt"]))
     }
 }
 

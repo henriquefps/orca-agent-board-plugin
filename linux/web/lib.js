@@ -381,8 +381,10 @@ export function applyFrame(chat, f) {
   if ('suggestion' in f) { chat.suggests = true; chat.suggestion = f.suggestion?.text ? f.suggestion : null }
   if (f.tasks) chat.tasks = f.tasks
   if (f.workers) chat.workers = f.workers
-  // The agent compacting its context, and the host's word on a usage limit (its automatic continue, an account switch).
+  // The agent compacting its context or waiting on a provider retry, and the host's word on a usage limit (its automatic
+  // continue, an account switch).
   if (f.compacting != null) chat.compacting = f.compacting
+  if ('retry' in f) chat.retry = f.retry
   if ('limit' in f) chat.limit = f.limit
   if (f.page) {
     chat.items = new Map(f.page.items.map((it) => [it.id, it]))
@@ -646,6 +648,7 @@ function turnRows(t, now) {
 function statusRow(it) {
   if (it.limit) return { kind: 'limit', id: it.id, item: it }
   if (it.compaction) return { kind: 'compaction', id: it.id, item: it }
+  if (it.switched) return { kind: 'switched', id: it.id, item: it }
   return it.text ? { kind: 'note', id: it.id, item: it } : null
 }
 
@@ -865,6 +868,36 @@ export function compactionLabel(c, t) {
   const b = c.before ? tokenCount(c.before) : null, a = c.after ? tokenCount(c.after) : null
   const sizes = b && a ? t('%@ → %@ tokens', b, a) : b ? t('from %@ tokens', b) : a ? t('now %@ tokens', a) : null
   return sizes ? `${label} · ${sizes}` : label
+}
+
+const RETRY_WHY = { rate_limited: 'Rate limited', server_error: 'Server busy', connection_error: 'Connection problem', temporary_error: 'Temporary error' }
+
+/** A provider retry's words, as Orca's turn status says them (`describeNativeChatRetryStatus`): "Rate limited ·
+ *  retrying in 8s (2/10)", a temporary error with its HTTP status; a kind this build doesn't know reads as busy. */
+export function retryLabel(r, now, t) {
+  const left = Number.isFinite(r.retryAt) ? Math.max(0, Math.ceil((r.retryAt - now) / 1000)) : 0
+  const tries = r.attempt > 0 && r.maxAttempts >= r.attempt ? ` (${r.attempt}/${r.maxAttempts})` : ''
+  const http = r.kind === 'temporary_error' && r.httpStatus != null ? ` (HTTP ${r.httpStatus})` : ''
+  return `${t(RETRY_WHY[r.kind] || RETRY_WHY.server_error)} · ${left ? t('retrying in %@', duration(left * 1000)) : t('retrying')}${tries}${http}`
+}
+
+/** A model the host named by id only, in Orca's words for an unlisted one (`labelFromModelId`): "claude-opus-5-5" is
+ *  "Opus 5.5" (a Claude model without its vendor), "gpt-5.5-codex" "GPT 5.5 Codex"; a date stays a date. */
+export function modelLabel(agent, id) {
+  const label = id
+    .replace(/(^|[/-])([a-z]+-)((?:[1-9]\d|\d)(?:-(?:[1-9]\d|\d))+)(?=$|[-/[])/gi, (m, start, name, v) => /^\d\d(?:-\d\d)+$/.test(v) ? m : start + name + v.replace(/-/g, '.'))
+    .split(/[/-]/).filter(Boolean)
+    .map((p) => /^gpt$/i.test(p) ? 'GPT' : p.length <= 3 && /^\d/.test(p) ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join(' ')
+  return agent === 'claude' ? label.replace(/^Claude /, '') : label
+}
+
+/** A switch divider's words (Orca's `harnessSwitchedWords`): its two ends, by model ("Opus 5.5 → Sonnet 5.5"; an older,
+ *  agent-only row by agent), then "via CLI" when the change came from the command line, and when (`clock`). */
+export function switchLabel(sw, t, clock) {
+  const legacy = sw.at == null && sw.fromAgent !== sw.toAgent
+  const end = (agent, model, label) => legacy || (!label && !model) ? agentName(agent) : label || modelLabel(agent, model)
+  return [`${end(sw.fromAgent, sw.fromModel, sw.fromModelLabel)} → ${end(sw.toAgent, sw.toModel, sw.toModelLabel)}`,
+    sw.via === 'cli' ? t('via CLI') : null, sw.at != null ? clock(sw.at) : null].filter(Boolean).join(' · ')
 }
 
 // MARK: Chat drafts (the composer's unsent text, one per chat, kept on the phone)

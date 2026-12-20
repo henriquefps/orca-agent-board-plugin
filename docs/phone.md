@@ -12,7 +12,7 @@ the board, and **Inbox**, what waits on you across every conversation on main.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.79 (2026-12-19). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.81 (2026-12-20). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -304,6 +304,12 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Compaction:** where the agent compacted its context, a quiet line across the transcript says so with the sizes
   ("Context compacted · 182.4k → 40.1k tokens"; "while idle" when it happened between turns); while it compacts, the
   line has a spinner and says "Compacting context…"; one that failed says why, in red.
+- **Provider retries:** while the agent's provider retries a failed request, the running line at the end says why and
+  when, in Orca's words: "Rate limited · retrying in 8s (2/10)", "Server busy", "Connection problem", or "Temporary
+  error" with its HTTP status. It shows over "Compacting context…" and leaves when the retry does.
+- **Agent and model switches:** where the chat changed agent or model, a quiet line names both ends by model ("Opus 5.5
+  → Sonnet 5.5"), then "via CLI" when the change came from the command line, and when. An older switch names the agents
+  ("Claude → Codex").
 
   | A usage limit (dark) | Compacting (light) | Steps (light) | Copy your message (light) |
   |---|---|---|---|
@@ -642,7 +648,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   or what it had before the connection dropped); the stream's first page then joins them as a reconnect does (the
   page plus the history in between as one batch, or the whole page when history doesn't reach them). Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
   working}` (update), `{key, reconnecting}` (the stream ended and is opening again) and `{key, ended}` (every try
-  failed), plus `{key, compacting}` and `{key, limit}` (below) when they change.
+  failed), plus `{key, compacting, retry}` and `{key, limit}` (below) when they change.
 - **Steps, approvals with words, usage limits, compaction** (Orca mobile 0.0.65–0.0.78): `ChatItem` carries what they
   need. A tool call has `description` (its `input.description`, unless it reads as shell: Orca's test) and `endedAs`
   (`interrupted`: a stop cut it short, no failure); a turn its `outcome`; lib.js `turnSummary()` counts a settled
@@ -662,6 +668,13 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   same reset). The switch calls `cancelUsageLimitContinue`/`resumeUsageLimitContinue {sessionId, turnItemId,
   resetsAt}` (no envelope); the switch waits for the stream to say the change, 5 s at most. The frame's `activity`
   with Orca's "Compacting the conversation" is `compacting` (`ChatActivity`), the running row.
+- **Retries and switch dividers** (Orca mobile 0.0.81): the frame's `activity.retry` (`{kind, httpStatus, attempt,
+  maxAttempts, retryAt}`, `kind` one of `rate_limited`, `server_error`, `connection_error`, `temporary_error`) is
+  `ChatRetry`, sent as `chat.frame {key, compacting, retry}` (`null` for none) when it changes, after the frame's items;
+  lib.js `retryLabel()` words it with the countdown to `retryAt` (host clock). A status item with `presentation`
+  `harness-switched` or `model-switched` carries `switched` (`ChatSwitch`: `fromAgent`, `toAgent`, the models and their
+  labels, and `changedBy`'s `via` and `at`); lib.js `switchLabel()` names each end by its label, else the model id in
+  Orca's words for an unlisted model (`modelLabel()`), else the agent, and an older row (no `at`, two agents) by agent.
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
@@ -762,7 +775,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent, a shell command (`npm run dev`), a monitor and two workers (one on the build server, waiting), and one worker finished a few minutes ago. "Webhook retries" stopped at its session limit (Orca continues it at the reset;
   the switch turns that off and on), "Coupon codes" waits on a plan, "Search filters" is compacting its context, and
   "Price check for the promo" works with nothing to answer and two queued messages (Send all joins them to the running
-  turn as one message). Other writes are accepted and go nowhere.
+  turn as one message), after a model switch made from the command line, while its provider retries a dropped
+  connection. Other writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 

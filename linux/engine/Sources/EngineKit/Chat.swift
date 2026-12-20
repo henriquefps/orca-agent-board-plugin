@@ -11,13 +11,15 @@ import OrcaLink
 // travel over HTTP (`Server`).
 
 /// One frame of a chat stream: the transcript's part, what it says about the suggested reply (`SuggestionFrame`), and
-/// whether the agent is compacting its context (`ChatActivity`; nil: unchanged).
+/// whether the agent is compacting its context (`ChatActivity`; nil: unchanged) and the provider retry it waits on
+/// (read only when `compacting` isn't nil).
 public struct ChatEvent: Sendable {
     public var frame: ChatFrame
     public var suggestion: SuggestionFrame
     public var compacting: Bool?
-    public init(_ frame: ChatFrame, suggestion: SuggestionFrame = SuggestionFrame(), compacting: Bool? = nil) {
-        self.frame = frame; self.suggestion = suggestion; self.compacting = compacting
+    public var retry: ChatRetry?
+    public init(_ frame: ChatFrame, suggestion: SuggestionFrame = SuggestionFrame(), compacting: Bool? = nil, retry: ChatRetry? = nil) {
+        self.frame = frame; self.suggestion = suggestion; self.compacting = compacting; self.retry = retry
     }
 }
 
@@ -129,7 +131,8 @@ extension OrcaLinkConnection: ChatPort {
                     for try await f in sub.events {
                         // A page without `activity` is a turn doing nothing special; a batch without it changes nothing.
                         let page = ["snapshot", "reset"].contains(f["type"].string)
-                        cont.yield(ChatEvent(ChatFrame(f), suggestion: SuggestionFrame.parse(f), compacting: ChatActivity.compacting(f) ?? (page ? false : nil)))
+                        cont.yield(ChatEvent(ChatFrame(f), suggestion: SuggestionFrame.parse(f), compacting: ChatActivity.compacting(f) ?? (page ? false : nil),
+                                             retry: ChatActivity.retry(f)))
                     }
                     cont.finish()
                 } catch { cont.finish(throwing: error) }
@@ -271,8 +274,9 @@ public final class ChatHub {
         var starts: [ChatStart] = []
         /// Older history was read once for a `worker-start` step the first page lacked.
         var backfilled = false
-        /// The agent is compacting its context, as the stream last said.
+        /// The agent is compacting its context, and the provider retry it waits on, as the stream last said.
         var compacting = false
+        var retry: ChatRetry?
         /// The host's status stream's word on this chat's usage limit, as last sent; `limitSent` once sent at all.
         var limit: ChatLimit?
         var limitSent = false
@@ -466,10 +470,10 @@ public final class ChatHub {
                 for try await e in stream.events {
                     let f = e.frame
                     self?.suggest(client, key, gen, e.suggestion)
-                    if let c = e.compacting { self?.noteCompacting(client, key, gen, c) }
                     if case .end = f { cause = "the host's end frame"; continue }
-                    if first, case .page(let p) = f { first = false; await self?.resume(client, key, gen, p); continue }
-                    self?.forward(client, key, gen, f)
+                    if first, case .page(let p) = f { first = false; await self?.resume(client, key, gen, p) } else { self?.forward(client, key, gen, f) }
+                    // After the frame's items, so a chat's page comes first.
+                    if let c = e.compacting { self?.noteActivity(client, key, gen, c, e.retry) }
                 }
             } catch {
                 cause = Self.describe(error)
@@ -497,6 +501,7 @@ public final class ChatHub {
             open[client]?[key]?.known = Set(p.items.map(\.id))
             var out = FrameOut(key: key, page: p, tasks: backgroundTasks(client, key, p.tasks), suggestion: sugg)
             out.compacting = o.compacting
+            out.retry = RetryOut(o.retry)
             if o.limitSent { out.limit = LimitOut(o.limit) }
             deliver(client, Wire.line(out))
             noteStarts(client, key, p.items)
@@ -575,6 +580,7 @@ public final class ChatHub {
                 n.dockRevision = cur.dockRevision
                 n.starts = cur.starts
                 n.compacting = cur.compacting
+                n.retry = cur.retry
                 n.limit = cur.limit
                 n.limitSent = cur.limitSent
                 self.open[client]?[key] = n
@@ -587,12 +593,15 @@ public final class ChatHub {
 
     // MARK: Compaction and usage limits
 
-    /// The stream says the agent started or stopped compacting its context: the browser hears it when it changed.
-    func noteCompacting(_ client: Int, _ key: String, _ gen: Int, _ on: Bool) {
-        guard let o = open[client]?[key], o.gen == gen, o.compacting != on else { return }
+    /// The stream says what the agent is doing (compacting its context, waiting on a provider retry): the browser hears
+    /// it when it changed.
+    func noteActivity(_ client: Int, _ key: String, _ gen: Int, _ on: Bool, _ retry: ChatRetry?) {
+        guard let o = open[client]?[key], o.gen == gen, o.compacting != on || o.retry != retry else { return }
         open[client]?[key]?.compacting = on
+        open[client]?[key]?.retry = retry
         var out = FrameOut(key: key)
         out.compacting = on
+        out.retry = RetryOut(retry)
         deliver(client, Wire.line(out))
     }
 
@@ -811,10 +820,12 @@ struct FrameOut: Encodable {
     var suggestion: SuggestionOut?
     /// The agent is compacting its context; nil when unchanged.
     var compacting: Bool?
+    /// The provider retry the agent waits on (`null` for none); absent when unchanged.
+    var retry: RetryOut?
     /// The host's word on the chat's usage limit (`null` for none); absent when unchanged.
     var limit: LimitOut?
 
-    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, queued, working, reconnecting, ended, tasks, workers, suggestion, compacting, limit }
+    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, queued, working, reconnecting, ended, tasks, workers, suggestion, compacting, retry, limit }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(type, forKey: .type)
@@ -830,8 +841,15 @@ struct FrameOut: Encodable {
         try c.encodeIfPresent(workers, forKey: .workers)
         if let s = suggestion { if let v = s.value { try c.encode(v, forKey: .suggestion) } else { try c.encodeNil(forKey: .suggestion) } }
         try c.encodeIfPresent(compacting, forKey: .compacting)
+        if let r = retry { if let v = r.value { try c.encode(v, forKey: .retry) } else { try c.encodeNil(forKey: .retry) } }
         if let l = limit { if let v = l.value { try c.encode(v, forKey: .limit) } else { try c.encodeNil(forKey: .limit) } }
     }
+}
+
+/// The provider retry on a frame: `ChatRetry`, or none (`null` on the wire).
+struct RetryOut: Equatable {
+    var value: ChatRetry?
+    init(_ r: ChatRetry?) { value = r }
 }
 
 /// The chat's usage-limit news on a frame: `ChatLimit`, or none (`null` on the wire).

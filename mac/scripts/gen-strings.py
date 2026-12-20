@@ -564,6 +564,8 @@ PT.update({
 "Context compacted": "Contexto compactado", "Context compacted while idle": "Contexto compactado enquanto ocioso",
 "%@ → %@ tokens": "%@ → %@ tokens", "from %@ tokens": "de %@ tokens", "now %@ tokens": "agora %@ tokens",
 "Compacting context…": "Compactando o contexto…", "Compaction failed.": "Falha na compactação.", "Compaction failed: %@.": "Falha na compactação: %@.",
+"Rate limited": "Limite de taxa atingido", "Server busy": "Servidor ocupado", "Connection problem": "Problema de conexão",
+"Temporary error": "Erro temporário", "retrying": "tentando novamente", "retrying in %@": "tentando novamente em %@",
 "Copy message": "Copiar mensagem", "the agent": "o agente", "Plan file: %@": "Arquivo do plano: %@",
 "Deny and send": "Negar e enviar", "Send and keep planning": "Enviar e continuar planejando",
 "Tell %@ instead…": "Dizer a %@ em vez disso…", "Or tell %@ what to change…": "Ou diga a %@ o que alterar…",
