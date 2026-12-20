@@ -74,6 +74,8 @@ async function open(browser, { width, height = 800, dark, worst }) {
   const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2,
     colorScheme: dark ? 'dark' : 'light', permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await ctx.newPage()
+  // CPU_THROTTLE=4 slows the page's CPU 4x, to shake out timing races (CI's runners are slower than a desktop).
+  if (process.env.CPU_THROTTLE) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.CPU_THROTTLE })
   if (worst) await page.routeWebSocket(/\/ws$/, (ws) => {
     const server = ws.connectToServer()
     server.onMessage((m) => {
@@ -1296,22 +1298,29 @@ for (const dark of [false, true]) {
   // 1. The chat's images: two screenshots the agent read.
   const viewer = () => page.evaluate(() => { const v = document.querySelector('.viewer'), img = v?.querySelector('img'), b = (x) => v?.querySelector(`[data-v="${x}"]`)
     return v && { w: img.naturalWidth, title: v.querySelector('.vhead .title').textContent, prev: !!b('prev') && !b('prev').hidden, next: !!b('next') && !b('next').hidden, zoom: img.style.transform } })
-  const loaded = () => page.waitForFunction(() => { const i = document.querySelector('.viewer img'); return i?.complete && i.naturalWidth > 0 }, null, { timeout: 5000 }).catch(() => {})
+  // A synthetic tap sent right after a swipe is sometimes swallowed by Chrome (the page sees pointerdown and pointerup but
+  // no click, and nothing in the viewer can cause that), so repeat the tap until the state it should cause is there.
+  const tapUntil = async (tap, state) => { for (let n = 0; n < 4; n++) { await tap(); if (await state()) return } }
+  // Wait for the state a step asserts: the viewer shows the image of that width (a new src keeps the old image's
+  // naturalWidth until the new one has loaded, so "an image is loaded" is not enough) and its title.
+  const shows = (w, title, timeout = 5000) => page.waitForFunction(([w, title]) => { const v = document.querySelector('.viewer'), i = v?.querySelector('img')
+    return i?.complete && i.naturalWidth === w && (!title || v.querySelector('.vhead .title').textContent === title) }, [w, title], { timeout }).then(() => true, () => false)
   ok(await page.evaluate(() => document.querySelectorAll('#chat .rows [data-c="img"]').length) === 2, `${tag}: the demo chat shows two images the agent read`)
   await page.evaluate(() => document.querySelector('#chat .rows [data-c="img"]').scrollIntoView({ block: 'center' }))
-  await page.tap('#chat .rows [data-c="img"]'); await loaded()
+  await page.tap('#chat .rows [data-c="img"]'); await shows(480)
   let v = await viewer()
   ok(v?.w === 480 && !v.prev && v.next, `${tag}: the first image opens with a next button only (${JSON.stringify(v)})`)
   const mid = await page.evaluate(() => { const r = document.querySelector('.viewer .stage').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
-  await touchSwipe(page, { x: mid.x + 100, y: mid.y }, { x: mid.x - 100, y: mid.y }); await page.waitForTimeout(300); await loaded()
+  await touchSwipe(page, { x: mid.x + 100, y: mid.y }, { x: mid.x - 100, y: mid.y }); await shows(300, 'profiles-fixed.png')
   v = await viewer()
   ok(v?.w === 300 && v.title === 'profiles-fixed.png' && v.prev && !v.next, `${tag}: a swipe left steps to the next image, its name in the header (${JSON.stringify(v)})`)
   if (shots) await page.screenshot({ path: `${shots}/phone-viewer-set-${m}.png` })
-  await touchSwipe(page, { x: mid.x + 100, y: mid.y }, { x: mid.x - 100, y: mid.y }); await page.waitForTimeout(300)
+  await touchSwipe(page, { x: mid.x + 100, y: mid.y }, { x: mid.x - 100, y: mid.y }); await page.waitForTimeout(300); await shows(300)
   ok((await viewer())?.w === 300, `${tag}: past the last image a swipe stays (no wrapping)`)
-  await page.tap('.viewer [data-v="prev"]'); await page.waitForTimeout(300); await loaded()
+  await tapUntil(() => page.tap('.viewer [data-v="prev"]'), () => shows(480, null, 1500))
   ok((await viewer())?.w === 480, `${tag}: the side button steps back`)
-  await page.touchscreen.tap(mid.x, mid.y); await page.waitForTimeout(80); await page.touchscreen.tap(mid.x, mid.y); await page.waitForTimeout(400)
+  await tapUntil(async () => { await page.touchscreen.tap(mid.x, mid.y); await page.waitForTimeout(80); await page.touchscreen.tap(mid.x, mid.y) },
+    () => page.waitForFunction(() => /scale\(2\.5\)/.test(document.querySelector('.viewer img')?.style.transform), null, { timeout: 1500 }).then(() => true, () => false))
   await touchSwipe(page, { x: mid.x + 100, y: mid.y }, { x: mid.x - 100, y: mid.y }); await page.waitForTimeout(300)
   v = await viewer()
   ok(v?.w === 480 && /scale\(2\.5\)/.test(v.zoom), `${tag}: a zoomed image pans instead of stepping (${v?.zoom})`)
