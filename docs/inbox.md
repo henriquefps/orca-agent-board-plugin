@@ -166,7 +166,9 @@ for rows stored before this rule.
   decision-apis band's clear yes: a wrong button is worse than none), the turn waits and it is not on a pending
   prompt (the chat has that prompt's own buttons). It is not fitted to labels.
 - **Failures:** a failed call (HTTP status, timeout, an answer not in the asked shape) leaves what was there: the
-  turn end's state without AI, the previous brief, the previous plan. Each counts in today's failed calls.
+  turn end's state without AI, the previous brief, the previous plan. Each counts in today's failed calls. A failed brief is tried once more after 30 s (a bad answer, a timeout, no network,
+  HTTP 429 or 5xx), not after another 4xx, with AI off, or when the row was answered or archived or a newer turn end came; a
+  second failure stays failed. An empty ask (nothing pending) is accepted: the row shows the about line in its place.
 - **Notifications:** a turn end the analysis moves into *Waiting on you* (still unanswered, the row's newest, under
   10 minutes old) notifies then, under Needs you, its body the new brief's ask.
 - **Keys:** `TYPESAFE_API_KEY` (Jev) and `ANTHROPIC_API_KEY` (the brief and the plan) from the engine's environment,

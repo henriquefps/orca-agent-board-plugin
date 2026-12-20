@@ -163,6 +163,14 @@ public enum InboxAI {
     /// Jev's go-ahead at or above this shows the Go ahead button: the decision-apis band's clear yes, since a wrong
     /// button costs more than a missing one. Not fitted to labels.
     public static let goAheadFrom = 0.7
+    /// A failed brief is tried once more after this long.
+    static let retryAfterNs: UInt64 = 30_000_000_000
+    /// Whether a failed call (its error text) is worth a retry: a bad answer, a timeout, no network, HTTP 429 and 5xx; not
+    /// the other 4xx (a bad key, a bad request).
+    static func retryable(_ error: String) -> Bool {
+        guard error.hasPrefix("HTTP "), let code = Int(error.dropFirst(5)) else { return true }
+        return code == 429 || code >= 500
+    }
     /// Analyses at once (briefs, with Jev on a turn end).
     static let maxRunning = 2
     /// Earlier turn ends sent to Jev and to a brief's update, each clipped.
@@ -397,9 +405,10 @@ struct ClaudeWriter: InboxWriter {
 
     static func parseBrief(_ d: Data, model: String) throws -> InboxBriefAnswer {
         let j = try answer(d)
-        guard let about = line(j["about"], 300), let status = line(j["status"], 600), let ask = line(j["ask"], 800), !ask.isEmpty,
-              let optional = j["optional"] as? Bool, let effort = (j["effort"] as? String).flatMap(InboxEffort.init),
-              let minutes = (j["minutes"] as? NSNumber)?.intValue, let unblocks = line(j["unblocks"], 300), let stale = j["stale"] as? Bool
+        guard let about = line(j["about"], 300), let status = line(j["status"], 600), let ask = line(j["ask"], 800),
+              let optional = j["optional"] as? Bool, let effort = (j["effort"] as? String).flatMap({ InboxEffort(rawValue: $0.lowercased()) }),
+              let minutes = (j["minutes"] as? NSNumber)?.intValue ?? (j["minutes"] as? String).flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }),
+              let unblocks = line(j["unblocks"], 300), let stale = j["stale"] as? Bool
         else { throw InboxAIError(description: "bad answer (fields)") }
         return InboxBriefAnswer(brief: InboxBrief(about: about, status: status, ask: ask, optional: optional, effort: effort,
                                                   minutes: min(max(minutes, 0), 600), unblocks: unblocks, stale: stale, model: model))

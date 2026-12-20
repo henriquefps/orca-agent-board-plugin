@@ -30,6 +30,8 @@ final class FakeWriter: InboxWriter, @unchecked Sendable {
     var answer: InboxBrief?
     var planAnswer: [InboxPlanEntry]?
     var failPlan = false
+    /// The errors the next brief calls fail with, one per call, before the answers.
+    var failures: [String] = []
     var usage: InboxUsage?
     private(set) var briefs: [(input: InboxBriefInput, model: String)] = []
     private(set) var plans: [(items: [InboxPlanItem], model: String)] = []
@@ -39,7 +41,8 @@ final class FakeWriter: InboxWriter, @unchecked Sendable {
     var briefCount: Int { lock.lock(); defer { lock.unlock() }; return briefs.count }
     var planCount: Int { lock.lock(); defer { lock.unlock() }; return plans.count }
     func brief(_ i: InboxBriefInput, model: String) async throws -> InboxBriefAnswer {
-        let (a, u) = lock.withLock { briefs.append((i, model)); return (answer, usage) }
+        let (a, u, f) = lock.withLock { briefs.append((i, model)); return (answer, usage, failures.isEmpty ? nil : failures.removeFirst()) }
+        if let f { throw InboxAIError(description: f, usage: u) }
         guard var a else { throw InboxAIError(description: "timeout") }
         try await Task.sleep(nanoseconds: 5_000_000)
         a.model = model
@@ -387,6 +390,108 @@ extension InboxTests {
         #expect(InboxAI.clients([:]).missing == ["TYPESAFE_API_KEY", "ANTHROPIC_API_KEY"])
         let both = InboxAI.clients(["TYPESAFE_API_KEY": "k", "ANTHROPIC_API_KEY": "k"])
         #expect(both.missing.isEmpty && both.classifier != nil && both.writer != nil)
+    }
+
+    /// A row without a brief whose turn end `observe` just saw, and a retry delay that runs `during` (what happens in the 30 s).
+    func retryInbox(_ writer: FakeWriter, during: @escaping @MainActor (Inbox) -> Void = { _ in }) -> Inbox {
+        let inbox = aiInbox(nil, writer)
+        inbox.retryDelay = { [unowned inbox] in await MainActor.run { during(inbox) }; try? await Task.sleep(nanoseconds: 5_000_000) }
+        inbox.observe(snap([agent(.done, at: NOW, last: "Earlier reply.")]), now: NOW)
+        inbox.observe(snap([agent(.done, at: NOW + Self.m, last: Self.long)]), now: NOW + Self.m)
+        return inbox
+    }
+
+    @Test func aFailedBriefIsTriedOnceMoreAndThenKept() async {
+        _ = testSetup
+        for error in ["bad answer (fields)", "timeout", "not reached", "HTTP 429", "HTTP 529"] {
+            let writer = FakeWriter(); writer.failures = [error]
+            let inbox = retryInbox(writer)
+            await settle(inbox)
+            #expect(writer.briefCount == 2 && row(inbox)?.brief?.at == NOW + Self.m, "\(error)")
+            #expect(inbox.todayCounts == (2, 1))
+        }
+        // A second failure stays failed: two calls, no brief, both counted (a billed bad answer twice).
+        let writer = FakeWriter(); writer.failures = ["bad answer (fields)", "bad answer (fields)"]
+        writer.usage = InboxUsage(provider: "anthropic", model: "claude-haiku-5-5", input: 100, output: 20)
+        let inbox = retryInbox(writer)
+        await settle(inbox)
+        #expect(writer.briefCount == 2 && row(inbox)?.brief == nil && inbox.todayCounts == (2, 2) && inbox.briefing.isEmpty)
+        #expect(inbox.costs.records.count == 2)
+    }
+
+    @Test func thePlanWaitsWhileARetryIsPending() async {
+        _ = testSetup
+        let writer = FakeWriter(); writer.failures = ["timeout"]
+        var plansDuring = -1
+        let inbox = retryInbox(writer) { _ in plansDuring = writer.planCount }
+        await settle(inbox)
+        #expect(plansDuring == 0 && row(inbox)?.brief != nil)
+    }
+
+    @Test func noRetryWhenItIsPointless() async {
+        _ = testSetup
+        // Another 4xx: a bad key, a bad request.
+        for error in ["HTTP 401", "HTTP 400", "HTTP 404"] {
+            let writer = FakeWriter(); writer.failures = [error]
+            let inbox = retryInbox(writer)
+            await settle(inbox)
+            #expect(writer.briefCount == 1 && row(inbox)?.brief == nil && inbox.briefing.isEmpty, "\(error)")
+        }
+        // Meanwhile: the switch off, an answer, an archive, a newer turn end.
+        let cases: [(String, @MainActor (Inbox) -> Void)] = [
+            ("off", { $0.setAI(false) }),
+            ("answered", { $0.sent(cardId: "Local|w1|s1", now: NOW + 2 * Self.m) }),
+            ("archived", { _ = $0.archive(Self.key, on: true, now: NOW + 2 * Self.m) }),
+            ("newer", { $0.observe(self.snap([self.agent(.done, at: NOW + 3 * Self.m, last: Self.long + " (3)")]), now: NOW + 3 * Self.m) }),
+        ]
+        for (name, during) in cases {
+            let writer = FakeWriter(); writer.failures = ["timeout"]
+            let inbox = retryInbox(writer, during: during)
+            await settle(inbox)
+            // "newer": its own brief (a second call), not a retry of the first; the others make no second call.
+            #expect(writer.briefCount == (name == "newer" ? 2 : 1), "\(name)")
+            #expect(inbox.briefing.isEmpty, "\(name)")
+            if name == "newer" { #expect(row(inbox)?.brief?.at == NOW + 3 * Self.m) }
+            else { #expect(row(inbox)?.brief == nil, "\(name)") }
+        }
+    }
+
+    @Test func theBackfillsFailedRowGetsItsBriefFromTheRetry() async {
+        _ = testSetup
+        let writer = FakeWriter(); writer.failures = ["bad answer (fields)"]
+        let inbox = aiInbox(nil, writer)
+        inbox.retryDelay = { try? await Task.sleep(nanoseconds: 5_000_000) }
+        inbox.observe(snap([agent(.done, at: NOW, last: Self.long)]), now: NOW)
+        inbox.setAI(false)
+        inbox.observe(snap([agent(.waiting, at: NOW + Self.m, last: Self.long + " (2)")]), now: NOW + Self.m)
+        inbox.setAI(true) // the backfill
+        await settle(inbox)
+        #expect(writer.briefCount == 2 && row(inbox)?.brief?.at == NOW + Self.m)
+    }
+
+    @Test func theBriefAnswerIsReadTolerantlyWhereItIsSafe() throws {
+        let claude = { (o: [String: Any]) in
+            try JSONSerialization.data(withJSONObject: ["stop_reason": "end_turn", "content": [
+                ["type": "text", "text": String(decoding: try JSONSerialization.data(withJSONObject: o), as: UTF8.self)]]])
+        }
+        let ok: [String: Any] = ["about": "Fix the cart.", "status": "Done.", "ask": "Merge it?", "optional": false, "effort": "quick",
+                                 "minutes": 1, "unblocks": "", "stale": false]
+        func parse(_ change: (inout [String: Any]) -> Void) throws -> InboxBrief {
+            var o = ok; change(&o)
+            return try ClaudeWriter.parseBrief(claude(o), model: "m").brief
+        }
+        // Accepted: an empty ask, minutes as a numeric string, effort in any letter case.
+        #expect(try parse { $0["ask"] = "" }.ask == "")
+        #expect(try parse { $0["minutes"] = " 12 " }.minutes == 12)
+        #expect(try parse { $0["effort"] = "Decide" }.effort == .decide)
+        #expect(try parse { $0["effort"] = "QUICK" }.effort == .quick)
+        // Still rejected: a missing about or status, a non-boolean optional or stale, an unknown effort, minutes not a number.
+        for change: (inout [String: Any]) -> Void in [
+            { $0["about"] = nil }, { $0["status"] = nil }, { $0["ask"] = nil }, { $0["optional"] = "false" }, { $0["stale"] = "yes" },
+            { $0["effort"] = "huge" }, { $0["minutes"] = "soon" },
+        ] {
+            #expect(throws: InboxAIError.self) { try parse(change) }
+        }
     }
 
     @Test func theRequestBodies() throws {

@@ -116,7 +116,7 @@ function rowHtml(r, reason) {
       <button class="icon-btn more" data-act="ib-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button></div>
     <div class="iwhere">${esc([r.project, r.branch].filter(Boolean).join(' · '))}</div>
     ${open ? `<div class="md imd">${r.turn.text ? markdown(r.turn.text) : `<span class="dim">${esc(t('No text.'))}</span>`}</div>`
-      : b ? `${b.about ? `<div class="iabout">${esc(b.about)}</div>` : ''}<div class="iask">${esc(b.ask)}</div>`
+      : b ? `${b.ask && b.about ? `<div class="iabout">${esc(b.about)}</div>` : ''}<div class="iask">${esc(b.ask || b.about)}</div>`
       : text ? `<div class="imsg ${r.turn.summary ? 'isum' : ''} ${r.turn.answeredAt ? 'dim' : ''}">${inboxSparkle(r.turn)}${esc(text)}</div>` : ''}
     ${chip || reason ? `<div class="inote">${chip}${reason ? `<span class="ireason">${sparkle('Why')}${esc(reason)}</span>` : ''}</div>` : ''}
     ${offersGoAhead(r) ? `<div class="iacts">${goAheadButton('data-act="ib-go"')}</div>` : ''}</div>`
