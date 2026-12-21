@@ -12,7 +12,7 @@ the board, and **Inbox**, what waits on you across every conversation on main.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.81 (2026-12-20). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.81 (2026-12-21). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -110,9 +110,12 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   them (Claude's commands carry a description: "Run the new tests"), with the command under it, else the tool and
   its command, file or pattern. A call that failed shows in red with its error line under it (the last line of its
   output that names an error, else its last line); one a stop cut short is not a failure. A call's tap shows its
-  output, and **Show full output** fetches it whole. A message steered into a running turn
+  output (without the terminal's colour codes, as Orca shows it), and **Show full output** fetches it whole. A message steered into a running turn
   (Send now on a queued one) shows where the turn took it in, as in Orca: the computer scopes it to that turn, and the
   turn's work before it folds into its own "Worked for …" row (its last reply shown), the work after it into the next.
+- **Plan:** the plan an agent keeps while it works (Codex's plan, an ACP agent's steps) is a card titled "Plan" in
+  its turn. A plan of checklist lines only is drawn as a checklist, as in Orca: a done step with a check, the running
+  one marked and in bold, the rest dashed; any other plan reads as Markdown.
 - **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
 - **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard; next to
   it **↑** ("Scroll this message to top", as in Orca mobile) puts the reply's start at the top of the view, and the
@@ -675,6 +678,13 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `harness-switched` or `model-switched` carries `switched` (`ChatSwitch`: `fromAgent`, `toAgent`, the models and their
   labels, and `changedBy`'s `via` and `at`); lib.js `switchLabel()` names each end by its label, else the model id in
   Orca's words for an unlisted model (`modelLabel()`), else the agent, and an older row (no `at`, two agents) by agent.
+- **Plan cards, tool output, queue refusals** (Orca mobile 0.0.81): a status item with `presentation: plan-document`
+  carries its Markdown in `plan`, drawn as Orca's Plan card; lib.js `planChecklist()` reads a plan of `- [x]`, `- [~]`,
+  `- [ ]` lines only as steps (Orca's `planDocumentChecklist`), each step's text inline Markdown. lib.js
+  `toolOutputText()` leaves CSI and short escape sequences out of a step's output and its error line, as Orca's
+  `nativeChatToolOutputText`. A Send now or Send all the host refuses with `agent_session_operation_invalid` and one of
+  Orca's queue reasons (Codex can't steer a message whose model, effort or tier differ from the running turn's) shows
+  that reason in the phone's language (lib.js `queueRefusal()`). Model and effort choices wrap in the sheet.
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
@@ -776,7 +786,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   the switch turns that off and on), "Coupon codes" waits on a plan, "Search filters" is compacting its context, and
   "Price check for the promo" works with nothing to answer and two queued messages (Send all joins them to the running
   turn as one message), after a model switch made from the command line, while its provider retries a dropped
-  connection. Other writes are accepted and go nowhere.
+  connection and its plan shows a running step (and a step's output carries colour codes the chat leaves out). Other writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 

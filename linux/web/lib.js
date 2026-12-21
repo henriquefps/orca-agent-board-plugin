@@ -110,7 +110,7 @@ export function safeHref(url) {
 
 /** Inline Markdown on one escaped-later piece of text: code spans, links, bold, italic, strikethrough, bare URLs, and
  *  the file paths `o.files` knows (each path seen goes to `o.found`). */
-function inline(src, o) {
+export function inline(src, o) {
   const out = []
   // Code spans first: their text is shown as written.
   const parts = String(src).split(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/)
@@ -559,6 +559,13 @@ export function sendAllWhy(block, t) {
     default: return t('Wait for the conversation to be ready before sending the queue.')
   }
 }
+/** A refused Send now or Send all in the phone's language: Orca's queue reason (`queueBatchBlockText`), when the
+ *  host's message is one (its key or its English words), else the host's message. */
+export function queueRefusal(error, t) {
+  const m = error?.message
+  const key = error?.code === 'agent_session_operation_invalid' && [...SEND_ALL_BLOCKS].find((k) => k === m || sendAllWhy(k, (s) => s) === m)
+  return key ? sendAllWhy(key, t) : m || t('Not connected')
+}
 const SEND_ALL_BLOCKS = new Set(['changed', 'stopping', 'working', 'unavailable', 'prompt', 'editing', 'held', 'command', 'separate', 'settings', 'limits', 'incomplete'])
 
 /** The running turn's own id, from its newest turn row (null when none runs, or it is a command's `compact:` turn). */
@@ -644,11 +651,13 @@ function turnRows(t, now) {
   return out
 }
 
-/** A status item's row: a usage limit's card (`limit`), a compaction's divider (`compaction`), else its text as a note. */
+/** A status item's row: a usage limit's card (`limit`), a compaction's divider (`compaction`), a switch's divider
+ *  (`switched`), a plan document's card (`plan`), else its text as a note. */
 function statusRow(it) {
   if (it.limit) return { kind: 'limit', id: it.id, item: it }
   if (it.compaction) return { kind: 'compaction', id: it.id, item: it }
   if (it.switched) return { kind: 'switched', id: it.id, item: it }
+  if (it.plan != null) return { kind: 'plan', id: it.id, item: it }
   return it.text ? { kind: 'note', id: it.id, item: it } : null
 }
 
@@ -733,6 +742,26 @@ export function changedFiles(items) {
 /** A step's row: the agent's own words for it (`description`), with the command under it; else the command alone. */
 export const stepWords = (s) => s.description ? { title: s.description, sub: s.summary || null } : { title: s.summary || s.path || '', sub: null }
 
+const PLAN_STEP = /^- \[([ xX~])\] (.+)$/
+/** A plan document of checklist lines only, as ACP agents' plans are written (`- [x]`, `- [~]` running, `- [ ]`): its
+ *  steps `{text, state}` (`done`, `running`, `pending`), as Orca's Plan card draws them; null when any line is prose
+ *  (a Codex plan), which stays Markdown. */
+export function planChecklist(text) {
+  const steps = []
+  for (const line of String(text ?? '').split('\n')) {
+    if (!line.trim()) continue
+    const m = PLAN_STEP.exec(line)
+    if (!m) return null
+    steps.push({ text: m[2], state: m[1] === '~' ? 'running' : m[1] === ' ' ? 'pending' : 'done' })
+  }
+  return steps.length ? steps : null
+}
+
+const CSI = /(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, ESC_SEQ = /\u001b[ -/]*[0-~]/g
+/** A tool's output as the chat shows it, as Orca's: without terminal colours and other CSI and short escape sequences
+ *  (an OSC or DCS string's text stays, since a cut output can split it and hide real text). Stored output is unchanged. */
+export const toolOutputText = (output) => String(output ?? '').replace(CSI, '').replace(ESC_SEQ, '')
+
 /** A step that failed by its own fault (a stop cutting it short is no failure). */
 export const stepFailed = (s) => s.kind === 'tool-call' && s.state === 'failed' && s.endedAs !== 'interrupted'
 
@@ -741,7 +770,7 @@ const ERROR_LINE = /\b(?:FAIL|ERR!?|Error|error|fatal|failed|cannot|No such file
 /** A failed step's error, from the output the phone holds: its last line that names an error, else its last line (not
  *  when the output was cut, whose last line is only where the cut fell). */
 export function failureLine(output) {
-  const all = String(output ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+  const all = toolOutputText(output).split('\n').map((l) => l.trim()).filter(Boolean)
   const clipped = all.some((l) => CLIPPED.test(l)), lines = all.filter((l) => !CLIPPED.test(l))
   return lines.findLast((l) => ERROR_LINE.test(l)) ?? (clipped ? null : lines.at(-1) ?? null)
 }

@@ -556,6 +556,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// What an approval asks about beyond its call: `plan` (with `plan`, the plan's Markdown, and `planFile`), `url`, or a
     /// kind a newer host wrote.
     public var subject: String?
+    /// The plan's Markdown: a plan approval's, or a status row's plan document (Orca's Plan card, `plan-document`).
     public var plan: String?
     public var planFile: String?
     /// A `url` approval's page (a sign-in to open), and whether the agent said the work there finished (`completedAt`).
@@ -651,6 +652,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
                 compaction = ChatCompaction(failed: true, detail: failure["detail"].optString)
             default:
                 if ["harness-switched", "model-switched"].contains(b["presentation"].string) { switched = ChatSwitch(b["harnessSwitch"]) }
+                if b["presentation"].string == "plan-document" { plan = text }
                 if b["presentation"].string == "compaction" {
                     let c = b["compaction"]
                     compaction = ChatCompaction(before: ChatUsage.number(c["tokensBefore"]), after: ChatUsage.number(c["tokensAfter"]),

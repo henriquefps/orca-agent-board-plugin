@@ -8,7 +8,7 @@ import OrcaLink
 /// session limit (Orca continues it at the reset; the switch turns that off and on), "Coupon codes" waits on a plan
 /// and "Search filters" is compacting its context and waits on a sign-in too; "Price check for the promo" works with nothing
 /// to answer and two queued messages, which Send all joins to the running turn, after a model switch made from the
-/// command line, while its provider retries a dropped connection. Writes are accepted and a sent message joins the
+/// command line, while its provider retries a dropped connection and its plan shows a running step. Writes are accepted and a sent message joins the
 /// transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
     public static let shared = DemoChat()
@@ -160,7 +160,12 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                                                            "fromModelLabel": "Opus 5.5", "changedBy": ["at": Self.t0 + 38 * m, "via": "cli"]]])
                     .merging(["sequenceIndex": 1]) { $1 },
                 Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]),
-                Self.item("t6", 14, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
+                // Coloured output, as a terminal writes it: the chat shows it without the escape codes.
+                Self.item("t6", 14, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "\u{1B}[32mbranch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.\u{1B}[0m")),
+                // The agent's plan as ACP agents write it (Orca's Plan card, a checklist with its running step).
+                Self.item("pl1", 14, 41 * m, turn: Self.turn2, ["kind": "status", "presentation": "plan-document",
+                                                              "text": "- [x] Push `fix/empty-profiles`\n- [~] Write the pull request's description\n- [ ] Ask the settings owners for a review"])
+                    .merging(["sequenceIndex": 1]) { $1 },
             ] + lock.withLock { sent + (batched.map { [$0] } ?? []) }
         }
         return base + [

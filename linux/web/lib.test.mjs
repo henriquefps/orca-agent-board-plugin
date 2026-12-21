@@ -1278,3 +1278,37 @@ test('chatRows: a switch is a divider row', () => {
   const sw = { id: 's', kind: 'status', seq: 1, text: 'Switched from Claude to Codex', switched: { fromAgent: 'claude', toAgent: 'codex' } }
   assert.deepEqual(chatRows([sw]).map((r) => r.kind), ['switched'])
 })
+
+import { planChecklist, toolOutputText, queueRefusal, inline } from './lib.js'
+
+test('plan card: an ACP plan of checklist lines is a checklist, any prose keeps it Markdown', () => {
+  assert.deepEqual(planChecklist('- [x] Read the code\n\n- [~] Fix `lib.js`\n- [ ] Run the tests'), [
+    { text: 'Read the code', state: 'done' }, { text: 'Fix `lib.js`', state: 'running' }, { text: 'Run the tests', state: 'pending' }])
+  assert.deepEqual(planChecklist('- [X] Done'), [{ text: 'Done', state: 'done' }])
+  assert.equal(planChecklist('1. Read\n2. Fix'), null, 'a Codex plan')
+  assert.equal(planChecklist('- [x] Read\nThen ship it.'), null)
+  assert.equal(planChecklist('   \n'), null)
+  // A step's label is inline: a leading block marker stays text.
+  assert.equal(inline('# not a heading'), '# not a heading')
+  // The status row with a plan document is a plan row, before its text would make a note.
+  const rows = chatRows([{ id: 'u', kind: 'message', role: 'user', seq: 1 }, { id: 't', kind: 'turn', state: 'running', seq: 2 },
+    { id: 'p', kind: 'status', turn: 't', text: '- [~] Fix', plan: '- [~] Fix', seq: 3 }, { id: 'n', kind: 'status', turn: 't', text: 'Note', seq: 4 }], 5)
+  assert.deepEqual(rows.map((r) => r.kind), ['user', 'steps', 'plan', 'note'])
+})
+
+test('tool output: terminal colours and short escapes are left out, an OSC string\'s text kept', () => {
+  assert.equal(toolOutputText('\u001b[31mFAIL\u001b[0m x.test.ts\u001b[0K'), 'FAIL x.test.ts')
+  assert.equal(toolOutputText('a\u009b1mb\u001b(Bc'), 'abc')
+  assert.equal(toolOutputText('\u001b]0;title\u0007ok'), '0;title\u0007ok', 'as Orca: only the introducer goes')
+  assert.equal(toolOutputText(null), '')
+  assert.equal(failureLine('ok\n\u001b[31merror: no such module\u001b[0m'), 'error: no such module')
+})
+
+test('queue refusal: Orca\'s queue reasons in the phone\'s language, else the host\'s words', () => {
+  const t = (s) => `pt:${s}`
+  assert.equal(queueRefusal({ code: 'agent_session_operation_invalid', message: 'Queued messages use different settings.' }, t), 'pt:Queued messages use different settings.')
+  assert.equal(queueRefusal({ code: 'agent_session_operation_invalid', message: 'settings' }, t), 'pt:Queued messages use different settings.')
+  assert.equal(queueRefusal({ code: 'agent_session_operation_invalid', message: 'Something else' }, t), 'Something else')
+  assert.equal(queueRefusal({ code: 'unavailable', message: 'Queued messages use different settings.' }, t), 'Queued messages use different settings.')
+  assert.equal(queueRefusal(undefined, t), 'pt:Not connected')
+})

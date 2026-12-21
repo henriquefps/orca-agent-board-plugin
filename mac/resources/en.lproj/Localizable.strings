@@ -551,6 +551,10 @@
 "Pick an answer first." = "Pick an answer first.";
 "Plan first" = "Plan first";
 "Question" = "Question";
+"Plan" = "Plan";
+"Completed" = "Completed";
+"In progress" = "In progress";
+"Pending" = "Pending";
 "Queued" = "Queued";
 "Send all" = "Send all";
 "Send now" = "Send now";

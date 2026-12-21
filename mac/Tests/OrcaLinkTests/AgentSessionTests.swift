@@ -297,6 +297,9 @@ import Testing
         let failed = Self.item(["kind": "status", "text": "Compaction failed.", "failure": ["kind": "compactionFailed", "detail": "too long"]])
         #expect(failed.compaction == ChatCompaction(failed: true, detail: "too long"))
         #expect(Self.item(["kind": "status", "text": "Note"]).compaction == nil)
+        let plan = Self.item(["kind": "status", "presentation": "plan-document", "text": "- [x] Read\n- [~] Fix"])
+        #expect(plan.plan == "- [x] Read\n- [~] Fix" && plan.compaction == nil)
+        #expect(Self.item(["kind": "status", "text": "Note"]).plan == nil)
         let turn = Self.item(["kind": "turn", "turnId": "t", "state": "completed", "outcome": "failure", "completedAt": 5], turn: nil)
         #expect(turn.outcome == "failure" && turn.endedAt == 5)
     }
