@@ -551,6 +551,10 @@
 "Pick an answer first." = "Escolha uma resposta primeiro.";
 "Plan first" = "Planejar antes";
 "Question" = "Pergunta";
+"Plan" = "Plano";
+"Completed" = "Concluído";
+"In progress" = "Em andamento";
+"Pending" = "Pendente";
 "Queued" = "Na fila";
 "Send all" = "Enviar tudo";
 "Send now" = "Enviar agora";

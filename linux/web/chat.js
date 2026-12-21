@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -405,6 +405,7 @@ function rowHtml(r) {
     case 'files': return `<button class="files" data-c="files" data-row="${esc(r.id)}">${icon('file-text')}<span>${esc(t(r.files.length === 1 ? '%d file changed' : '%d files changed', r.files.length))}</span>
       <span class="add">+${r.added}</span><span class="del">−${r.removed}</span>${icon('caret-right', 'dim')}</button>`
     case 'note': return `<div class="note dim">${esc(r.item.text)}</div>`
+    case 'plan': return planHtml(r.item.plan)
     case 'limit': return limitHtml(r.item)
     case 'compaction': return dividerHtml(compactionLabel(r.item.compaction, t), r.item.compaction.failed ? 'failed' : null)
     case 'compacting': return dividerHtml(t('Compacting context…'), 'running')
@@ -416,6 +417,16 @@ function rowHtml(r) {
 
 /** A quiet line across the transcript with its label in the middle: a compaction or a switch, a running row, or a
  *  compaction that failed. */
+// Orca's Plan card: a checklist when the plan is only checklist lines (each step's text inline Markdown), else Markdown.
+const PLAN_ICON = { done: 'check-circle', running: 'circle-half', pending: 'circle-dashed' }
+const PLAN_WORD = { done: 'Completed', running: 'In progress', pending: 'Pending' }
+function planHtml(plan) {
+  const steps = planChecklist(plan)
+  const body = steps ? `<ul class="psteps">${steps.map((s) => `<li class="${s.state}">${icon(PLAN_ICON[s.state], s.state === 'running' ? 'c-working' : 'dim')}<span><span class="sr-only">${esc(t(PLAN_WORD[s.state]))}: </span>${inline(s.text, { files: C.files })}</span></li>`).join('')}</ul>`
+    : `<div class="md">${markdown(plan, { files: C.files })}</div>`
+  return `<div class="plancard"><span class="eyebrow">${esc(t('Plan'))}</span>${body}</div>`
+}
+
 const dividerHtml = (label, state) => `<div class="divider${state ? ` ${state}` : ''}" role="note"><span class="rule"></span>${state === 'running' ? icon('circle-notch', 'spin') : state === 'failed' ? icon('warning-circle') : ''}<span class="dl">${esc(label)}</span><span class="rule"></span></div>`
 
 const agentLabel = () => { const k = C.header?.agent; return k ? AGENT_KIND[k] || k[0].toUpperCase() + k.slice(1) : t('the agent') }
@@ -549,7 +560,7 @@ function stepsHtml(r) {
       : `<span class="name">${esc(s.name || s.kind)}</span><span class="sum mono">${esc(w.title)}</span>`}</button>`
     if (err) h += `<div class="err mono">${esc(err)}</div>`
     if (shown) {
-      const out = full?.output ?? s.output
+      const out = toolOutputText(full?.output ?? s.output)
       h += out ? `<pre class="code out"><code>${esc(out)}</code></pre>` : `<div class="dim small">${esc(t('No output.'))}</div>`
       if ((full ?? s).truncated && !full) h += `<button class="quiet" data-c="full" data-item="${esc(s.id)}">${esc(t('Show full output'))}</button>`
     }
@@ -1425,7 +1436,7 @@ async function onClick(e) {
     case 'sendqueued': {
       b.disabled = true
       const r = await ui.send('chat.queue.send', { key: C.key, messageId: d.id })
-      if (!r.ok) { ui.toast(r.error?.message || t('Not connected'), 'danger'); b.disabled = false }
+      if (!r.ok) { ui.toast(queueRefusal(r.error, t), 'danger'); b.disabled = false }
       // Shown at once as the person's message (dimmed) until the host's copy comes (lib.js steering).
       else { const q = C.queued.find((x) => x.id === d.id); if (q) Object.assign(q, { steers: true, sent: true }); render('bottom') }
       return
@@ -1438,7 +1449,7 @@ async function onClick(e) {
       chat.sendingAll = true; drawComposer()
       const r = await ui.send('chat.queue.sendAll', { key: chat.key, ...all.batch })
       chat.sendingAll = false
-      if (!r.ok) ui.toast(r.error?.message || t('Not connected'), 'danger')
+      if (!r.ok) ui.toast(queueRefusal(r.error, t), 'danger')
       // The host's copy (one message) comes in its next frame; the cards it took leave the list now.
       else chat.queued = chat.queued.filter((q) => !all.batch.messageIds.includes(q.id))
       return C === chat && drawComposer()
