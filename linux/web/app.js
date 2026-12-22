@@ -7,11 +7,11 @@ import { paths } from './phosphor.js'
 import { cardIds, format, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
-import { chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
+import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
 import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings } from './settings.js'
 import { chatAct, chatInboxCard, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
-import { checkShell, shell, shellTheme, shellUpdate } from './shell.js'
+import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { inboxAct, inboxLine, inboxWaiting, initInbox, renderInbox } from './inbox.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
@@ -365,6 +365,10 @@ function renderStatus() {
     <span>${esc(S.board.count || '')}</span>`
 }
 
+/** The Android app's computer forgot this phone: on both tabs, until it is answered. */
+const lostBanner = () => !shellApp()?.lost ? '' : `<div class="banner notice"><div>${esc(t('The computer no longer knows this phone, so it sends no notifications here.'))}</div>
+    <div class="acts"><button class="btn" data-act="shell-lost">${esc(t('Not now'))}</button><button class="btn primary" data-act="shell-lost" data-on="1">${esc(t('Turn on again'))}</button></div></div>`
+
 // Above the cards: status, banners, replies whose chat left, Close merged, Collapse all, the empty state.
 function renderTop() {
   const b = S.board
@@ -378,6 +382,7 @@ function renderTop() {
   for (const n of [...(b.notices || []), ...(b.staleNote ? [b.staleNote] : [])]) parts.push(`<div class="banner notice">${esc(n)}</div>`)
   if (shellUpdate()) parts.push(`<div class="banner notice"><div>${esc(t('A new version of the Android app is ready.'))}</div>
     <div class="acts"><button class="btn primary" data-act="shell-update">${esc(t('Update'))}</button></div></div>`)
+  parts.push(lostBanner())
   for (const e of b.errors || []) parts.push(`<div class="banner error">${esc(e)}</div>`)
   for (const o of b.orphans || []) {
     parts.push(`<div class="banner notice"><div><b>${esc(o.title)}</b></div><div>${esc(o.text)}</div>${o.error ? `<div class="c-failed">${esc(o.error)}</div>` : ''}
@@ -865,6 +870,8 @@ document.addEventListener('click', async (e) => {
     case 'shell-update':
       toast(t('Downloading the new version…'))
       return shell().update().catch((e) => toast(e.message, 'danger', 5))
+    case 'shell-lost':
+      return answerLost(!!d.on).catch((e) => toast(e.message, 'danger', 5)).finally(() => { schedule(); redrawSettings() })
     case 'shell-computer': return shell().changeComputer()
     case 'install': installEvent?.prompt(); installEvent = null; return redrawSettings()
     case 'card-menu': e.stopPropagation(); return item && cardMenu(item)
@@ -975,7 +982,7 @@ async function start() {
   initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1,
     offline: () => down || live === 'offline' })
   initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
-  initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat })
+  initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: lostBanner })
   document.documentElement.classList.toggle('tab-inbox', tab() === 'inbox')
   renderTabs()
   // Back: a sheet closes first, then the chat leaves for the board.
@@ -1004,8 +1011,8 @@ async function start() {
   route()
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
   listenForOpen()
-  refreshPush()
-  checkShell(() => { schedule(); refreshSettings() })
+  const shown = () => { schedule(); refreshSettings() }
+  checkShell(shown).then(refreshPush).then(() => { if (shellApp()?.lost) { schedule(); redrawSettings() } })
 }
 
 start()

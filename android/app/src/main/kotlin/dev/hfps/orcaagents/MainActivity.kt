@@ -18,12 +18,15 @@ import com.getcapacitor.BridgeActivity
 import com.getcapacitor.BridgeWebViewClient
 import com.getcapacitor.CapConfig
 import org.json.JSONObject
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** The pages the computer serves, in Capacitor's WebView. Without a computer yet, the first run's screen. */
-class MainActivity : BridgeActivity() {
+open class MainActivity : BridgeActivity() {
     private var hash = ""
+    /** The card whose chat it was opened at. */
+    protected val card: String get() = Uri.decode(hash).removePrefix(CHAT)
     private var loaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,9 +59,18 @@ class MainActivity : BridgeActivity() {
         }
         web.setDownloadListener { url, _, disposition, type, _ -> download(url, disposition, type) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else moveTaskToBack(true) }
+            override fun handleOnBackPressed() {
+                if (canGoBack(web)) return web.goBack()
+                if (this@MainActivity !is BubbleActivity) { moveTaskToBack(true); return }
+                // Android closes the bubble itself.
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
         })
     }
+
+    protected open fun canGoBack(web: WebView) = web.canGoBack()
 
     private fun setup(error: Int?) {
         startActivity(Intent(this, SetupActivity::class.java).apply { error?.let { putExtra(SetupActivity.ERROR, it) } })
@@ -100,23 +112,25 @@ class MainActivity : BridgeActivity() {
 
     private fun currentHash(): String = bridge?.webView?.url?.substringAfter('#', "").orEmpty().let { if (it.isEmpty()) "" else "#$it" }
 
-    override fun onResume() { super.onResume(); shown = this }
-    override fun onPause() { if (shown === this) shown = null; super.onPause() }
+    override fun onResume() { super.onResume(); front += this }
+    override fun onPause() { front -= this; super.onPause() }
 
     companion object {
         const val HASH = "hash"
-        @Volatile private var shown: MainActivity? = null
+        private const val CHAT = "#chat="
+        /** The app and the open bubble may both be in front. */
+        private val front = CopyOnWriteArraySet<MainActivity>()
 
         /** `#chat=<card id>`, as the pages write it. */
-        fun chatHash(card: String) = "#chat=" + Uri.encode(card, "!'()*")
+        fun chatHash(card: String) = CHAT + Uri.encode(card, "!'()*")
 
-        /** The app is in front on that card's chat: no notification for it. Called off the main thread. */
-        fun shows(card: String): Boolean {
-            val a = shown ?: return false
-            var hash = ""
+        /** What is in front on that card's chat, the app or its bubble, or null. Called off the main thread. */
+        fun showing(card: String): MainActivity? {
+            if (front.isEmpty()) return null
+            var on: MainActivity? = null
             val got = CountDownLatch(1)
-            Handler(Looper.getMainLooper()).post { hash = a.currentHash(); got.countDown() }
-            return got.await(1, TimeUnit.SECONDS) && Uri.decode(hash) == "#chat=$card"
+            Handler(Looper.getMainLooper()).post { on = front.firstOrNull { Uri.decode(it.currentHash()) == CHAT + card }; got.countDown() }
+            return if (got.await(1, TimeUnit.SECONDS)) on else null
         }
     }
 }

@@ -78,7 +78,8 @@ android/scripts/build.sh debug && adb install -r android/app/build/outputs/apk/d
 node android/scripts/demo.mjs                 # then type http://localhost:8450 in the app
 ```
 
-Its header says how to make a demo chat ask something. With the credentials in the environment, `--firebase` sends
+Its header says how to make a demo chat ask something, work, or everything rest. The status bar's chip needs an image of
+Android 16 QPR1 (`android-36.1`) or newer. With the credentials in the environment, `--firebase` sends
 through the real service, on an emulator whose image has Google Play services:
 
 ```sh

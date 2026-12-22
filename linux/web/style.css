@@ -655,6 +655,7 @@ html.tab-inbox #inbox { display: block; }
 html.tab-inbox body { background: var(--group-back); }
 html.tab-inbox #ib-top { background: var(--group-back); }
 .ib-body { padding: 0 14px calc(env(safe-area-inset-bottom) + var(--tabs-h) + 28px); max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
+.ib-body > .banner { margin-top: 10px; }
 .ib-body > section { display: grid; grid-template-columns: minmax(0, 1fr); }
 .ib-body .eyebrow { margin: 16px 15px 6px; }
 .irow { display: grid; gap: 4px; padding: 11px 14px; text-align: left; width: 100%; background: var(--group); cursor: pointer; transition: transform .2s; touch-action: pan-y; min-width: 0; }

@@ -36,7 +36,10 @@ class Computer(context: Context) {
 
     /** Another computer: the registration stays with the old one, so it goes first. */
     fun connect(origin: String) {
-        if (origin != server) unregister()
+        if (origin != server) {
+            unregister()
+            Notes.forgetAll(app)
+        }
         store.edit { putString("server", origin) }
     }
 
@@ -70,7 +73,23 @@ class Computer(context: Context) {
             c.outputStream.use { it.write(data) }
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
-            return Answer(code, runCatching { JSONObject(text) }.getOrDefault(JSONObject()))
+            val a = Answer(code, runCatching { JSONObject(text) }.getOrDefault(JSONObject()))
+            // The computer's own refusal has words (Tailscale's and another account's have none): it no longer knows this phone.
+            if (signed && code == 403 && a.error != null) { forget(); store.edit { putBoolean("lost", true) } }
+            return a
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** A small file of the computer's, or null when it has none or it is larger than [max]. */
+    fun get(path: String, max: Int): ByteArray? {
+        val c = URL((server ?: return null) + path).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = CONNECT_MS
+            c.readTimeout = READ_MS
+            c.instanceFollowRedirects = false
+            return if (c.responseCode == 200 && c.contentLength in 1..max) c.inputStream.use { it.readBytes() } else null
         } finally {
             c.disconnect()
         }
@@ -80,30 +99,34 @@ class Computer(context: Context) {
 
     val registered: Boolean get() = store.contains("device")
 
+    /** The computer lost its list of phones while this one had notifications on; until they are on again or turned off. */
+    val lost: Boolean get() = store.getBoolean("lost", false)
+
     /** Registers this phone: Firebase's address for it ([fid], its installation ID) and the key its messages are encrypted for. */
-    fun register(fid: String, prefs: JSONObject): Answer {
+    fun register(fid: String, prefs: JSONObject, live: Boolean): Answer {
         val auth = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val public = newPushKey()
-        val a = post("/android/register", JSONObject().put("fid", fid).put("p256dh", PushCrypto.encode(public)).put("auth", PushCrypto.encode(auth)).put("prefs", prefs), signed = false)
+        val a = post("/android/register", JSONObject().put("fid", fid).put("p256dh", PushCrypto.encode(public)).put("auth", PushCrypto.encode(auth)).put("prefs", prefs).put("live", live), signed = false)
         if (!a.ok) return a
         val secret = PushCrypto.decode(a.body.getString("secret"))
         keys.setEntry(SECRET, KeyStore.SecretKeyEntry(SecretKeySpec(secret, "HmacSHA256")), KeyProtection.Builder(KeyProperties.PURPOSE_SIGN).build())
         secret.fill(0)
-        store.edit { putString("device", a.body.getString("device")); putString("auth", PushCrypto.encode(auth)); putString("public", PushCrypto.encode(public)) }
+        store.edit { remove("lost"); putString("device", a.body.getString("device")); putString("auth", PushCrypto.encode(auth)); putString("public", PushCrypto.encode(public)) }
         return a
     }
 
-    /** What changed since: the prefs, Firebase's address. A computer that no longer knows this phone ends the registration. */
-    fun update(body: JSONObject): Answer = post("/android/update", body).also { if (it.code == 403) forget() }
+    /** What changed since: the prefs, the live notification's switch, Firebase's address. */
+    fun update(body: JSONObject): Answer = post("/android/update", body)
 
     fun unregister() {
-        if (!registered) return
+        if (!registered) return store.edit { remove("lost") }
         runCatching { post("/android/unregister", JSONObject()) } // a computer that is off drops it when Firebase does
         forget()
     }
 
     private fun forget() {
-        store.edit { remove("device"); remove("auth"); remove("public") }
+        store.edit { remove("device"); remove("auth"); remove("public"); remove("lost") }
+        Live.cancel(app)
         for (k in listOf(SECRET, PUSH)) runCatching { keys.deleteEntry(k) }
     }
 

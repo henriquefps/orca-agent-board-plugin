@@ -1,16 +1,22 @@
 package dev.hfps.orcaagents
 
 import android.app.KeyguardManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.RemoteInput
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
-/** A notification's button: tells the computer, and the notification shows what came of it. */
+/** A notification's button: tells the computer, and the notification shows what came of it. Also one that went away. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == GONE) {
+            val tag = intent.data?.schemeSpecificPart ?: return
+            return if (tag == Live.TAG) Live.dismissed(context) else Notes.gone(context, tag, intent.getStringExtra("group").orEmpty())
+        }
         val o = runCatching { JSONObject(intent.getStringExtra("note")!!) }.getOrNull() ?: return
         val action = intent.action ?: return
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notes.REPLY)?.toString()
@@ -41,5 +47,14 @@ class ActionReceiver : BroadcastReceiver() {
                 done.finish()
             }
         }
+    }
+
+    companion object {
+        private const val GONE = "gone"
+
+        /** Android tells when the notification tagged [tag] was swiped away or timed out. */
+        fun gone(c: Context, tag: String, group: String = ""): PendingIntent = PendingIntent.getBroadcast(c, 0,
+            Intent(c, ActionReceiver::class.java).setAction(GONE).setData(Uri.fromParts("orca-gone", tag, null)).putExtra("group", group),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

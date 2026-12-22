@@ -914,3 +914,11 @@
 "This was already answered, or the chat moved on." = "Isso já foi respondido, ou o chat seguiu em frente.";
 "Still sending the first one." = "Ainda enviando a primeira.";
 "The chat did not answer. Open it in the app." = "O chat não respondeu. Abra-o no app.";
+"Agent" = "Agente";
+"The computer no longer knows this phone, so it sends no notifications here." = "O computador não conhece mais este celular, então não envia notificações para cá.";
+"Turn on again" = "Ligar de novo";
+"Not now" = "Agora não";
+"Live notification" = "Notificação ao vivo";
+"How many agents work and wait on you, also in the status bar." = "Quantos agentes trabalham e esperam você, também na barra de status.";
+"Bubbles" = "Balões";
+"Let a conversation open over any app. Android asks which ones." = "Deixe uma conversa abrir sobre qualquer app. O Android pergunta quais.";

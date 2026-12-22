@@ -15,6 +15,36 @@
     <string name="channel_failed">Falhou</string>
     <string name="channel_notice">Avisos</string>
 
+    <string name="agent">Agente</string>
+    <string name="you">Você</string>
+    <plurals name="group_waits">
+        <item quantity="one">%1$d espera</item>
+        <item quantity="many">%1$d esperam</item>
+        <item quantity="other">%1$d esperam</item>
+    </plurals>
+    <plurals name="group_all">
+        <item quantity="one">%1$d conversa</item>
+        <item quantity="many">%1$d conversas</item>
+        <item quantity="other">%1$d conversas</item>
+    </plurals>
+
+    <string name="channel_live">Notificação ao vivo</string>
+    <plurals name="live_waiting">
+        <item quantity="one">%1$d espera você</item>
+        <item quantity="many">%1$d esperam você</item>
+        <item quantity="other">%1$d esperam você</item>
+    </plurals>
+    <plurals name="live_working">
+        <item quantity="one">%1$d trabalhando</item>
+        <item quantity="many">%1$d trabalhando</item>
+        <item quantity="other">%1$d trabalhando</item>
+    </plurals>
+    <string name="live_next">Próximo: %1$s</string>
+    <string name="live_turn">Seu último turno: %1$s</string>
+    <string name="live_open">Abrir próximo chat</string>
+    <string name="live_chip_waiting">%1$d espera</string>
+    <string name="live_chip_working">%1$d ativos</string>
+
     <string name="action_reply">Responder</string>
     <string name="action_go_ahead">Pode seguir</string>
     <string name="action_approve">Aprovar</string>

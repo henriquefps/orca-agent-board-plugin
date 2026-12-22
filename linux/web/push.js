@@ -4,7 +4,7 @@
 // Kept per phone: what to notify and from which chats (`ab.push`), with the profile the board shows; the engine
 // applies them (Core's `PushPrefs`). Inside the Android app (shell.js) the app has them instead: no subscription here,
 // the same screen and prefs, over its plugin.
-import { shell } from './shell.js'
+import { shell, shellIs } from './shell.js'
 
 export const DEFAULT_PREFS = {
   needsYou: true, finished: false, failed: true,
@@ -45,12 +45,21 @@ export function pushState(env) {
 // MARK: The browser's side
 
 const KEY = 'ab.push'
+/** The Android app's live notification: on unless it was turned off on this phone. */
+const LIVE = 'ab.live'
+const savedLive = () => localStorage.getItem(LIVE) !== 'false'
 const savedPrefs = () => { try { return prefsOf(JSON.parse(localStorage.getItem(KEY))) } catch { return prefsOf(null) } }
+
+/** Tells the app what to notify; it says whether the computer still knows this phone. */
+const toApp = async (prefs) => shellIs(await shell().setPrefs({ prefs, live: savedLive() }))
+
+/** The board's banner when the computer forgot this phone: notifications on again, or off for good. */
+export async function answerLost(on) { shellIs(on ? await shell().enable({ prefs: savedPrefs(), live: savedLive() }) : await shell().disable()) }
 
 /** Saves `p` and, when this phone is subscribed, sends it to the engine. */
 async function savePrefs(p) {
   localStorage.setItem(KEY, JSON.stringify(p))
-  if (shell()) { await shell().setPrefs({ prefs: p }); return }
+  if (shell()) { await toApp(p); return }
   if (pushState(env()) !== 'ok' || Notification.permission !== 'granted') return
   const { sub } = await current().catch(() => ({}))
   if (sub) await post('/push/subscribe', { subscription: sub.toJSON(), prefs: p })
@@ -125,9 +134,13 @@ const web = {
 const app = {
   async state() {
     const s = await shell().status()
-    return { kind: s.reason ? 'unsupported' : s.blocked ? 'blocked' : 'ok', on: s.on, reason: s.reason }
+    return { kind: s.reason ? 'unsupported' : s.blocked ? 'blocked' : 'ok', on: s.on, reason: s.reason, lost: s.lost }
   },
-  async set(on) { return on ? (await shell().enable({ prefs: savedPrefs() })).on : !(await shell().disable()).on },
+  async set(on) {
+    const s = await (on ? shell().enable({ prefs: savedPrefs(), live: savedLive() }) : shell().disable())
+    shellIs(s)
+    return s.on === on
+  },
   test: () => shell().test(),
 }
 const way = () => shell() ? app : web
@@ -146,7 +159,7 @@ export function pushScreen(box, ui) {
   box.append(sec)
 
   async function draw() {
-    const { kind: state, on, reason } = await way().state()
+    const { kind: state, on, reason, lost } = await way().state()
     const p = savedPrefs()
     const kinds = [
       ['needsYou', t('Needs you'), t('A permission or a question waits for you.')],
@@ -156,6 +169,7 @@ export function pushScreen(box, ui) {
     if (state === 'unsupported') { sec.innerHTML = note(reason || t('This browser cannot show notifications from the board. Open it as the installed app in Chrome.'), true); return }
     sec.innerHTML = group(row(t('Notifications on this phone'), { on, sub: t('The computer sends them while Orca Agents runs there.'), data: { push: 'on' }, disabled: state === 'blocked' }),
       state === 'blocked' ? { note: t('Notifications are blocked for Orca Agents. Allow them in Android Settings › Apps › Orca Agents › Notifications, then turn them on here.'), warn: true }
+        : lost ? { note: t('The computer no longer knows this phone, so it sends no notifications here.'), warn: true }
         : { note: on ? '' : t('Turning it on asks Android for the permission once. Off, the computer stops sending to this phone.') }) +
       (on ? group(kinds.map(([k, label, s]) => row(label, { on: p[k], sub: s, data: { 'push-kind': k } })), { title: t('Notify me when'), note: t('A card notifies once when it enters one of these states; a tap opens its chat.') }) +
         group([
@@ -169,6 +183,10 @@ export function pushScreen(box, ui) {
           row(t('Like the others'), { checked: p.children === 'all', act: 'push-child', data: { 'push-child': 'all' }, sub: t('The kinds chosen under Notify me when.') }),
           row(t('Never'), { checked: p.children === 'never', act: 'push-child', data: { 'push-child': 'never' } }),
         ], { title: t('Child workspaces'), note: t('Workspaces with a parent recorded: the workers and subagents a chat starts.') }) +
+        (lost !== undefined ? group([ // the Android app, from the version that has them
+          row(t('Live notification'), { on: savedLive(), sub: t('How many agents work and wait on you, also in the status bar.'), data: { push: 'live' } }),
+          row(t('Bubbles'), { sub: t('Let a conversation open over any app. Android asks which ones.'), data: { push: 'bubbles' }, act: 'push-bubbles', link: true }),
+        ], { title: t('Android app') }) : '') +
         group(row(t('Send test notification'), { sub: t('Sends one through the push service now.'), data: { push: 'test' }, act: 'push-test', link: true })) : '')
   }
 
@@ -185,6 +203,11 @@ export function pushScreen(box, ui) {
       } else if (b.dataset.push === 'on') {
         const { on } = await way().state()
         if (!await way().set(!on)) toast(t('Notifications are blocked for Orca Agents. Allow them in Android Settings › Apps › Orca Agents › Notifications, then turn them on here.'), 'danger', 6)
+      } else if (b.dataset.push === 'live') {
+        localStorage.setItem(LIVE, String(!savedLive()))
+        await toApp(savedPrefs())
+      } else if (b.dataset.push === 'bubbles') {
+        await shell().bubbles()
       } else if (b.dataset.push === 'test') {
         const r = await way().test()
         toast(r?.ok ? t('Sent. It shows in a few seconds.') : t('The push service did not take it (%@).', String(r?.status ?? '-')), r?.ok ? 'success' : 'danger', 4)
@@ -199,7 +222,7 @@ export function pushScreen(box, ui) {
 
 /** Keeps the engine's copy current when the app starts (its file may be new, or the prefs changed elsewhere). */
 export async function refreshPush() {
-  if (shell()) { shell().setPrefs({ prefs: savedPrefs() }).catch(() => {}); return }
+  if (shell()) { await toApp(savedPrefs()).catch(() => {}); return }
   if (pushState(env()) !== 'ok' || Notification.permission !== 'granted') return
   const { sub } = await current().catch(() => ({}))
   if (sub) post('/push/subscribe', { subscription: sub.toJSON(), prefs: savedPrefs() }).catch(() => {})

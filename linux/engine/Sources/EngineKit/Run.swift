@@ -152,7 +152,7 @@ public enum EngineMain {
             // The Inbox: the demo's invented rows (memory only), else the rows kept in the config folder.
             let inbox = opts.demo ? Inbox(store: nil, rows: Inbox.demoRows(Demo.snapshot(now: Engine.clock, titles: [:]), now: Engine.clock))
                 : Inbox(store: InboxStore(dir: "\(paths.config)/agent-board/inbox"))
-            inbox.onChange = { [unowned engine] in engine.changed() }
+            inbox.onChange = { [unowned engine] in engine.changed(); android.liveChanged() }
             inbox.readWhole = { [unowned engine] machine, sid in await engine.wholeReply(machine: machine, sessionId: sid) }
             inbox.readTranscript = { [unowned engine] machine, sid in await engine.chatTranscript(machine: machine, sessionId: sid) }
             // The AI analysis: the models the keys in the environment allow (the unit starts the engine through skv).

@@ -56,6 +56,9 @@ android {
         }
     }
 
+    // Robolectric's Android, for the notifications the tests build.
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     lint { warningsAsErrors = false; abortOnError = true }
 }
 
@@ -67,4 +70,5 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:26.0.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.18.1")
 }

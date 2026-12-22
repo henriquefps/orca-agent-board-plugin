@@ -553,6 +553,50 @@ browser's app keeps working without it. Android 12 or newer.
   - When something failed, the notification says why and keeps its buttons if trying again can help. When the chat moved
     on meanwhile (you answered elsewhere, or a newer request came), it says so and nothing is sent.
   - The notification goes away when the turn moves on, also when you answered on another device.
+- **Each chat is a conversation to Android:** the agent speaks in it (a bot by its own name and picture, any other by its
+  kind: Claude, Codex…), under the chat's title.
+
+  | | Light | Dark |
+  |---|---|---|
+  | A conversation, closed | ![](screenshots/android-conversation-light.png) | ![](screenshots/android-conversation-dark.png) |
+  | Open | ![](screenshots/android-conversation-open-light.png) | ![](screenshots/android-conversation-open-dark.png) |
+  | A project's conversations, and how many need you | ![](screenshots/android-group-light.png) | ![](screenshots/android-group-dark.png) |
+  | The project open | ![](screenshots/android-group-open-light.png) | ![](screenshots/android-group-open-dark.png) |
+
+  - Hold one to make it **Priority** (first in the list, its picture on the lock screen) or **Silent**. Android keeps that
+    choice per conversation and per category, so one silenced under **Needs you** can still sound under **Failed**.
+  - Two or more of one project fold under one summary that says how many need you; a tap on it opens the Inbox. The bots
+    of every machine are one group.
+- **Bubbles:** the button at the corner of an open conversation turns it into a bubble: the chat itself, over any app,
+  to read and answer as in the app. Android remembers it, and that chat's next notification arrives as a bubble.
+
+  | Light | Dark |
+  |---|---|
+  | ![](screenshots/android-bubble-light.png) | ![](screenshots/android-bubble-dark.png) |
+
+  - Settings › Notifications › **Bubbles** opens Android's choice for this app: all conversations, the ones you picked, or
+    none. With none, or on a locked phone, it is a notification like the others.
+  - When the turn moves on, a closed bubble goes away with its notification. An open one stays until you close it.
+- **The live notification:** one that stays while any agent works or waits on you, and is gone otherwise: how many wait and
+  how many work, the chat to open next (the Inbox's first under **Now** with the AI analysis on, else the one that has
+  waited longest) and the time of the running turn you started last. A tap opens the Inbox, **Open next chat** that chat.
+
+  | | Light | Dark |
+  |---|---|---|
+  | In the status bar (Android 16 QPR1 or newer) | ![](screenshots/android-live-chip-light.png) | ![](screenshots/android-live-chip-dark.png) |
+  | Open | ![](screenshots/android-live-open-light.png) | ![](screenshots/android-live-open-dark.png) |
+  | Closed (before that, a plain ongoing notification) | ![](screenshots/android-live-light.png) | ![](screenshots/android-live-dark.png) |
+
+  - On by default: Android asks nothing for it. Its switch is in Settings › Notifications, and the Notifications switch
+    above it turns off both.
+  - *Working* counts every agent (of the profile, with **Only the current profile's projects**). *Waiting* counts the chats
+    this phone notifies about, whatever is on under **Notify me when**.
+  - Its numbers follow within seconds; on a day with many changes, or with the phone asleep on the table, within minutes.
+    What needs you still notifies at once.
+  - Swiped away, it stays away until nothing runs or waits, or you open the app. It goes by itself after 12 hours without
+    news (the computer is off).
+- **When the computer forgot this phone** (its list of phones was lost), the board and the Inbox say so and offer **Turn on
+  again**.
 - **New versions:** the board shows **A new version of the Android app is ready** when the computer has one; **Update**
   downloads it and Android asks before installing. Changes to the screens arrive by themselves, as in the browser.
 - **Not carried over:** sharing a file or text into the app from another app (the browser's app has no share target
@@ -681,9 +725,41 @@ outside, downloads go through Android's download manager, Back walks the page's 
   its size.
 - The token for Firebase comes from a service account (an RS256 JWT, `CryptoExtras`), kept until it expires. A 404
   `UNREGISTERED` drops the phone.
+- Each note also says who speaks (`AndroidCenter.about`): `who`, `agent` (the kind, for its mark), `img` (a file under
+  `/avatars/`) or `emoji` for a bot's own picture, `project` and `group` (a hash of the project's key), and `chat`: whether
+  a bubble can open it.
 - The engine remembers each phone's open notifications (ids and the chat's position, no text). When a turn moves on (its
   Inbox row answered, archived or on a newer turn end; else its card out of that state), it sends `{clear: <card id>}`. When a card
   stays *needs you* with another prompt, a new notification replaces the old one.
+
+**The live notification** (`AndroidLive.swift`)
+
+- The state (`AndroidLive.now`) comes from the board's last read, the Inbox and its plan: `{live: {working, waiting, top: {id, title,
+  chat}, since, turn}}`, or `{live: {}}` to take it away. The phone runs the clock from `since`.
+- `since` is the running turn's `startedAt`, read from the chat's newest page once per turn. It counts only when the
+  person opened the turn (the message that did has no `from`) and the workspace has no parent. A chat that can't be read
+  (a CLI machine) counts from when the engine saw it start.
+- **When a message goes out:** 5 s after something changed, if the numbers, the next chat or `since` differ from what the
+  phone last got. Never on a schedule, always at normal priority, so a phone in deep doze gets it when it wakes.
+- **The rate:** 15 messages in a burst, then one every 3 minutes, per phone; a change past that waits for its turn and only
+  the newest state goes. The message has a `collapse_key`, so a phone that is away gets one, not a pile (above 100 waiting
+  messages Firebase drops them all, the ones that need you too). Firebase allows collapsible messages a burst of 20 and a
+  refill of one every 3 minutes per app and phone ([Throttling and quotas](https://firebase.google.com/docs/cloud-messaging/throttling-and-quotas)).
+- An app that opens says `live: true` in `/android/update` and gets the state again. One that never says it (an older
+  version) gets none.
+- The app asks Android to promote it (`setRequestPromotedOngoing`; the permission `POST_PROMOTED_NOTIFICATIONS` is granted at
+  install). A Live Update allows no layout of its own and no conversation style, so it is plain text with one action.
+
+**On the phone** (`Notes.kt`, `Agent.kt`, `BubbleActivity.kt`)
+
+- A conversation is a `MessagingStyle` notification with a long-lived shortcut named after the card. The shortcut is never
+  removed, only at a change of computer: Android keeps the person's choices by it. It also puts the last chats under a
+  long press on the app's icon.
+- A bot's picture is fetched once from `/avatars/` over Tailscale and kept. The notification goes up at once with the
+  kind's mark, and again without a sound when the picture came.
+- The summary of a project is the app's own count of what it shows.
+- A bubble is `BubbleActivity`: the same pages in a task of its own for each chat. Removing its notification would close it, so
+  while it is open a `clear` only takes the buttons away, and closing it removes the notification.
 
 **From the phone to the engine**
 
@@ -692,7 +768,7 @@ outside, downloads go through Android's download manager, Back walks the page's 
 - `POST /android/update` (prefs, a new installation ID), `/android/unregister`, `/android/test` and `/android/action`
   (`{note, action: reply|goAhead|approve|deny, text?}`) must be signed: `X-Orca-Device`, `X-Orca-Time` and
   `X-Orca-Signature`, an HMAC-SHA256 over the path, the time and the body. More than 5 minutes off the computer's clock,
-  another secret or an unknown phone is a 403.
+  another secret or an unknown phone is a 403 with an `error`, and the app then shows that the computer forgot it.
 - All of them also need the owner's Tailscale login and the page's own origin, as every other write.
 - **An action names a notification, never a chat.** It must be one the engine sent to that phone, with that button. The engine
   reads the chat again and compares: the same journal, the same pending prompt and revision, or without a prompt the
@@ -703,7 +779,7 @@ outside, downloads go through Android's download manager, Back walks the page's 
   after everything else, the message has its start and "…", the notification is kept without Approve, and the engine refuses
   one that names it. The same goes for a command Orca already cut (it ends in "…" or `[Orca: output truncated…]`), one with
   invisible or reordering characters, and an approval that doesn't say what it runs.
-- The app measures the text too (`Notes.shown`): Android clips a long notification without a sign, at about 10 lines. What
+- The app measures the text too (`Notes.shown`): Android clips a long conversation after about 9 lines, fewer with a larger font. What
   does not fit on this screen, at its font size, is cut with "…" and has no Approve.
 - A reply and Go ahead go out through the chat's own send, which refuses a group member's chat.
 

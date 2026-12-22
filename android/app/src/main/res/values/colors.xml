@@ -9,5 +9,10 @@
     <color name="input">#d4d4d4</color>
     <color name="danger">#b91c1c</color>
     <color name="icon_back">#0b0b0b</color>
+    <!-- Behind an agent's mark or a bot's picture, in both themes. -->
+    <color name="agent_claude">#d97757</color>
+    <color name="agent_codex">#0b0b0b</color>
+    <color name="agent_other">#525252</color>
+    <color name="agent_back">#e5e5e5</color>
     <bool name="light">true</bool>
 </resources>

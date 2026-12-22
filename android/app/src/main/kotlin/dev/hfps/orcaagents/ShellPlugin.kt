@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -32,13 +33,14 @@ class ShellPlugin : Plugin() {
     private val work = Executors.newSingleThreadExecutor()
     private val computer by lazy { Computer(context) }
 
-    /** `{on, blocked, reason, version, versionCode, debug}`; `reason` says why this build can't have notifications. */
+    /** `{on, blocked, lost, reason, version, versionCode, debug}`; `reason` says why this build can't have notifications,
+     *  `lost` that the computer no longer knows this phone. */
     @PluginMethod
     fun status(call: PluginCall) = call.resolve(state())
 
     private fun state(): JSObject {
         val allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
-        return JSObject().put("on", computer.registered && allowed)
+        return JSObject().put("on", computer.registered && allowed).put("lost", computer.lost)
             // Before the first question Android says "not allowed" too: only a refusal is one.
             .put("blocked", !allowed && (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") in listOf(PermissionState.DENIED, PermissionState.GRANTED)))
             .put("reason", if (hasPush()) "" else context.getString(R.string.push_no_firebase))
@@ -63,7 +65,7 @@ class ShellPlugin : Plugin() {
         if (!on) FirebaseMessaging.getInstance().unregister()
     }
 
-    /** Turns notifications on (`{prefs}`): Android's permission, Firebase's address, the computer's registration. */
+    /** Turns notifications on (`{prefs, live}`): Android's permission, Firebase's address, the computer's registration. */
     @PluginMethod
     fun enable(call: PluginCall) {
         if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) requestPermissionForAlias("notifications", call, "allowed")
@@ -75,7 +77,7 @@ class ShellPlugin : Plugin() {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return call.resolve(state())
         run(call) {
             val fid = (if (hasPush()) fid() else null) ?: return@run call.reject(context.getString(R.string.push_no_token))
-            val a = computer.register(fid, call.getObject("prefs") ?: JSObject())
+            val a = computer.register(fid, call.getObject("prefs") ?: JSObject(), call.getBoolean("live", false)!!)
             if (a.ok) { keepRegistered(true); call.resolve(state()) } else call.reject(a.error ?: "HTTP ${a.code}")
         }
     }
@@ -87,16 +89,25 @@ class ShellPlugin : Plugin() {
         call.resolve(state())
     }
 
-    /** What to notify (`{prefs}`), at each change and when the app opens. */
+    /** What to notify (`{prefs, live}`), at each change and when the app opens. */
     @PluginMethod
     fun setPrefs(call: PluginCall) = run(call) {
-        if (computer.registered) computer.update(JSONObject().put("prefs", call.getObject("prefs")))
+        val live = call.getBoolean("live", false)!!
+        if (live) Live.again(context) else Live.cancel(context)
+        if (computer.registered) computer.update(JSONObject().put("prefs", call.getObject("prefs")).put("live", live))
         call.resolve(state())
     }
 
     @PluginMethod
     fun test(call: PluginCall) = run(call) {
         call.resolve(JSObject().put("ok", computer.post("/android/test", JSONObject()).body.optBoolean("ok")))
+    }
+
+    /** Android's own screen for this app's bubbles. */
+    @PluginMethod
+    fun bubbles(call: PluginCall) {
+        activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        call.resolve()
     }
 
     /** Asks for another computer's address. */

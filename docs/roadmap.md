@@ -105,12 +105,13 @@ the extras on when it runs inside the shell. In order:
 1. The shell, with notifications moved to the native layer (done: [phone.md](phone.md#the-android-app)).
 2. Replies from the notification (inline reply) and buttons on it: Go ahead, Approve and Deny (done).
 3. One ongoing live notification (Android Live Updates, Samsung's Now Bar): how many agents work and wait on you, the
-   most urgent conversation, the running time of the turn you started. Gone when nothing runs or waits.
+   most urgent conversation, the running time of the turn you started. Gone when nothing runs or waits (done).
 4. Conversation-style notifications (each agent as a person, grouped by project) and bubbles that open the chat over
-   any app.
+   any app (done).
 5. Recent conversations as direct targets in Android's share sheet, and a Quick Settings tile with the waiting count.
 
-Not planned: home screen widgets. To check first: whether Samsung lets any app into the Now Bar.
+Not planned: home screen widgets. To check on a real Samsung phone: whether the Now Bar shows the live notification (Samsung
+may let in only the apps it chose; the status bar and the shade show it anyway).
 
 ## Later
 
