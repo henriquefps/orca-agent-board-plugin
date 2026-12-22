@@ -23,6 +23,7 @@ public enum EngineMain {
         let writer = LineWriter()
         // The demo keeps its settings in a file of its own, so it never changes the real ones.
         let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile)
+        if args.contains("--fcm-account") { return fcmAccount() }
         if args.contains("--push-notice") { return await pushNotice(args: args, paths: paths) }
         if let i = args.firstIndex(of: "--serve") {
             return await serve(args: args, portArg: i + 1 < args.count ? args[i + 1] : "", opts: opts, paths: paths)
@@ -63,15 +64,48 @@ public enum EngineMain {
         if let url, !(URL(string: url)?.scheme?.lowercased() == "https") { return fail("--url must be an https link") }
         EngineLog.shared.open("\(paths.state)/agent-board/serve.log")
         let file = PushSubscriberFile(path: "\(paths.config)/agent-board/push-subscriptions.json")
-        let total = file.load().count
+        let android = await AndroidCenter(sender: fcmSender(demo: false, env: [:]), file: androidFile(paths))
+        let browsers = file.load().count, total = await browsers + android.devices.count
         guard total > 0 else { return fail("no phone is subscribed (Settings › Notifications on the phone)") }
-        let vapid: VAPID
-        do { vapid = try PushKeys.load() } catch { return fail("no Web Push key (Secret Service): \(error)") }
-        let center = await PushCenter(vapid: vapid, file: file)
-        let sent = await center.notice(title: title, body: body, url: url)
+        var sent = await android.notice(title: title, body: body, url: url)
+        if browsers > 0 {
+            let vapid: VAPID
+            do { vapid = try PushKeys.load() } catch { return fail("no Web Push key (Secret Service): \(error)") }
+            sent += await PushCenter(vapid: vapid, file: file).notice(title: title, body: body, url: url)
+        }
         log("push: notice sent to \(sent) of \(total) phones")
         print("sent to \(sent) of \(total) phones")
         return sent > 0 ? 0 : 1
+    }
+
+    static func androidFile(_ paths: XDGPaths) -> String { "\(paths.config)/agent-board/android-devices.json" }
+
+    /// `--fcm-account`: the Firebase service account's JSON key from stdin into the Secret Service, once; nothing is printed
+    /// from it. The service reads it when it starts.
+    static func fcmAccount() -> Int32 {
+        func fail(_ s: String) -> Int32 { FileHandle.standardError.write(Data("agent-board-engine: \(s)\n".utf8)); return 2 }
+        let json = FileHandle.standardInput.readDataToEndOfFile()
+        guard FCMAccount(json: json) != nil else { return fail("stdin is not a Firebase service account's JSON key") }
+        do { try FCMAccount.save(json) } catch { return fail("not saved: \(error)") }
+        print("saved in the Secret Service; restart the service: systemctl --user restart agent-board-serve")
+        return 0
+    }
+
+    /// The Android app's sender: the Secret Service's Firebase account, or for the demo the file `$FCM_SERVICE_ACCOUNT`
+    /// names (never the keyring) and `$AGENT_BOARD_FCM_URL`, a stand-in for Firebase on this computer.
+    @MainActor
+    static func fcmSender(demo: Bool, env: [String: String]) -> FCMSender? {
+        if demo {
+            let base = env["AGENT_BOARD_FCM_URL"]
+            guard let path = env["FCM_SERVICE_ACCOUNT"], let json = FileManager.default.contents(atPath: path),
+                  let a = FCMAccount(json: json, local: base != nil) else { return nil }
+            return base.map { FCMSender(account: a, base: $0) } ?? FCMSender(account: a)
+        }
+        do {
+            if let a = try FCMAccount.load() { return FCMSender(account: a) }
+            log("android: notifications off, no Firebase account (agent-board-engine --fcm-account)")
+        } catch { log("android: notifications off, no Secret Service (\(error))") }
+        return nil
     }
 
     /// `--serve <port>`: the board for a phone on 127.0.0.1 (docs/phone.md). The owner's Tailscale login comes from
@@ -101,6 +135,15 @@ public enum EngineMain {
         let pushFile = opts.demo ? NSTemporaryDirectory() + "agent-board-demo-push-\(getpid()).json" : "\(paths.config)/agent-board/push-subscriptions.json"
         let push = await PushCenter(vapid: vapid, file: PushSubscriberFile(path: pushFile))
         site.api = { method, path, body in await push.handle(method: method, path: path, body: body) }
+        let android = await AndroidCenter(sender: fcmSender(demo: opts.demo, env: env),
+                                          file: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-android-\(getpid()).json" : androidFile(paths))
+        // The app's files beside the PWA's (linux/install.sh), or `$AGENT_BOARD_ANDROID`.
+        site.androidDir = env["AGENT_BOARD_ANDROID"] ?? (web as NSString).deletingLastPathComponent + "/android"
+        let demo = opts.demo
+        site.android = { path, headers, body in
+            if demo, path == "/android/demo", let inbox = await box.server?.inbox { return await Demo.live(body, engine: engine, inbox: inbox, android: android) }
+            return await android.handle(path: path, headers: headers, body: body)
+        }
         let server = await MainActor.run { () -> Server in
             let s = Server(engine: engine)
             box.server = s
@@ -125,6 +168,9 @@ public enum EngineMain {
             inbox.onNote = { [unowned engine] note in push.notify(note, profiles: engine.prefs.profiles) }
             push.opensChat = { [unowned engine] card in engine.phoneChat(cardId: card) }
             s.inbox = inbox
+            android.connect(engine, chats: s.chats, inbox: inbox)
+            inbox.onBriefed = { android.update($0) }
+            push.android = android
             engine.onSent = { [unowned inbox] card in inbox.sent(cardId: card, now: Engine.clock) }
             engine.onSnapshot = { [unowned s, unowned engine] snap in
                 let notes = opts.demo ? [] : inbox.observe(snap, now: Engine.clock).notes

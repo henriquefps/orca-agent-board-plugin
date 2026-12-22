@@ -12,6 +12,8 @@ let package = Package(
         .package(path: "../../mac"),
         // `--serve` (the phone's board): the same swift-nio as OrcaLink's Linux transport.
         .package(url: "https://github.com/apple/swift-nio.git", exact: "2.99.0"),
+        // The Android app's notifications: Firebase's RS256 token request (the same swift-crypto as the shared package).
+        .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.5.2"),
     ],
     targets: [
         .target(
@@ -24,6 +26,8 @@ let package = Package(
                 .product(name: "NIOPosix", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "NIOWebSocket", package: "swift-nio"),
+                .product(name: "Crypto", package: "swift-crypto"),
+                .product(name: "CryptoExtras", package: "swift-crypto"),
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

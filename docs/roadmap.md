@@ -102,8 +102,8 @@ computer that serves them (`server.url`), so screen and chat changes still arriv
 native parts need a new APK, offered by the engine inside the app. The web app keeps working without it, and turns
 the extras on when it runs inside the shell. In order:
 
-1. The shell, with notifications moved to the native layer.
-2. Replies from the notification (inline reply) and buttons on it: Go ahead, Approve and Deny.
+1. The shell, with notifications moved to the native layer (done: [phone.md](phone.md#the-android-app)).
+2. Replies from the notification (inline reply) and buttons on it: Go ahead, Approve and Deny (done).
 3. One ongoing live notification (Android Live Updates, Samsung's Now Bar): how many agents work and wait on you, the
    most urgent conversation, the running time of the turn you started. Gone when nothing runs or waits.
 4. Conversation-style notifications (each agent as a person, grouped by project) and bubbles that open the chat over

@@ -57,6 +57,11 @@ public struct PushSubscriberFile: Sendable {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]
         guard let data = try? e.encode(subs) else { return }
+        Self.write(data, to: path)
+    }
+
+    /// Atomically, mode 0600, its folder 0700 when made here.
+    static func write(_ data: Data, to path: String) {
         let dir = (path as NSString).deletingLastPathComponent
         let fm = FileManager.default
         try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -121,6 +126,8 @@ public final class PushCenter {
     var watch = PushWatch()
     /// Whether a card's chat opens in the phone's chat: an Inbox note's tap opens the chat, else the Inbox tab.
     public var opensChat: (_ cardId: String) -> Bool = { _ in true }
+    /// The Android app's phones (Android.swift): the same notes, over Firebase.
+    public var android: AndroidCenter?
     /// Sends started and not finished (tests wait on it).
     public private(set) var inFlight = 0
 
@@ -134,18 +141,25 @@ public final class PushCenter {
     /// wants one gets it instead of the board's note for the same card (one note per turn end, opening its chat).
     public func observe(_ snap: BoardSnapshot, profiles: [BoardProfile] = [], inbox: [PushNote] = []) {
         let notes = watch.update(snap)
+        android?.observe(snap, notes: notes, profiles: profiles, inbox: inbox)
         guard vapid != nil else { return }
         for s in subscribers {
-            let rows = inbox.filter { s.prefs.wants($0, profiles: profiles) }
-            let cards = Set(rows.map(\.cardId))
-            for n in rows + notes.filter({ !cards.contains($0.cardId) && s.prefs.wants($0, profiles: profiles) }) {
+            for n in Self.wanted(notes, inbox: inbox, by: s.prefs, profiles: profiles) {
                 send(s, payload: payload(n), urgency: n.kind == .needsYou ? .high : .normal, topic: WebPushRequest.topic(n.cardId))
             }
         }
     }
 
+    /// What one phone gets of a snapshot's notes: its Inbox rows, then the board's notes for the other cards.
+    static func wanted(_ notes: [PushNote], inbox: [PushNote], by prefs: PushPrefs, profiles: [BoardProfile]) -> [PushNote] {
+        let rows = inbox.filter { prefs.wants($0, profiles: profiles) }
+        let cards = Set(rows.map(\.cardId))
+        return rows + notes.filter { !cards.contains($0.cardId) && prefs.wants($0, profiles: profiles) }
+    }
+
     /// An Inbox row the AI analysis moved into Waiting on you, after its snapshot: to each phone that wants it.
     public func notify(_ n: PushNote, profiles: [BoardProfile] = []) {
+        android?.notify(n, profiles: profiles)
         guard vapid != nil else { return }
         for s in subscribers where s.prefs.wants(n, profiles: profiles) {
             send(s, payload: payload(n), urgency: .high, topic: WebPushRequest.topic(n.cardId))
@@ -156,9 +170,12 @@ public final class PushCenter {
     /// Inbox note its row and whether the chat opens on the phone (a tap opens the chat, else the Inbox tab).
     func payload(_ n: PushNote) -> Data { Self.payload(n, chat: n.inbox == nil || opensChat(n.cardId)) }
     static func payload(_ n: PushNote, chat: Bool = true) -> Data {
+        (try? JSONSerialization.data(withJSONObject: fields(n, chat: chat), options: [.sortedKeys])) ?? Data()
+    }
+    static func fields(_ n: PushNote, chat: Bool) -> [String: Any] {
         var o: [String: Any] = ["title": n.title, "body": n.body, "id": n.cardId, "kind": n.kind.rawValue]
         if let row = n.inbox { o["inbox"] = row; o["chat"] = chat }
-        return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data()
+        return o
     }
 
     /// `--push-notice`: `{title, body, url?}`, `url` only when it is an https link (the service worker opens it on tap).

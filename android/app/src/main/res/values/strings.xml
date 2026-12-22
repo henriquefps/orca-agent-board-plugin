@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Orca Agents</string>
+
+    <string name="setup_title">Connect to your computer</string>
+    <string name="setup_lead">Orca Agents shows the board that your computer serves over Tailscale. Turn on Tailscale on this phone and type the address that phone-setup.sh printed there.</string>
+    <string name="setup_label">Address of the computer</string>
+    <string name="setup_hint" translatable="false">https://computer.tailnet.ts.net:8445</string>
+    <string name="setup_connect">Connect</string>
+    <string name="setup_connecting">Connecting…</string>
+    <string name="setup_bad">That is not an https address.</string>
+    <string name="setup_unreachable">No answer from this address. Is Tailscale on, and is the computer on?</string>
+    <string name="setup_forbidden">The computer answered, but this phone\'s Tailscale account may not open the board.</string>
+    <string name="setup_not_board">Something answers there, but it is not Orca Agents.</string>
+
+    <string name="channel_needs_you">Needs you</string>
+    <string name="channel_finished">Finished</string>
+    <string name="channel_failed">Failed</string>
+    <string name="channel_notice">Notices</string>
+
+    <string name="action_reply">Reply</string>
+    <string name="action_go_ahead">Go ahead</string>
+    <string name="action_approve">Approve</string>
+    <string name="action_deny">Deny</string>
+    <string name="reply_hint">Your answer</string>
+
+    <string name="result_sending">Sending…</string>
+    <string name="result_sent">Sent</string>
+    <string name="result_approved">Approved</string>
+    <string name="result_denied">Denied</string>
+    <string name="result_unreachable">Not confirmed: no answer from the computer. Is Tailscale on?</string>
+    <string name="result_locked">Unlock the phone first.</string>
+
+    <string name="push_no_firebase">This build of the app has no Firebase project, so it cannot get notifications.</string>
+    <string name="push_no_token">Google Play services gave no address for notifications. Check the connection and try again.</string>
+    <string name="update_failed">The new version could not be downloaded.</string>
+    <string name="update_wrong">The file from the computer is not a newer version of this app.</string>
+    <string name="downloading">Downloading %1$s</string>
+</resources>

@@ -22,7 +22,8 @@ runs on a paired server.
 - **[Orca Agents for the phone](docs/phone.md)**: an installable web app on Android, served by the Linux board's
   computer over Tailscale. The board plus its own chat for Orca's structured chats (attachments, queued messages,
   Send now), notifications when an agent needs you, and an Inbox of every conversation's last turn, with an optional
-  AI tag and summary. Agents in a terminal open in Orca mobile.
+  AI tag and summary. Agents in a terminal open in Orca mobile. [An Android app](android/README.md) around it adds
+  notifications you can answer: Reply, Go ahead, Approve and Deny.
 - **[The Orca plugin](plugin/README.md)**: the same board in Orca's right sidebar, on macOS, Windows and Linux.
   It stays in maintenance. Install it with `orca plugin install henriquefps/orca-agent-board-plugin`.
 
@@ -30,6 +31,7 @@ runs on a paired server.
 
 - [`mac/`](mac/): the macOS app (SwiftUI, SwiftPM), its [changelog](mac/CHANGELOG.md) and screenshots.
 - [`linux/`](linux/): the Linux app, its engine and the phone's web app ([`linux/web`](linux/web)).
+- [`android/`](android/): the Android app around the phone's web app.
 - [`plugin/`](plugin/): the plugin's code and docs. Its manifest, [`orca-plugin.json`](orca-plugin.json), stays at
   the root so Orca can install and update it from this repository.
 - [`prototype/`](prototype/): the HTML prototype both versions came from.

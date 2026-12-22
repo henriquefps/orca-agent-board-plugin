@@ -6,6 +6,7 @@
 #   ~/.config/autostart/dev.hfps.agent-board.desktop      starts the tray at login (--hidden)
 #   ~/.local/share/agent-board/web, ~/.config/systemd/user/agent-board-serve.service   the board for the phone
 #     (docs/phone.md; linux/phone-setup.sh turns it on once)
+#   ~/.local/share/agent-board/android                    the Android app it offers, when built here (android/README.md)
 # Re-running it updates the install and restarts a running board. Needs: swift (swiftly), cmake and ECM in ~/.local
 # (docs/linux.md, "Building on Linux"), Qt 6, Kirigami and the KDE Frameworks listed there.
 set -eu
@@ -40,6 +41,11 @@ rm -rf "$prefix/share/agent-board/web"
 mkdir -p "$prefix/share/agent-board"
 cp -RL "$here/web" "$prefix/share/agent-board/web"
 rm -f "$prefix/share/agent-board/web/"*.test.mjs
+# The Android app, for the computer to offer to phones, when android/scripts/build.sh made a signed one here.
+if [ -f "$here/../android/dist/app.json" ]; then
+    install -Dm644 "$here/../android/dist/orca-agents.apk" "$prefix/share/agent-board/android/orca-agents.apk"
+    install -Dm644 "$here/../android/dist/app.json" "$prefix/share/agent-board/android/app.json"
+fi
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 mkdir -p "$units"
 sed "s|@PREFIX@|$prefix|" "$here/app/data/agent-board-serve.service" > "$units/agent-board-serve.service"

@@ -901,3 +901,16 @@
 "Checking file snapshot..." = "Checking file snapshot...";
 "Chat was rewound, but workspace files could not be restored. File changes on disk were kept." = "Chat was rewound, but workspace files could not be restored. File changes on disk were kept.";
 "Chat was rewound, but workspace file restore and rollback did not finish cleanly. A backup of your previous files was kept on disk." = "Chat was rewound, but workspace file restore and rollback did not finish cleanly. A backup of your previous files was kept on disk.";
+"A new version of the Android app is ready." = "A new version of the Android app is ready.";
+"Update" = "Update";
+"Downloading the new version…" = "Downloading the new version…";
+"Update to %@" = "Update to %@";
+"Android app" = "Android app";
+"Computer" = "Computer";
+"Change computer…" = "Change computer…";
+"The computer offers new versions of the app; Android asks before it installs one. The screens update by themselves." = "The computer offers new versions of the app; Android asks before it installs one. The screens update by themselves.";
+"This phone is not registered: turn notifications on again in Settings." = "This phone is not registered: turn notifications on again in Settings.";
+"The computer has no Firebase key for the Android app's notifications." = "The computer has no Firebase key for the Android app's notifications.";
+"This was already answered, or the chat moved on." = "This was already answered, or the chat moved on.";
+"Still sending the first one." = "Still sending the first one.";
+"The chat did not answer. Open it in the app." = "The chat did not answer. Open it in the app.";

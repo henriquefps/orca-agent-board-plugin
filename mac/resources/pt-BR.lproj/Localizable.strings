@@ -901,3 +901,16 @@
 "Checking file snapshot..." = "Verificando snapshot de arquivos...";
 "Chat was rewound, but workspace files could not be restored. File changes on disk were kept." = "O chat foi revertido, mas não foi possível restaurar os arquivos do espaço de trabalho. As alterações nos arquivos em disco foram mantidas.";
 "Chat was rewound, but workspace file restore and rollback did not finish cleanly. A backup of your previous files was kept on disk." = "O chat foi revertido, mas a restauração e o rollback dos arquivos do espaço de trabalho não foram concluídos corretamente. Um backup dos seus arquivos anteriores foi mantido em disco.";
+"A new version of the Android app is ready." = "Uma nova versão do app Android está pronta.";
+"Update" = "Atualizar";
+"Downloading the new version…" = "Baixando a nova versão…";
+"Update to %@" = "Atualizar para %@";
+"Android app" = "App Android";
+"Computer" = "Computador";
+"Change computer…" = "Trocar de computador…";
+"The computer offers new versions of the app; Android asks before it installs one. The screens update by themselves." = "O computador oferece novas versões do app; o Android pergunta antes de instalar. As telas se atualizam sozinhas.";
+"This phone is not registered: turn notifications on again in Settings." = "Este celular não está registrado: ligue as notificações de novo em Ajustes.";
+"The computer has no Firebase key for the Android app's notifications." = "O computador não tem a chave do Firebase para as notificações do app Android.";
+"This was already answered, or the chat moved on." = "Isso já foi respondido, ou o chat seguiu em frente.";
+"Still sending the first one." = "Ainda enviando a primeira.";
+"The chat did not answer. Open it in the app." = "O chat não respondeu. Abra-o no app.";

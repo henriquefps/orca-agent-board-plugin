@@ -1,3 +1,4 @@
+import AgentBoardCore
 import Foundation
 import OrcaLink
 
@@ -34,6 +35,9 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     static let batchText = "And add a test for a price of zero."
     /// When the limited chat's session limit resets: two hours after the engine started, on the minute.
     static let limitReset = Double((now() + 2 * 3_600_000) / 60_000 * 60_000)
+    /// A chat brought to life for the Android app's check (`Demo.live`): what it waits on now, and what was picked.
+    enum Live: String { case permission, longPermission = "permission-long", question, message, answered }
+    private var live: [String: (phase: Live, from: Live, pick: String, at: Int64)] = [:]
     static let queuedText = "Also mention the crash in the changelog."
 
     static let t0: Int64 = 1_797_000_000_000
@@ -103,6 +107,66 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     static let screenshotFixed = "/work/profiles/docs/screenshots/profiles-fixed.png"
     static let screenshotFixedPNG = DemoFiles.png(width: 300, height: 480)
 
+    /// The chats brought to life, for the board: waiting on their prompt, or working once it is answered.
+    var liveStates: [String: (state: AgentState, at: Int64)] {
+        lock.withLock { live.filter { $0.value.from != .message }.mapValues { ($0.phase == .answered ? .working : .waiting, $0.at) } }
+    }
+
+    func setLive(_ sessionId: String, _ phase: Live, pick: String = "") {
+        lock.withLock {
+            let from = phase == .answered ? live[sessionId]?.from ?? .message : phase
+            live[sessionId] = (phase, from, pick, Self.now())
+        }
+        let (page, conts) = (ChatPage(LinkJSON(page(sessionId))), lock.withLock { sinks.filter { sinkChats[$0.key] == sessionId }.map(\.value) })
+        for c in conts { c.yield(.page(page)) }
+    }
+
+    /// The person answered a live chat's prompt (nil: this chat is not live, the static demo takes it).
+    private func answerLive(_ sessionId: String, _ pick: String) -> ChatWrite? {
+        guard let l = lock.withLock({ live[sessionId] }) else { return nil }
+        guard l.phase != .answered else { return .refused(code: "agent_session_operation_invalid", message: "This prompt was already answered.") }
+        setLive(sessionId, .answered, pick: pick)
+        return .accepted(LinkJSON([:]))
+    }
+
+    /// A live chat: a finished turn that asks, or a running one that waits on a permission or a question.
+    private func liveItems(_ sessionId: String, _ base: [[String: Any]]) -> [[String: Any]]? {
+        guard let l = lock.withLock({ live[sessionId] }) else { return nil }
+        let m: Int64 = 60_000, resolution: [String: Any] = l.phase == .answered
+            ? ["state": "resolved", "selectedOptionId": l.pick, "answers": [["questionId": "q1", "optionIds": [Any](), "other": l.pick]]]
+            : ["state": "pending", "selectedOptionId": NSNull()]
+        if l.from == .message {
+            let ask = Self.item("live-\(l.at)", 13, 41 * m, turn: nil, Self.text("assistant", "The CSV importer is ported and its 42 tests pass. PR #71 is ready: should I merge it?"))
+            return base + [ask] + (l.phase == .answered ? [Self.item("live-reply", 14, 42 * m, turn: nil, Self.text("user", l.pick))] : [])
+        }
+        var prompt = Self.prompt(l.from == .question ? "q1" : "p1", resolution)
+        if l.from == .longPermission, var body = prompt["body"] as? [String: Any] { body["detail"] = Self.longCommand; prompt["body"] = body }
+        prompt["itemId"] = "live-\(l.from.rawValue)"
+        return base + [Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]), prompt]
+    }
+
+    /// A script too long for a notification (AndroidCenter.maxPayload).
+    static let longCommand: String = {
+        let files = (1...60).map { "Sources/Promo/Banner\($0)/View.swift" }.joined(separator: " ")
+        return "{\n  \"command\": \"swift format --in-place \(files) && swift test && git commit --all --message 'Format the banners' && git push\"\n}"
+    }()
+
+    /// The static demo's permission (`p1`) or question (`q1`).
+    static func prompt(_ id: String, _ resolution: [String: Any] = ["state": "pending", "selectedOptionId": NSNull()]) -> [String: Any] {
+        id == "p1" ? item("p1", 15, 42 * 60_000, turn: turn2, [
+                "kind": "approval", "title": "Allow Bash?", "toolName": "Bash", "description": "Open the pull request", "declineFeedback": true,
+                "detail": "{\n  \"command\": \"gh pr create --fill --base main\"\n}",
+                "options": [["id": "allow", "label": "Allow", "intent": "allow_once"], ["id": "allowForSession", "label": "Allow for this session", "intent": "allow_always"],
+                            ["id": "deny", "label": "Deny", "intent": "reject_once"]],
+                "resolution": resolution])
+            : item("q1", 16, 42 * 60_000, turn: turn2, [
+                "kind": "question", "question": "Which branch should the pull request target?",
+                "questions": [["id": "q1", "question": "Which branch should the pull request target?", "header": "Base", "multiSelect": false, "freeTextQuestionId": "q1",
+                               "options": [["id": "q1:main", "label": "main", "description": "The default branch"],
+                                           ["id": "q1:release", "label": "release/0.11", "description": "The release in progress"]]]],
+                "resolution": resolution])
+    }
+
     func items(_ sessionId: String) -> [[String: Any]] {
         let m: Int64 = 60_000
         let base: [[String: Any]] = [
@@ -134,6 +198,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                                           body: "macOS 2 min 10 s, Linux 3 min 4 s.")),
             Self.item("u2", 12, 40 * m, turn: nil, Self.text("user", "Yes, open a pull request with a short description.")),
         ]
+        if let live = liveItems(sessionId, base) { return live }
         if sessionId == Self.limited, let n = lock.withLock({ rewoundAt }) { return base.dropLast() + lock.withLock { sent.dropFirst(n) } }
         if sessionId == Self.limited {
             return base + [
@@ -175,18 +240,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         return base + [
             Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]),
             Self.item("t6", 14, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "git push -u origin fix/empty-profiles"], "branch 'fix/empty-profiles' set up to track 'origin/fix/empty-profiles'.")),
-            Self.item("p1", 15, 42 * m, turn: Self.turn2, [
-                "kind": "approval", "title": "Allow Bash?", "toolName": "Bash", "description": "Open the pull request", "declineFeedback": true,
-                "detail": "{\n  \"command\": \"gh pr create --fill --base main\"\n}",
-                "options": [["id": "allow", "label": "Allow", "intent": "allow_once"], ["id": "allowForSession", "label": "Allow for this session", "intent": "allow_always"],
-                            ["id": "deny", "label": "Deny", "intent": "reject_once"]],
-                "resolution": ["state": "pending", "selectedOptionId": NSNull()]]),
-            Self.item("q1", 16, 42 * m, turn: Self.turn2, [
-                "kind": "question", "question": "Which branch should the pull request target?",
-                "questions": [["id": "q1", "question": "Which branch should the pull request target?", "header": "Base", "multiSelect": false, "freeTextQuestionId": "q1",
-                               "options": [["id": "q1:main", "label": "main", "description": "The default branch"],
-                                           ["id": "q1:release", "label": "release/0.11", "description": "The release in progress"]]]],
-                "resolution": ["state": "pending", "selectedOptionId": NSNull()]]),
+            Self.prompt("p1"), Self.prompt("q1"),
         ] + (sessionId == Self.compacting ? [Self.signIn] : []) + lock.withLock { sent }
     }
 
@@ -204,7 +258,9 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             queued = lock.withLock { batched } != nil ? [] : [["messageId": "qb1", "batchRevision": "demo-queue-1", "body": Self.text("user", Self.queuedText)],
                                                        ["messageId": "qb2", "body": Self.text("user", Self.batchText)]]
         }
-        var p: [String: Any] = ["items": items(sessionId), "fence": 1, "hasOlder": false, "working": !limited, "queuedMessages": queued,
+        let live = lock.withLock { self.live[sessionId] }
+        if live != nil { queued = [] }
+        var p: [String: Any] = ["items": items(sessionId), "fence": 1, "hasOlder": false, "working": live.map { $0.phase != .message } ?? !limited, "queuedMessages": queued,
                                 "epoch": limited && lock.withLock({ rewoundAt }) != nil ? "demo-2" : "demo-1"]
         if sessionId == Self.coordinator {
             p["backgroundTasks"] = ["state": "monitoring", "workerDock": ["revision": "1", "open": true],
@@ -293,6 +349,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     public func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { ChatPage(LinkJSON(page(sessionId))) }
 
     public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite {
+        if let w = answerLive(sessionId, text) { return w }
         let item = lock.withLock { () -> [String: Any] in
             let it = Self.item("s\(sent.count)", 100 + sent.count, 50 * 60_000 + Int64(sent.count) * 1000, turn: nil, Self.text("user", text))
             sent.append(it)
@@ -340,8 +397,12 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         for c in conts { c.yield(.batch(items: [ChatItem(LinkJSON(item))], removed: [], fence: 1, queued: [], working: true)) }
         return .accepted(LinkJSON(["clientMessageId": "orca:batch-demo"]))
     }
-    public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
-    public func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    public func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite {
+        answerLive(sessionId, optionId) ?? .accepted(LinkJSON([:]))
+    }
+    public func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite {
+        answerLive(sessionId, answers.first?.other ?? answers.first?.optionIds.first ?? "") ?? .accepted(LinkJSON([:]))
+    }
     public func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
 
     public func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem {

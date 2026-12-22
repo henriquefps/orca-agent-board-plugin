@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">#0a0a0a</color>
+    <color name="card">#171717</color>
+    <color name="ink">#e5e5e5</color>
+    <color name="ink_on">#171717</color>
+    <color name="muted">#acacac</color>
+    <color name="input">#404040</color>
+    <color name="danger">#f87171</color>
+    <bool name="light">false</bool>
+</resources>

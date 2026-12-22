@@ -1,0 +1,138 @@
+package dev.hfps.orcaagents
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
+import com.getcapacitor.JSObject
+import com.getcapacitor.PermissionState
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.FirebaseApp
+import com.google.firebase.installations.FirebaseInstallations
+import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** What the pages ask of the app (linux/web/shell.js): notifications, a new version, another computer. */
+@CapacitorPlugin(name = "OrcaShell", permissions = [Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS])])
+class ShellPlugin : Plugin() {
+    private val work = Executors.newSingleThreadExecutor()
+    private val computer by lazy { Computer(context) }
+
+    /** `{on, blocked, reason, version, versionCode, debug}`; `reason` says why this build can't have notifications. */
+    @PluginMethod
+    fun status(call: PluginCall) = call.resolve(state())
+
+    private fun state(): JSObject {
+        val allowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        return JSObject().put("on", computer.registered && allowed)
+            // Before the first question Android says "not allowed" too: only a refusal is one.
+            .put("blocked", !allowed && (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") in listOf(PermissionState.DENIED, PermissionState.GRANTED)))
+            .put("reason", if (hasPush()) "" else context.getString(R.string.push_no_firebase))
+            .put("version", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE).put("debug", BuildConfig.DEBUG)
+    }
+
+    private fun hasPush() = FirebaseApp.getApps(context).isNotEmpty() || testFid() != null
+
+    /** A debug build's stand-in for Firebase's address, set over adb (`DebugReceiver`). */
+    private fun testFid(): String? = if (BuildConfig.DEBUG) context.getSharedPreferences("debug", 0).getString("fid", null) else null
+
+    /** Registers the app with Firebase and gives its address there, or null when it did not answer. */
+    private fun fid(): String? = testFid() ?: runCatching {
+        Tasks.await(FirebaseMessaging.getInstance().register(), 20, TimeUnit.SECONDS)
+        Tasks.await(FirebaseInstallations.getInstance().id, 20, TimeUnit.SECONDS)
+    }.getOrNull()
+
+    /** Firebase renews the registration by itself while notifications are on. */
+    private fun keepRegistered(on: Boolean) {
+        if (testFid() != null || FirebaseApp.getApps(context).isEmpty()) return
+        FirebaseMessaging.getInstance().isAutoInitEnabled = on
+        if (!on) FirebaseMessaging.getInstance().unregister()
+    }
+
+    /** Turns notifications on (`{prefs}`): Android's permission, Firebase's address, the computer's registration. */
+    @PluginMethod
+    fun enable(call: PluginCall) {
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) requestPermissionForAlias("notifications", call, "allowed")
+        else allowed(call)
+    }
+
+    @PermissionCallback
+    private fun allowed(call: PluginCall) {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return call.resolve(state())
+        run(call) {
+            val fid = (if (hasPush()) fid() else null) ?: return@run call.reject(context.getString(R.string.push_no_token))
+            val a = computer.register(fid, call.getObject("prefs") ?: JSObject())
+            if (a.ok) { keepRegistered(true); call.resolve(state()) } else call.reject(a.error ?: "HTTP ${a.code}")
+        }
+    }
+
+    @PluginMethod
+    fun disable(call: PluginCall) = run(call) {
+        computer.unregister()
+        keepRegistered(false)
+        call.resolve(state())
+    }
+
+    /** What to notify (`{prefs}`), at each change and when the app opens. */
+    @PluginMethod
+    fun setPrefs(call: PluginCall) = run(call) {
+        if (computer.registered) computer.update(JSONObject().put("prefs", call.getObject("prefs")))
+        call.resolve(state())
+    }
+
+    @PluginMethod
+    fun test(call: PluginCall) = run(call) {
+        call.resolve(JSObject().put("ok", computer.post("/android/test", JSONObject()).body.optBoolean("ok")))
+    }
+
+    /** Asks for another computer's address. */
+    @PluginMethod
+    fun changeComputer(call: PluginCall) {
+        activity.startActivity(Intent(context, SetupActivity::class.java))
+        call.resolve()
+    }
+
+    /** Downloads the version the computer offers and hands it to Android, which asks before it installs. Android takes only
+     *  an update signed with this app's own key; this checks that it is a newer version of this app at all. */
+    @PluginMethod
+    fun update(call: PluginCall) = run(call) {
+        val file = File(context.cacheDir, "update/orca-agents.apk").apply { parentFile!!.mkdirs() }
+        val c = URL(computer.server + "/android/orca-agents.apk").openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10_000
+            c.readTimeout = 30_000
+            if (c.responseCode != 200) return@run call.reject(context.getString(R.string.update_failed))
+            c.inputStream.use { i -> file.outputStream().use { i.copyTo(it) } }
+        } finally {
+            c.disconnect()
+        }
+        val info = context.packageManager.getPackageArchiveInfo(file.path, 0)
+        if (info?.packageName != context.packageName || PackageInfoCompat.getLongVersionCode(info) <= BuildConfig.VERSION_CODE) {
+            file.delete()
+            return@run call.reject(context.getString(R.string.update_wrong))
+        }
+        val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        call.resolve()
+    }
+
+    private fun run(call: PluginCall, f: () -> Unit) {
+        work.execute {
+            try { f() } catch (_: Exception) { call.reject(context.getString(R.string.setup_unreachable)) }
+        }
+    }
+}

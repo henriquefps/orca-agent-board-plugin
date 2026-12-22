@@ -11,6 +11,7 @@ import { chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.
 import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings } from './settings.js'
 import { chatAct, chatInboxCard, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
+import { checkShell, shell, shellTheme, shellUpdate } from './shell.js'
 import { inboxAct, inboxLine, inboxWaiting, initInbox, renderInbox } from './inbox.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
@@ -56,6 +57,7 @@ function applyTheme() {
   document.documentElement.classList.toggle('dark', dark)
   // The status bar takes the page's colour (Settings' page is a step darker in light).
   $('meta[name="theme-color"]').setAttribute('content', dark ? '#0a0a0a' : settingsOpen() ? '#f0f0f0' : '#f5f5f5')
+  shellTheme(dark)
   document.documentElement.style.fontSize = `${16 * store.get('zoom', 100) / 100}px`
 }
 
@@ -374,6 +376,8 @@ function renderTop() {
   }
   const parts = []
   for (const n of [...(b.notices || []), ...(b.staleNote ? [b.staleNote] : [])]) parts.push(`<div class="banner notice">${esc(n)}</div>`)
+  if (shellUpdate()) parts.push(`<div class="banner notice"><div>${esc(t('A new version of the Android app is ready.'))}</div>
+    <div class="acts"><button class="btn primary" data-act="shell-update">${esc(t('Update'))}</button></div></div>`)
   for (const e of b.errors || []) parts.push(`<div class="banner error">${esc(e)}</div>`)
   for (const o of b.orphans || []) {
     parts.push(`<div class="banner notice"><div><b>${esc(o.title)}</b></div><div>${esc(o.text)}</div>${o.error ? `<div class="c-failed">${esc(o.error)}</div>` : ''}
@@ -858,6 +862,10 @@ document.addEventListener('click', async (e) => {
       location.href = `orca://h/${encodeURIComponent(id)}`
       return
     }
+    case 'shell-update':
+      toast(t('Downloading the new version…'))
+      return shell().update().catch((e) => toast(e.message, 'danger', 5))
+    case 'shell-computer': return shell().changeComputer()
     case 'install': installEvent?.prompt(); installEvent = null; return redrawSettings()
     case 'card-menu': e.stopPropagation(); return item && cardMenu(item)
     case 'open': return openCard(item)
@@ -997,6 +1005,7 @@ async function start() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
   listenForOpen()
   refreshPush()
+  checkShell(() => { schedule(); refreshSettings() })
 }
 
 start()

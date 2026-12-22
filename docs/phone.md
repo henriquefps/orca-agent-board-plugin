@@ -514,6 +514,51 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
 4. Turn on **Finished**, let a throwaway chat finish without opening it: a "finished" notification.
 5. Turn the switch off: the computer stops sending to this phone.
 
+### The Android app
+
+| First run (light) | (dark) | A reply reached the chat (light) | A new version (dark) |
+|---|---|---|---|
+| ![](screenshots/android-setup-light.png) | ![](screenshots/android-setup-dark.png) | ![](screenshots/android-chat-light.png) | ![](screenshots/android-update-dark.png) |
+
+The same pages in an app of their own ([`android/`](../android/README.md)), with notifications you can answer. The
+browser's app keeps working without it. Android 12 or newer.
+
+- **Install:** open `https://<computer>.<tailnet>.ts.net:<port>/android/orca-agents.apk` on the phone. The first run asks
+  for the computer's address (the one `phone-setup.sh` printed). Settings › About › **Change computer…** asks again.
+- **Notifications:** the kinds, choices and words of [Notifications](#notifications), turned on in the same screen.
+  If the browser's app is still installed with its own notifications on, turn those off, or both notify.
+- **Answering from the notification:**
+
+  | | Light | Dark |
+  |---|---|---|
+  | A permission request: **Approve**, **Deny** | ![](screenshots/android-permission-light.png) | ![](screenshots/android-permission-dark.png) |
+  | A command too long to show: only **Deny** | ![](screenshots/android-permission-long-light.png) | ![](screenshots/android-permission-long-dark.png) |
+  | The result takes the buttons' place | ![](screenshots/android-approved-light.png) | ![](screenshots/android-approved-dark.png) |
+  | A chat that waits on you: **Reply**, and **Go ahead** where the Inbox offers it | ![](screenshots/android-go-ahead-light.png) | ![](screenshots/android-go-ahead-dark.png) |
+  | Writing the reply | ![](screenshots/android-reply-light.png) | ![](screenshots/android-reply-dark.png) |
+  | Sent | ![](screenshots/android-sent-light.png) | ![](screenshots/android-sent-dark.png) |
+
+  - The text is the [brief](inbox.md#the-brief)'s ask when the conversation has one for that turn, else the last message.
+    A brief that comes later updates the notification without a sound.
+  - A permission request shows what will run: the command, or the tool's input as its card in the chat shows it. **Approve**
+    is there only when all of it is. When it is too long for the message or for the notification on this screen, its start
+    and "…" show with only **Deny**; tap the notification to read it whole and approve in the chat. A closed notification
+    has one line of it: open it to read the rest.
+  - On the lock screen, a phone that hides sensitive content shows the chat's title and **Needs you**, nothing of the
+    command or the agent's words. With Android's *Show sensitive content* on, the lock screen shows it all, as for any
+    app: turn it off in Android Settings › Notifications, or only for this app's **Needs you** category.
+  - A question with one part that takes words is answered by the reply. A plan, a sign-in, a question with several
+    parts, a group member's chat and a chat that does not open on the phone have no buttons: a tap opens the chat.
+  - Every button needs the phone unlocked; on the lock screen Android asks first.
+  - When something failed, the notification says why and keeps its buttons if trying again can help. When the chat moved
+    on meanwhile (you answered elsewhere, or a newer request came), it says so and nothing is sent.
+  - The notification goes away when the turn moves on, also when you answered on another device.
+- **New versions:** the board shows **A new version of the Android app is ready** when the computer has one; **Update**
+  downloads it and Android asks before installing. Changes to the screens arrive by themselves, as in the browser.
+- **Not carried over:** sharing a file or text into the app from another app (the browser's app has no share target
+  either), and what the browser kept: drafts, the saved board and chats, the Orca mobile ids and this phone's settings
+  start empty.
+
 ### What works
 
 - **Views:** List, Projects and Runs. Tree is left out on the phone (its indentation does not fit).
@@ -583,7 +628,7 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
 
 ### Notifications (Web Push)
 
-Standard Web Push: no Firebase project or other account. Chrome's push service delivers; the engine signs and
+For browsers and the web app they install (the Android app has [its own](#the-android-app-1)). Standard Web Push: no Firebase project or other account. Chrome's push service delivers; the engine signs and
 encrypts each message itself.
 
 - **Protocol** (`mac/Sources/AgentBoardLink/WebPush.swift`, shared, CryptoKit on the Mac and swift-crypto on
@@ -611,12 +656,63 @@ encrypts each message itself.
   sends it to `#chat=<id>`, or opens one; a notice with an https `url` opens that link). The app sends its subscription again at each start, so the engine's copy
   stays current.
 - **From the command line:** `agent-board-engine --push-notice --title <t> --body <b> [--url <https url>]` sends one
-  push to every subscribed phone, whatever its prefs, with the same key and subscriptions file, then exits (no board
+  push to every subscribed phone (the Android app's too), whatever its prefs, with the same key and subscriptions file, then exits (no board
   starts; it can run next to the service). The payload is `{title, body, kind: "notice", url}`, `url` only when it is
   an https link. A tap opens `url` when there is one, else the app. Exit 0 when at least one push service took it, 1
   when none did, 2 for bad arguments, no subscribed phone or no key. The daily orca-watch run uses it.
 - **Logs** name a subscription by a short hash of its endpoint. Never endpoints, keys or message text.
 - `--demo` uses a throwaway key and subscriptions file: never the Secret Service or the real phones.
+
+### The Android app
+
+A Capacitor 9 shell (`android/`, Kotlin) whose WebView loads the pages from the computer (`server.url`, the address the
+first run asked for and checked at `/strings.json`). The pages find it through its plugin (`linux/web/shell.js`,
+`window.Capacitor.Plugins.OrcaShell`); in a browser nothing changes. Links to other sites and to Orca mobile open
+outside, downloads go through Android's download manager, Back walks the page's history and then leaves the app.
+
+**From the engine to the phone** (`linux/engine/Sources/EngineKit/Android.swift`, `FCM.swift`)
+
+- `PushCenter` gives `AndroidCenter` the notes it makes for Web Push, filtered by each phone's prefs in the same way.
+- Before it sends a *needs you* note, the engine reads the chat's newest page once (5 s at most; without an answer the
+  note goes without buttons) and decides the buttons from what is pending there.
+- The message is encrypted for the phone as Web Push does it (RFC 8291, `WebPushCrypto`): the phone's P-256 key was made
+  in the Android Keystore and stays there. Firebase's HTTP v1 API gets the app's installation ID and one `data` field of
+  ciphertext, for 6 hours, at high priority for what needs you. Google sees that a message goes to the phone, when, and
+  its size.
+- The token for Firebase comes from a service account (an RS256 JWT, `CryptoExtras`), kept until it expires. A 404
+  `UNREGISTERED` drops the phone.
+- The engine remembers each phone's open notifications (ids and the chat's position, no text). When a turn moves on (its
+  Inbox row answered, archived or on a newer turn end; else its card out of that state), it sends `{clear: <card id>}`. When a card
+  stays *needs you* with another prompt, a new notification replaces the old one.
+
+**From the phone to the engine**
+
+- `POST /android/register` (`{fid, p256dh, auth, prefs}`) answers with the phone's id and a random 32-byte secret, once.
+  The app imports it into the Android Keystore as a key that can only sign, and keeps no other copy.
+- `POST /android/update` (prefs, a new installation ID), `/android/unregister`, `/android/test` and `/android/action`
+  (`{note, action: reply|goAhead|approve|deny, text?}`) must be signed: `X-Orca-Device`, `X-Orca-Time` and
+  `X-Orca-Signature`, an HMAC-SHA256 over the path, the time and the body. More than 5 minutes off the computer's clock,
+  another secret or an unknown phone is a 403.
+- All of them also need the owner's Tailscale login and the page's own origin, as every other write.
+- **An action names a notification, never a chat.** It must be one the engine sent to that phone, with that button. The engine
+  reads the chat again and compares: the same journal, the same pending prompt and revision, or without a prompt the
+  same last message and no running turn. Anything else is a 409 and nothing is sent, so an old Approve can't reach a newer request. The
+  options Approve and Deny pick (`allow_once`, `reject_once`) were fixed when the notification was made. The same action
+  sent twice, after a lost answer, runs once.
+- **Approve needs the whole command in the message** (`runs`, `AndroidCenter.fit`). When it does not fit in the 2900 bytes
+  after everything else, the message has its start and "…", the notification is kept without Approve, and the engine refuses
+  one that names it. The same goes for a command Orca already cut (it ends in "…" or `[Orca: output truncated…]`), one with
+  invisible or reordering characters, and an approval that doesn't say what it runs.
+- The app measures the text too (`Notes.shown`): Android clips a long notification without a sign, at about 10 lines. What
+  does not fit on this screen, at its font size, is cut with "…" and has no Approve.
+- A reply and Go ahead go out through the chat's own send, which refuses a group member's chat.
+
+**The app offers its updates:** `GET /android/app.json` (`{versionCode, versionName}`) and `/android/orca-agents.apk`, from
+`~/.local/share/agent-board/android` (`linux/install.sh` copies them from `android/dist`). The app checks that the file is
+a newer version of itself; Android installs it only when it is signed with the same key.
+
+**Never logged:** secrets, installation IDs, access tokens, titles, text and the computer's address. The engine names a phone by a
+short hash. `--demo` keeps its phones in a temporary file and never opens the Secret Service.
 
 ### The chat
 
@@ -876,6 +972,9 @@ then enables and starts the user service and runs `tailscale serve --bg --https=
 | The Inbox's rows (with their briefs), its plan and its settings (All branches, AI analysis, the models, today's counts) | `~/.config/agent-board/inbox/` |
 | The Inbox's AI keys | the `skv` vault: groups `typesafe` and `anthropic` (the service starts through `agent-board-serve.sh`) |
 | The Web Push key | the Secret Service, `dev.hfps.agent-board.push` / `vapid` |
+| The Android app's phones (installation ID, public key, secret, prefs, open notifications' ids) | `~/.config/agent-board/android-devices.json` (0600) |
+| The Firebase service account | the Secret Service, `dev.hfps.agent-board.push` / `fcm` (`agent-board-engine --fcm-account < key.json`) |
+| The Android app it offers | `~/.local/share/agent-board/android` |
 
 ```sh
 systemctl --user status agent-board-serve       # is it running
@@ -898,7 +997,7 @@ node --test linux/web                                                           
   `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `saved.js` (the last board and the recent chats in IndexedDB
-  `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `style.css`, `sw.js`
+  `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `style.css`, `sw.js`
   (network first, the shell and the strings offline, also when `tailscale serve` answers 502), `manifest.webmanifest`, `icons/` (exported by
   `designer icons mac/resources/icon.designer.json`, with the app's icon), `phosphor.js` (generated by `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac
   app's Inter).
@@ -934,7 +1033,7 @@ node --test linux/web                                                           
 - **CI** (`.github/workflows/ci.yml`, every pull request and push to `main`): `swift build` and `swift test` in
   `mac/` on macOS; on Linux (the `swift:6.4.3-noble` image) the strings check, `node --test linux/web/*.test.mjs`,
   `check-contrast.mjs`, the shared package's and the engine's tests, and `check-phone.mjs` in headless Chromium
-  against two `--demo` engines (English and Portuguese). The Keychain and Secret Service tests are skipped there
+  against two `--demo` engines (English and Portuguese); and the Android app's unit tests, lint and debug build. The Keychain and Secret Service tests are skipped there
   (`ORCALINK_SKIP_KEYCHAIN_TESTS=1`); they run on the developers' machines.
 - The PWA's own words go through `t("…")` and are checked by `mac/scripts/gen-strings.py` like the apps' strings.
 - `tailscale serve` must sit in front for any request to pass: without `Tailscale-User-Login`, even a local `curl`

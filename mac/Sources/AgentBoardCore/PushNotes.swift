@@ -106,8 +106,13 @@ public struct PushNote: Equatable, Sendable {
     public var member: String
     /// The phone's Inbox row it is about (a tap opens the row), or nil for the board's own notes.
     public var inbox: String?
-    public init(cardId: String, kind: PushKind, title: String, body: String, group: PushGroup = .topLevel, member: String = "", inbox: String? = nil) {
+    /// The Inbox row's turn end it is about, and whether a plain "go ahead" answers it (the Android app's buttons).
+    public var turn: String?
+    public var goAhead: Bool
+    public init(cardId: String, kind: PushKind, title: String, body: String, group: PushGroup = .topLevel, member: String = "", inbox: String? = nil,
+                turn: String? = nil, goAhead: Bool = false) {
         self.cardId = cardId; self.kind = kind; self.title = title; self.body = body; self.group = group; self.member = member; self.inbox = inbox
+        self.turn = turn; self.goAhead = goAhead
     }
 }
 

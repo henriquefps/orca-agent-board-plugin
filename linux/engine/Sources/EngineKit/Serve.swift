@@ -107,6 +107,11 @@ public struct Site: Sendable {
     /// The `/push/…` routes (`PushCenter.handle`): any method, a JSON body, the owner's own page only.
     public var api: (@Sendable (_ method: String, _ path: String, _ body: Data) async -> Response?)?
 
+    /// The Android app's `POST /android/…` routes (`AndroidCenter.handle`): signed by the phone, the same access as above.
+    public var android: (@Sendable (_ path: String, _ headers: HTTPHeaders, _ body: Data) async -> Response)?
+    /// The Android app itself (`android/scripts/build.sh` makes both files): `/android/app.json` says its version.
+    public var androidDir = ""
+
     public init(owner: String, webDir: String, avatarDir: String, strings: Data) {
         self.owner = owner; self.webDir = webDir; self.avatarDir = avatarDir; self.strings = strings
     }
@@ -145,10 +150,16 @@ public struct Site: Sendable {
                   let d = FileManager.default.contents(atPath: "\(avatarDir)/\(name)") else { return notFound }
             return Response(status: .ok, type: "image/png", body: d)
         }
+        if let type = Self.androidFiles[path] {
+            guard !androidDir.isEmpty, let d = FileManager.default.contents(atPath: androidDir + path.dropFirst("/android".count)) else { return notFound }
+            return Response(status: .ok, type: type, body: d)
+        }
         guard let file = Self.file(path, in: webDir), let d = FileManager.default.contents(atPath: file) else { return notFound }
         let ext = (file as NSString).pathExtension.lowercased()
         return Response(status: .ok, type: Self.types[ext] ?? "application/octet-stream", body: d)
     }
+
+    static let androidFiles = ["/android/app.json": "application/json", "/android/orca-agents.apk": "application/vnd.android.package-archive"]
 
     var notFound: Response { Response(status: .notFound, type: "text/plain; charset=utf-8", body: Data("Not found\n".utf8)) }
 
@@ -452,6 +463,21 @@ final class PageHandler: ChannelInboundHandler, RemovableChannelHandler {
                 let loop = context.eventLoop
                 Task {
                     let r = await api(method, path, data) ?? site.notFound
+                    loop.execute { self.write(context, h, r) }
+                }
+                return
+            }
+            if path.hasPrefix("/android/"), h.method == .POST, let android = site.android {
+                if let why = ServeAccess.refusal(h.headers, owner: site.owner, websocket: true) {
+                    log("serve: 403 \(path.prefix(40)) (\(why))")
+                    return write(context, h, Site.forbidden())
+                }
+                guard !tooLarge else { return write(context, h, Site.Response(status: .payloadTooLarge, type: "text/plain; charset=utf-8", body: Data("Too large\n".utf8))) }
+                let data = Data(body.readableBytesView)
+                let headers = h.headers
+                let loop = context.eventLoop
+                Task {
+                    let r = await android(path, headers, data)
                     loop.execute { self.write(context, h, r) }
                 }
                 return
