@@ -149,48 +149,85 @@ public final class AndroidCenter {
         guard !ids.isEmpty else { return }
         work { [self] in
             let chat = n.kind == .needsYou && opensChat(n.cardId) ? await readChat(n.cardId) : nil
-            let (note, asks) = Self.note(n, chat: chat, seenAt: findAgent(id: n.cardId, in: snapshot)?.0.updatedAt ?? 0)
+            let (note, asks, runs) = Self.note(n, chat: chat, seenAt: findAgent(id: n.cardId, in: snapshot)?.0.updatedAt ?? 0)
             guard !movedOn(note) else { return } // answered while the chat was read
             for id in ids {
                 guard let i = devices.firstIndex(where: { $0.id == id }) else { continue }
                 var mine = note
                 mine.id = Self.random(16)
-                devices[i].notes.removeAll { $0.cardId == n.cardId }
-                devices[i].notes.append(mine)
-                devices[i].notes = Array(devices[i].notes.suffix(Self.maxNotes))
                 var o = PushCenter.fields(n, chat: n.inbox == nil || opensChat(n.cardId))
                 o["note"] = mine.id
                 o["actions"] = mine.actions.map(\.rawValue)
                 if let asks { o["asks"] = asks }
                 if quiet { o["quiet"] = true }
+                if mine.allow != nil, !Self.fit(runs, in: &o) {
+                    // The phone doesn't get all that would run: no Approve, and `act` refuses one.
+                    mine.allow = nil
+                    mine.actions.removeAll { $0 == .approve }
+                    o["actions"] = mine.actions.map(\.rawValue)
+                }
+                devices[i].notes.removeAll { $0.cardId == n.cardId }
+                devices[i].notes.append(mine)
+                devices[i].notes = Array(devices[i].notes.suffix(Self.maxNotes))
                 deliver(o, to: devices[i], high: n.kind == .needsYou && !quiet)
             }
             save()
         }
     }
 
-    /// The note's buttons, from where its chat stands, and what a permission request asks (its title and the agent's
-    /// words for it, never the command: the lock screen may show it).
-    static func note(_ n: PushNote, chat: AndroidChat?, seenAt: Int64) -> (AndroidNote, asks: String?) {
+    /// What an approval would run, as its card in the chat shows it; a call that is only a command, as that command.
+    static func runs(_ code: String?) -> String? {
+        guard let code, !code.isEmpty else { return nil }
+        if let o = try? JSONSerialization.jsonObject(with: Data(code.utf8)) as? [String: Any], let c = o["command"] as? String, !c.isEmpty,
+           Set(o.keys).isSubset(of: ["command", "description"]) { return c }
+        return code
+    }
+
+    /// Whether `runs` can be read whole on the phone: Orca did not cut it (it marks a cut at the end), and no character in
+    /// it hides or reorders what is shown.
+    static func readsWhole(_ runs: String) -> Bool {
+        !runs.hasSuffix("…") && !runs.contains("[Orca: output truncated")
+            && !runs.unicodeScalars.contains { $0.properties.generalCategory == .format || $0.properties.generalCategory == .control && $0 != "\n" && $0 != "\t" }
+    }
+
+    /// Puts what an approval would run into the message `o`: whole when it fits after everything else, else its start and
+    /// "…". Whether all of it is there.
+    static func fit(_ runs: String?, in o: inout [String: Any]) -> Bool {
+        guard let runs else { return false }
+        // `deliver` adds the time.
+        func size(_ s: String) -> Int { encoded(o.merging(["runs": s, "at": Engine.clock]) { $1 })?.count ?? .max }
+        if readsWhole(runs), size(runs) <= maxPayload { o["runs"] = runs; return true }
+        var start = Substring(runs.prefix(maxPayload))
+        while start.hasSuffix("…") { start.removeLast() }
+        while !start.isEmpty, size(start + "…") > maxPayload { start.removeLast(max(1, start.count / 20)) }
+        o["runs"] = start + "…"
+        return false
+    }
+
+    static func encoded(_ o: [String: Any]) -> Data? { try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]) }
+
+    /// The note's buttons, from where its chat stands; what a permission request asks (its title and the agent's words for
+    /// it), and what it would run.
+    static func note(_ n: PushNote, chat: AndroidChat?, seenAt: Int64) -> (AndroidNote, asks: String?, runs: String?) {
         var out = AndroidNote(id: "", cardId: n.cardId, kind: n.kind, row: n.inbox, turn: n.turn, seenAt: seenAt)
-        guard let chat else { return (out, nil) }
+        guard let chat else { return (out, nil, nil) }
         out.spot = ChatSpot(chat.page)
         let member = isGroupMember(chat.target.header.sessionRef)
         guard let p = ChatSpot.pending(chat.page) else {
             if !member && !chat.page.working { out.actions = n.goAhead ? [.reply, .goAhead] : [.reply] }
-            return (out, nil)
+            return (out, nil, nil)
         }
         if p.kind == "approval" {
             // A plan and a sign-in are read in the chat; so is an approval of a kind this engine doesn't know.
             guard p.subject == nil, let allow = p.options?.first(where: { $0.intent == "allow_once" }),
-                  let deny = p.options?.first(where: { $0.intent == "reject_once" }) else { return (out, nil) }
+                  let deny = p.options?.first(where: { $0.intent == "reject_once" }) else { return (out, nil, nil) }
             out.allow = allow.id; out.deny = deny.id
             out.actions = [.approve, .deny]
-            return (out, pushShorten([p.title, p.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")))
+            return (out, pushShorten([p.title, p.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")), runs(p.code))
         }
         // One question that takes words: the reply is its answer.
         if !member, chat.target.port.supports(ChatCapability.questionAnswers), let q = p.questions, q.count == 1, q[0].freeText { out.question = q[0].id; out.actions = [.reply] }
-        return (out, pushShorten(p.title ?? ""))
+        return (out, pushShorten(p.title ?? ""), nil)
     }
 
     /// Whether the turn the notification is about is over: answered anywhere, archived, a newer turn end, or a card that
@@ -238,7 +275,7 @@ public final class AndroidCenter {
     private func deliver(_ o: [String: Any], to d: AndroidDevice, high: Bool) -> Task<FCMResult, Never>? {
         var o = o
         o["at"] = Engine.clock
-        guard let sender, let plain = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]), plain.count <= Self.maxPayload,
+        guard let sender, let plain = Self.encoded(o), plain.count <= Self.maxPayload,
               let key = Base64URL.decode(d.p256dh), let auth = Base64URL.decode(d.auth),
               let sealed = try? WebPushCrypto.encrypt(plain, p256dh: key, auth: auth) else {
             log("android: could not build a message for \(d.tag)")

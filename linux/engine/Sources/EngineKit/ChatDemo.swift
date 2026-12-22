@@ -36,7 +36,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     /// When the limited chat's session limit resets: two hours after the engine started, on the minute.
     static let limitReset = Double((now() + 2 * 3_600_000) / 60_000 * 60_000)
     /// A chat brought to life for the Android app's check (`Demo.live`): what it waits on now, and what was picked.
-    enum Live: String { case permission, question, message, answered }
+    enum Live: String { case permission, longPermission = "permission-long", question, message, answered }
     private var live: [String: (phase: Live, from: Live, pick: String, at: Int64)] = [:]
     static let queuedText = "Also mention the crash in the changelog."
 
@@ -139,10 +139,17 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             let ask = Self.item("live-\(l.at)", 13, 41 * m, turn: nil, Self.text("assistant", "The CSV importer is ported and its 42 tests pass. PR #71 is ready: should I merge it?"))
             return base + [ask] + (l.phase == .answered ? [Self.item("live-reply", 14, 42 * m, turn: nil, Self.text("user", l.pick))] : [])
         }
-        var prompt = Self.prompt(l.from == .permission ? "p1" : "q1", resolution)
+        var prompt = Self.prompt(l.from == .question ? "q1" : "p1", resolution)
+        if l.from == .longPermission, var body = prompt["body"] as? [String: Any] { body["detail"] = Self.longCommand; prompt["body"] = body }
         prompt["itemId"] = "live-\(l.from.rawValue)"
         return base + [Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]), prompt]
     }
+
+    /// A script too long for a notification (AndroidCenter.maxPayload).
+    static let longCommand: String = {
+        let files = (1...60).map { "Sources/Promo/Banner\($0)/View.swift" }.joined(separator: " ")
+        return "{\n  \"command\": \"swift format --in-place \(files) && swift test && git commit --all --message 'Format the banners' && git push\"\n}"
+    }()
 
     /// The static demo's permission (`p1`) or question (`q1`).
     static func prompt(_ id: String, _ resolution: [String: Any] = ["state": "pending", "selectedOptionId": NSNull()]) -> [String: Any] {

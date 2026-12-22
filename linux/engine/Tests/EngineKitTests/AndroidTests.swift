@@ -249,10 +249,11 @@ final class FakePromptHost: ChatPort, @unchecked Sendable {
         #expect(n["body"] as? String == "needs you · shop · Mac Mini\nMay I?")
         #expect(n["actions"] as? [String] == ["approve", "deny"])
         #expect(n["asks"] as? String == "Allow Bash? · Open the pull request")
-        #expect(!String(describing: n).contains("gh pr create"), "never the command")
+        #expect(n["runs"] as? String == "gh pr create --fill --base main")
         let id = try #require(n["note"] as? String)
         // The words stay out of the file.
-        #expect(!(try String(contentsOfFile: w.file, encoding: .utf8)).contains("May I?"))
+        let saved = try String(contentsOfFile: w.file, encoding: .utf8)
+        #expect(!saved.contains("May I?") && !saved.contains("gh pr"))
 
         #expect(await w.act(id, "reply", text: "yes").code == 400, "not offered")
         #expect(await w.act("another", "approve").code == 409)
@@ -268,6 +269,47 @@ final class FakePromptHost: ChatPort, @unchecked Sendable {
         #expect(try w.note()["clear"] as? String == "Mac Mini|wt1|s1")
         #expect(w.center.devices[0].notes.isEmpty)
         #expect(await w.act(id, "approve").code == 409)
+    }
+
+    /// Its message has what would run whole or offers no Approve, and the engine refuses one sent anyway.
+    @Test func approveNeedsTheWholeCommandInTheMessage() async throws {
+        func world(_ detail: Any) async throws -> (World, [String: Any]) {
+            var item = DemoChat.prompt("p1"), body = item["body"] as! [String: Any]
+            body["detail"] = detail
+            item["body"] = body
+            let w = try await World(FakePromptHost.page([Self.ask, item], working: true))
+            await w.show(.working)
+            await w.show(.waiting, at: 2)
+            return (w, try w.note())
+        }
+        func json(_ o: [String: Any]) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .prettyPrinted]), as: UTF8.self) }
+        func size(_ n: [String: Any]) -> Int { AndroidCenter.encoded(n)!.count }
+
+        // The longest that fits, and one character more.
+        let room = AndroidCenter.maxPayload - size(try await world("x").1) + 1
+        let most = String(repeating: "a", count: room)
+        var (w, n) = try await world(most)
+        #expect(size(n) == AndroidCenter.maxPayload && n["runs"] as? String == most && n["actions"] as? [String] == ["approve", "deny"])
+        #expect(await w.act(try #require(n["note"] as? String), "approve").code == 200)
+        #expect(w.host.writes == ["approve p1 1 allow"])
+
+        // Too long, cut by Orca already, with a character that hides text, or not said at all.
+        for detail in [most + "a", json(["command": String(repeating: "é\"\n", count: 2000)]), "rm -r a…",
+                       "rm -r a\n[Orca: output truncated — 2048 bytes total, digest 0123456789ab]", "rm -r \u{202E}a", NSNull()] as [Any] {
+            (w, n) = try await world(detail)
+            #expect(size(n) <= AndroidCenter.maxPayload && n["actions"] as? [String] == ["deny"])
+            #expect((n["runs"] as? String)?.hasSuffix("…") ?? (detail is NSNull))
+            let id = try #require(n["note"] as? String)
+            #expect(await w.act(id, "approve").code == 400)
+            #expect(w.host.writes.isEmpty)
+            #expect(await w.act(id, "deny").code == 200)
+            #expect(w.host.writes == ["approve p1 1 deny"])
+        }
+
+        // A call with more than a command reads as its card in the chat does.
+        let more = json(["command": "ls", "run_in_background": true])
+        #expect(try await world(more).1["runs"] as? String == more)
+        #expect(try await world(json(["command": "ls -l", "description": "List"])).1["runs"] as? String == "ls -l")
     }
 
     @Test func aStaleApproveNeverApprovesANewerPrompt() async throws {

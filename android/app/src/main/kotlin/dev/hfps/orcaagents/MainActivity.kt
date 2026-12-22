@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
 /** The pages the computer serves, in Capacitor's WebView. Without a computer yet, the first run's screen. */
 class MainActivity : BridgeActivity() {
     private var hash = ""
+    private var loaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(ShellPlugin::class.java)
@@ -42,6 +43,8 @@ class MainActivity : BridgeActivity() {
         super.load()
         val web = bridge.webView
         bridge.webViewClient = object : BridgeWebViewClient(bridge) {
+            override fun onPageFinished(view: WebView, url: String) { super.onPageFinished(view, url); loaded = true }
+
             // The page itself did not come (once it has, the service worker shows it, also offline).
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) setup(R.string.setup_unreachable)
@@ -81,6 +84,8 @@ class MainActivity : BridgeActivity() {
         val to = hashOf(intent)
         if (intent === getIntent() || to.isEmpty()) return // the one that started it: `load` took it
         setIntent(intent)
+        // Android made this screen again (the theme changed meanwhile) and its page is not there yet to be told.
+        if (!loaded) return bridge?.webView?.loadUrl("${Computer(this).server}/$to") ?: Unit
         val h = JSONObject.quote(to)
         bridge?.webView?.evaluateJavascript("if (location.hash === $h) dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = $h", null)
     }

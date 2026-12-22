@@ -5,7 +5,7 @@
 // app over adb. With `--firebase` the engine uses the real one: FCM_SERVICE_ACCOUNT from the environment, and an app built
 // with that project's GOOGLE_SERVICES_JSON.
 //   node android/scripts/demo.mjs [--firebase] [--engine <agent-board-engine>] [--android <folder with app.json and the APK>]
-// Then, from another terminal, make a demo chat ask something (`permission`, `question`, `message` on c-legacy, `answered`):
+// Then, from another terminal, make a demo chat ask something (`permission`, `permission-long`, `question`, `message` on c-legacy, `answered`):
 //   curl -X POST -H 'Origin: http://localhost:8450' localhost:8450/android/demo -d '{"session": "c-promo", "phase": "permission"}'
 import { execFile, spawn } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'

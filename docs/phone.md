@@ -532,6 +532,7 @@ browser's app keeps working without it. Android 12 or newer.
   | | Light | Dark |
   |---|---|---|
   | A permission request: **Approve**, **Deny** | ![](screenshots/android-permission-light.png) | ![](screenshots/android-permission-dark.png) |
+  | A command too long to show: only **Deny** | ![](screenshots/android-permission-long-light.png) | ![](screenshots/android-permission-long-dark.png) |
   | The result takes the buttons' place | ![](screenshots/android-approved-light.png) | ![](screenshots/android-approved-dark.png) |
   | A chat that waits on you: **Reply**, and **Go ahead** where the Inbox offers it | ![](screenshots/android-go-ahead-light.png) | ![](screenshots/android-go-ahead-dark.png) |
   | Writing the reply | ![](screenshots/android-reply-light.png) | ![](screenshots/android-reply-dark.png) |
@@ -539,8 +540,13 @@ browser's app keeps working without it. Android 12 or newer.
 
   - The text is the [brief](inbox.md#the-brief)'s ask when the conversation has one for that turn, else the last message.
     A brief that comes later updates the notification without a sound.
-  - A permission request names the tool and the agent's words for it, not the command: the lock screen may show the
-    notification. Tap it to read the whole request in the chat before answering.
+  - A permission request shows what will run: the command, or the tool's input as its card in the chat shows it. **Approve**
+    is there only when all of it is. When it is too long for the message or for the notification on this screen, its start
+    and "…" show with only **Deny**; tap the notification to read it whole and approve in the chat. A closed notification
+    has one line of it: open it to read the rest.
+  - On the lock screen, a phone that hides sensitive content shows the chat's title and **Needs you**, nothing of the
+    command or the agent's words. With Android's *Show sensitive content* on, the lock screen shows it all, as for any
+    app: turn it off in Android Settings › Notifications, or only for this app's **Needs you** category.
   - A question with one part that takes words is answered by the reply. A plan, a sign-in, a question with several
     parts, a group member's chat and a chat that does not open on the phone have no buttons: a tap opens the chat.
   - Every button needs the phone unlocked; on the lock screen Android asks first.
@@ -693,6 +699,12 @@ outside, downloads go through Android's download manager, Back walks the page's 
   same last message and no running turn. Anything else is a 409 and nothing is sent, so an old Approve can't reach a newer request. The
   options Approve and Deny pick (`allow_once`, `reject_once`) were fixed when the notification was made. The same action
   sent twice, after a lost answer, runs once.
+- **Approve needs the whole command in the message** (`runs`, `AndroidCenter.fit`). When it does not fit in the 2900 bytes
+  after everything else, the message has its start and "…", the notification is kept without Approve, and the engine refuses
+  one that names it. The same goes for a command Orca already cut (it ends in "…" or `[Orca: output truncated…]`), one with
+  invisible or reordering characters, and an approval that doesn't say what it runs.
+- The app measures the text too (`Notes.shown`): Android clips a long notification without a sign, at about 10 lines. What
+  does not fit on this screen, at its font size, is cut with "…" and has no Approve.
 - A reply and Go ahead go out through the chat's own send, which refuses a group member's chat.
 
 **The app offers its updates:** `GET /android/app.json` (`{versionCode, versionName}`) and `/android/orca-agents.apk`, from

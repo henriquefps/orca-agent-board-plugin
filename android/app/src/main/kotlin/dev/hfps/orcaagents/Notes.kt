@@ -8,6 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.TypedValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -19,6 +22,10 @@ object Notes {
     private const val ID = 1
     private const val RESULT = "orca.result"
     private const val READ_MS = 5_000L
+    /** The text of an expanded notification with buttons, as Android lays it out: its size, what its sides take and its height. */
+    private const val TEXT_SP = 14f
+    private const val SIDES_DP = 116
+    private const val ROOM_DP = 140
     /** The four buttons, as the engine names them. */
     const val REPLY = "reply"
     const val GO_AHEAD = "goAhead"
@@ -78,9 +85,13 @@ object Notes {
         val where = o.optString("body").substringBefore('\n')
         val says = o.optString("body").substringAfter('\n', "")
         val asks = o.optString("asks")
-        val lines = listOf(result.orEmpty(), asks, says).filter { it.isNotEmpty() }
+        // What an approval would run, as much as the notification can show: Android clips the rest without a sign.
+        val runs = o.optString("runs").let { if (it.isEmpty()) it else shown(c, it, result) }
+        val lines = (if (runs.isEmpty()) listOf(result.orEmpty(), asks, says) else listOf(result.orEmpty(), runs, asks)).filter { it.isNotEmpty() }
         val channel = if (manager(c).getNotificationChannel(kind) != null) kind else "notice"
-        val hidden = NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.ic_note).setContentTitle(c.getString(R.string.app_name))
+        // On a locked phone: the chat and its state, nothing of the agent's words or of what would run.
+        val hidden = NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.ic_note)
+            .setContentTitle(if (channel == "notice") c.getString(R.string.app_name) else o.optString("title"))
             .setContentText(manager(c).getNotificationChannel(channel).name).build()
         val b = NotificationCompat.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_note)
@@ -91,19 +102,35 @@ object Notes {
             .setContentIntent(open(c, o))
             .setAutoCancel(true)
             .setOnlyAlertOnce(result != null || o.optBoolean("quiet"))
-            // A phone that hides sensitive content on the lock screen shows only the kind.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(hidden)
             .setCategory(if (kind == "needsYou") Notification.CATEGORY_MESSAGE else Notification.CATEGORY_STATUS)
         if (result != null) b.addExtras(Bundle().apply { putBoolean(RESULT, true) })
         if (result == null || again && !late) {
             val actions = o.optJSONArray("actions")
-            for (i in 0 until (actions?.length() ?: 0)) button(c, o, actions!!.optString(i))?.let(b::addAction)
+            for (i in 0 until (actions?.length() ?: 0)) {
+                val a = actions!!.optString(i)
+                // The engine offers it only with the whole command; nobody approves one this screen can't show whole either.
+                if (a != APPROVE || runs == o.optString("runs")) button(c, o, a)?.let(b::addAction)
+            }
         } else if (!sending) {
             // The computer clears it when the turn moves on; the long wait is for when it can't.
             b.setTimeoutAfter(if (late) READ_MS else 10 * 60_000)
         }
         manager(c).notify(tag(o.optString("id")), ID, b.build())
+    }
+
+    /** [runs], or its start and "…" when an expanded notification with buttons has no room for all of it, under [result]. */
+    private fun shown(c: Context, runs: String, result: String?): String {
+        val m = c.resources.displayMetrics
+        val paint = TextPaint().apply { textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TEXT_SP, m) }
+        val width = minOf(m.widthPixels, m.heightPixels) - (SIDES_DP * m.density).toInt()
+        fun height(s: String) = StaticLayout.Builder.obtain(s, 0, s.length, paint, width).build().height
+        val room = (ROOM_DP * m.density).toInt() - if (result.isNullOrEmpty()) 0 else height(result)
+        if (height(runs) <= room) return runs
+        var n = runs.length
+        while (n > 0 && height(runs.take(n) + "…") > room) n -= maxOf(1, n / 20)
+        return runs.take(n).removeSuffix("…") + "…"
     }
 
     /** One button. Every one needs the phone unlocked. */

@@ -36,7 +36,7 @@ enum Demo {
         return s
     }
 
-    /// `POST /android/demo {session, phase}` (`--demo` only): a chat starts waiting (`permission`, `question`), an Inbox row
+    /// `POST /android/demo {session, phase}` (`--demo` only): a chat starts waiting (`permission`, `permission-long`, `question`), an Inbox row
     /// asks (`message`), or its prompt is answered somewhere else (`answered`). Drives the Android app's check.
     @MainActor
     static func live(_ body: Data, engine: Engine, inbox: Inbox, android: AndroidCenter) async -> Site.Response {
