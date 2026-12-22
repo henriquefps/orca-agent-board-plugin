@@ -15,7 +15,7 @@ States:
 
 | Feature | Orca | Capability | State |
 |---|---|---|---|
-| Step details in sheets (a sheet rises from below with a step's full input and output) | #71165 | none (UI only) | waiting for a decision |
+| Step details in sheets (each step is one line; a sheet rises from below with its full input and output, or an edit's diff with Copy diff and Open file) | #71165, #76535, #76685 | none (UI only) | waiting for a decision |
 | Attachments when answering an agent's question | #57313 | `question-answer-attachments.v1` | waiting for a decision |
 | Syntax colours and changed-word highlights in diffs | #57266 | none (UI only) | waiting for a decision |
 

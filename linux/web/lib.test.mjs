@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName, viewerSwipe, viewerStep, interactionCommand, listReturn, markdownReturn, stripHidden, hiddenEdit, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
+import { groupMember, sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName, viewerSwipe, viewerStep, interactionCommand, listReturn, markdownReturn, stripHidden, hiddenEdit, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -169,6 +169,13 @@ test('chatRows groups each turn', () => {
   assert.equal(chatStatus(demo.slice(0, 9), true), 'working')
   assert.equal(chatStatus(demo.slice(0, 9), false), 'done')
   assert.deepEqual(changedFiles([]), [])
+})
+
+test('chatRows: a reply or a thought of only line breaks draws nothing', () => {
+  const rows = chatRows([...demo.slice(0, 8), it('a2', 8.5, 'message', { role: 'assistant', text: '\n\n', turn: 'T1' }), it('r2', 8.6, 'message', { role: 'reasoning', text: ' ', turn: 'T1' }),
+    it('a3', 8.7, 'message', { role: 'assistant', text: '\n' }), it('u3', 8.8, 'message', { role: 'user', text: '', images: ['/tmp/a.png'] })], 40_000)
+  assert.deepEqual(rows.map((r) => r.id), ['u1', 'T1:steps', 'a1', 'T1:files', 'u3'])
+  assert.equal(rows[1].items.length, 5)
 })
 
 test('chatRows: a message steered into the running turn shows where it came, splitting the turn', () => {
@@ -679,6 +686,18 @@ test('splitAttachments', () => {
   assert.equal(r.text, 'use `@/tmp/a.txt` and')
   assert.deepEqual(r.attachments.map((a) => a.path), ['/tmp/b.txt'])
   assert.deepEqual(splitAttachments(null), { text: '', attachments: [] })
+  // The marks Orca wrote for the message's own photos go; other numbers, code and a file's name keep theirs.
+  assert.deepEqual(splitAttachments('[Image #1] what is wrong here?', '', 1), { text: 'what is wrong here?', attachments: [] })
+  assert.equal(splitAttachments('compare [Image #1] and [Image #2]\n[Image #2]', '', 2).text, 'compare and')
+  assert.equal(splitAttachments('see `[Image #1]`, [Image #3] and [Image #0]', '', 2).text, 'see `[Image #1]`, [Image #3] and [Image #0]')
+  assert.equal(splitAttachments('[Image #1] typed', '', 0).text, '[Image #1] typed')
+  r = splitAttachments('[Image #1] @"/tmp/a [Image #1].txt" read', '', 1)
+  assert.deepEqual([r.text, r.attachments.map((a) => a.path)], ['read', ['/tmp/a [Image #1].txt']])
+})
+
+test('groupMember: a bot\'s seat in a group chat, by its session id', () => {
+  assert.ok(groupMember({ sessionRef: 'orca_session_id:bot-group-member-1' }))
+  for (const h of [null, {}, { sessionRef: 'orca_session_id:0b1c' }]) assert.equal(groupMember(h), false)
 })
 
 test('pending sends: shown at once, settled by the host\'s copy, failures give the text back', () => {

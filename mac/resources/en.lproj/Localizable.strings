@@ -607,6 +607,8 @@
 "Working" = "Working";
 "Working for %@" = "Working for %@";
 "%d file changed" = "%d file changed";
+"Open file" = "Open file";
+"Send messages in the group chat." = "Send messages in the group chat.";
 "%d files changed" = "%d files changed";
 "%d step" = "%d step";
 "%d steps" = "%d steps";
