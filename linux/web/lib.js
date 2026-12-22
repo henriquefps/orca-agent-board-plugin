@@ -378,7 +378,7 @@ export function duration(ms) {
 const order = (a, b) => (a.seq - b.seq) || ((a.idx || 0) - (b.idx || 0))
 
 /** Applies a `chat.frame` to the chat's items (a Map by item id): a page replaces them, a batch updates (a stream
- *  opened again sends what it missed as a batch, so items merge by id). `reconnecting`: the engine is opening an ended
+ *  opened again sends what it missed as a `whole` batch, so items merge by id). `reconnecting`: the engine is opening an ended
  *  stream again (the items stay); `ended`: every try failed. Any other frame means the stream is live. */
 export function applyFrame(chat, f) {
   chat.reconnecting = !!f.reconnecting
@@ -395,6 +395,7 @@ export function applyFrame(chat, f) {
   if ('limit' in f) chat.limit = f.limit
   if (f.page) {
     chat.items = new Map(f.page.items.map((it) => [it.id, it]))
+    chat.epoch = f.page.epoch || null
     chat.hasOlder = !!f.page.hasOlder
     chat.oldest = f.page.oldest || null
     // The newest page's bounds: what the phone saves of the chat (chatToSave) is this page and what came after it.
@@ -408,6 +409,12 @@ export function applyFrame(chat, f) {
     if (!was || it.rev >= was.rev || it.text?.length > (was.text?.length ?? -1)) chat.items.set(it.id, it)
   }
   for (const id of f.removed || []) chat.items.delete(id)
+  // Everything from its first item on: what this phone still shows after that and the host no longer has is gone.
+  if (f.whole) {
+    chat.epoch = f.epoch || null
+    const has = new Set(f.items.map((it) => it.id)), first = [...f.items].sort(order)[0]
+    for (const [id, it] of chat.items) if (first && !has.has(id) && order(it, first) > 0) chat.items.delete(id)
+  }
   if (f.queued) chat.queued = f.queued
   if (f.working != null) chat.working = f.working
   return chat
@@ -1028,12 +1035,13 @@ export function chatToSave(chat) {
     if (rest.edits) rest.edits = rest.edits.map((e) => ({ ...e, patch: '' }))
     return rest
   })
-  return { items, oldest: chat.top?.oldest ?? chat.oldest ?? null, hasOlder: !!(chat.top?.hasOlder ?? chat.hasOlder), minSeq: Number.isFinite(min) ? min : null }
+  return { items, epoch: chat.epoch ?? null, oldest: chat.top?.oldest ?? chat.oldest ?? null, hasOlder: !!(chat.top?.hasOlder ?? chat.hasOlder), minSeq: Number.isFinite(min) ? min : null }
 }
 
 /** A saved chat as the open chat's items, on screen until the stream's first frame joins them (merged by id). */
 export function restoreChat(chat, saved) {
   chat.items = new Map(saved.items.map((it) => [it.id, it]))
+  chat.epoch = saved.epoch ?? saved.oldest?.epoch ?? null
   chat.oldest = saved.oldest
   chat.hasOlder = saved.hasOlder
   chat.top = { oldest: saved.oldest, hasOlder: saved.hasOlder, minSeq: saved.minSeq ?? -Infinity }
@@ -1297,6 +1305,83 @@ export const failedSend = (field) => (String(field ?? '').trim() ? 'keep' : 'res
 
 /** The field after Restore: the failed text first, then what was typed meanwhile. */
 export const restoredText = (failed, field) => (String(field ?? '').trim() ? `${failed}\n${field}` : failed)
+
+// MARK: Edit and resend (docs/phone.md): the chat goes back to before one of the person's messages, whose text returns to
+// the field. The rules and the words are Orca mobile's.
+
+export const REWIND_CAP = 'agent-session.rewind.phone.v1', REWIND_FILES_CAP = 'agent-session.rewind-files.v1'
+
+/** The ids of the messages that offer Edit: the person's own that opened their turn (one steered into a running turn
+ *  would take the turn's opener with it), after the last `/clear` or the end of a fork's copied history. Empty where the
+ *  host or the agent can't rewind, and in a group member's chat. */
+export function rewindTargets(chat) {
+  const ids = new Set()
+  if (!chat.header?.caps?.includes(REWIND_CAP) || !chat.options?.rewind || groupMember(chat.header)) return ids
+  const items = [...chat.items.values()]
+  const floor = items.filter((it) => it.rewindFloor).sort(order).at(-1)
+  for (const it of items) if (it.rewindable && (!it.turn || chat.items.get(it.turn)?.opener === it.id) && (!floor || order(it, floor) > 0)) ids.add(it.id)
+  return ids
+}
+
+/** Why Edit waits, as a `rewindWords` reason, or null: the host refuses a rewind while anything runs, asks or is queued. */
+export function rewindBlock(chat) {
+  if (chat.rewinding) return 'pending'
+  if (!chat.live || chat.reconnecting || chat.ended || !chat.epoch) return 'unavailable'
+  return chatStatus([...chat.items.values()], chat.working) !== 'done' || chat.tasks?.length || chat.queued?.length ||
+    chat.pending?.some((p) => p.state === 'sending') ? 'busy' : null
+}
+
+/** What a rewind says, by Orca's reason (the host's refusal, or this phone's own). */
+export function rewindWords(reason, t) {
+  switch (reason) {
+    case 'unsupported': return t("This chat can't go back to an earlier message.")
+    case 'history-not-paginated': return t("This older Codex chat can't go back to an earlier message. Start a new chat to use Rewind to here.")
+    case 'busy': return t('Available when chat is idle')
+    case 'stale-epoch': return t('The conversation changed. Review the latest messages and try again.')
+    case 'invalid-target': return t("The conversation can't go back to this message. Nothing was changed.")
+    case 'history-limit': return t('This conversation is too long to go back in. Nothing was changed.')
+    case 'provider-refused': return t("The agent couldn't go back to this message.")
+    case 'proof-mismatch': return t("The agent's history didn't match this chat. Check the conversation before continuing.")
+    case 'outcome-unknown': return t("Orca couldn't confirm whether the conversation went back to this message. Your message is back in the composer, and Orca checks the conversation before your next message is sent.")
+    case 'unavailable': return t('Wait for the chat to finish connecting.')
+    case 'timeout': return t("The chat didn't update after going back to this message. Reopen it to see the latest.")
+    case 'pending': return t('Wait for the conversation to go back to the earlier message.')
+    case 'checkpoint-unavailable': return t('The file snapshot for this message is no longer available. Nothing was changed.')
+    case 'workspace-busy': return t('Another chat is active in this workspace. Stop it first to rewind files, or keep file changes.')
+    case 'git-index-locked': return t('Git is busy in this workspace (.git/index.lock is held). Wait for the other Git operation to finish and try again.')
+    case 'file-restore-failed': return t('Orca could not restore the workspace files for this message. Nothing was changed.')
+    case 'files-failed': return t('Chat was rewound, but workspace files could not be restored. File changes on disk were kept.')
+    case 'files-partial': return t('Chat was rewound, but workspace file restore and rollback did not finish cleanly. A backup of your previous files was kept on disk.')
+    default: return t("Orca couldn't go back to this message. Check the conversation before continuing.")
+  }
+}
+
+/** Why the files can't go back with the chat, under the switch (`chat.rewindCheck`'s reason). */
+export function rewindFilesWords(reason, t) {
+  switch (reason) {
+    case 'non-git': return t('This folder is not a Git repository.')
+    case 'workspace-busy': return t('Another chat is active in this workspace. Stop it first to rewind files.')
+    case 'capture-failed': return t('The file snapshot for this message could not be saved.')
+    case 'no-checkpoint': return t('No file snapshot was saved for this message.')
+    default: return t('The file snapshot for this message is no longer available.')
+  }
+}
+
+/** The field once a message comes back to it: after what is typed there, never twice, and in the place of a lone
+ *  `/clear`, `/compact` or `/new` (words after one would read as its own). */
+export function returnedText(draft, text) {
+  const kept = String(draft ?? '').trimEnd(), back = text.trimEnd()
+  if (!back.trim()) return draft
+  if (!kept || /^\/(clear|compact|new)$/i.test(kept.trim())) return text
+  return kept === back || kept.endsWith(`\n\n${back}`) ? draft : `${kept}\n\n${text}`
+}
+
+/** What a sent message gives back: its words without the marks and paths of its attachments, and those as the composer
+ *  holds them (already on the chat's computer). */
+export function returnedMessage(it, pasted) {
+  const { text, attachments } = splitAttachments(it.text, pasted, it.images?.length)
+  return { text, attach: [...(it.images || []).map((path) => ({ path, name: path.split(/[\\/]/).at(-1), image: true })), ...attachments.map((a) => ({ ...a, image: false }))] }
+}
 
 // MARK: The Inbox (inbox.js; docs/inbox.md)
 

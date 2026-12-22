@@ -185,8 +185,9 @@ import Testing
         s.receive(id, #"{"id":"6","type":"chat.autoContinue","key":"\#(key)","turnItemId":"t","resetsAt":1,"on":true}"#)
         s.receive(id, #"{"id":"7","type":"chat.cancel","key":"\#(key)"}"#)
         s.receive(id, #"{"id":"8","type":"reply.open","agentId":"\#(key)"}"#)
-        r = try await lines(ch) { ls in ["3", "4", "5", "6", "7", "8"].allSatisfy { self.reply(ls, $0) != nil } }
-        for n in ["3", "4", "5", "6"] { #expect(reply(r, n)?["error"]?["code"]?.string == "group_member", "\(n)") }
+        s.receive(id, #"{"id":"9","type":"chat.rewind","key":"\#(key)","itemId":"u1","epoch":"demo-1"}"#)
+        r = try await lines(ch) { ls in ["3", "4", "5", "6", "7", "8", "9"].allSatisfy { self.reply(ls, $0) != nil } }
+        for n in ["3", "4", "5", "6", "9"] { #expect(reply(r, n)?["error"]?["code"]?.string == "group_member", "\(n)") }
         #expect(reply(r, "7")?["ok"] == .bool(true))
         #expect(reply(r, "8")?["result"]?["opened"] == .bool(false))
         // Its Inbox row offers no Go ahead; another chat's still does.

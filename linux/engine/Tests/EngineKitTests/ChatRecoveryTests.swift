@@ -25,10 +25,11 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     var cancels: Int { lock.withLock { _cancels } }
     var historyReads: Int { lock.withLock { _history } }
 
-    static func page(_ ids: [String], hasOlder: Bool = false, oldest: Int64? = nil, working: Bool = false) -> ChatPage {
+    static func page(_ ids: [String], hasOlder: Bool = false, oldest: Int64? = nil, working: Bool = false, epoch: String? = nil) -> ChatPage {
         var p: [String: Any] = ["items": ids.enumerated().map { DemoChat.item($1, $0, Int64($0) * 1000, turn: nil, DemoChat.text("assistant", "x")) },
                                 "hasOlder": hasOlder, "working": working, "fence": 1]
         if let oldest { p["window"] = ["oldest": ["epoch": "e", "sequence": oldest]] }
+        if let epoch { p["epoch"] = epoch }
         return ChatPage(LinkJSON(p))
     }
 
@@ -93,6 +94,16 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws {
         lock.withLock { _picks.append("\(agent) \(modelId) \(key)=\(value)") }
     }
+    /// The rewinds asked, as "item epoch files", and what the host answers.
+    private var _rewinds: [String] = []
+    var rewinds: [String] { lock.withLock { _rewinds } }
+    var rewindAnswer = ChatRewind()
+    var checkpoint: String?
+    func chatRewind(_ sessionId: String, fence: Int64?, itemId: String, epoch: String, restoreFiles: Bool?) async throws -> ChatRewind {
+        lock.withLock { _rewinds.append("\(itemId) \(epoch) \(restoreFiles.map(String.init) ?? "-")") }
+        return rewindAnswer
+    }
+    func chatRewindCheckpoint(_ sessionId: String, itemId: String) async throws -> String? { checkpoint }
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem { throw RPCError(code: "not_found", message: "") }
     func chatCommands(_ sessionId: String) async throws -> [ChatCommand] { [] }
     /// What `agentSession.options` answers (nil: it fails).
@@ -212,6 +223,54 @@ extension ChatTests {
         let after = try await lines(ch) { ls in self.frames(ls).contains { $0["page"] != nil } }
         let page = try #require(frames(after).first { $0["page"] != nil }?["page"])
         #expect(page["items"]?.array?.compactMap { $0["id"]?.string } == ["m9"])
+        s.closed(id)
+    }
+
+    /// The chat was rewound (on another phone, or while this one slept): what this browser has from the old epoch is
+    /// replaced, even though the new page still holds a message it knows.
+    @Test func aChatRewoundMeanwhileStartsOverFromItsPage() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1", "m2", "m3"], epoch: "e1"), FakeChatHost.page(["m1"], epoch: "e2"), FakeChatHost.page(["m1", "m4"], epoch: "e2")]
+        let (s, ch, id, key) = try await openOnFake(host)
+        host.end(0)
+        var ls = try await lines(ch) { ls in self.frames(ls).contains { $0["page"] != nil || $0["items"] != nil } }
+        let page = try #require(frames(ls).first { $0["page"] != nil }?["page"])
+        #expect(page["items"]?.array?.compactMap { $0["id"]?.string } == ["m1"] && page["epoch"]?.string == "e2")
+        // Opened again with the epoch it saved: a merge, and everything from its first item on.
+        s.receive(id, #"{"id":"c","type":"chat.close","key":"\#(key)"}"#)
+        s.receive(id, #"{"id":"o2","type":"chat.open","key":"\#(key)","known":["m1"],"epoch":"e2"}"#)
+        ls = try await lines(ch) { ls in self.frames(ls).contains { $0["page"] != nil || $0["items"] != nil } }
+        let batch = try #require(frames(ls).first { $0["items"] != nil })
+        #expect(batch["whole"] == .bool(true) && batch["epoch"]?.string == "e2" && batch["page"] == nil)
+        // A copy saved in the old epoch starts over.
+        s.receive(id, #"{"id":"o3","type":"chat.open","key":"\#(key)","known":["m1","m2"],"epoch":"e1"}"#)
+        ls = try await lines(ch) { ls in self.frames(ls).contains { $0["page"] != nil || $0["items"] != nil } }
+        #expect(frames(ls).contains { $0["page"] != nil } && !frames(ls).contains { $0["items"] != nil })
+        s.closed(id)
+    }
+
+    @Test func aRewindGoesWithItsEpochAndAnswersItsReason() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"], epoch: "e1")]
+        let (s, ch, id, key) = try await openOnFake(host)
+        func ask(_ n: String, _ type: String, _ more: String = "") async throws -> WireValue? {
+            s.receive(id, #"{"id":"\#(n)","type":"\#(type)","key":"\#(key)","itemId":"m1"\#(more)}"#)
+            return reply(try await lines(ch) { ls in self.reply(ls, n) != nil }, n)
+        }
+        #expect(try await ask("1", "chat.rewindCheck")?["result"]?["reason"] == .null)
+        host.checkpoint = "non-git"
+        #expect(try await ask("2", "chat.rewindCheck")?["result"]?["reason"]?.string == "non-git")
+        #expect(try await ask("3", "chat.rewind", #","epoch":"e1","restoreFiles":true"#)?["ok"] == .bool(true))
+        #expect(try await ask("4", "chat.rewind")?["ok"] == .bool(false), "never without the epoch the person saw")
+        host.rewindAnswer = ChatRewind(refused: "workspace-busy")
+        #expect(try await ask("5", "chat.rewind", #","epoch":"e1""#)?["result"]?["refused"]?.string == "workspace-busy")
+        // A host without file snapshots never hears of files; one without the phone's rewind hears nothing.
+        host.refused = [ChatCapability.rewindFiles]
+        #expect(try await ask("6", "chat.rewindCheck")?["error"]?["code"]?.string == "unsupported")
+        _ = try await ask("7", "chat.rewind", #","epoch":"e1","restoreFiles":true"#)
+        host.refused = [ChatCapability.rewind]
+        #expect(try await ask("8", "chat.rewind", #","epoch":"e1""#)?["error"]?["code"]?.string == "unsupported")
+        #expect(host.rewinds == ["m1 e1 true", "m1 e1 -", "m1 e1 -"])
         s.closed(id)
     }
 

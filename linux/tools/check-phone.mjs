@@ -13,7 +13,8 @@
 // opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
 // Inbox's AI switch, models and AI costs; with a shots dir, the Inbox's, the
-// chat card's and AI costs' screenshots). Needs Playwright (`npm i playwright` somewhere, then
+// chat card's and AI costs' screenshots), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
+// a reload). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -1422,6 +1423,87 @@ for (const dark of [false, true]) {
   c = await card()
   ok(c && c.text.trim() === (pt ? 'Login concluído · Sign in to Linear so the agent can read the issue.' : 'Sign-in finished · Sign in to Linear so the agent can read the issue.') && !c.buttons.length,
     `${tag}: when the agent says it finished, the card is one line (${c?.text.trim()})`)
+  await ctx.close()
+}
+
+// Edit and resend, on the demo's idle chat ("Webhook retries", its files' snapshot kept for the last message only): the
+// pencil under the person's own messages where the host takes a rewind and nowhere else, the sheet that asks, a refusal
+// that says why and changes nothing, and a rewind: the later rows go, the message is back in the field, and a second
+// phone and a reload show the same. Last of all, as the demo's chat can be rewound once.
+{
+  const { ctx, page } = await open(browser, { width: 390, dark: false })
+  const caps = { drop: [] }, sent = []
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((msg) => { let j; try { j = JSON.parse(msg) } catch { return ws.send(msg) }
+      if (j.type === 'reply' && j.result?.caps) j.result.caps = j.result.caps.filter((c) => !caps.drop.includes(c))
+      ws.send(JSON.stringify(j)) })
+    ws.onMessage((msg) => { try { const j = JSON.parse(msg); if (/^chat\.rewind/.test(j.type)) sent.push(j) } catch {} server.send(msg) })
+  })
+  const go = async (p) => {
+    await p.evaluate(() => { location.hash = '' })
+    await p.reload({ waitUntil: 'networkidle' }); await p.waitForSelector('#items > *', { timeout: 15000 })
+    await p.evaluate(() => { location.hash = `#chat=${encodeURIComponent([...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-hooks')).dataset.id)}` })
+    await p.waitForSelector('#chat .row[data-row="u1"]', { timeout: 10000 })
+    await p.waitForFunction(() => document.querySelector('#chat .chip-btn'), null, { timeout: 5000 }) // its options came
+  }
+  const rows = (p) => p.evaluate(() => [...document.querySelectorAll('#chat .rows > .row')].map((r) => r.dataset.row))
+  const edits = () => page.evaluate(() => [...document.querySelectorAll('#chat .rows [data-c="rewind"]')].map((b) => b.dataset.item))
+  const sheet = () => page.evaluate(() => { const s = document.querySelector('.sheet'), sw = s?.querySelector('[role="switch"]'), b = s?.querySelector('[data-act="chat-rewind-go"]')
+    return s && { title: s.querySelector('h2').textContent, on: sw?.getAttribute('aria-checked'), off: sw?.disabled, sub: sw?.querySelector('.sub').textContent, go: b?.textContent, ready: !b?.disabled, fits: s.scrollWidth <= s.clientWidth } })
+  const ask = async (id) => { await page.evaluate((id) => document.querySelector(`#chat [data-c="rewind"][data-item="${id}"]`).scrollIntoView({ block: 'center' }), id)
+    await page.tap(`#chat [data-c="rewind"][data-item="${id}"]`); await page.waitForSelector('.sheet [data-act="chat-rewind-go"]:not([disabled])', { timeout: 5000 }); return sheet() }
+  const toast = () => page.evaluate(() => !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.trim())
+  const field = () => page.evaluate(() => document.querySelector('#chat-text').value)
+
+  caps.drop = ['agent-session.rewind.phone.v1', 'agent-session.rewind-files.v1']
+  await go(page)
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt')), tag = 'edit and resend'
+  ok((await edits()).length === 0 && await page.evaluate(() => !!document.querySelector('#chat .rows [data-c="copy-msg"]')), `${tag}: an older host's chat has Copy and no Edit`)
+
+  caps.drop = ['agent-session.rewind-files.v1']
+  await go(page)
+  let s = await ask('u2')
+  ok(s.on === undefined && s.go === (pt ? 'Voltar' : 'Rewind') && !sent.length, `${tag}: a host without file snapshots offers no files and isn't asked about them (${JSON.stringify(s)})`)
+
+  caps.drop = []
+  await go(page)
+  const before = await rows(page), has = await edits()
+  ok(has.includes('u1') && has.includes('u2') && !has.includes('m1') && !has.includes('m2'), `${tag}: Edit is under the person's messages, not under another agent's (${has})`)
+  s = await ask('u1')
+  ok(s.title === (pt ? 'Voltar até aqui?' : 'Rewind to here?') && s.off && s.on === 'false' && s.sub === (pt ? 'Nenhum snapshot de arquivos foi salvo para esta mensagem.' : 'No file snapshot was saved for this message.'),
+    `${tag}: without a snapshot the files stay, and it says why (${JSON.stringify(s)})`)
+  await page.tap('.sheet [data-act="chat-rewind-go"]'); await page.waitForFunction(() => !document.querySelector('#toast').hidden, null, { timeout: 5000 })
+  ok(await toast() === (pt ? 'Esta conversa é longa demais para voltar a uma mensagem anterior. Nada foi alterado.' : 'This conversation is too long to go back in. Nothing was changed.'), `${tag}: a refusal says why (${await toast()})`)
+  ok((await rows(page)).join() === before.join() && await field() === '' && sent.at(-1).restoreFiles === false, `${tag}: a refused rewind changes nothing on screen`)
+
+  await page.waitForFunction(() => !document.querySelector('.sheet') && document.querySelector('#toast').hidden, null, { timeout: 10000 })
+  s = await ask('u2')
+  ok(s.on === 'true' && s.fits && s.go === (pt ? 'Voltar chat e arquivos' : 'Rewind chat & files'), `${tag}: with a snapshot the files go back too, unless switched off (${JSON.stringify(s)})`)
+  const shot = async (name) => { if (shots) for (const m of ['light', 'dark']) { await page.emulateMedia({ colorScheme: m }); await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-chat-${name}-${m}.png` }) } }
+  await shot('rewind')
+  await page.tap('.sheet [data-act="chat-rewind-files"]'); s = await sheet()
+  ok(s.on === 'false' && s.go === (pt ? 'Voltar' : 'Rewind'), `${tag}: the switch keeps the files (${JSON.stringify(s)})`)
+  const asked = sent.filter((x) => x.type === 'chat.rewind').length
+  await page.tap('.sheet [data-act="sheet-cancel"]'); await page.waitForFunction(() => !document.querySelector('.sheet'))
+  ok(sent.filter((x) => x.type === 'chat.rewind').length === asked && (await rows(page)).join() === before.join(), `${tag}: Cancel sends nothing`)
+
+  const other = await open(browser, { width: 390, dark: true }); await go(other.page)
+  await page.waitForTimeout(300)
+  await page.fill('#chat-text', 'Typed meanwhile')
+  await ask('u2'); await page.tap('.sheet [data-act="chat-rewind-go"]')
+  await page.waitForFunction(() => !document.querySelector('#chat .row[data-row="u2"]'), null, { timeout: 5000 })
+  const kept = before.slice(0, before.indexOf('u2'))
+  ok((await rows(page)).join() === kept.join(), `${tag}: the message and everything after it are gone (${before.length} rows, now ${(await rows(page)).length})`)
+  ok(await field() === 'Typed meanwhile\n\nYes, open a pull request with a short description.', `${tag}: its text is back in the field, after what was typed (${JSON.stringify(await field())})`)
+  ok(sent.at(-1).restoreFiles === true && sent.at(-1).epoch === 'demo-1', `${tag}: the rewind names the epoch the person saw and the files`)
+  ok(await other.page.waitForFunction((n) => document.querySelectorAll('#chat .rows > .row').length === n, kept.length, { timeout: 5000 }).then(() => true, () => false) && (await rows(other.page)).join() === kept.join()
+    && await other.page.evaluate(() => document.querySelector('#chat-text').value) === '', `${tag}: a second phone shows the same chat, its own field untouched`)
+  await other.ctx.close()
+  await page.fill('#chat-text', 'Yes, open a pull request with a short description.')
+  await page.evaluate(() => { const c = document.querySelector('#chat .chat-scroll'); c.scrollTop = c.scrollHeight }); await shot('rewound')
+  await go(page)
+  ok((await rows(page)).join() === kept.join() && await field() === 'Yes, open a pull request with a short description.', `${tag}: a reload shows the same chat and keeps the text`)
   await ctx.close()
 }
 

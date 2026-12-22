@@ -117,6 +117,46 @@ import Testing
         #expect(item(["blocks": [["type": "text", "text": "mine"]]]).from == nil)
     }
 
+    /// What a rewind needs of a page: its epoch, the person's own messages, and each turn's opener.
+    @Test func aPageSaysWhatARewindMayTake() throws {
+        guard case .page(let p) = ChatFrame(Self.fixture("chat-snapshot")), case .page(let mail) = ChatFrame(Self.fixture("chat-agent-mail")) else { Issue.record("not a page"); return }
+        #expect(p.epoch == "6efecc36-c240-42c5-99bb-30a765bcfe33")
+        #expect(p.items.filter { $0.role == "user" }.map(\.rewindable) == [true, true])
+        #expect(p.items.first { $0.kind == "turn" }?.opener?.hasPrefix("claude:") == true)
+        #expect(mail.items.filter { $0.from != nil }.allSatisfy { $0.rewindable == nil }, "another agent's message isn't the person's to take back")
+        func item(_ body: [String: Any]) -> ChatItem { ChatItem(LinkJSON(["itemId": "i", "revision": 0, "sequence": 1, "observedAt": 1, "body": body])) }
+        #expect(item(["kind": "message", "role": "user", "blocks": [Any](), "command": ["name": "compact"]]).rewindable == nil)
+        #expect(item(["kind": "message", "role": "user", "blocks": [["type": "image-ref"]]]).rewindable == nil, "an image that can't come back")
+        #expect(item(["kind": "status", "text": "Cleared", "contextClear": ["operationId": "o"]]).rewindFloor == true)
+        #expect(item(["kind": "status", "text": "x", "presentation": "forked-from"]).rewindFloor == true)
+        #expect(item(["kind": "status", "text": "x"]).rewindFloor == nil)
+    }
+
+    /// As a real host answered them on a throwaway chat: a message Claude never took (`/clear` sent as text), and the
+    /// `reset` with the new epoch that a rewind to the chat's first message had sent to every stream before.
+    @Test func aRejectedMessageIsNoTargetAndARewindResets() throws {
+        let f = Self.fixture("chat-rewind")
+        guard case .page(let p) = ChatFrame(f["snapshot"]), case .page(let after) = ChatFrame(f["reset"]) else { Issue.record("not a page"); return }
+        #expect(p.items.filter { $0.role == "user" }.map { "\($0.text ?? "") \($0.rewindable == true)" } == ["/clear false", "Reply with only the word FOUR. true"])
+        #expect(after.items.isEmpty && after.epoch == p.epoch && !after.working && after.fence == 3)
+    }
+
+    @Test func aRewindsAnswerIsDoneOrAReason() {
+        #expect(ChatRewind(LinkJSON(["ok": true, "value": ["itemId": "i", "epoch": "e2"]])) == ChatRewind())
+        #expect(ChatRewind(LinkJSON(["ok": true, "value": ["itemId": "i", "epoch": "e2", "filesRestored": false, "filesRollbackIncomplete": true]]))
+            == ChatRewind(filesRestored: false, filesRollbackIncomplete: true))
+        func refused(_ r: [String: Any]) -> String? { ChatRewind(LinkJSON(["ok": false, "refusal": r])).refused }
+        #expect(refused(["code": "agent_session_operation_invalid", "message": "agent_session_rewind:busy", "details": ["reason": "rewindRefused", "rewindReason": "busy"]]) == "busy")
+        #expect(refused(["code": "agent_session_operation_invalid", "rewindReason": "stale-epoch"]) == "stale-epoch", "older hosts put it beside the code")
+        #expect(refused(["code": "agent_session_operation_unknown"]) == "outcome-unknown")
+        #expect(refused(["code": "structured_agent_session_unsupported"]) == "unsupported")
+        #expect(refused(["code": "agent_session_stale_fence"]) == "refused")
+        // An agent that can't, one that can, and one whose last rewind the host has yet to settle.
+        func offers(_ r: Any) -> Bool { ChatOptions(LinkJSON(["rewind": r]), permissionModes: false).rewind }
+        #expect(offers(["supported": true]) && offers(["supported": false, "reason": "outcome-unknown"]))
+        #expect(!offers(["supported": false, "reason": "history-not-paginated"]) && !offers(NSNull()))
+    }
+
     @Test func liveBatchCarriesGrowingText() throws {
         guard case .batch(let items, let removed, let fence, let queued, let working, _) = ChatFrame(Self.fixture("chat-batch-live")) else {
             Issue.record("not a batch"); return

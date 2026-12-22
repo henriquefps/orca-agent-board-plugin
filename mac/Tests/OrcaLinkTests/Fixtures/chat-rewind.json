@@ -1,0 +1,149 @@
+{
+ "snapshot": {
+  "type": "snapshot",
+  "fence": 5,
+  "page": {
+   "epoch": "context-v1:f19121562525d2dd07e0b95032de8b5a454a8adea0d37e01a5ec72b8d74f2b98",
+   "direction": "tail",
+   "hasOlder": false,
+   "hasNewer": false,
+   "working": false,
+   "window": {
+    "oldest": {
+     "epoch": "context-v1:f19121562525d2dd07e0b95032de8b5a454a8adea0d37e01a5ec72b8d74f2b98",
+     "sequence": 51
+    },
+    "newest": {
+     "epoch": "context-v1:f19121562525d2dd07e0b95032de8b5a454a8adea0d37e01a5ec72b8d74f2b98",
+     "sequence": 78
+    },
+    "nextCursor": {
+     "sequence": 51,
+     "epoch": "context-v1:f19121562525d2dd07e0b95032de8b5a454a8adea0d37e01a5ec72b8d74f2b98"
+    }
+   },
+   "items": [
+    {
+     "observedAt": 1797960999811,
+     "itemId": "orca:1797960999523-cb71d498fb854885892c7844a4b9e4d4",
+     "turnScope": {
+      "kind": "thread"
+     },
+     "body": {
+      "role": "user",
+      "kind": "message",
+      "blocks": [
+       {
+        "type": "text",
+        "text": "/clear"
+       }
+      ],
+      "typedBy": {
+       "by": "device",
+       "deviceId": "00000001-0000-4000-8000-000000000000"
+      }
+     },
+     "revision": 0,
+     "sequence": 64
+    },
+    {
+     "revision": 0,
+     "itemId": "orca:1797961005085-0af88e5ef0e34e8eb027d93b52aa41a0",
+     "turnScope": {
+      "kind": "thread"
+     },
+     "sequence": 66,
+     "observedAt": 1797961005115,
+     "body": {
+      "role": "user",
+      "kind": "message",
+      "blocks": [
+       {
+        "type": "text",
+        "text": "Reply with only the word FOUR."
+       }
+      ],
+      "typedBy": {
+       "by": "device",
+       "deviceId": "00000001-0000-4000-8000-000000000000"
+      }
+     }
+    },
+    {
+     "revision": 4,
+     "itemId": "legacy:claude:00000002-0000-4000-8000-000000000000:turn-lifecycle%3A00000003-0000-4000-8000-000000000000",
+     "turnScope": {
+      "kind": "thread"
+     },
+     "sequence": 67,
+     "observedAt": 1797961005905,
+     "body": {
+      "userItemId": "claude:00000002-0000-4000-8000-000000000000:00000003-0000-4000-8000-000000000000",
+      "outcome": "success",
+      "durationMs": 672,
+      "kind": "turn",
+      "completedAt": 1797961005922,
+      "state": "completed",
+      "startedAt": 1797961005905,
+      "turnId": "00000003-0000-4000-8000-000000000000",
+      "requestedAt": 1797961005115
+     }
+    },
+    {
+     "sequence": 69,
+     "itemId": "claude:00000002-0000-4000-8000-000000000000:block%3Amsg_011CiHAo6ZnZKJPgX4zXe4rP%3A0",
+     "turnScope": {
+      "kind": "turn",
+      "turnItemId": "legacy:claude:00000002-0000-4000-8000-000000000000:turn-lifecycle%3A00000003-0000-4000-8000-000000000000"
+     },
+     "observedAt": 1797961005913,
+     "revision": 2,
+     "body": {
+      "blocks": [
+       {
+        "text": "FOUR",
+        "type": "text"
+       }
+      ],
+      "kind": "message",
+      "role": "assistant"
+     }
+    }
+   ],
+   "submissions": [
+    {
+     "clientMessageId": "1797960999523-cb71d498fb854885892c7844a4b9e4d4",
+     "dispatchState": "rejected",
+     "providerItemId": null
+    },
+    {
+     "clientMessageId": "1797961005085-0af88e5ef0e34e8eb027d93b52aa41a0",
+     "dispatchState": "accepted",
+     "providerItemId": "claude:00000002-0000-4000-8000-000000000000:00000003-0000-4000-8000-000000000000"
+    }
+   ]
+  }
+ },
+ "reset": {
+  "type": "reset",
+  "reset": "epoch_changed",
+  "fence": 3,
+  "page": {
+   "epoch": "context-v1:f19121562525d2dd07e0b95032de8b5a454a8adea0d37e01a5ec72b8d74f2b98",
+   "direction": "tail",
+   "hasOlder": false,
+   "hasNewer": false,
+   "working": false,
+   "window": {
+    "nextCursor": {
+     "epoch": "context-v1:f19121562525d2dd07e0b95032de8b5a454a8adea0d37e01a5ec72b8d74f2b98",
+     "sequence": 0
+    },
+    "oldest": null,
+    "newest": null
+   },
+   "items": [],
+   "submissions": []
+  }
+ }
+}

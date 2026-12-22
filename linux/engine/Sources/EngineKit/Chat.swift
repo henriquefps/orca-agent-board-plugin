@@ -69,6 +69,9 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite
     func chatAnswer(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, answers: [ChatAnswer]) async throws -> ChatWrite
     func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite
+    /// Takes the chat back to before one of the person's messages; and whether the files can go too (nil), or why not.
+    func chatRewind(_ sessionId: String, fence: Int64?, itemId: String, epoch: String, restoreFiles: Bool?) async throws -> ChatRewind
+    func chatRewindCheckpoint(_ sessionId: String, itemId: String) async throws -> String?
     /// A `model` or `effort` pick the chat took, told to the host so a bot keeps it and new Codex chats start with it.
     func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem
@@ -113,6 +116,10 @@ extension ChatPort {
         throw RPCError(code: "method_not_found", message: "No automatic continue here.")
     }
     public func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws {}
+    public func chatRewind(_ sessionId: String, fence: Int64?, itemId: String, epoch: String, restoreFiles: Bool?) async throws -> ChatRewind {
+        throw RPCError(code: "method_not_found", message: "No rewind here.")
+    }
+    public func chatRewindCheckpoint(_ sessionId: String, itemId: String) async throws -> String? { "unsupported" }
     public func chatSendAllQueued(_ sessionId: String, fence: Int64?, revision: String, messageIds: [String], liveTurnId: String?) async throws -> ChatWrite {
         throw RPCError(code: "method_not_found", message: "No Send all here.")
     }
@@ -220,7 +227,7 @@ extension Engine {
         guard port.supports(ChatCapability.structured) else { throw IntentError("unsupported", L("This computer's Orca has no chats for paired devices.")) }
         let caps = [ChatCapability.queued, ChatCapability.queueBatch, ChatCapability.queueBatchLive, ChatCapability.attachments, ChatCapability.item, ChatCapability.commands,
                     ChatCapability.modelCatalog, ChatCapability.permissionModes, ChatCapability.accountUsage,
-                    ChatCapability.limitCancel, ChatCapability.limitResume].filter(port.supports)
+                    ChatCapability.limitCancel, ChatCapability.limitResume, ChatCapability.rewind, ChatCapability.rewindFiles].filter(port.supports)
         let others = w.agents.filter { $0.kind == .chat }.sorted { $0.updatedAt > $1.updatedAt }.map {
             ChatSibling(key: $0.id, title: $0.title ?? L("Chat"), status: cardModel($0, w, snap, inputs.family, hidden: [], grouped: false,
                                                                                       title: $0.title, now: inputs.now).status.rawValue,
@@ -256,6 +263,8 @@ public final class ChatHub {
         var gen: Int
         /// The item ids the browser has, so a stream opened again sends what it missed and nothing twice.
         var known: Set<String> = []
+        /// The journal epoch those ids belong to (nil: an older saved copy, or a host that doesn't say).
+        var epoch: String?
         /// Tries to open it again since the last stream that lived.
         var tries = 0
         /// The chat's suggested reply, as its stream last said (one entry, by session id).
@@ -347,7 +356,7 @@ public final class ChatHub {
     func run(_ client: Int, _ type: String, _ m: WireValue) async throws -> WireValue {
         if type == "chat.create" { return try await create(m) }
         let key = try Engine.str(m, "key")
-        if type == "chat.open" { return try await openChat(client, key, known: Set((m["known"]?.strings ?? []).prefix(Self.maxKnown))) }
+        if type == "chat.open" { return try await openChat(client, key, known: Set((m["known"]?.strings ?? []).prefix(Self.maxKnown)), epoch: m["epoch"]?.string) }
         if type == "chat.close" { await close(client, key); return .object([:]) }
         if type == "chat.files" { return try await files(client, key, m) }
         // A message to a chat the browser has not open (the Inbox's reply): the fence from the chat's newest page.
@@ -370,6 +379,16 @@ public final class ChatHub {
             try Self.takesMessages(o.target)
         }
         switch type {
+        case "chat.rewind", "chat.rewindCheck":
+            try Self.takesMessages(o.target)
+            let files = port.supports(ChatCapability.rewindFiles)
+            guard port.supports(ChatCapability.rewind), files || type == "chat.rewind" else {
+                throw IntentError("unsupported", L("This computer's Orca doesn't take this from paired devices."))
+            }
+            let item = try Engine.str(m, "itemId")
+            if type == "chat.rewindCheck" { return .object(["reason": (try await port.chatRewindCheckpoint(sid, itemId: item)).map(WireValue.string) ?? .null]) }
+            // The browser words the reason (lib.js `rewindWords`); a refusal is an answer here, not an error.
+            return wire(try await port.chatRewind(sid, fence: fence, itemId: item, epoch: try Engine.str(m, "epoch"), restoreFiles: files ? m["restoreFiles"]?.bool : nil))
         case "chat.older":
             guard let c = m["cursor"], let epoch = c["epoch"]?.string, let seq = c["sequence"]?.int else { throw IntentError.bad("cursor is missing.") }
             return wire(try await port.chatHistory(sid, before: ChatCursor(epoch: epoch, sequence: Int64(seq)), limit: 40))
@@ -453,13 +472,15 @@ public final class ChatHub {
     }
 
     /// `known`: the item ids the browser already shows (its saved copy of the chat, or what it had before the
-    /// connection dropped). The first page then joins them as a reconnect does, with the history in between.
-    func openChat(_ client: Int, _ key: String, known: Set<String> = []) async throws -> WireValue {
+    /// connection dropped), of the journal's `epoch`. The first page then joins them as a reconnect does, with the history
+    /// in between.
+    func openChat(_ client: Int, _ key: String, known: Set<String> = [], epoch: String? = nil) async throws -> WireValue {
         let target = try await engine.chatTarget(key)
         await close(client, key)
         if let extra = open[client], extra.count >= Self.maxOpen, let oldest = extra.keys.sorted().first { await close(client, oldest) }
         var o = attach(client, key, target, resumed: !known.isEmpty)
         o.known = known
+        o.epoch = epoch
         open[client, default: [:]][key] = o
         log("chat: browser \(client) opened a chat (\(subscriptions) open)")
         refreshWorkers(client, key)
@@ -502,13 +523,14 @@ public final class ChatHub {
         if let ref = o.target.header.sessionRef { engine.chatSuggestion(ref, p.change, working: p.working) }
     }
 
-    func forward(_ client: Int, _ key: String, _ gen: Int, _ f: ChatFrame) {
+    func forward(_ client: Int, _ key: String, _ gen: Int, _ f: ChatFrame, whole: Bool = false) {
         guard let o = open[client]?[key], o.gen == gen else { return }
         let sugg: SuggestionOut? = o.stream.suggestions ? SuggestionOut(o.suggestion.suggestion(o.target.sessionId)) : nil
         switch f {
         case .page(let p):
             if let fence = p.fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known = Set(p.items.map(\.id))
+            open[client]?[key]?.epoch = p.epoch
             var out = FrameOut(key: key, page: p, tasks: backgroundTasks(client, key, p.tasks), suggestion: sugg)
             out.compacting = o.compacting
             out.retry = RetryOut(o.retry)
@@ -521,8 +543,8 @@ public final class ChatHub {
             if let fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known.formUnion(items.map(\.id))
             open[client]?[key]?.known.subtract(removed)
-            deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, queued: queued, working: working,
-                                               tasks: backgroundTasks(client, key, tasks), suggestion: sugg)))
+            deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, whole: whole ? true : nil, epoch: whole ? open[client]?[key]?.epoch : nil, queued: queued,
+                                               working: working, tasks: backgroundTasks(client, key, tasks), suggestion: sugg)))
             noteStarts(client, key, items)
             watchLimits(client, key, items)
         case .end: break
@@ -532,12 +554,15 @@ public final class ChatHub {
 
     /// A stream opened again: its first page, plus the history between it and the newest item the browser has, goes
     /// out as one batch (the browser merges items by id, so none shows twice). When history doesn't reach what the
-    /// browser has within `gapPages`, the page goes out whole and the browser starts over from it.
+    /// browser has within `gapPages`, or the chat was rewound into a new epoch meanwhile, the page goes out whole and the
+    /// browser starts over from it. The batch is `whole`: rows the browser has past its first item that aren't in it are
+    /// gone (a rewind after a `/clear` keeps the epoch).
     func resume(_ client: Int, _ key: String, _ gen: Int, _ page: ChatPage) async {
         guard let o = open[client]?[key], o.gen == gen else { return }
         var items = page.items, cursor = page.oldest, more = page.hasOlder, pages = 0
-        var joined = o.known.isEmpty || items.contains { o.known.contains($0.id) }
-        while !joined, more, let c = cursor, pages < Self.gapPages {
+        let rewound = o.epoch != nil && page.epoch != nil && o.epoch != page.epoch
+        var joined = !rewound && (o.known.isEmpty || items.contains { o.known.contains($0.id) })
+        while !joined, !rewound, more, let c = cursor, pages < Self.gapPages {
             guard let older = try? await o.target.port.chatHistory(o.target.sessionId, before: c, limit: 40) else { break }
             pages += 1
             items = older.items + items
@@ -549,11 +574,12 @@ public final class ChatHub {
         let sid = o.target.sessionId.prefix(8)
         if joined {
             let missed = items.filter { !o.known.contains($0.id) }.count
-            forward(client, key, gen, .batch(items: items, removed: [], fence: page.fence, queued: page.queued, working: page.working, tasks: page.tasks))
+            open[client]?[key]?.epoch = page.epoch
+            forward(client, key, gen, .batch(items: items, removed: [], fence: page.fence, queued: page.queued, working: page.working, tasks: page.tasks), whole: true)
             log("chat: \(sid)'s stream is open again; \(missed) missed item(s)\(pages > 0 ? " from \(pages) history page(s)" : "")")
         } else {
             forward(client, key, gen, .page(page))
-            log("chat: \(sid)'s stream is open again; too far behind, the browser starts from the latest page")
+            log("chat: \(sid)'s stream is open again; \(rewound ? "rewound meanwhile" : "too far behind"), the browser starts from the latest page")
         }
     }
 
@@ -583,6 +609,7 @@ public final class ChatHub {
                 var n = self.attach(client, key, target, resumed: true)
                 n.fence = cur.fence
                 n.known = cur.known
+                n.epoch = cur.epoch
                 n.tries = cur.tries
                 n.suggestion = cur.suggestion
                 n.workers = cur.workers
@@ -818,6 +845,10 @@ struct FrameOut: Encodable {
     var page: ChatPage?
     var items: [ChatItem]?
     var removed: [String]?
+    /// `items` is everything from its first one on: later rows the browser has that aren't in it are gone.
+    var whole: Bool?
+    /// The journal's epoch, on a `whole` batch (a page has its own).
+    var epoch: String?
     var queued: [ChatQueued]?
     var working: Bool?
     /// The stream ended and is being opened again.
@@ -835,7 +866,7 @@ struct FrameOut: Encodable {
     /// The host's word on the chat's usage limit (`null` for none); absent when unchanged.
     var limit: LimitOut?
 
-    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, queued, working, reconnecting, ended, tasks, workers, suggestion, compacting, retry, limit }
+    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, whole, epoch, queued, working, reconnecting, ended, tasks, workers, suggestion, compacting, retry, limit }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(type, forKey: .type)
@@ -843,6 +874,8 @@ struct FrameOut: Encodable {
         try c.encodeIfPresent(page, forKey: .page)
         try c.encodeIfPresent(items, forKey: .items)
         try c.encodeIfPresent(removed, forKey: .removed)
+        try c.encodeIfPresent(whole, forKey: .whole)
+        try c.encodeIfPresent(epoch, forKey: .epoch)
         try c.encodeIfPresent(queued, forKey: .queued)
         try c.encodeIfPresent(working, forKey: .working)
         try c.encodeIfPresent(reconnecting, forKey: .reconnecting)
