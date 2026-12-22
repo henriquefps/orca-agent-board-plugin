@@ -94,11 +94,15 @@ git -C $O log --oneline <protocolCommit>..$NEW_COMMIT -- $(linux/tools/orca-watc
 | **big feature** | a new screen or a large flow (a new sheet with its own navigation, a new kind of session) | do not implement; write a proposal (step 5) and add it to the backlog as **waiting for a decision** |
 | **ignore** | not the chat, cosmetic in Orca's own UI, Orca-only (desktop, bots, billing, its own stores) | nothing |
 
+Kept as ours, whatever Orca does: the finished-turn line says what the turn did and how long it took ("2 files edited · 3
+commands · 31m").
+
 ### 3. Implement fixes and small/medium features
 
 **Allowed paths** (a run may change only these):
 
 - `linux/web/**`
+- the phone check: `linux/tools/check-phone.mjs` (add or adapt checks for what the run ships; never remove or weaken a check to make it pass)
 - the engine's chat: `linux/engine/Sources/EngineKit/Chat*.swift` and their tests (`linux/engine/Tests/EngineKitTests/Chat*.swift`)
 - `mac/Sources/OrcaLink/AgentSession.swift`, its tests (`mac/Tests/OrcaLinkTests/AgentSessionTests.swift`) and fixtures (`mac/Tests/OrcaLinkTests/Fixtures/`)
 - `docs/phone.md`, `docs/orca-watch-backlog.md`, `docs/screenshots/phone-*`
