@@ -1,0 +1,413 @@
+import AgentBoardCore
+import AgentBoardLink
+import Crypto
+import Foundation
+import NIOHTTP1
+import OrcaLink
+
+// `--serve`: the Android app's phones (docs/phone.md, "The Android app"). The same notes as Web Push (`PushCenter` gives
+// them), each encrypted for its phone (RFC 8291, as Web Push) and delivered by Firebase (FCM.swift), plus what the
+// notification's buttons may do. A phone registers over Tailscale and gets a secret; every later request is signed with
+// it. An action names a notification the engine sent to that phone, and runs only while the chat is still where that
+// notification found it. Logs name a phone by a short hash; never tokens, secrets, titles or text.
+
+/// A notification a phone shows, until its turn moves on: what its buttons may act on.
+struct AndroidNote: Codable, Equatable, Sendable {
+    /// Random: what an action names.
+    var id: String
+    var cardId: String
+    var kind: PushKind
+    /// The Inbox row and turn end it is about (else the board's card alone).
+    var row: String?
+    var turn: String?
+    /// The card's `updatedAt` when the chat was last read for it.
+    var seenAt: Int64
+    /// Where the chat was: its journal, its pending prompt, else its last message.
+    var spot = ChatSpot()
+    /// The approval's options the buttons pick, or the question a reply answers.
+    var allow: String?
+    var deny: String?
+    var question: String?
+    var actions: [AndroidAction] = []
+    /// The action taken from it: the same one again (a lost answer, sent twice) is a success, any other is refused.
+    var done: AndroidAction?
+}
+
+enum AndroidAction: String, Codable, Sendable { case reply, goAhead, approve, deny }
+
+/// Where a chat stands for a notification: the same spot later means nothing happened in between.
+struct ChatSpot: Codable, Equatable, Sendable {
+    var epoch: String?
+    /// The pending approval or question the person would answer first, and its revision.
+    var prompt: String?
+    var rev: Int64?
+    /// Without a prompt: the newest message's item.
+    var message: String?
+
+    init() {}
+    init(_ page: ChatPage) {
+        epoch = page.epoch
+        if let p = Self.pending(page) { prompt = p.id; rev = p.rev } else { message = page.items.last { $0.kind == "message" && !$0.sub }?.id }
+    }
+
+    static func pending(_ page: ChatPage) -> ChatItem? { page.items.first { ($0.kind == "approval" || $0.kind == "question") && $0.resolution == "pending" } }
+}
+
+/// One registered phone.
+struct AndroidDevice: Codable, Equatable, Sendable {
+    var id: String
+    /// Firebase's address for the app on this phone (its installation ID).
+    var fid: String
+    /// The phone's public key and its RFC 8291 secret, as a Web Push subscription has.
+    var p256dh: String
+    var auth: String
+    /// Signs the phone's requests (32 bytes, base64url); the phone keeps its copy in the Android Keystore.
+    var secret: String
+    var prefs: PushPrefs
+    var addedAt: Int64
+    var notes: [AndroidNote] = []
+
+    var tag: String { String(WebPushRequest.topic(id).prefix(8)) }
+}
+
+/// A chat read for a notification.
+struct AndroidChat { var target: ChatTarget; var page: ChatPage }
+
+@MainActor
+public final class AndroidCenter {
+    static let maxDevices = 10, maxNotes = 50
+    /// How far a request's time may be from the computer's.
+    static let clockSkewMs: Int64 = 5 * 60_000
+    /// The largest payload whose ciphertext, in base64url, stays under FCM's 4096 bytes of data.
+    static let maxPayload = 2900
+
+    let file: String
+    var sender: FCMSender?
+    private(set) var devices: [AndroidDevice]
+    /// Reads a card's chat (its newest page), nil when it doesn't open on the phone or didn't answer in time.
+    var readChat: (_ cardId: String) async -> AndroidChat? = { _ in nil }
+    /// Sends a message to a chat, as the phone's own chat does.
+    var sendMessage: (_ chat: AndroidChat, _ cardId: String, _ text: String) async throws -> Void = { _, _, _ in }
+    var opensChat: (_ cardId: String) -> Bool = { _ in true }
+    /// An Inbox row now.
+    var row: (_ key: String) -> InboxRow? = { _ in nil }
+    private var snapshot = BoardSnapshot()
+    /// Notes an action is running for.
+    private var acting: Set<String> = []
+    /// Sends and chat reads started and not finished (tests wait on it).
+    private(set) var inFlight = 0
+
+    init(sender: FCMSender?, file: String) {
+        self.sender = sender; self.file = file
+        devices = FileManager.default.contents(atPath: file).flatMap { try? JSONDecoder().decode([AndroidDevice].self, from: $0) } ?? []
+    }
+
+    private func save() {
+        guard let d = try? JSONEncoder().encode(devices) else { return }
+        PushSubscriberFile.write(d, to: file)
+    }
+
+    private func work(_ f: @escaping @MainActor () async -> Void) {
+        inFlight += 1
+        Task { @MainActor in await f(); self.inFlight -= 1 }
+    }
+
+    static func random(_ n: Int) -> String { Base64URL.encode(Data((0..<n).map { _ in UInt8.random(in: 0...255) })) }
+
+    // MARK: Sending
+
+    /// A new snapshot: clears the notifications whose turn moved on, then sends each phone its new notes.
+    func observe(_ snap: BoardSnapshot, notes: [PushNote], profiles: [BoardProfile], inbox: [PushNote]) {
+        snapshot = snap
+        guard sender != nil, !devices.isEmpty else { return }
+        for d in devices { for n in d.notes where movedOn(n) { clear(d.id, n) } }
+        recheckPrompts()
+        var phones: [String: (note: PushNote, devices: [String])] = [:]
+        for d in devices {
+            for n in PushCenter.wanted(notes, inbox: inbox, by: d.prefs, profiles: profiles) {
+                phones["\(n.cardId)|\(n.inbox ?? "")", default: (n, [])].devices.append(d.id)
+            }
+        }
+        for p in phones.values { issue(p.note, to: p.devices) }
+    }
+
+    /// An Inbox row the AI analysis moved into Waiting on you.
+    func notify(_ n: PushNote, profiles: [BoardProfile]) {
+        guard sender != nil else { return }
+        issue(n, to: devices.filter { $0.prefs.wants(n, profiles: profiles) }.map(\.id))
+    }
+
+    /// The analysis finished for a row that already waited: the notification on screen takes its brief's ask and Go
+    /// ahead, without a sound.
+    func update(_ n: PushNote) {
+        guard sender != nil else { return }
+        issue(n, to: devices.filter { $0.notes.contains { $0.cardId == n.cardId && $0.turn == n.turn && $0.done == nil } }.map(\.id), quiet: true)
+    }
+
+    /// Reads the chat once for what the buttons may do, then sends the note to each phone.
+    private func issue(_ n: PushNote, to ids: [String], quiet: Bool = false) {
+        guard !ids.isEmpty else { return }
+        work { [self] in
+            let chat = n.kind == .needsYou && opensChat(n.cardId) ? await readChat(n.cardId) : nil
+            let (note, asks) = Self.note(n, chat: chat, seenAt: findAgent(id: n.cardId, in: snapshot)?.0.updatedAt ?? 0)
+            guard !movedOn(note) else { return } // answered while the chat was read
+            for id in ids {
+                guard let i = devices.firstIndex(where: { $0.id == id }) else { continue }
+                var mine = note
+                mine.id = Self.random(16)
+                devices[i].notes.removeAll { $0.cardId == n.cardId }
+                devices[i].notes.append(mine)
+                devices[i].notes = Array(devices[i].notes.suffix(Self.maxNotes))
+                var o = PushCenter.fields(n, chat: n.inbox == nil || opensChat(n.cardId))
+                o["note"] = mine.id
+                o["actions"] = mine.actions.map(\.rawValue)
+                if let asks { o["asks"] = asks }
+                if quiet { o["quiet"] = true }
+                deliver(o, to: devices[i], high: n.kind == .needsYou && !quiet)
+            }
+            save()
+        }
+    }
+
+    /// The note's buttons, from where its chat stands, and what a permission request asks (its title and the agent's
+    /// words for it, never the command: the lock screen may show it).
+    static func note(_ n: PushNote, chat: AndroidChat?, seenAt: Int64) -> (AndroidNote, asks: String?) {
+        var out = AndroidNote(id: "", cardId: n.cardId, kind: n.kind, row: n.inbox, turn: n.turn, seenAt: seenAt)
+        guard let chat else { return (out, nil) }
+        out.spot = ChatSpot(chat.page)
+        let member = isGroupMember(chat.target.header.sessionRef)
+        guard let p = ChatSpot.pending(chat.page) else {
+            if !member && !chat.page.working { out.actions = n.goAhead ? [.reply, .goAhead] : [.reply] }
+            return (out, nil)
+        }
+        if p.kind == "approval" {
+            // A plan and a sign-in are read in the chat; so is an approval of a kind this engine doesn't know.
+            guard p.subject == nil, let allow = p.options?.first(where: { $0.intent == "allow_once" }),
+                  let deny = p.options?.first(where: { $0.intent == "reject_once" }) else { return (out, nil) }
+            out.allow = allow.id; out.deny = deny.id
+            out.actions = [.approve, .deny]
+            return (out, pushShorten([p.title, p.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")))
+        }
+        // One question that takes words: the reply is its answer.
+        if !member, chat.target.port.supports(ChatCapability.questionAnswers), let q = p.questions, q.count == 1, q[0].freeText { out.question = q[0].id; out.actions = [.reply] }
+        return (out, pushShorten(p.title ?? ""))
+    }
+
+    /// Whether the turn the notification is about is over: answered anywhere, archived, a newer turn end, or a card that
+    /// left its state. A machine that did not answer changes nothing.
+    func movedOn(_ n: AndroidNote) -> Bool {
+        if let key = n.row {
+            guard let r = row(key), r.archivedAt == nil, let t = r.turns.first else { return true }
+            return t.id != n.turn || t.answeredAt != nil || !t.waiting
+        }
+        if let (a, w) = findAgent(id: n.cardId, in: snapshot) { return pushKind(a, w) != n.kind }
+        return snapshot.workspaces.contains { n.cardId.hasPrefix("\($0.host)|") && $0.staleSince == nil }
+    }
+
+    private func clear(_ id: String, _ n: AndroidNote) {
+        guard let i = devices.firstIndex(where: { $0.id == id }) else { return }
+        devices[i].notes.removeAll { $0.id == n.id }
+        deliver(["clear": n.cardId], to: devices[i], high: false)
+        save()
+    }
+
+    /// A card that stays "needs you" while its prompt changes (one answered, the next asked) gives no new note: when a
+    /// noted card moved, its chat is read again, and a new prompt replaces the notification.
+    private func recheckPrompts() {
+        var cards: [String: (at: Int64, note: AndroidNote, ids: [String])] = [:]
+        for i in devices.indices {
+            for j in devices[i].notes.indices where devices[i].notes[j].spot.prompt != nil {
+                let n = devices[i].notes[j]
+                guard let a = findAgent(id: n.cardId, in: snapshot)?.0, a.updatedAt != n.seenAt else { continue }
+                devices[i].notes[j].seenAt = a.updatedAt
+                cards[n.cardId, default: (a.updatedAt, n, [])].ids.append(devices[i].id)
+            }
+        }
+        for (cardId, c) in cards {
+            work { [self] in
+                guard let chat = await readChat(cardId), ChatSpot(chat.page) != c.note.spot, ChatSpot.pending(chat.page) != nil,
+                      let (a, w) = findAgent(id: cardId, in: snapshot) else { return }
+                var n = pushNote(a, w, .needsYou, snapshot)
+                n.inbox = c.note.row; n.turn = c.note.turn
+                issue(n, to: c.ids)
+            }
+        }
+    }
+
+    @discardableResult
+    private func deliver(_ o: [String: Any], to d: AndroidDevice, high: Bool) -> Task<FCMResult, Never>? {
+        var o = o
+        o["at"] = Engine.clock
+        guard let sender, let plain = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes]), plain.count <= Self.maxPayload,
+              let key = Base64URL.decode(d.p256dh), let auth = Base64URL.decode(d.auth),
+              let sealed = try? WebPushCrypto.encrypt(plain, p256dh: key, auth: auth) else {
+            log("android: could not build a message for \(d.tag)")
+            return nil
+        }
+        inFlight += 1
+        return Task { @MainActor in
+            let r = await sender.send(Base64URL.encode(sealed), to: d.fid, high: high, ttl: PushCenter.ttl)
+            self.inFlight -= 1
+            switch r {
+            case .sent: break
+            case .gone:
+                self.devices.removeAll { $0.id == d.id && $0.fid == d.fid }
+                self.save()
+                log("android: \(d.tag) is gone, dropped (\(self.devices.count) left)")
+            case .failed(let why): log("android: \(d.tag) not sent (\(why))")
+            }
+            return r
+        }
+    }
+
+    /// `--push-notice`, to every phone; how many Firebase took.
+    func notice(title: String, body: String, url: String?) async -> Int {
+        guard let o = try? JSONSerialization.jsonObject(with: PushCenter.noticePayload(title: title, body: body, url: url)) as? [String: Any] else { return 0 }
+        var sent = 0
+        for d in devices where await deliver(o, to: d, high: false)?.value == .sent { sent += 1 }
+        return sent
+    }
+
+    // MARK: The phone's routes
+
+    /// What a request is signed over: its path, time and body.
+    static func signed(_ path: String, _ time: String, _ body: Data) -> Data { Data("\(path)\n\(time)\n".utf8) + body }
+
+    /// The registered phone that signed the request, or nil.
+    func device(path: String, headers: HTTPHeaders, body: Data, now: Int64) -> AndroidDevice? {
+        guard let id = headers.first(name: "X-Orca-Device"), let time = headers.first(name: "X-Orca-Time"), let at = Int64(time),
+              abs(now.subtractingReportingOverflow(at).partialValue) <= Self.clockSkewMs,
+              let sig = headers.first(name: "X-Orca-Signature").flatMap(Base64URL.decode),
+              let d = devices.first(where: { $0.id == id }), let secret = Base64URL.decode(d.secret), secret.count == 32,
+              HMAC<SHA256>.isValidAuthenticationCode(sig, authenticating: Self.signed(path, time, body), using: SymmetricKey(data: secret)) else { return nil }
+        return d
+    }
+
+    static func json(_ o: [String: Any], _ status: HTTPResponseStatus = .ok) -> Site.Response {
+        Site.Response(status: status, type: "application/json", body: (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data())
+    }
+
+    /// `POST /android/…` (the owner's login and the page's own origin already checked). `register` gives the phone its id
+    /// and secret; every other route needs a request that secret signed.
+    public func handle(path: String, headers: HTTPHeaders, body: Data, now at: Int64? = nil) async -> Site.Response {
+        let now = at ?? Engine.clock
+        if path == "/android/register" { return register(body, now: now) }
+        guard let d = device(path: path, headers: headers, body: body, now: now), let i = devices.firstIndex(where: { $0.id == d.id }) else {
+            log("android: refused \(path.prefix(40)) (no registered phone signed it)")
+            return Self.json(["error": L("This phone is not registered: turn notifications on again in Settings.")], .forbidden)
+        }
+        struct Body: Decodable { var fid: String?; var prefs: PushPrefs?; var note: String?; var action: AndroidAction?; var text: String? }
+        guard let b = try? JSONDecoder().decode(Body.self, from: body) else { return Self.json(["error": "bad request"], .badRequest) }
+        switch path {
+        case "/android/update":
+            // Its prefs changed, or Firebase gave the app a new address.
+            if let p = b.prefs { devices[i].prefs = p }
+            if let f = b.fid, Self.validFid(f) { devices[i].fid = f }
+            save()
+            return Self.json(["ok": true])
+        case "/android/unregister":
+            devices.remove(at: i)
+            save()
+            log("android: \(d.tag) left (\(devices.count) in all)")
+            return Self.json(["ok": true])
+        case "/android/test":
+            var o = PushCenter.fields(PushNote(cardId: "", kind: .needsYou, title: "Orca Agents", body: L("Notifications work on this phone.")), chat: true)
+            o["actions"] = [String]()
+            guard case .sent? = await deliver(o, to: d, high: true)?.value else { return Self.json(["ok": false]) }
+            return Self.json(["ok": true])
+        case "/android/action":
+            guard let note = b.note, let action = b.action else { return Self.json(["error": "bad request"], .badRequest) }
+            return await act(d.id, note, action, String((b.text ?? "").prefix(16_384)))
+        default: return Self.json(["error": "not found"], .notFound)
+        }
+    }
+
+    static func validFid(_ s: String) -> Bool { (1...200).contains(s.utf8.count) && s.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil }
+
+    /// `{fid, p256dh, auth, prefs}` → `{device, secret}`, the secret only this once. The same app again replaces itself.
+    private func register(_ body: Data, now: Int64) -> Site.Response {
+        struct Body: Decodable { var fid: String; var p256dh: String; var auth: String; var prefs: PushPrefs? }
+        guard sender != nil else { return Self.json(["error": L("The computer has no Firebase key for the Android app's notifications.")], .serviceUnavailable) }
+        guard let b = try? JSONDecoder().decode(Body.self, from: body), Self.validFid(b.fid), Base64URL.decode(b.auth)?.count == 16,
+              let key = Base64URL.decode(b.p256dh), (try? P256.KeyAgreement.PublicKey(x963Representation: key)) != nil else {
+            return Self.json(["error": "bad registration"], .badRequest)
+        }
+        let d = AndroidDevice(id: Self.random(16), fid: b.fid, p256dh: b.p256dh, auth: b.auth, secret: Self.random(32), prefs: b.prefs ?? PushPrefs(), addedAt: now)
+        devices.removeAll { $0.fid == b.fid }
+        devices = Array((devices + [d]).suffix(Self.maxDevices))
+        save()
+        log("android: \(d.tag) registered (\(devices.count) in all)")
+        return Self.json(["device": d.id, "secret": d.secret])
+    }
+
+    /// One button of a notification this phone was sent. The chat is read again: anything that happened since (another
+    /// answer, a newer prompt or message, a rewind) refuses it, so a stale Approve never reaches a newer prompt.
+    private func act(_ device: String, _ noteId: String, _ action: AndroidAction, _ text: String) async -> Site.Response {
+        func gone() -> Site.Response { Self.json(["error": L("This was already answered, or the chat moved on."), "gone": true], .conflict) }
+        func note() -> AndroidNote? { devices.first { $0.id == device }?.notes.first { $0.id == noteId } }
+        guard let n = note() else { return gone() }
+        if let done = n.done { return done == action ? Self.json(["ok": true]) : gone() }
+        guard n.actions.contains(action) else { return Self.json(["error": "not offered"], .badRequest) }
+        if action == .reply, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return Self.json(["error": L("Nothing to send.")], .badRequest) }
+        guard acting.insert(noteId).inserted else { return Self.json(["error": L("Still sending the first one.")], .conflict) }
+        defer { acting.remove(noteId) }
+        guard !movedOn(n) else { return gone() }
+        guard let chat = await readChat(n.cardId) else { return Self.json(["error": L("The chat did not answer. Open it in the app.")], .badGateway) }
+        guard ChatSpot(chat.page) == n.spot, n.spot.prompt != nil || !chat.page.working else { return gone() }
+        let port = chat.target.port, sid = chat.target.sessionId, fence = chat.page.fence
+        do {
+            var w: ChatWrite?
+            switch action {
+            case .approve, .deny:
+                guard let item = n.spot.prompt, let rev = n.spot.rev, let option = action == .approve ? n.allow : n.deny else { return gone() }
+                w = try await port.chatApprove(sid, fence: fence, itemId: item, revision: rev, optionId: option, feedback: nil)
+            case .reply:
+                if let item = n.spot.prompt {
+                    guard let rev = n.spot.rev, let q = n.question else { return gone() }
+                    w = try await port.chatAnswer(sid, fence: fence, itemId: item, revision: rev, answers: [ChatAnswer(questionId: q, optionIds: [], other: text)])
+                } else { try await sendMessage(chat, n.cardId, text) }
+            case .goAhead: try await sendMessage(chat, n.cardId, L("Go ahead"))
+            }
+            if case .refused(let code, let message)? = w { throw IntentError(code, message) }
+        } catch {
+            log("android: \(action.rawValue) failed (\(ChatHub.describe(error)))")
+            let words = (error as? IntentError)?.message ?? (error as? RPCError)?.message
+            return Self.json(["error": words ?? L("The chat did not answer. Open it in the app.")], .badGateway)
+        }
+        if let i = devices.firstIndex(where: { $0.id == device }), let j = devices[i].notes.firstIndex(where: { $0.id == noteId }) {
+            devices[i].notes[j].done = action
+            save()
+        }
+        log("android: \(action.rawValue) from a notification")
+        return Self.json(["ok": true])
+    }
+}
+
+/// `work`'s value, or nil after `seconds` (the work goes on, unheard).
+@MainActor
+func within<T>(_ seconds: Double, _ work: @escaping @MainActor () async -> T?) async -> T? {
+    let (stream, cont) = AsyncStream.makeStream(of: T?.self)
+    Task { @MainActor in cont.yield(await work()); cont.finish() }
+    let timer = Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)); cont.yield(nil); cont.finish() }
+    defer { timer.cancel() }
+    for await v in stream { return v }
+    return nil
+}
+
+extension AndroidCenter {
+    /// The engine's side: its chats, its Inbox.
+    func connect(_ engine: Engine, chats: ChatHub, inbox: Inbox) {
+        opensChat = { [unowned engine] in engine.phoneChat(cardId: $0) }
+        row = { [unowned inbox] in inbox.rows[$0] }
+        readChat = { [unowned engine] card in
+            await within(5) {
+                guard engine.phoneChat(cardId: card), let t = try? await engine.chatTarget(card),
+                      let page = try? await t.port.chatTail(t.sessionId, limit: 30) else { return nil }
+                return AndroidChat(target: t, page: page)
+            }
+        }
+        sendMessage = { [unowned chats] chat, card, text in
+            _ = try await chats.send(chat.target, card, .object(["text": .string(text)]), fence: chat.page.fence)
+        }
+    }
+}

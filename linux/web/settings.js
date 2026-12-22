@@ -5,6 +5,7 @@
 // `under` is reached from another screen, not the list (AI costs, from Inbox).
 import { niceCeil, parseHostId, parseUsd, usdNumber } from './lib.js'
 import { pushIsOn, pushScreen } from './push.js'
+import { shellApp, shellUpdate } from './shell.js'
 import { inboxAI, inboxBranches } from './inbox.js'
 
 let ui = null
@@ -318,6 +319,15 @@ function drawScreen() {
         row(t('Engine protocol'), { value: ui.S.protocol != null ? String(ui.S.protocol) : '—' }),
         row(t('Computer\'s language'), { value: lang }),
       ], { note: t('The board, its words and its data come from the engine on the computer; this app shows them. Its language follows the computer\'s.') })
+      const app = shellApp(), next = shellUpdate()
+      if (app) {
+        body.innerHTML += group([
+          row(t('Version'), { value: app.version }),
+          next ? row(t('Update to %@', next.versionName), { act: 'shell-update', link: true }) : '',
+          row(t('Computer'), { value: location.host }),
+          row(t('Change computer…'), { act: 'shell-computer', link: true }),
+        ], { title: t('Android app'), note: t('The computer offers new versions of the app; Android asks before it installs one. The screens update by themselves.') })
+      }
       break
     }
   }

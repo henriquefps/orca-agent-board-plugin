@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The glyph as a silhouette, for themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="128" android:viewportHeight="128">
+    <group android:pivotX="64" android:pivotY="64" android:scaleX="0.75" android:scaleY="0.75">
+        <path android:fillColor="#fff" android:pathData="M41.645 41.986L41.645 34.181C41.645 30.202 44.871 26.976 48.85 26.976L79.15 26.976C83.129 26.976 86.355 30.202 86.355 34.181L86.355 41.986Z" />
+        <path android:fillColor="#fff" android:pathData="M33.66 61.999L33.66 52.993C33.66 48.572 37.244 44.988 41.665 44.988L86.335 44.988C90.756 44.988 94.34 48.572 94.34 52.993L94.34 61.999Z" />
+        <path android:fillColor="#fff" android:pathData="M35.281 65.001L92.719 65.001A9.606 9.606 0 0 1 102.325 74.607L102.325 91.418A9.606 9.606 0 0 1 92.719 101.024L35.281 101.024A9.606 9.606 0 0 1 25.675 91.418L25.675 74.607A9.606 9.606 0 0 1 35.281 65.001Z" />
+    </group>
+</vector>

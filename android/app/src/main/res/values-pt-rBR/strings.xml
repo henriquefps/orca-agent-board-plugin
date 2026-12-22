@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_title">Conecte ao seu computador</string>
+    <string name="setup_lead">O Orca Agents mostra o quadro que o seu computador serve pelo Tailscale. Ligue o Tailscale neste celular e digite o endereço que o phone-setup.sh mostrou lá.</string>
+    <string name="setup_label">Endereço do computador</string>
+    <string name="setup_connect">Conectar</string>
+    <string name="setup_connecting">Conectando…</string>
+    <string name="setup_bad">Isso não é um endereço https.</string>
+    <string name="setup_unreachable">Esse endereço não respondeu. O Tailscale está ligado, e o computador também?</string>
+    <string name="setup_forbidden">O computador respondeu, mas a conta do Tailscale deste celular não pode abrir o quadro.</string>
+    <string name="setup_not_board">Algo responde nesse endereço, mas não é o Orca Agents.</string>
+
+    <string name="channel_needs_you">Precisa de você</string>
+    <string name="channel_finished">Concluído</string>
+    <string name="channel_failed">Falhou</string>
+    <string name="channel_notice">Avisos</string>
+
+    <string name="action_reply">Responder</string>
+    <string name="action_go_ahead">Pode seguir</string>
+    <string name="action_approve">Aprovar</string>
+    <string name="action_deny">Negar</string>
+    <string name="reply_hint">Sua resposta</string>
+
+    <string name="result_sending">Enviando…</string>
+    <string name="result_sent">Enviado</string>
+    <string name="result_approved">Aprovado</string>
+    <string name="result_denied">Negado</string>
+    <string name="result_unreachable">Sem confirmação: o computador não respondeu. O Tailscale está ligado?</string>
+    <string name="result_locked">Desbloqueie o celular primeiro.</string>
+
+    <string name="push_no_firebase">Esta versão do app não tem um projeto do Firebase, então não recebe notificações.</string>
+    <string name="push_no_token">O Google Play Services não deu um endereço para as notificações. Verifique a conexão e tente de novo.</string>
+    <string name="update_failed">Não foi possível baixar a nova versão.</string>
+    <string name="update_wrong">O arquivo do computador não é uma versão mais nova deste app.</string>
+    <string name="downloading">Baixando %1$s</string>
+    <string name="no_app">Nenhum app neste celular abre este link.</string>
+</resources>

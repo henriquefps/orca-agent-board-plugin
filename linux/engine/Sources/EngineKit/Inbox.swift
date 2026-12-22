@@ -206,6 +206,8 @@ public final class Inbox {
     public private(set) var aiRunning = 0
     /// A turn end the analysis moved into Waiting on you (the notifications send it).
     public var onNote: (PushNote) -> Void = { _ in }
+    /// The analysis finished for a row that already waited (its brief, Go ahead): the Android app's notification follows.
+    public var onBriefed: (PushNote) -> Void = { _ in }
     /// Each row's chats group (`pushGroup`), from the last snapshot, for those notes.
     var groups: [String: PushGroup] = [:]
     /// The time (tests set it).
@@ -432,7 +434,7 @@ public final class Inbox {
         let m = pushShorten(row.brief.flatMap { $0.at == turn.at && !$0.ask.isEmpty ? $0.ask : nil } ?? turn.text)
         if !m.isEmpty { body += "\n" + m }
         return PushNote(cardId: row.cardId, kind: .needsYou, title: pushShorten(row.title, 80), body: body, group: group,
-                        member: row.member, inbox: row.key)
+                        member: row.member, inbox: row.key, turn: turn.id, goAhead: turn.goAhead == true)
     }
 
     /// The message's whole text from the chat, in place of the board's preview (when the machine is on OrcaLink); then
@@ -545,17 +547,18 @@ public final class Inbox {
         log(judge ? "inbox: analysed 1 (" + [j.report("Jev"), briefReport.map { "brief " + $0 }].compactMap { $0 }.joined(separator: ", ") + ")"
             : "inbox: brief 1 (\(briefReport ?? "none"))")
         guard var row = rows[key], let i = row.turns.firstIndex(where: { $0.id == turnId }) else { return false }
+        let wasWaiting = row.turns[i].waiting
         // A brief for an older turn end than the row's never replaces a newer one.
         if var nb = b.value?.brief, (row.brief?.at ?? .min) <= turn.at { nb.at = turn.at; row.brief = nb }
         if let judgment = j.value {
-            let was = row.turns[i].waiting
             row.turns[i].state = decideTurn(row.turns[i], judgment)
             // A pending approval or question has its own buttons in the chat: no Go ahead there.
             row.turns[i].goAhead = row.turns[i].waiting && !row.turns[i].onPrompt && judgment.goAhead >= InboxAI.goAheadFrom ? true : nil
-            let t = row.turns[i]
-            if !was, t.waiting, t.answeredAt == nil, i == 0, clock() - t.at < Self.notifyWithinMs {
-                onNote(note(row, t, group: groups[key] ?? .topLevel))
-            }
+        }
+        let t = row.turns[i]
+        if t.waiting, t.answeredAt == nil, i == 0 {
+            let n = note(row, t, group: groups[key] ?? .topLevel)
+            if wasWaiting { onBriefed(n) } else if clock() - t.at < Self.notifyWithinMs { onNote(n) }
         }
         rows[key] = row
         save([key])

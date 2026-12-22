@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+build/
+dist/
+local.properties
+# Never in the repository: they come from skv (README.md).
+google-services.json
+*.jks
+*.keystore
+*.p12
