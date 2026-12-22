@@ -5,6 +5,8 @@
         <item name="android:windowBackground">@color/page</item>
         <item name="colorPrimary">@color/ink</item>
         <item name="colorAccent">@color/ink</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar">@bool/light</item>
         <item name="android:windowSplashScreenBackground">@color/page</item>
     </style>
 </resources>

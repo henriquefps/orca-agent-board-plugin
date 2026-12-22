@@ -27,7 +27,7 @@ class MainActivity : BridgeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(ShellPlugin::class.java)
-        hash = savedInstanceState?.getString(HASH) ?: intent.getStringExtra(HASH).orEmpty()
+        hash = savedInstanceState?.getString(HASH) ?: hashOf(intent)
         super.onCreate(savedInstanceState)
     }
 
@@ -65,7 +65,9 @@ class MainActivity : BridgeActivity() {
     /** A file the chat cites, to Downloads, with Android's own progress and "open" notification. */
     private fun download(url: String, disposition: String?, type: String?) {
         if (!URLUtil.isNetworkUrl(url)) return
-        val name = URLUtil.guessFileName(url, disposition, type)
+        // `guessFileName` does not know `filename*`, which the engine always sends beside `filename`.
+        val name = disposition?.substringAfter("filename*=UTF-8''", "")?.substringBefore(';')?.let(Uri::decode)?.replace('/', '_')?.ifEmpty { null }
+            ?: URLUtil.guessFileName(url, disposition, type)
         val r = DownloadManager.Request(Uri.parse(url)).setTitle(name).setMimeType(type)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
@@ -76,12 +78,15 @@ class MainActivity : BridgeActivity() {
     /** A tapped notification while the app is open: the page goes there as its own links do. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val to = intent.getStringExtra(HASH) ?: return
+        val to = hashOf(intent)
         if (intent === getIntent() || to.isEmpty()) return // the one that started it: `load` took it
         setIntent(intent)
         val h = JSONObject.quote(to)
         bridge?.webView?.evaluateJavascript("if (location.hash === $h) dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = $h", null)
     }
+
+    /** Where the page should go; the launcher may start this activity, and so may any app: only a place in the page. */
+    private fun hashOf(i: Intent) = i.getStringExtra(HASH)?.takeIf { it.startsWith("#") }.orEmpty()
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

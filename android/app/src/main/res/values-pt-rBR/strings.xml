@@ -33,5 +33,4 @@
     <string name="update_failed">Não foi possível baixar a nova versão.</string>
     <string name="update_wrong">O arquivo do computador não é uma versão mais nova deste app.</string>
     <string name="downloading">Baixando %1$s</string>
-    <string name="no_app">Nenhum app neste celular abre este link.</string>
 </resources>

@@ -87,10 +87,10 @@ class ShellPlugin : Plugin() {
         call.resolve(state())
     }
 
-    /** What to notify (`{prefs}`), at each change and when the app opens, with Firebase's address as it is now. */
+    /** What to notify (`{prefs}`), at each change and when the app opens. */
     @PluginMethod
     fun setPrefs(call: PluginCall) = run(call) {
-        if (computer.registered) computer.update(JSONObject().put("prefs", call.getObject("prefs")).apply { if (hasPush()) fid()?.let { put("fid", it) } })
+        if (computer.registered) computer.update(JSONObject().put("prefs", call.getObject("prefs")))
         call.resolve(state())
     }
 

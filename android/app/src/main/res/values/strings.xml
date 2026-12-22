@@ -36,5 +36,4 @@
     <string name="update_failed">The new version could not be downloaded.</string>
     <string name="update_wrong">The file from the computer is not a newer version of this app.</string>
     <string name="downloading">Downloading %1$s</string>
-    <string name="no_app">No app on this phone opens this link.</string>
 </resources>

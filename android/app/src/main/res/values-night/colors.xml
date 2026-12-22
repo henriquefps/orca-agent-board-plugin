@@ -7,4 +7,5 @@
     <color name="muted">#acacac</color>
     <color name="input">#404040</color>
     <color name="danger">#f87171</color>
+    <bool name="light">false</bool>
 </resources>

@@ -55,7 +55,8 @@ Demo data (`agent-board-engine --serve <port> --demo`). Using it on the phone: [
   answered or the chat works again.
 - **Notifications:** a row entering *Waiting on you* notifies, through the existing Web Push and its prefs, also when
   the AI analysis is what moved it there; the note's body is the brief's ask when the row has one for that turn end,
-  else the message.
+  else the message. In the Android app the notification also has Reply and, where the row offers it, Go ahead
+  ([phone.md](phone.md#the-android-app)).
 
 ## How it works
 

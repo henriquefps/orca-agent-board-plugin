@@ -12,7 +12,7 @@ class PushService : FirebaseMessagingService() {
 
     override fun onRegistered(installationId: String) {
         val computer = Computer(this)
-        // A computer that is off hears it when the app opens next (`ShellPlugin.setPrefs`).
+        // A computer that is off hears it when the app opens next (Firebase calls this again).
         if (computer.registered) runCatching { computer.update(JSONObject().put("fid", installationId)) }
     }
 }
