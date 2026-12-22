@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Claude: a burst of rays, drawn for this app. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12 12L12.00 1.60M12 12L17.62 3.25M12 12L21.46 7.68M12 12L22.29 13.48M12 12L19.86 18.81M12 12L14.93 21.98M12 12L9.07 21.98M12 12L4.14 18.81M12 12L1.71 13.48M12 12L2.54 7.68M12 12L6.38 3.25" android:strokeColor="#fff" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="2.2" />
+</vector>

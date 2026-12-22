@@ -88,7 +88,10 @@ public final class FCMSender {
     }
 
     /// Sends `payload` (ciphertext, base64url) to one phone. `high`: wakes a dozing phone; only for what it shows.
-    public func send(_ payload: String, to fid: String, high: Bool, ttl: Int, now: Date = Date()) async -> FCMResult {
+    /// `collapse`: a newer message with that key takes the place of one not delivered yet.
+    public func send(_ payload: String, to fid: String, high: Bool, ttl: Int, collapse: String? = nil, now: Date = Date()) async -> FCMResult {
+        var android = ["priority": high ? "HIGH" : "NORMAL", "ttl": "\(ttl)s"]
+        android["collapse_key"] = collapse
         for fresh in [false, true] {
             guard let bearer = await bearer(fresh: fresh, now: now) else { return .failed("no access token") }
             var r = URLRequest(url: URL(string: "\(base)/v1/projects/\(account.project)/messages:send")!)
@@ -96,7 +99,7 @@ public final class FCMSender {
             r.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try? JSONSerialization.data(withJSONObject: ["message": [
-                "fid": fid, "data": ["p": payload], "android": ["priority": high ? "HIGH" : "NORMAL", "ttl": "\(ttl)s"]]])
+                "fid": fid, "data": ["p": payload], "android": android]])
             guard let (status, body) = await transport.send(r) else { return .failed("not reached") }
             if (200..<300).contains(status) { return .sent }
             if status == 401, !fresh { continue }

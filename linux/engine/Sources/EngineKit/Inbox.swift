@@ -873,6 +873,15 @@ extension Inbox {
         return out
     }
 
+    /// `--demo`: a chat's row asks again, whatever was done to it (`Demo.live`); nil when it has none.
+    func demoAsk(_ session: String) -> InboxRow? {
+        guard let key = rows.keys.first(where: { $0.hasSuffix("|\(session)") }) else { return nil }
+        rows[key]?.archivedAt = nil
+        rows[key]?.turns[0].answeredAt = nil
+        onChange()
+        return rows[key]
+    }
+
     /// `--demo`: the plan over the demo's waiting rows: now, later (an optional ask among them) and clear (a stale bot).
     static func demoPlan(_ rows: [InboxRow], now: Int64) -> InboxPlan {
         let order: [(String, InboxGroup, String)] = [

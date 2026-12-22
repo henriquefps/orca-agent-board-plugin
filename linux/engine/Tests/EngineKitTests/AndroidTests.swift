@@ -413,6 +413,155 @@ final class FakePromptHost: ChatPort, @unchecked Sendable {
         #expect(AndroidCenter(sender: nil, file: w.file).devices.isEmpty)
     }
 
+    // MARK: Conversations
+
+    @Test func aNoteSaysWhoSpeaksAndInWhichProject() async throws {
+        let w = try await World(Self.permission)
+        w.snap.projects = ["k": "Storefront"]
+        w.snap.workspaces[0].agents[0].agent = "claude"
+        await w.show(.working)
+        await w.show(.waiting, at: 2)
+        let n = try w.note()
+        #expect(n["who"] as? String == "Claude" && n["agent"] as? String == "claude" && n["project"] as? String == "Storefront")
+        #expect(n["group"] as? String == inboxHash("k") && n["chat"] as? Bool == true && n["img"] == nil && n["emoji"] == nil)
+        // What Android puts in its place for a chat that does not open here has no bubble.
+        w.center.opensChat = { _ in false }
+        await w.show(.working, at: 3)
+        await w.show(.waiting, at: 4)
+        #expect(try w.note()["chat"] as? Bool == false)
+    }
+
+    @Test func aBotSpeaksWithItsOwnPicture() throws {
+        var i = makeEngine().0.inputs
+        i.snapshot = Demo.snapshot(now: Engine.clock, titles: [:])
+        i.avatarFile = { _, _ in "/cache/0123456789abcdef.png" }
+        func about(_ session: String) throws -> [String: Any] {
+            AndroidCenter.about(try #require(i.snapshot.workspaces.flatMap(\.agents).first { $0.orcaSessionId == session }).id, i)
+        }
+        #expect(try about("b-res-survey")["who"] as? String == "Researcher")
+        #expect(try about("b-res-survey")["img"] as? String == "0123456789abcdef.png")
+        // Without a picture of its own: its kind's mark. The bots of every machine are one group.
+        #expect(try about("b-rel-notes")["img"] == nil && about("b-rel-notes")["agent"] as? String == "claude")
+        #expect(try about("b-rel-notes")["group"] as? String == about("b-res-survey")["group"] as? String)
+        #expect(try about("c-hooks")["group"] as? String == about("c-keys")["group"] as? String, "one project on two machines")
+        #expect(try about("c-hooks")["group"] as? String != about("c-promo")["group"] as? String)
+        #expect(AndroidCenter.about("nobody", i).isEmpty)
+    }
+
+    // MARK: The live notification
+
+    static func row(_ key: String, at: Int64, state: InboxState = .question, answered: Int64? = nil, archived: Int64? = nil) -> InboxRow {
+        InboxRow(key: key, cardId: "card-\(key)", title: "Row \(key)", project: "shop", workspace: "", branch: "main", machine: "m", member: "", archivedAt: archived,
+                 touchedAt: 0, turns: [InboxTurn(id: "t", text: "", at: at, state: state, answeredAt: answered)])
+    }
+
+    @Test func theLiveStateCountsAndPicksTheMostUrgent() {
+        var snap = BoardSnapshot()
+        func agent(_ id: String, _ s: AgentState, at: Int64 = 50) -> BoardAgent { BoardAgent(id: id, state: s, title: "Chat \(id)", updatedAt: at) }
+        snap.workspaces = [
+            BoardWorkspace(id: "w", host: "m", project: "k", agents: [agent("a", .working), agent("b", .working), agent("c", .waiting, at: 30), agent("d", .done)]),
+            BoardWorkspace(id: "child", host: "m", project: "k", parentId: "w", agents: [agent("e", .working), agent("f", .blocked)]),
+            BoardWorkspace(id: "gone", host: "x", project: "k", agents: [agent("g", .working), agent("h", .waiting)], staleSince: 1),
+        ]
+        let rows = [Self.row("old", at: 10), Self.row("new", at: 90), Self.row("late", at: 95), Self.row("idle", at: 5), Self.row("answered", at: 1, answered: 2),
+                    Self.row("archived", at: 1, archived: 2), Self.row("finished", at: 1, state: .finished)]
+        func now(_ plan: InboxPlan?, _ prefs: PushPrefs = PushPrefs(), rows r: [InboxRow]? = nil) -> AndroidLive {
+            AndroidLive.now(snap, rows: r ?? rows, plan: plan, turns: ["a": 100, "b": 200, "c": 300], prefs: prefs, profiles: [])
+        }
+        // No AI: the oldest that waits. A worker's prompt is its coordinator's, unless this phone wants the children's.
+        let plain = now(nil)
+        #expect(plain.working == 3 && plain.waiting == 5 && plain.top?.cardId == "card-idle")
+        #expect(plain.since == 200 && plain.turn == "Chat b", "the newest turn that still runs")
+        #expect(now(nil, PushPrefs(children: .all)).waiting == 6)
+        #expect(now(nil, PushPrefs(needsYou: false)).waiting == 5, "its own switch decides, not the notifications'")
+        // The Inbox's order: what came after the plan, Now, the chats it does not follow, Later; "No pending ask" is nobody's.
+        func entry(_ k: String, _ g: InboxGroup) -> InboxPlanEntry { InboxPlanEntry(row: k, group: g, reason: "") }
+        let plan = InboxPlan(at: 0, model: "m", order: [entry("late", .later), entry("new", .now), entry("idle", .clear)])
+        #expect(now(plan).waiting == 4 && now(plan).top?.cardId == "card-old")
+        #expect(now(plan, rows: rows.filter { $0.key != "old" }).top?.cardId == "card-new")
+        #expect(now(plan, rows: rows.filter { !["old", "new"].contains($0.key) }).top?.cardId == "c")
+        // Nothing runs or waits: nothing to show.
+        snap.workspaces = []
+        #expect(now(nil, rows: []).empty && now(nil, rows: []).fields { _ in true }.isEmpty)
+    }
+
+    @Test func aTurnIsThePersonsUnlessAnotherAgentOpenedIt() {
+        func page(_ ask: [String: Any], state: String = "running") -> ChatPage {
+            FakePromptHost.page([DemoChat.item("u", 1, 0, turn: nil, ask), DemoChat.item("t", 2, 0, turn: nil, ["kind": "turn", "state": state, "startedAt": 777])], working: true)
+        }
+        let mine = AndroidLive.turn(page(DemoChat.text("user", "Go on")))
+        #expect(mine?.at == 777 && mine?.mine == true)
+        #expect(AndroidLive.turn(page(DemoChat.mail(from: ["address": "a", "agent": "codex"], type: "status", subject: "s", body: "b")))?.mine == false)
+        #expect(AndroidLive.turn(page(DemoChat.text("user", "Go on"), state: "completed")) == nil)
+    }
+
+    @Test func theBudgetStaysUnderFirebases() {
+        var b = LiveBudget(), now: Int64 = 1_000_000
+        for _ in 0..<15 { #expect(b.take(now) == 0) }
+        #expect(b.take(now) == 180_000)
+        now += 180_000
+        #expect(b.take(now) == 0 && b.take(now) == 180_000)
+        // Any 20 minutes: never more than Firebase's 20 and one every 3 minutes.
+        var sent = 0
+        for _ in 0..<1200 { now += 1000; if b.take(now) == 0 { sent += 1 } }
+        #expect(sent == 6)
+    }
+
+    @Test func theLiveStateGoesOutOnlyWhenItChanges() async throws {
+        let w = try await World(Self.permission)
+        var now: Int64 = 10_000_000, waits: [Int64] = []
+        w.center.clock = { now }
+        w.center.liveDelay = { ms in waits.append(ms); now += ms }
+        func lives() throws -> [[String: Any]] { try w.firebase.opened(by: w.phone).compactMap { $0["live"] as? [String: Any] } }
+
+        // A phone that did not ask for it (an older app) gets none.
+        await w.show(.working)
+        #expect(w.firebase.messages.isEmpty)
+        #expect(await w.call("/android/update", ["live": true]).code == 200)
+        await w.settle()
+        #expect(try lives().count == 1 && lives()[0]["working"] as? Int == 1 && lives()[0]["waiting"] as? Int == 0)
+        let m = try #require((JSONSerialization.jsonObject(with: w.firebase.messages[0].httpBody!) as? [String: Any])?["message"] as? [String: Any])
+        #expect(m["android"] as? [String: String] == ["priority": "NORMAL", "ttl": "21600s", "collapse_key": "live"])
+
+        // Reads that change nothing send nothing, however many.
+        for _ in 0..<20 { await w.show(.working) }
+        #expect(try lives().count == 1)
+        await w.show(.waiting, at: 2)
+        #expect(try lives().last?["waiting"] as? Int == 1)
+        #expect(try (lives().last?["top"] as? [String: Any])?["title"] as? String == "Fix the build")
+        // The app opened again: the same state once more. Nothing left: the notification goes, once.
+        let before = try lives().count
+        _ = await w.call("/android/update", ["live": true])
+        await w.settle()
+        #expect(try lives().count == before + 1)
+        await w.show(.done, at: 3)
+        await w.show(.done, at: 4)
+        #expect(try lives().count == before + 2 && lives().last?.isEmpty == true)
+        #expect(w.center.devices[0].liveShown == false)
+        #expect(waits.allSatisfy { $0 == 5_000 })
+
+        // A flood of changes: what fits the budget now, then the state as it is once there is room.
+        w.firebase.clear()
+        for i in 0..<30 { await w.show(i % 2 == 0 ? .working : .done, at: Int64(10 + i)) }
+        #expect(waits.contains { $0 > 100_000 }, "waited for room")
+        #expect(try lives().last?.isEmpty == true, "the last state arrived")
+        // Off: nothing more.
+        _ = await w.call("/android/update", ["live": false])
+        w.firebase.clear()
+        await w.show(.working, at: 99)
+        #expect(try lives().isEmpty)
+    }
+
+    /// The phones registered before the live notification existed are still there after the update.
+    @Test func aFileFromBeforeKeepsItsPhones() async throws {
+        let w = try await World(Self.permission)
+        await w.show(.working)
+        await w.show(.waiting, at: 2)
+        #expect(try !String(contentsOfFile: w.file, encoding: .utf8).contains("live"))
+        let again = AndroidCenter(sender: nil, file: w.file)
+        #expect(again.devices.count == 1 && again.devices[0].notes.count == 1)
+    }
+
     /// Over HTTP: the owner's login and this site's own origin for every POST, and the app's two files for GET.
     @Test func routesOverHTTP() async throws {
         let owner = "owner@example.com", dir = tempDir()

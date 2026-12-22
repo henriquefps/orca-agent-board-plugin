@@ -11,8 +11,10 @@ export const isNewer = (app, offered) => !!app && !app.debug && Number.isInteger
 
 const X = { app: null, offered: null }
 
-/** The app now: `{on, blocked, reason, version, versionCode, debug}`, null in a browser. */
+/** The app now: `{on, blocked, lost, reason, version, versionCode, debug}`, null in a browser. */
 export const shellApp = () => X.app
+/** What a call to the plugin answered: the app now. */
+export const shellIs = (s) => { if (X.app && s) X.app = s }
 /** The newer version the computer offers (`{versionCode, versionName}`), or null. */
 export const shellUpdate = () => isNewer(X.app, X.offered) ? X.offered : null
 

@@ -1,8 +1,8 @@
 // The Android app's detection and its update offer: shell.js. node --test linux/web
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isNewer, shell, shellOf } from './shell.js'
-import { pushIsOn } from './push.js'
+import { checkShell, isNewer, shell, shellApp, shellOf } from './shell.js'
+import { answerLost, pushIsOn, refreshPush } from './push.js'
 
 const plugin = (o = {}) => ({ status: async () => ({ on: true, blocked: false, reason: '', ...o }) })
 const win = (p) => ({ Capacitor: { isNativePlatform: () => true, Plugins: p ? { OrcaShell: p } : {} } })
@@ -36,4 +36,26 @@ test('inside the app, notifications are the app\'s own', async () => {
     globalThis.window = win(plugin({ on: false, reason: 'no Firebase' }))
     assert.equal(await pushIsOn(), null)
   } finally { delete globalThis.window }
+})
+
+test('the app hears whether the live notification is on, and says when the computer forgot the phone', async () => {
+  const kept = new Map(), sent = []
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }
+  globalThis.window = win(plugin({ on: false, lost: true }))
+  Object.assign(window.Capacitor.Plugins.OrcaShell, {
+    setPrefs: async (m) => { sent.push(m); return { on: false, lost: true } },
+    enable: async (m) => { sent.push(m); return { on: true, lost: false } },
+    disable: async () => ({ on: false, lost: false }),
+  })
+  globalThis.fetch = async () => ({ ok: false })
+  try {
+    await checkShell()
+    await refreshPush()
+    assert.equal(sent[0].live, true, 'on until it is turned off')
+    assert.equal(shellApp().lost, true)
+    kept.set('ab.live', 'false')
+    await answerLost(true)
+    assert.equal(sent[1].live, false)
+    assert.equal(shellApp().lost, false)
+  } finally { delete globalThis.window; delete globalThis.localStorage }
 })

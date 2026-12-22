@@ -36,7 +36,11 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     /// When the limited chat's session limit resets: two hours after the engine started, on the minute.
     static let limitReset = Double((now() + 2 * 3_600_000) / 60_000 * 60_000)
     /// A chat brought to life for the Android app's check (`Demo.live`): what it waits on now, and what was picked.
-    enum Live: String { case permission, longPermission = "permission-long", question, message, answered }
+    enum Live: String { case permission, longPermission = "permission-long", question, message, answered, working }
+    /// Every chat of the board finished (`Demo.live`'s `rest`): what is brought to life after it is all there is.
+    var resting: Bool { lock.withLock { atRest } }
+    func rest() { lock.withLock { atRest = true; live = [:] } }
+    private var atRest = false
     private var live: [String: (phase: Live, from: Live, pick: String, at: Int64)] = [:]
     static let queuedText = "Also mention the crash in the changelog."
 
@@ -109,7 +113,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
 
     /// The chats brought to life, for the board: waiting on their prompt, or working once it is answered.
     var liveStates: [String: (state: AgentState, at: Int64)] {
-        lock.withLock { live.filter { $0.value.from != .message }.mapValues { ($0.phase == .answered ? .working : .waiting, $0.at) } }
+        lock.withLock { live.filter { $0.value.from != .message }.mapValues { ([.answered, .working].contains($0.phase) ? .working : .waiting, $0.at) } }
     }
 
     func setLive(_ sessionId: String, _ phase: Live, pick: String = "") {
@@ -135,6 +139,10 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         let m: Int64 = 60_000, resolution: [String: Any] = l.phase == .answered
             ? ["state": "resolved", "selectedOptionId": l.pick, "answers": [["questionId": "q1", "optionIds": [Any](), "other": l.pick]]]
             : ["state": "pending", "selectedOptionId": NSNull()]
+        if l.from == .working {
+            return base + [Self.item("live-ask", 14, 42 * m, turn: nil, Self.text("user", "Go on with the next step")),
+                           Self.item("live-turn", 15, 42 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-3", "state": "running", "startedAt": l.at])]
+        }
         if l.from == .message {
             let ask = Self.item("live-\(l.at)", 13, 41 * m, turn: nil, Self.text("assistant", "The CSV importer is ported and its 42 tests pass. PR #71 is ready: should I merge it?"))
             return base + [ask] + (l.phase == .answered ? [Self.item("live-reply", 14, 42 * m, turn: nil, Self.text("user", l.pick))] : [])
@@ -142,7 +150,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         var prompt = Self.prompt(l.from == .question ? "q1" : "p1", resolution)
         if l.from == .longPermission, var body = prompt["body"] as? [String: Any] { body["detail"] = Self.longCommand; prompt["body"] = body }
         prompt["itemId"] = "live-\(l.from.rawValue)"
-        return base + [Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]), prompt]
+        return base + [Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": l.at]), prompt]
     }
 
     /// A script too long for a notification (AndroidCenter.maxPayload).

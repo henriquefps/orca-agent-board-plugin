@@ -66,6 +66,9 @@ struct AndroidDevice: Codable, Equatable, Sendable {
     var prefs: PushPrefs
     var addedAt: Int64
     var notes: [AndroidNote] = []
+    /// It wants the live notification, and shows one now (nil in a file from before it existed).
+    var live: Bool?
+    var liveShown: Bool?
 
     var tag: String { String(WebPushRequest.topic(id).prefix(8)) }
 }
@@ -91,7 +94,22 @@ public final class AndroidCenter {
     var opensChat: (_ cardId: String) -> Bool = { _ in true }
     /// An Inbox row now.
     var row: (_ key: String) -> InboxRow? = { _ in nil }
+    /// Who speaks in a card's chat and where it lives: the agent's name, its picture or kind, its project (`about`).
+    var about: (_ cardId: String) -> [String: Any] = { _ in [:] }
+    /// The Inbox's rows in scope, and its plan while the AI analysis is on.
+    var waitingRows: () -> (rows: [InboxRow], plan: InboxPlan?) = { ([], nil) }
     private var snapshot = BoardSnapshot()
+    private var profiles: [BoardProfile] = []
+    /// The running turns the person may have started: their prompt, and when each began (nil: not known).
+    private var following = false
+    private var turns: [String: (prompt: String, since: Int64?)] = [:]
+    /// Each phone's live state as last sent (nil: not known), and what it may still get.
+    private var liveSent: [String: AndroidLive] = [:]
+    private var budgets: [String: LiveBudget] = [:]
+    private var livePending = false
+    /// Waits before a changed live state goes out, so changes that come together are one message (tests replace it).
+    var liveDelay: (_ ms: Int64) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0) * 1_000_000) }
+    var clock: () -> Int64 = { Engine.clock }
     /// Notes an action is running for.
     private var acting: Set<String> = []
     /// Sends and chat reads started and not finished (tests wait on it).
@@ -118,8 +136,10 @@ public final class AndroidCenter {
 
     /// A new snapshot: clears the notifications whose turn moved on, then sends each phone its new notes.
     func observe(_ snap: BoardSnapshot, notes: [PushNote], profiles: [BoardProfile], inbox: [PushNote]) {
-        snapshot = snap
+        snapshot = snap; self.profiles = profiles
         guard sender != nil, !devices.isEmpty else { return }
+        followTurns()
+        liveChanged()
         for d in devices { for n in d.notes where movedOn(n) { clear(d.id, n) } }
         recheckPrompts()
         var phones: [String: (note: PushNote, devices: [String])] = [:]
@@ -156,8 +176,10 @@ public final class AndroidCenter {
                 var mine = note
                 mine.id = Self.random(16)
                 var o = PushCenter.fields(n, chat: n.inbox == nil || opensChat(n.cardId))
+                o["chat"] = opensChat(n.cardId) // whether a bubble may open it
                 o["note"] = mine.id
                 o["actions"] = mine.actions.map(\.rawValue)
+                o.merge(about(n.cardId)) { $1 }
                 if let asks { o["asks"] = asks }
                 if quiet { o["quiet"] = true }
                 if mine.allow != nil, !Self.fit(runs, in: &o) {
@@ -271,8 +293,67 @@ public final class AndroidCenter {
         }
     }
 
+    // MARK: The live notification
+
+    /// When each running turn began, from its chat (else when it was first seen running): only turns the person may have
+    /// started, so no worker's and none that another agent's mail opened. A turn that already ran when the engine began to look has no start but its chat's.
+    private func followTurns() {
+        guard devices.contains(where: { $0.live == true }) else { following = false; return turns.removeAll() }
+        let first = !following
+        following = true
+        for w in snapshot.workspaces where w.staleSince == nil {
+            for a in w.agents {
+                guard a.state == .working, pushGroup(w) != .child, !isAgentMail(a.prompt) else {
+                    if !isWaiting(a) { turns[a.id] = nil } // a prompt does not end the turn
+                    continue
+                }
+                let id = a.id, prompt = inboxHash(a.prompt ?? "")
+                guard turns[id]?.prompt != prompt else { continue }
+                turns[id] = (prompt, first ? nil : clock())
+                guard opensChat(id) else { continue }
+                work { [self] in
+                    guard let chat = await readChat(id), let t = AndroidLive.turn(chat.page), turns[id]?.prompt == prompt else { return }
+                    turns[id]?.since = t.mine ? t.at : nil
+                    liveChanged()
+                }
+            }
+        }
+    }
+
+    /// Something the live notification may show changed: each phone gets it shortly, if it did.
+    func liveChanged() { sendLive(after: 5_000) }
+
+    private func sendLive(after ms: Int64) {
+        guard sender != nil, !livePending, devices.contains(where: { $0.live == true }) else { return }
+        livePending = true
+        work { [self] in
+            await liveDelay(ms)
+            livePending = false
+            if let more = flushLive() { sendLive(after: more) }
+        }
+    }
+
+    /// Sends each phone its live state when it differs from what it shows; how long until a phone out of budget may get its.
+    private func flushLive() -> Int64? {
+        let (rows, plan) = waitingRows(), began = turns.compactMapValues(\.since)
+        var wait: Int64?
+        for (i, d) in devices.enumerated() where d.live == true {
+            let now = AndroidLive.now(snapshot, rows: rows, plan: plan, turns: began, prefs: d.prefs, profiles: profiles)
+            if let sent = liveSent[d.id] ?? (d.liveShown == true ? nil : AndroidLive()), now.same(sent) { continue }
+            let ms = budgets[d.id, default: LiveBudget()].take(clock())
+            guard ms == 0 else { wait = min(wait ?? ms, ms); continue }
+            liveSent[d.id] = now
+            if (d.liveShown == true) == now.empty { devices[i].liveShown = !now.empty; save() }
+            let sending = deliver(["live": now.fields(chat: opensChat)], to: d, high: false, collapse: "live")
+            // Not taken: the next change, or the next snapshot, sends it again.
+            work { [self] in if case .failed? = await sending?.value { liveSent[d.id] = nil; devices.firstIndex { $0.id == d.id }.map { devices[$0].liveShown = true } } }
+        }
+        return wait
+    }
+
+    /// `collapse`: only the newest message of that name waits for a phone that is away.
     @discardableResult
-    private func deliver(_ o: [String: Any], to d: AndroidDevice, high: Bool) -> Task<FCMResult, Never>? {
+    private func deliver(_ o: [String: Any], to d: AndroidDevice, high: Bool, collapse: String? = nil) -> Task<FCMResult, Never>? {
         var o = o
         o["at"] = Engine.clock
         guard let sender, let plain = Self.encoded(o), plain.count <= Self.maxPayload,
@@ -283,7 +364,7 @@ public final class AndroidCenter {
         }
         inFlight += 1
         return Task { @MainActor in
-            let r = await sender.send(Base64URL.encode(sealed), to: d.fid, high: high, ttl: PushCenter.ttl)
+            let r = await sender.send(Base64URL.encode(sealed), to: d.fid, high: high, ttl: PushCenter.ttl, collapse: collapse)
             self.inFlight -= 1
             switch r {
             case .sent: break
@@ -333,13 +414,20 @@ public final class AndroidCenter {
             log("android: refused \(path.prefix(40)) (no registered phone signed it)")
             return Self.json(["error": L("This phone is not registered: turn notifications on again in Settings.")], .forbidden)
         }
-        struct Body: Decodable { var fid: String?; var prefs: PushPrefs?; var note: String?; var action: AndroidAction?; var text: String? }
+        struct Body: Decodable { var fid: String?; var prefs: PushPrefs?; var note: String?; var action: AndroidAction?; var text: String?; var live: Bool? }
         guard let b = try? JSONDecoder().decode(Body.self, from: body) else { return Self.json(["error": "bad request"], .badRequest) }
         switch path {
         case "/android/update":
             // Its prefs changed, or Firebase gave the app a new address.
             if let p = b.prefs { devices[i].prefs = p }
             if let f = b.fid, Self.validFid(f) { devices[i].fid = f }
+            if let on = b.live {
+                // The app opened, or its switch moved: it shows the state again, also one the person swiped away.
+                devices[i].live = on
+                liveSent[d.id] = nil
+                if !on { devices[i].liveShown = nil }
+                liveChanged()
+            }
             save()
             return Self.json(["ok": true])
         case "/android/unregister":
@@ -363,16 +451,17 @@ public final class AndroidCenter {
 
     /// `{fid, p256dh, auth, prefs}` → `{device, secret}`, the secret only this once. The same app again replaces itself.
     private func register(_ body: Data, now: Int64) -> Site.Response {
-        struct Body: Decodable { var fid: String; var p256dh: String; var auth: String; var prefs: PushPrefs? }
+        struct Body: Decodable { var fid: String; var p256dh: String; var auth: String; var prefs: PushPrefs?; var live: Bool? }
         guard sender != nil else { return Self.json(["error": L("The computer has no Firebase key for the Android app's notifications.")], .serviceUnavailable) }
         guard let b = try? JSONDecoder().decode(Body.self, from: body), Self.validFid(b.fid), Base64URL.decode(b.auth)?.count == 16,
               let key = Base64URL.decode(b.p256dh), (try? P256.KeyAgreement.PublicKey(x963Representation: key)) != nil else {
             return Self.json(["error": "bad registration"], .badRequest)
         }
-        let d = AndroidDevice(id: Self.random(16), fid: b.fid, p256dh: b.p256dh, auth: b.auth, secret: Self.random(32), prefs: b.prefs ?? PushPrefs(), addedAt: now)
+        let d = AndroidDevice(id: Self.random(16), fid: b.fid, p256dh: b.p256dh, auth: b.auth, secret: Self.random(32), prefs: b.prefs ?? PushPrefs(), addedAt: now, live: b.live)
         devices.removeAll { $0.fid == b.fid }
         devices = Array((devices + [d]).suffix(Self.maxDevices))
         save()
+        liveChanged()
         log("android: \(d.tag) registered (\(devices.count) in all)")
         return Self.json(["device": d.id, "secret": d.secret])
     }
@@ -432,10 +521,33 @@ func within<T>(_ seconds: Double, _ work: @escaping @MainActor () async -> T?) a
 }
 
 extension AndroidCenter {
+    /// `who`: the agent's name (a bot's own, else its kind's); `img` (a file under `/avatars/`) or `emoji`: a bot's own
+    /// picture; `agent`: its kind, for its mark; `project` and `group`: its project's name and a short key for it.
+    static func about(_ cardId: String, _ i: BoardInputs) -> [String: Any] {
+        guard let (a, w) = findAgent(id: cardId, in: i.snapshot) else { return [:] }
+        let kind = a.agent.flatMap { $0.isEmpty ? nil : $0 }
+        let bot = w.bot ?? w.workBot
+        var o: [String: Any] = ["who": pushShorten(bot ?? kind?.capitalized ?? L("Agent"), 40),
+                                "project": pushShorten(w.floating ? L("Floating workspace") : ViewModels.projectName(i.snapshot, w), 60),
+                                "group": inboxHash(w.isBot ? "bots" : w.floating ? "floating" : w.project)]
+        if let kind { o["agent"] = String(kind.prefix(20)) }
+        // A bot at work in a project's worktree has its picture on its home.
+        let home = w.isBot ? w : bot.flatMap { b in i.snapshot.workspaces.first { $0.host == w.host && $0.bot == b } }
+        if let home {
+            let v = ViewModels.avatar(home, i)
+            if v.kind == "image", let p = v.path { o["img"] = (p as NSString).lastPathComponent } else if v.kind == "emoji" { o["emoji"] = v.text }
+        }
+        return o
+    }
+
     /// The engine's side: its chats, its Inbox.
     func connect(_ engine: Engine, chats: ChatHub, inbox: Inbox) {
         opensChat = { [unowned engine] in engine.phoneChat(cardId: $0) }
         row = { [unowned inbox] in inbox.rows[$0] }
+        waitingRows = { [unowned inbox] in
+            (inbox.rows.values.filter { !inbox.outOfScope.contains($0.key) }, inbox.aiSetting ? inbox.plan : nil)
+        }
+        about = { [unowned engine] in Self.about($0, engine.inputs) }
         readChat = { [unowned engine] card in
             await within(5) {
                 guard engine.phoneChat(cardId: card), let t = try? await engine.chatTarget(card),

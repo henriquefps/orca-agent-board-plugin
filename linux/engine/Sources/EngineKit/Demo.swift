@@ -24,9 +24,10 @@ enum Demo {
                 if let title = titles[s.workspaces[i].agents[j].id] { s.workspaces[i].agents[j].title = title }
             }
         }
-        let live = DemoChat.shared.liveStates
+        let live = DemoChat.shared.liveStates, resting = DemoChat.shared.resting
         for i in s.workspaces.indices {
             for j in s.workspaces[i].agents.indices {
+                if resting { s.workspaces[i].agents[j].state = .done }
                 guard let l = live[s.workspaces[i].agents[j].orcaSessionId ?? ""] else { continue }
                 s.workspaces[i].agents[j].state = l.state
                 s.workspaces[i].agents[j].updatedAt = l.at
@@ -36,17 +37,24 @@ enum Demo {
         return s
     }
 
-    /// `POST /android/demo {session, phase}` (`--demo` only): a chat starts waiting (`permission`, `permission-long`, `question`), an Inbox row
-    /// asks (`message`), or its prompt is answered somewhere else (`answered`). Drives the Android app's check.
+    /// `POST /android/demo {session, phase}` (`--demo` only): a chat starts waiting (`permission`, `permission-long`, `question`) or works
+    /// (`working`), an Inbox row asks (`message`), its prompt is answered somewhere else (`answered`), or nothing on the board
+    /// runs or waits any more (`rest`, any session). Drives the Android app's check.
     @MainActor
     static func live(_ body: Data, engine: Engine, inbox: Inbox, android: AndroidCenter) async -> Site.Response {
         struct Body: Decodable { var session: String; var phase: String }
-        guard let b = try? JSONDecoder().decode(Body.self, from: body), let phase = DemoChat.Live(rawValue: b.phase) else {
-            return AndroidCenter.json(["error": "bad request"], .badRequest)
+        let b = try? JSONDecoder().decode(Body.self, from: body)
+        if b?.phase == "rest" {
+            DemoChat.shared.rest()
+            for r in inbox.rows.values { _ = inbox.archive(r.key, on: true, now: Engine.clock) }
+            await engine.refresh()
+            return AndroidCenter.json(["ok": true])
         }
+        guard let b, let phase = DemoChat.Live(rawValue: b.phase) else { return AndroidCenter.json(["error": "bad request"], .badRequest) }
         DemoChat.shared.setLive(b.session, phase, pick: "allow")
+        if phase == .answered, let r = inbox.rows.values.first(where: { $0.key.hasSuffix("|\(b.session)") }) { inbox.sent(cardId: r.cardId, now: Engine.clock) }
         await engine.refresh()
-        if phase == .message, let r = inbox.rows.values.first(where: { $0.key.hasSuffix("|\(b.session)") }), let t = r.turns.first {
+        if phase == .message, let r = inbox.demoAsk(b.session), let t = r.turns.first {
             android.notify(inbox.note(r, t, group: .topLevel), profiles: [])
         }
         return AndroidCenter.json(["ok": true])

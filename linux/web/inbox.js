@@ -92,7 +92,7 @@ export function renderInbox() {
     return `<button class="pill ${c.on ? 'on' : ''}" aria-pressed="${c.on}" data-act="ib-chip" data-chip="${c.key}">${icon(ic, tone)}<span>${esc(t(label, c.count))}</span></button>`
   }).join(''))
   $('#ib-chips').hidden = !v.chips.length
-  set($('#ib-body'), !I.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
+  set($('#ib-body'), ui.banner() + (!I.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
     : !v.groups.length ? `<div class="empty">${icon('tray')}<span>${esc(t(I.allBranches ? 'Nothing here yet: each conversation shows once it ends a turn.' : 'Nothing here yet: each conversation on main shows once it ends a turn.'))}</span></div>`
     : v.groups.map((g) => {
       const name = esc(t(GROUP[g.key])), shut = g.collapsed && !open
@@ -100,7 +100,7 @@ export function renderInbox() {
       const head = g.collapsed ? `<button class="eyebrow ifold" data-act="ib-fold" aria-expanded="${!shut}">${name} · ${g.rows.length}${icon(shut ? 'caret-down' : 'caret-up')}</button>`
         : `<div class="eyebrow">${name}</div>`
       return `<section aria-label="${name}">${head}${shut ? '' : `<div class="list">${g.rows.map((r) => rowHtml(r, v.reasons.get(r.key))).join('')}</div>`}</section>`
-    }).join(''))
+    }).join('')))
 }
 
 /** A row: the state, title, age and ⋯, where it lives, then its brief (what it is for, dimmed; what it needs from you
