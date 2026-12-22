@@ -69,6 +69,8 @@ jobs:
           python3 mac/scripts/gen-strings.py
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git diff --exit-code -- mac/resources
+      - name: Icons (PhosphorIcons.swift is what icons.txt gives; needs the pinned release from npm)
+        run: python3 mac/scripts/icons/generate_icons.py --names mac/scripts/icons/icons.txt --out mac/Sources/AgentBoard/Theme/PhosphorIcons.swift --check
       - name: PWA tests
         run: node --test linux/web/*.test.mjs && node linux/tools/check-contrast.mjs
       - name: Shared package (AgentBoardCore, OrcaLink, AgentBoardLink)
