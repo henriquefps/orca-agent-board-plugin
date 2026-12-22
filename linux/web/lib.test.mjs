@@ -1331,3 +1331,64 @@ test('queue refusal: Orca\'s queue reasons in the phone\'s language, else the ho
   assert.equal(queueRefusal({ code: 'unavailable', message: 'Queued messages use different settings.' }, t), 'Queued messages use different settings.')
   assert.equal(queueRefusal(undefined, t), 'pt:Not connected')
 })
+
+// MARK: Edit and resend
+
+import { REWIND_CAP, returnedMessage, returnedText, rewindBlock, rewindTargets, rewindWords } from './lib.js'
+
+const rwItem = (id, seq, kind, more = {}) => ({ id, seq, idx: 0, rev: 1, kind, ...more })
+const rwUser = (id, seq, more = {}) => rwItem(id, seq, 'message', { role: 'user', text: id, rewindable: true, ...more })
+const rwChat = (items, more = {}) => ({ header: { caps: [REWIND_CAP], sessionRef: 'orca_session_id:s' }, options: { rewind: true }, live: true, epoch: 'e1', working: false,
+  items: new Map(items.map((it) => [it.id, it])), queued: [], tasks: [], pending: [], ...more })
+
+test('rewindTargets: the person\'s own turn openers, past the last /clear, where the host and the agent can', () => {
+  const items = [rwUser('u0', 1), rwItem('clear', 2, 'status', { rewindFloor: true }), rwUser('u1', 3), rwItem('T', 4, 'turn', { opener: 'x' }), rwUser('steer', 5, { turn: 'T' }),
+    rwItem('T2', 6, 'turn', { opener: 'u2' }), rwUser('u2', 7, { turn: 'T2' }), rwUser('mail', 8, { rewindable: undefined })]
+  assert.deepEqual([...rewindTargets(rwChat(items))], ['u1', 'u2'])
+  assert.equal(rewindTargets(rwChat(items, { header: { caps: [] } })).size, 0, 'an older host')
+  assert.equal(rewindTargets(rwChat(items, { options: { rewind: false } })).size, 0, 'an agent that can\'t')
+  assert.equal(rewindTargets(rwChat(items, { options: null })).size, 0)
+  assert.equal(rewindTargets(rwChat(items, { header: { caps: [REWIND_CAP], sessionRef: 'orca_session_id:bot-group-member-1' } })).size, 0, 'a group member')
+})
+
+test('rewindBlock: only an idle, connected chat with nothing queued', () => {
+  const at = (more, items = []) => rewindBlock(rwChat(items, more))
+  assert.equal(at({}), null)
+  for (const m of [{ working: true }, { queued: [{ id: 'q' }] }, { tasks: [{ kind: 'command' }] }, { pending: [{ state: 'sending' }] }]) assert.equal(at(m), 'busy', JSON.stringify(m))
+  assert.equal(at({ pending: [{ state: 'failed' }] }), null)
+  assert.equal(at({}, [rwItem('p', 1, 'approval', { resolution: 'pending' })]), 'busy')
+  for (const m of [{ live: false }, { reconnecting: true }, { ended: true }, { epoch: null }]) assert.equal(at(m), 'unavailable', JSON.stringify(m))
+  assert.equal(at({ rewinding: 'u1', working: true }), 'pending')
+})
+
+test('rewindWords: a reason a newer host writes still says something', () => {
+  assert.equal(rewindWords('busy', (s) => s), 'Available when chat is idle')
+  assert.equal(rewindWords('something-new', (s) => s), rewindWords('refused', (s) => s))
+})
+
+test('returnedText: after what is typed, never twice, over a lone command', () => {
+  assert.equal(returnedText('', 'Fix it'), 'Fix it')
+  assert.equal(returnedText('Typed ', 'Fix it'), 'Typed\n\nFix it')
+  assert.equal(returnedText('Typed\n\nFix it', 'Fix it'), 'Typed\n\nFix it')
+  assert.equal(returnedText('/clear', 'Fix it'), 'Fix it')
+  assert.equal(returnedText('/clear now', 'Fix it'), '/clear now\n\nFix it')
+  assert.equal(returnedText('Typed', ' '), 'Typed')
+})
+
+test('returnedMessage: words apart from photos and files', () => {
+  const file = '/h/agent-session-attachments/0b1c2d3e-0000-4000-a000-000000000000/plan.md'
+  assert.deepEqual(returnedMessage({ text: `Look [Image #1]\n@${file}`, images: ['/h/shot.png'] }, 'Pasted text'),
+    { text: 'Look', attach: [{ path: '/h/shot.png', name: 'shot.png', image: true }, { path: file, name: 'plan.md', image: false }] })
+})
+
+test('applyFrame: a whole batch drops what the host no longer has, a rewound page replaces all; the epoch is saved', () => {
+  const chat = applyFrame({}, { page: { epoch: 'e1', items: [rwUser('a', 1), rwUser('b', 2), rwUser('c', 3), rwUser('d', 4)] } })
+  applyFrame(chat, { items: [rwUser('b', 2)] })
+  assert.equal(chat.items.size, 4, 'a plain batch only adds')
+  applyFrame(chat, { whole: true, epoch: 'e1', items: [rwUser('b', 2), rwUser('e', 9)] })
+  assert.deepEqual([...chat.items.keys()], ['a', 'b', 'e'])
+  applyFrame(chat, { page: { epoch: 'e2', items: [rwUser('a2', 1)] } })
+  assert.deepEqual([[...chat.items.keys()], chat.epoch], [['a2'], 'e2'])
+  assert.equal(restoreChat({}, chatToSave(chat)).epoch, 'e2')
+  assert.equal(restoreChat({}, { items: [], oldest: { epoch: 'old', sequence: 1 } }).epoch, 'old', 'a copy saved before epochs were')
+})

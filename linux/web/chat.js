@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -52,7 +52,7 @@ export function showChat(key, { at = null } = {}) {
   if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true); closeStream(C.key) }
   selected = held = ''
   disarm()
-  C = { key, header: null, items: new Map(), queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
+  C = { key, header: null, items: new Map(), epoch: null, queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
         declines: new Map(), compacting: false, retry: null, limit: null, autoPending: null, cut: null,
@@ -93,7 +93,7 @@ async function open() {
   await C.restoring
   if (C?.key !== key || !ui.connected()) return // `hello` opens it (chatReconnected)
   // The items on screen (saved, or from before the connection dropped): the engine joins its first page to them.
-  const r = await ui.send('chat.open', { key, known: [...C.items.keys()] })
+  const r = await ui.send('chat.open', { key, known: [...C.items.keys()], epoch: C.epoch })
   if (C?.key !== key) return
   if (!r.ok) {
     if (r.error?.code === 'not_found') dropChat(key)
@@ -138,6 +138,7 @@ export function chatLine(m) {
   applyFrame(C, m)
   if ('limit' in m) C.autoPending = null // the host said where the automatic continue stands now
   if (C.pending.length) C.pending = settlePending(C.pending, C)
+  rewindSettled()
   if (C.ended) C.error = t('The chat\'s stream ended.')
   if (m.tasks || m.workers) redrawSubagentsSheet()
   if (C.reconnecting || C.ended) return render()
@@ -321,6 +322,8 @@ function render(scrollTo) {
   // The usage limit the person can act on, and a running row at the end: the provider retry the agent waits on (Orca
   // shows it over the rest), else the agent compacting its context.
   C.cut = usageLimitCut(all, C.working)
+  C.targets = rewindTargets(C)
+  C.targetsWait = rewindBlock(C)
   if (C.retry && C.working) rows.push({ kind: 'retry', id: 'retry' })
   else if (C.compacting && C.working) rows.push({ kind: 'compacting', id: 'compacting' })
   limitTimer()
@@ -480,8 +483,11 @@ function userHtml(it) {
   const { text, attachments } = userParts(it)
   const mark = it.pending === 'failed' ? `<div class="unsent c-failed">${icon('warning-circle')}<span>${esc(t('Not sent'))}</span><button class="btn" data-c="restore" data-id="${esc(it.id)}">${esc(t('Restore'))}</button><button class="icon-btn" data-c="dismiss" data-id="${esc(it.id)}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></div>`
     : it.pending ? `<span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span>` : ''
-  // Copy under a sent message, as under a reply: its words as written (none for an image-only message, none while sending).
-  const copy = !it.pending && (it.text || '').trim() ? `<div class="user-acts"><button class="icon-btn" data-c="copy-msg" data-item="${esc(it.id)}" aria-label="${esc(t('Copy message'))}">${icon('copy')}</button></div>` : ''
+  // Under a sent message, as under a reply: Copy, its words as written (none for an image-only message, none while
+  // sending), and Edit where the chat can go back to it, dimmed while it can't right now (a tap says why).
+  const edit = !it.pending && C.targets?.has(it.id) ? `<button class="icon-btn" data-c="rewind" data-item="${esc(it.id)}"${C.targetsWait ? ' aria-disabled="true"' : ''} aria-label="${esc(t('Edit'))}">${icon('pencil-simple')}</button>` : ''
+  const words = !it.pending && (it.text || '').trim() ? `<button class="icon-btn" data-c="copy-msg" data-item="${esc(it.id)}" aria-label="${esc(t('Copy message'))}">${icon('copy')}</button>` : ''
+  const copy = edit || words ? `<div class="user-acts">${edit}${words}</div>` : ''
   return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text, { chatTitle })}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
 }
 
@@ -736,7 +742,7 @@ async function loadOptions() {
   if (!C?.header?.caps?.length) return
   const key = C.key
   const r = await ui.send('chat.options', { key })
-  if (C?.key === key && r.ok) { C.options = r.result; drawComposer() }
+  if (C?.key === key && r.ok) { C.options = r.result; render() }
 }
 
 /** Send empties the field at once and the message shows in the transcript (or the Queued list, when the agent is busy)
@@ -744,6 +750,7 @@ async function loadOptions() {
  *  `text`: a fixed reply (the card's Go ahead), sent without touching the composer. */
 async function sendMessage(text = null, { continuing = null } = {}) {
   if (groupMember(C.header)) return ui.toast(t('Send messages in the group chat.'), 'danger')
+  if (C.rewinding) return ui.toast(rewindWords('pending', t))
   const ta = $('#chat-text'), typed = text == null
   const ready = typed ? C.attach.filter((a) => a.state === 'ready') : []
   let body = typed ? expandMentions(ta.value, C.picks) : text
@@ -810,6 +817,91 @@ function restorePending(id) {
   C.attach.unshift(...p.attach)
   keepDraft(C.key, ta.value, true)
   grow(ta)
+}
+
+// MARK: Edit and resend: back to before one of the person's messages, which returns to the field (lib.js has the rules and
+// Orca mobile's words). `C.rewinding`: a confirmed rewind until the host's copy no longer has the message; nothing is
+// sent into the conversation it replaces.
+
+const newestSeq = (c) => Math.max(-1, ...[...c.items.values()].map((it) => it.seq))
+
+/** Asks first: what goes, what stays, and (where the host keeps file snapshots) whether the files go back too. */
+async function rewindSheet(id) {
+  const chat = C, why = rewindBlock(C)
+  if (why) return ui.toast(rewindWords(why, t))
+  if (!rewindTargets(C).has(id)) return
+  const ask = chat.rewindAsk = { id, epoch: chat.epoch, seq: newestSeq(chat), files: chat.header.caps.includes(REWIND_FILES_CAP) ? 'checking' : null, on: true }
+  const s = ui.openSheet(t('Rewind to here?'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="rw"></div>'); fillRewind(box, ask) })
+  if (!ask.files) return
+  const r = await ui.send('chat.rewindCheck', { key: chat.key, itemId: id })
+  ask.files = r.ok ? r.result.reason || 'ok' : 'checkpoint-unavailable'
+  if (ui.currentSheet() === s) fillRewind(s.box, ask)
+}
+
+const filesToo = (ask) => ask.files === 'ok' && ask.on
+
+function fillRewind(box, ask) {
+  const files = filesToo(ask), label = t('Also rewind workspace files')
+  $('.rw', box).innerHTML = ui.note(ask.files ? t('Discard this message and everything after it. The message returns to the composer so you can edit and resend it.')
+    : t('Discard this message and everything after it? The message returns to the composer so you can edit and resend it. File changes on disk are kept.')) +
+    (ask.files ? ui.group(ui.row(label, { act: 'chat-rewind-files', on: files, disabled: ask.files !== 'ok', sub: ask.files === 'checking' ? t('Checking file snapshot...')
+      : ask.files === 'ok' ? t('Undoes both agent and manual file edits made since this turn.') : rewindFilesWords(ask.files, t) })) : '') +
+    `<div class="acts"><button class="btn" data-act="sheet-cancel">${esc(t('Cancel'))}</button><button class="btn danger" data-act="chat-rewind-go"${ask.files === 'checking' ? ' disabled' : ''}>${esc(files ? t('Rewind chat & files') : t('Rewind'))}</button></div>`
+}
+
+async function rewind(ask) {
+  const chat = C, say = (reason) => { if (C === chat) ui.toast(rewindWords(reason, t), 'danger', 6) }
+  // What was confirmed is what was on screen then.
+  if (chat.epoch !== ask.epoch || newestSeq(chat) !== ask.seq) return say('stale-epoch')
+  const why = rewindBlock(chat)
+  if (why) return say(why)
+  chat.rewinding = ask.id
+  render('keep')
+  const free = () => { chat.rewinding = null; clearTimeout(chat.rewindTimer); if (C === chat) render('keep') }
+  let it = chat.items.get(ask.id)
+  // A cut message is fetched whole first: after the rewind the host no longer has it.
+  if (it.truncated) {
+    const w = await ui.send('chat.item', { key: chat.key, itemId: ask.id })
+    if (!w.ok || w.result.truncated) { free(); return say('refused') }
+    it = w.result
+  }
+  const r = await ui.send('chat.rewind', { key: chat.key, itemId: ask.id, epoch: ask.epoch, ...(ask.files ? { restoreFiles: filesToo(ask) } : {}) })
+  // The connection dropped with the rewind out: it may have run, as when the host can't tell.
+  const refused = r.ok ? r.result.refused : r.error?.code === 'offline' ? 'outcome-unknown' : r.error ? 'refused' : 'unavailable'
+  if (!refused || refused === 'outcome-unknown') takeBack(chat, it)
+  if (refused) { free(); return say(refused) }
+  if (ask.files && filesToo(ask) && r.result.filesRestored === false) say(r.result.filesRollbackIncomplete ? 'files-partial' : 'files-failed')
+  chat.rewound = true
+  chat.rewindTimer = setTimeout(() => { free(); say('timeout') }, 120_000)
+  if (C === chat) { rewindSettled(); render('bottom'); loadOptions() }
+}
+
+/** The rewind is over once the host's copy of the chat no longer has the message. */
+function rewindSettled() {
+  if (!C.rewound || C.items.has(C.rewinding)) return
+  clearTimeout(C.rewindTimer)
+  C.rewinding = null
+  C.rewound = false
+}
+
+/** Puts a discarded message back: into the field, or into the chat's draft when the person has left it. */
+function takeBack(chat, it) {
+  const { text, attach } = returnedMessage(it, t('Pasted text'))
+  if (C !== chat) {
+    if (C?.key === chat.key) return takeBack(C, it)
+    const d = loadDrafts(), held = draftAttachOf(d, chat.key)
+    const all = [...held, ...attach.filter((a) => !held.some((h) => h.path === a.path))]
+    try { localStorage.setItem(DRAFTS, JSON.stringify(saveDraft(d, chat.key, returnedText(draftOf(d, chat.key), text), Date.now(), all))) } catch {}
+    return
+  }
+  const ta = $('#chat-text'), back = collapseMentions(text, chatTitle), next = returnedText(ta.value, back.text)
+  if (next !== ta.value) C.picks = [...livePicks(ta.value, C.picks), ...back.picks]
+  ta.value = next
+  if (!$('#chat .editor').hidden) { $('#editor-text').value = next; marks($('#editor-text')) }
+  for (const a of attach) if (!C.attach.some((h) => h.path === a.path)) C.attach.push({ ...a, state: 'ready', url: a.image ? imageUrl(a.path) : null, restored: true })
+  keepDraft(C.key, ta.value, true)
+  grow(ta)
+  drawComposer()
 }
 
 // MARK: Background work: what this chat started that runs elsewhere (its Orca workers, and its own background tasks
@@ -1303,6 +1395,8 @@ export async function chatAct(act, d) {
     case 'chat-plan': ui.closeSheet(); await setOption('interactionMode', C.options?.plan ? 'default' : 'plan'); return true
     case 'chat-set': ui.closeSheet(); await setOption(d.k, d.v); return true
     case 'chat-orca': ui.closeSheet(); ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile); return true
+    case 'chat-rewind-files': { const s = ui.currentSheet(); C.rewindAsk.on = !C.rewindAsk.on; if (s) fillRewind(s.box, C.rewindAsk); return true }
+    case 'chat-rewind-go': ui.closeSheet(); rewind(C.rewindAsk); return true
     case 'chat-file-dl': ui.closeSheet(); await downloadFile(d.path); return true
   }
   return false
@@ -1361,6 +1455,7 @@ async function onClick(e) {
       document.querySelectorAll('[data-c="wrap-code"]').forEach((x) => x.setAttribute('aria-pressed', String(wrapOn())))
       return
     }
+    case 'rewind': return rewindSheet(d.item)
     case 'copy-msg': {
       let it = C.items.get(d.item)
       if (it?.truncated) {

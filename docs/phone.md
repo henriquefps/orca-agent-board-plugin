@@ -305,6 +305,20 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | A plan (dark) | Words with a decline (light) |
   |---|---|
   | ![](screenshots/phone-chat-plan-dark.png) | ![](screenshots/phone-chat-decline-light.png) |
+- **Edit and resend:** the pencil under one of your sent messages takes the chat back to it, as Orca mobile's Edit. A sheet
+  asks first ("Rewind to here?"): the message and everything after it are discarded, for every phone and computer that
+  shows the chat, and the message returns to the field, with its photos and files, after anything already typed there.
+  Where the chat's computer keeps file snapshots, **Also rewind workspace files** (on when that message has one) undoes the
+  file edits made since, yours included; without a snapshot the switch is off and says why. The pencil shows where that
+  computer takes a rewind from a paired device and the chat's agent can go back, on messages that started a turn: not on
+  one that joined a running turn, one the agent never took, or anything before the last `/clear`, and never in a group
+  member's chat. It is dimmed while the agent works, asks something, has background tasks or has messages queued, and a
+  tap says so. A rewind the computer refuses says why and changes nothing. If the answer is lost, the message returns to the
+  field anyway and the chat says that Orca couldn't confirm it.
+
+  | Edit and resend (light) | (dark) | Back in the field (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-rewind-light.png) | ![](screenshots/phone-chat-rewind-dark.png) | ![](screenshots/phone-chat-rewound-light.png) | ![](screenshots/phone-chat-rewound-dark.png) |
 - **Usage limits:** a turn a usage limit stopped ends in a card, as in Orca mobile: the limit ("Session limit",
   "Weekly limit"…) and when it resets ("Resets 3:40 PM", "Reset" once past). On the latest one, while nothing was
   sent since: when the chat's computer will continue the chat by itself at the reset, an **Auto-continue** switch
@@ -659,9 +673,20 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   the `@` list's (below) `chat.mentions`, `chat.mentionChats {botId}` and `chat.mentionFiles {query}`.
   `chat.open` may name the item ids the browser already shows (`known`: its saved copy,
   or what it had before the connection dropped); the stream's first page then joins them as a reconnect does (the
-  page plus the history in between as one batch, or the whole page when history doesn't reach them). Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
+  page plus the history in between as one batch, or the whole page when history doesn't reach them) and the journal
+  `epoch` they belong to. That batch is `whole`: rows the browser has past its first item that aren't in it are gone. Frames come as `chat.frame {key, page}` (replace) or `{key, items, removed, queued,
   working}` (update), `{key, reconnecting}` (the stream ended and is opening again) and `{key, ended}` (every try
   failed), plus `{key, compacting, retry}` and `{key, limit}` (below) when they change.
+- **Edit and resend** (Orca mobile's Edit, #59602 and #57132): `chat.rewindCheck {itemId}` (`{reason}`, `null` when the
+  files can go back; `agentSession.rewindCheckpoint`) and `chat.rewind {itemId, epoch, restoreFiles?}` (`{refused,
+  filesRestored, filesRollbackIncomplete}`; `agentSession.rewind`), gated on `agent-session.rewind.phone.v1` and, for the
+  files, `agent-session.rewind-files.v1`, plus the chat's own `options.rewind`. A refusal is Orca's `rewindReason`, worded in
+  the phone's language by lib.js `rewindWords()`; a reply that never came is `outcome-unknown`. A page's items say which
+  messages may go (`rewindable`, a turn's `opener`, `rewindFloor` on a `/clear` or a fork's boundary) and lib.js
+  `rewindTargets()` and `rewindBlock()` decide. A rewind starts a new journal epoch and the host sends every stream a `reset`
+  page; after a `/clear` it keeps the epoch and removes the rows. A phone that was away names its saved `epoch` on
+  `chat.open`: another epoch gets the whole page, the same one a `whole` batch. Until the host's copy no longer has the
+  message (120 s at most) the phone sends nothing into the chat.
 - **Steps, approvals with words, usage limits, compaction** (Orca mobile 0.0.65–0.0.78): `ChatItem` carries what they
   need. A tool call has `description` (its `input.description`, unless it reads as shell: Orca's test) and `endedAs`
   (`interrupted`: a stop cut it short, no failure); a turn its `outcome`; lib.js `turnSummary()` counts a settled
@@ -895,7 +920,8 @@ node --test linux/web                                                           
   under Waiting on you, the tab kept after a reload, no detail screen route, a row's tap opening the chat at the
   message and Back to the Inbox, a row with no chat opening in place, the plan's groups with No pending ask folded and
   opening, a row's brief, effort chip and reason, the AI card at the end of the chat with its whole brief, Go ahead
-  answering the row and the card going, Archive and Unarchive, Settings › Inbox's AI switch and models).
+  answering the row and the card going, Archive and Unarchive, Settings › Inbox's AI switch and models), and Edit and
+  resend (no pencil without the capability, a refusal in words, a rewind that a second phone and a reload show too).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.

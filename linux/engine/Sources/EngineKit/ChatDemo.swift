@@ -8,7 +8,8 @@ import OrcaLink
 /// session limit (Orca continues it at the reset; the switch turns that off and on), "Coupon codes" waits on a plan
 /// and "Search filters" is compacting its context and waits on a sign-in too; "Price check for the promo" works with nothing
 /// to answer and two queued messages, which Send all joins to the running turn, after a model switch made from the
-/// command line, while its provider retries a dropped connection and its plan shows a running step. Writes are accepted and a sent message joins the
+/// command line, while its provider retries a dropped connection and its plan shows a running step. "Webhook retries" is idle, so it
+/// can be rewound: to its last message, files too; to its first, the demo refuses. Writes are accepted and a sent message joins the
 /// transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
     public static let shared = DemoChat()
@@ -24,6 +25,8 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     private var batched: [String: Any]?
     /// The limited chat's automatic continue: on until the person turns it off.
     private var autoContinue = true
+    /// The limited chat was rewound to its second message: how many sent messages were there then (they went with it).
+    private var rewoundAt: Int?
     /// The chat that hit its session limit, the one waiting on a plan, and the one compacting its context.
     static let limited = "c-hooks", planning = "c-coupons", compacting = "c-filters"
     /// The chat that works with nothing to answer and two messages queued: Send all joins them to the running turn.
@@ -131,6 +134,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                                           body: "macOS 2 min 10 s, Linux 3 min 4 s.")),
             Self.item("u2", 12, 40 * m, turn: nil, Self.text("user", "Yes, open a pull request with a short description.")),
         ]
+        if sessionId == Self.limited, let n = lock.withLock({ rewoundAt }) { return base.dropLast() + lock.withLock { sent.dropFirst(n) } }
         if sessionId == Self.limited {
             return base + [
                 Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "state": "completed", "outcome": "failure", "startedAt": Self.t0 + 40 * m, "completedAt": Self.t0 + 43 * m]),
@@ -200,7 +204,8 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             queued = lock.withLock { batched } != nil ? [] : [["messageId": "qb1", "batchRevision": "demo-queue-1", "body": Self.text("user", Self.queuedText)],
                                                        ["messageId": "qb2", "body": Self.text("user", Self.batchText)]]
         }
-        var p: [String: Any] = ["items": items(sessionId), "fence": 1, "hasOlder": false, "working": !limited, "queuedMessages": queued]
+        var p: [String: Any] = ["items": items(sessionId), "fence": 1, "hasOlder": false, "working": !limited, "queuedMessages": queued,
+                                "epoch": limited && lock.withLock({ rewoundAt }) != nil ? "demo-2" : "demo-1"]
         if sessionId == Self.coordinator {
             p["backgroundTasks"] = ["state": "monitoring", "workerDock": ["revision": "1", "open": true],
                                     "tasks": [["id": "demo-task-1", "kind": "agent", "description": "Find every caller of the old checkout API",
@@ -298,6 +303,17 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         return .accepted(LinkJSON([:]))
     }
 
+    /// As Orca's host does it: a new epoch, and every stream of the chat starts over from its page.
+    public func chatRewind(_ sessionId: String, fence: Int64?, itemId: String, epoch: String, restoreFiles: Bool?) async throws -> ChatRewind {
+        guard sessionId == Self.limited else { return ChatRewind(refused: "busy") }
+        guard itemId == "u2" else { return ChatRewind(refused: "history-limit") }
+        let conts = lock.withLock { rewoundAt = sent.count; return sinks.filter { sinkChats[$0.key] == sessionId }.map(\.value) }
+        let fresh = ChatPage(LinkJSON(page(sessionId)))
+        for c in conts { c.yield(.page(fresh)) }
+        return ChatRewind(filesRestored: restoreFiles == true ? true : nil)
+    }
+    public func chatRewindCheckpoint(_ sessionId: String, itemId: String) async throws -> String? { itemId == "u2" ? nil : "no-checkpoint" }
+
     public func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     public func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     /// As Orca's host steers it: the queued message leaves the queue and joins the running turn as the person's message.
@@ -346,7 +362,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                      "models": [["id": "claude-opus-5-5", "label": "Opus 5.5", "efforts": levels],
                                                 ["id": "claude-sonnet-5-5", "label": "Sonnet 5.5", "efforts": levels],
                                                 ["id": "claude-haiku-5-5", "label": "Haiku 5.5", "efforts": []]],
-                                     "accountUsage": true]), permissionModes: true)
+                                     "accountUsage": true, "rewind": ["supported": true]]), permissionModes: true)
     }
 
     public func chatAccountUsage(_ sessionId: String) async -> ChatUsage {

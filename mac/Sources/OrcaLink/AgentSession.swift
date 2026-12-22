@@ -30,6 +30,10 @@ public enum ChatMethod {
     /// Turns off, or back on, the host's automatic continue of a chat a usage limit stopped (`{sessionId, turnItemId, resetsAt}`).
     public static let cancelLimitContinue = "agentSession.cancelUsageLimitContinue"
     public static let resumeLimitContinue = "agentSession.resumeUsageLimitContinue"
+    /// Back to one of the person's messages: it and everything after it are discarded (`{itemId, expectedEpoch, restoreFiles?}`).
+    public static let rewind = "agentSession.rewind"
+    /// Whether the files can go back to that message too (`{sessionId, itemId}` → `{canRestoreFiles, reason?}`).
+    public static let rewindCheckpoint = "agentSession.rewindCheckpoint"
     public static let uploadStart = "agentSessionAttachment.uploadStart"
     public static let uploadAppend = "agentSessionAttachment.uploadAppend"
     public static let uploadCommit = "agentSessionAttachment.uploadCommit"
@@ -78,6 +82,10 @@ public enum ChatCapability {
     public static let limitResume = "agent-session.usage-limit-auto-continue.phone-resume.v1"
     /// `usageLimitContinuationOfTurnItemId` on send: the message continues that usage-limited turn.
     public static let limitContinuation = "agent-session.send-usage-limit-continuation.v1"
+    /// `agentSession.rewind` from a phone (older hosts advertise `rewind.v1` but refuse the call from a paired device).
+    public static let rewind = "agent-session.rewind.phone.v1"
+    /// `restoreFiles` on it, and `agentSession.rewindCheckpoint` (older hosts refuse the field).
+    public static let rewindFiles = "agent-session.rewind-files.v1"
     /// The host serves its bots to phones (`bots.list`, `bots.roster`) and reads `[Bot: <name>](bot:<id>)` in a message.
     public static let bots = "bots.mobile.v1"
     /// The host reads `[Bot: <name>](bot-chat:<bot>/<chat>)` (one of a bot's chats) and serves `bots.chats`.
@@ -168,19 +176,53 @@ public enum ChatWrite: @unchecked Sendable {
     }
 }
 
+/// What `agentSession.rewind` answered: done (`refused` nil), or which check refused it.
+public struct ChatRewind: Codable, Equatable, Sendable {
+    /// Orca's reason (`busy`, `stale-epoch`, `invalid-target`, `workspace-busy`, …; `outcome-unknown` when nothing proves
+    /// it didn't run), or `refused` when the host gave none.
+    public var refused: String?
+    /// The files that were asked back: whether they came, and whether undoing a failed restore left some changed.
+    public var filesRestored: Bool?
+    public var filesRollbackIncomplete: Bool?
+
+    public init(refused: String? = nil, filesRestored: Bool? = nil, filesRollbackIncomplete: Bool? = nil) {
+        self.refused = refused; self.filesRestored = filesRestored; self.filesRollbackIncomplete = filesRollbackIncomplete
+    }
+
+    public init(_ r: LinkJSON) {
+        if r["ok"].isTrue {
+            self.init(filesRestored: r["value"]["filesRestored"].optBool, filesRollbackIncomplete: r["value"]["filesRollbackIncomplete"].optBool)
+            return
+        }
+        let f = r["refusal"]
+        switch f["code"].string {
+        case "agent_session_operation_unknown": self.init(refused: "outcome-unknown")
+        case "structured_agent_session_unsupported": self.init(refused: "unsupported")
+        default: self.init(refused: f["details"]["rewindReason"].optString ?? f["rewindReason"].optString ?? "refused")
+        }
+    }
+}
+
 extension OrcaLinkConnection {
     /// A structured chat's write: the envelope (operation id, the fence the client saw, the payload's fingerprint)
     /// plus `fields`. `fingerprintMethod` differs from `method` for prompt answers (`agentSession.respondTo:approval`).
     public func chatWrite(_ method: String, fingerprintMethod: String? = nil, sessionId: String, fence: Int64?,
                           fields: [String: Any], operationId: String = ChatFingerprint.operationId(),
                           timeout: TimeInterval = 15) async throws -> ChatWrite {
+        ChatWrite(try await chatMutation(method, fingerprintMethod: fingerprintMethod, sessionId: sessionId, fence: fence, fields: fields,
+                                         operationId: operationId, timeout: timeout))
+    }
+
+    /// The write's reply as the host gave it (`chatWrite` reads the usual parts).
+    func chatMutation(_ method: String, fingerprintMethod: String? = nil, sessionId: String, fence: Int64?, fields: [String: Any],
+                      operationId: String = ChatFingerprint.operationId(), timeout: TimeInterval) async throws -> LinkJSON {
         var params = fields
         params["envelope"] = [
             "sessionId": sessionId, "clientOperationId": operationId,
             "expectedRuntimeFence": fence.map { NSNumber(value: $0) } ?? NSNull(),
             "payloadFingerprint": ChatFingerprint.of(method: fingerprintMethod ?? method, sessionId: sessionId, fields: fields),
         ] as [String: Any]
-        return ChatWrite(try await call(method, params: params, timeout: timeout))
+        return try await call(method, params: params, timeout: timeout)
     }
 
     /// One chat's live stream: `snapshot`, then `batch`/`reset` frames (`ChatFrame`), items whole (each batch carries
@@ -277,6 +319,26 @@ extension OrcaLinkConnection {
 
     public func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite {
         try await chatWrite(ChatMethod.setOption, sessionId: sessionId, fence: fence, fields: ["key": key, "value": value])
+    }
+
+    /// Takes the chat back to before `itemId`, one of the person's messages, as of the journal's `epoch`. `restoreFiles`
+    /// goes only where the host advertises `rewind-files.v1`. The host may start an agent at rest first, so it gets as
+    /// long as Orca's phone gives it. A lost reply reads as `outcome-unknown`: the rewind may have run.
+    public func chatRewind(_ sessionId: String, fence: Int64?, itemId: String, epoch: String, restoreFiles: Bool?) async throws -> ChatRewind {
+        var fields: [String: Any] = ["itemId": itemId, "expectedEpoch": epoch]
+        if let restoreFiles, supports(ChatCapability.rewindFiles) { fields["restoreFiles"] = restoreFiles }
+        do {
+            return ChatRewind(try await chatMutation(ChatMethod.rewind, sessionId: sessionId, fence: fence, fields: fields, timeout: 195))
+        } catch let e as RPCError where ["runtime_timeout", "remote_runtime_unavailable", "invalid_runtime_response"].contains(e.code) {
+            return ChatRewind(refused: "outcome-unknown")
+        }
+    }
+
+    /// nil when the files can go back to `itemId` too, else why not (`no-checkpoint`, `non-git`, `workspace-busy`,
+    /// `capture-failed`, `checkpoint-unavailable`, `unsupported`).
+    public func chatRewindCheckpoint(_ sessionId: String, itemId: String) async throws -> String? {
+        let r = try await call(ChatMethod.rewindCheckpoint, params: ["sessionId": sessionId, "itemId": itemId], timeout: 30)
+        return r["canRestoreFiles"].isTrue ? nil : r["reason"].optString ?? "checkpoint-unavailable"
     }
 
     /// Tells the host the chat's `model` or `effort` pick (under `modelId`, the chat's model), after the chat took it.
@@ -528,6 +590,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// A message another agent sent through Orca (mail, a Dispatch's task) or an automation's run: who sent it and
     /// what. nil for what the person typed, and on hosts that don't say.
     public var from: ChatFrom?
+    /// The person's own message, whole enough to be taken back by a rewind (Orca's `nativeChatRowOffersRewind`); whether it
+    /// opened its turn is read with the turn's `opener`.
+    public var rewindable: Bool?
     // tool-call
     public var name: String?
     /// One line about the call: its command, file, pattern or URL.
@@ -573,9 +638,13 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var compaction: ChatCompaction?
     /// A switch of agent or model inside the chat (Orca's switch divider).
     public var switched: ChatSwitch?
+    /// A `/clear`, or the end of the history a fork copied: no rewind goes past it.
+    public var rewindFloor: Bool?
     // turn
     /// The turn's own id (what Send all names to join it); `compact:…` for a command's turn.
     public var turnId: String?
+    /// The message that opened the turn, by the host's id for it.
+    public var opener: String?
     public var startedAt: Int64?
     public var endedAt: Int64?
     /// The provider's verdict on the turn (`success`, `failure`, `cancellation`, …), when it gave one.
@@ -598,7 +667,11 @@ public struct ChatItem: Codable, Equatable, Sendable {
             // Only reasoning rows say `running`; a reply still being written has no `completedAt` yet.
             state = b["state"].optString
             truncated = cut ? true : nil
-            if role == "user" { from = ChatFrom(b, text: text ?? "", shortened: cut) }
+            if role == "user" {
+                from = ChatFrom(b, text: text ?? "", shortened: cut)
+                let own = from == nil && !sub && b["origin"].string != "automation-run" && ["command", "sentAs", "asker"].allSatisfy { b[$0].isNull }
+                if own, j["turnScope"]["kind"].string != "unknown", blocks.allSatisfy({ $0["type"].string != "image-ref" || $0["path"].optString != nil }) { rewindable = true }
+            }
         case "tool-call":
             name = b["name"].optString
             summary = Self.summary(b["input"])
@@ -643,6 +716,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
             picked = answered.isEmpty ? b["resolution"]["selectedOptionId"].optString.map { [$0] } : answered
         case "status":
             text = b["text"].optString
+            if !b["contextClear"].isNull || b["presentation"].string == "forked-from" { rewindFloor = true }
             let failure = b["failure"]
             switch failure["kind"].string {
             case "usageLimitReached":
@@ -662,11 +736,19 @@ public struct ChatItem: Codable, Equatable, Sendable {
         case "turn":
             state = b["state"].optString
             turnId = b["turnId"].optString
+            opener = b["userItemId"].optString
             outcome = b["outcome"].optString
             startedAt = b["startedAt"].isNull ? nil : b["startedAt"].int
             endedAt = b["completedAt"].isNull ? nil : b["completedAt"].int
         default: break
         }
+    }
+
+    /// A page's or batch's items. A message the agent never took (its submission `rejected`) can't be rewound to.
+    /// shortcut: a rejection that comes without its item is seen on the next page; until then the host refuses in words.
+    static func list(_ j: LinkJSON) -> [ChatItem] {
+        let rejected = Set(j["submissions"].array.filter { $0["dispatchState"].string == "rejected" }.map { "orca:" + $0["clientMessageId"].string })
+        return j["items"].array.map { var it = ChatItem($0); if rejected.contains(it.id) { it.rewindable = nil }; return it }
     }
 
     /// A diff naming several files: its patch split at each `diff --git` header, each part named by the path its
@@ -1046,6 +1128,9 @@ public struct ChatOptions: Codable, Equatable, Sendable {
     public var steering: String?
     /// The host reads this chat's account usage (`/usage`, with `ChatCapability.accountUsage`).
     public var accountUsage: Bool
+    /// The chat can go back to an earlier message (`ChatCapability.rewind` says whether a phone may ask). An earlier
+    /// rewind still in doubt counts: the host settles it and says so when asked.
+    public var rewind: Bool
 
     public init(_ j: LinkJSON, permissionModes offered: Bool) {
         let cur = j["current"]
@@ -1063,6 +1148,7 @@ public struct ChatOptions: Codable, Equatable, Sendable {
         plan = cur["interactionMode"].optString.map { $0 == "plan" }
         steering = j["steering"].optString
         accountUsage = j["accountUsage"].isTrue
+        rewind = j["rewind"]["supported"].isTrue || j["rewind"]["reason"].string == "outcome-unknown"
     }
 
     static let effortRank = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
@@ -1205,6 +1291,8 @@ public struct ChatQueued: Codable, Equatable, Sendable {
 public struct ChatPage: Codable, Equatable, Sendable {
     public var items: [ChatItem]
     public var fence: Int64?
+    /// The journal's epoch: a rewind starts a new one, and item ids of an older one mean nothing in it.
+    public var epoch: String?
     public var hasOlder: Bool
     /// The cursor to read older pages before.
     public var oldest: ChatCursor?
@@ -1215,10 +1303,11 @@ public struct ChatPage: Codable, Equatable, Sendable {
     /// The background roster (in-session subagents, the worker dock's revision); nil when the page did not say.
     public var tasks: ChatTasks?
     public init(_ j: LinkJSON) {
-        items = j["items"].array.map(ChatItem.init)
+        items = ChatItem.list(j)
         tasks = ChatTasks(frame: j)
         working = j["working"].isTrue
         fence = j["fence"].isNull ? nil : j["fence"].int
+        epoch = j["epoch"].optString
         hasOlder = j["hasOlder"].isTrue
         oldest = ChatCursor(j["window"]["oldest"])
         queued = ChatFrame.queued(j)
@@ -1244,7 +1333,7 @@ public enum ChatFrame: Equatable, Sendable {
             self = .page(p)
         case "batch":
             let b = f["batch"]
-            self = .batch(items: b["items"].array.map(ChatItem.init), removed: b["removedItemIds"].array.compactMap(\.optString),
+            self = .batch(items: ChatItem.list(b), removed: b["removedItemIds"].array.compactMap(\.optString),
                           fence: f["fence"].isNull ? nil : f["fence"].int, queued: Self.queued(f), working: f["working"].optBool,
                           tasks: ChatTasks(frame: f))
         case "end": self = .end
