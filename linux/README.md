@@ -43,7 +43,9 @@ cd linux/app && cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/.local &&
 cd build && ctest
 ```
 
-`qml/Phosphor.js` is generated from the Mac app's icon list: `python3 linux/app/tools/gen-phosphor.py`.
+`qml/Phosphor.js` and `web/phosphor.js` are generated from the Mac app's icons. To add one, append its name to
+`mac/scripts/icons/icons.txt`, run the command at the top of that file, then `python3 linux/app/tools/gen-phosphor.py`.
+`linux/web/icons.test.mjs` and CI fail on a stale generated file or a name with no icon.
 
 ## Releasing
 

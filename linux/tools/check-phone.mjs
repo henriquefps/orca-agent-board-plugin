@@ -105,6 +105,19 @@ async function view(page, id) {
 }
 
 const browser = await chromium.launch()
+// Every page reports an icon button that was drawn without an icon (an unknown name gives an empty button), in every
+// state the checks below go through.
+const bare = new Set()
+const newContext = browser.newContext.bind(browser)
+browser.newContext = async (o) => {
+  const ctx = await newContext(o)
+  ctx.on('console', (m) => { if (m.text().startsWith('bare-icon ')) bare.add(m.text().slice(10)) })
+  await ctx.addInitScript(() => new MutationObserver(() => {
+    for (const b of document.querySelectorAll('.icon-btn, .send, .jump, .tab-ic'))
+      if (!b.textContent.trim() && !b.querySelector('img, svg path[d]:not([d=""])')) console.log('bare-icon ' + b.outerHTML.slice(0, 160))
+  }).observe(document, { childList: true, subtree: true }))
+  return ctx
+}
 for (const worst of [false, true]) for (const dark of [false, true]) for (const width of [360, 390]) {
   const { ctx, page } = await open(browser, { width, dark, worst })
   for (const v of ['list', 'projects', 'runs']) {
@@ -488,11 +501,11 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   // Wrap toggle beside the code block's Copy button: one setting for every code block, kept on the device.
   const wrapState = () => page.evaluate(() => {
     const r = document.querySelector('#chat .row.r-reply'), pre = r?.querySelector('.md > pre.code'), b = pre?.nextElementSibling?.querySelector('[data-c="wrap-code"]')
-    return { live: !!r?.querySelector('.caret'), has: !!b, pressed: b?.getAttribute('aria-pressed'), label: b?.getAttribute('aria-label'), scrolls: !!pre && pre.scrollWidth > pre.clientWidth, saved: localStorage.getItem('ab.wrap-code') }
+    return { live: !!r?.querySelector('.caret'), has: !!b, pressed: b?.getAttribute('aria-pressed'), label: b?.getAttribute('aria-label'), drawn: b?.querySelector('svg path')?.getBoundingClientRect().width > 0, scrolls: !!pre && pre.scrollWidth > pre.clientWidth, saved: localStorage.getItem('ab.wrap-code') }
   })
   const w0 = await wrapState()
   if (!w0.live) {
-    ok(w0.has && w0.pressed === 'false' && w0.scrolls, `${tag}: the code block scrolls sideways by default, Wrap is off (${w0.pressed}, ${w0.scrolls})`)
+    ok(w0.has && w0.drawn && w0.pressed === 'false' && w0.scrolls, `${tag}: the code block scrolls sideways by default, Wrap is off with its icon drawn (${w0.pressed}, ${w0.scrolls})`)
     await page.click('#chat .row.r-reply .md > pre.code + .blk-acts [data-c="wrap-code"]')
     const w1 = await wrapState()
     ok(w1.pressed === 'true' && !w1.scrolls && w1.saved === '1', `${tag}: Wrap makes the block fit the screen and is saved (${w1.pressed}, scrolls ${w1.scrolls})`)
@@ -1507,5 +1520,6 @@ for (const dark of [false, true]) {
   await ctx.close()
 }
 
+ok(!bare.size, `every icon button shows its icon${bare.size ? `: ${[...bare].join(' | ')}` : ''}`)
 await browser.close(); proxy.close()
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1) } else process.exit(0)
