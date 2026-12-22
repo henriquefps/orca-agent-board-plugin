@@ -280,8 +280,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | `/usage` (light) | (dark) |
   |---|---|
   | ![](screenshots/phone-chat-usage-light.png) | ![](screenshots/phone-chat-usage-dark.png) |
-- **A bot's seat in a group chat:** its chat takes messages through the group only, so here it reads and can be stopped,
-  and the field says "Send messages in the group chat."
+- **A bot's seat in a group chat:** it takes messages through the group only. Its chat reads, can be stopped and takes answers
+  to the agent's prompts; the field says "Send messages in the group chat.", its card offers no reply or suggested
+  reply, its Inbox row no Go ahead, and the engine refuses a message with the same words.
 - **Permissions and questions:** a permission card shows what the agent asks to run, with its options (Allow, Allow
   for this session, Deny). A plan the agent asks to carry out (Claude's plan mode) reads as Markdown, with its file
   under it. Under the options, as in Orca mobile, a field takes your own words ("Tell Claude instead…", for a plan "Or

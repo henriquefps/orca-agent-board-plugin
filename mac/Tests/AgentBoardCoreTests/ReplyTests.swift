@@ -140,6 +140,18 @@ private let LOST_WITH_ID = """
         #expect(replyAffordance(a, uw) == .menu)
     }
 
+    @Test func aGroupMembersChatTakesNoReply() {
+        for session in ["bot-group-member-1", "orca_session_id:bot-group-member-1"] {
+            let a = agent(.done, session: session, unread: true)
+            #expect(isGroupMember(a.orcaSessionId) && !canReply(a) && replyAffordance(a, w) == .none)
+            #expect(replyAffordance(agent(.waiting, session: session), w) == .answerInOrca, "its prompts are still answered")
+            var book = SuggestionBook()
+            book.apply(session, .set(id: "p", text: "go"), now: 0)
+            #expect(book.suggestion(for: a) == nil)
+        }
+        #expect(!isGroupMember(nil) && !isGroupMember("orca_session_id:s1"))
+    }
+
     @Test func menuAndKeyForEveryChat() {
         #expect(canReply(agent(.working)) && canReply(agent(.waiting)) && canReply(agent(.done)))
         #expect(!canReply(agent(.done, kind: .terminal)) && !canReply(agent(.done, session: "  ")))

@@ -200,6 +200,27 @@ for (const worst of [false, true]) for (const dark of [false, true]) for (const 
   }
 }
 
+// A group member's chat takes no message (the demo's "Launch room"): its card offers no reply, in the card or its menu,
+// and its Inbox row (a question a plain yes would answer) no Go ahead; other cards and rows still do.
+{
+  const { ctx, page } = await open(browser, { width: 390, dark: false })
+  await page.click('[data-act="view"][data-view="list"]'); await page.waitForTimeout(400)
+  for (const sel of ['[data-act="bot"][data-open="false"]', '[data-act="bot-more"][aria-expanded="false"]']) {
+    await page.evaluate((q) => document.querySelectorAll(q).forEach((b) => b.click()), sel); await page.waitForTimeout(400)
+  }
+  const member = '.card[data-id$="bot-group-member-demo"]'
+  const offers = await page.evaluate((m) => { const c = document.querySelector(m)
+    return c && { reply: !!c.querySelector('[data-act="reply"]'), sugg: !!c.querySelector('.sugg'), others: document.querySelectorAll('.card [data-act="reply"]').length } }, member)
+  ok(offers && !offers.reply && !offers.sugg && offers.others > 0, `group member: its card offers no reply, another still does (${JSON.stringify(offers)})`)
+  await page.click(`${member} [data-act="card-menu"]`); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => !!document.querySelector('.sheet') && !document.querySelector('.sheet [data-act="reply-id"]')), 'group member: its card menu has no Reply…')
+  await page.goBack(); await page.waitForTimeout(300)
+  await page.tap('#tabs [data-tab="inbox"]'); await page.waitForTimeout(500)
+  const go = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#ib-body .irow')].map((r) => [r.dataset.row.split('|').pop(), r.querySelectorAll('[data-act="ib-go"]').length])))
+  ok(go['bot-group-member-demo'] === 0 && go['c-legacy'] === 1, `group member: its Inbox row has no Go ahead, another does (${JSON.stringify(go)})`)
+  await ctx.close()
+}
+
 /** A phone with notifications on: the permission granted and a subscription (no push service is reached). */
 const pushOn = () => {
   Object.defineProperty(Notification, 'permission', { get: () => 'granted' })

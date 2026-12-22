@@ -94,7 +94,7 @@ public struct SuggestionBook: Equatable, Sendable {
     /// The suggestion to show for this chat now: none while it works or is blocked on a prompt (it answers an earlier
     /// turn), as Orca's composer.
     public func suggestion(for a: BoardAgent) -> PromptSuggestion? {
-        a.state == .working || isWaiting(a) ? nil : suggestion(a.orcaSessionId)
+        a.state == .working || isWaiting(a) || isGroupMember(a.orcaSessionId) ? nil : suggestion(a.orcaSessionId)
     }
 
     /// The person sent the chat a message: its suggestion answered the turn before. True when one was dropped.

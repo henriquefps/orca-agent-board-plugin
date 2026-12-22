@@ -20,11 +20,17 @@ public enum ReplyAffordance: Equatable, Sendable {
     case answerInOrca
 }
 
-public func canReply(_ a: BoardAgent) -> Bool { a.kind == .chat && orcaSessionRef(a) != nil }
+/// A bot's own seat in a group chat: it takes messages through the group only, so nothing here sends it one (stop and
+/// answers to its prompts still work). The web's twin is `groupMember` (linux/web/lib.js).
+public func isGroupMember(_ sessionRef: String?) -> Bool { sessionRef.map { bareSessionId($0).hasPrefix("bot-group-member-") } ?? false }
+
+public func canReply(_ a: BoardAgent) -> Bool { a.kind == .chat && orcaSessionRef(a) != nil && !isGroupMember(a.orcaSessionId) }
 
 public func replyAffordance(_ a: BoardAgent, _ w: BoardWorkspace) -> ReplyAffordance {
-    guard canReply(a) else { return .none }
+    // Before `canReply`: a group member's prompt is still answered.
+    guard a.kind == .chat, orcaSessionRef(a) != nil else { return .none }
     if isWaiting(a) { return .answerInOrca }
+    guard canReply(a) else { return .none }
     if a.state == .done && !isFailed(a) && agentUnread(a, w) { return .reply }
     return .menu
 }

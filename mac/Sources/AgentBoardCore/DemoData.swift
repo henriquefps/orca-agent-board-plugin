@@ -12,6 +12,7 @@ private let replies: [String: String] = [
     "Checkout redesign": "I split the checkout into three steps and the payment step is in progress on the build server.",
     "Rotate the signing keys": "Which key store should the new keys go to: the shared vault or the per-service one?",
     "Payment step": "Blocked: the sandbox payment provider needs a webhook secret I do not have.",
+    "Launch room": "The launch checklist is drafted; I can post it to the group when you say.",
     "Cart totals": "Recomputing totals with tax rounding per line item; 14 of 20 cases done.",
     "Fix flaky tests": "The retry helper still times out on the slow runner; I stopped after three attempts.",
     "Compare three hosting plans": "The middle plan wins on egress; the cheapest one has no backups below the paid tier.",
@@ -151,7 +152,8 @@ public func demoHostData(now: Int64, third: Bool = false) -> [CliHostData] {
        "bot":"Release Watcher","botHome":true,"address":{"environment":"env-1","worktree":"folder:bot-release"},
        "path":"/srv/.orca/bots/release-watcher","branch":"","displayName":"Release Watcher","lastActivityAt":\(NOW - 15 * MIN),
        "agents":[\(botChat("b-rel-home", bot: "Release Watcher", title: "Home", updated: NOW - 500 * MIN)),
-                 \(botChat("b-rel-notes", bot: "Release Watcher", state: "waiting", title: "Approve the 2.4 release notes", updated: NOW - 15 * MIN))]}]}
+                 \(botChat("b-rel-notes", bot: "Release Watcher", state: "waiting", title: "Approve the 2.4 release notes", updated: NOW - 15 * MIN)),
+                 \(botChat("bot-group-member-demo", bot: "Release Watcher", title: "Launch room", updated: NOW - 20 * MIN, unread: true))]}]}
     """)
     // What OrcaLink adds: each host's bots (Home Chat, picture) and the forked chat ("Checkout copy" from "Checkout redesign").
     var out = [
@@ -355,6 +357,7 @@ public func demoSuggestions(now: Int64) -> SuggestionBook {
         "c-main-new": "Looks good. Open the PR and ask for a review from the payments team",
         "c-filters": "Merge it, then start on the sort order",
         "c-keys": "Yes, rotate them now and update the deploy secrets",
+        "bot-group-member-demo": "Post it to the group",
         "b-res-plans": "Go with the middle plan and draft the migration steps",
     ]
     for (sid, t) in texts.sorted(by: { $0.key < $1.key }) { b.apply(sid, .set(id: "demo-\(sid)", text: t), now: now) }

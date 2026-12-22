@@ -166,6 +166,37 @@ import Testing
         s.closed(id)
     }
 
+    /// A group member's chat: no message goes out, however it is asked for; stop and answers to its prompts do.
+    @Test func aGroupMembersChatTakesNoMessage() async throws {
+        let (e, s) = await served()
+        let ch = EmbeddedChannel()
+        let id = s.open(ch)
+        s.receive(id, #"{"type":"client.hello"}"#)
+        _ = try await lines(ch)
+        let key = try #require(e.inputs.snapshot.workspaces.flatMap(\.agents).first { $0.orcaSessionId == "bot-group-member-demo" }?.id)
+        // Not open yet (the Inbox's Go ahead), then open.
+        s.receive(id, #"{"id":"1","type":"chat.send","key":"\#(key)","text":"Go ahead"}"#)
+        s.receive(id, #"{"id":"2","type":"chat.open","key":"\#(key)"}"#)
+        var r = try await lines(ch) { ls in self.reply(ls, "1") != nil && self.reply(ls, "2") != nil }
+        #expect(reply(r, "1")?["error"]?["code"]?.string == "group_member")
+        s.receive(id, #"{"id":"3","type":"chat.send","key":"\#(key)","text":"hi"}"#)
+        s.receive(id, #"{"id":"4","type":"chat.queue.send","key":"\#(key)","messageId":"qm1"}"#)
+        s.receive(id, #"{"id":"5","type":"chat.queue.sendAll","key":"\#(key)","revision":"r","messageIds":["a","b"]}"#)
+        s.receive(id, #"{"id":"6","type":"chat.autoContinue","key":"\#(key)","turnItemId":"t","resetsAt":1,"on":true}"#)
+        s.receive(id, #"{"id":"7","type":"chat.cancel","key":"\#(key)"}"#)
+        s.receive(id, #"{"id":"8","type":"reply.open","agentId":"\#(key)"}"#)
+        r = try await lines(ch) { ls in ["3", "4", "5", "6", "7", "8"].allSatisfy { self.reply(ls, $0) != nil } }
+        for n in ["3", "4", "5", "6"] { #expect(reply(r, n)?["error"]?["code"]?.string == "group_member", "\(n)") }
+        #expect(reply(r, "7")?["ok"] == .bool(true))
+        #expect(reply(r, "8")?["result"]?["opened"] == .bool(false))
+        // Its Inbox row offers no Go ahead; another chat's still does.
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let rows = Inbox.demoRows(e.inputs.snapshot, now: now).compactMap { e.inboxRowVM($0) }
+        #expect(rows.first { $0.key.hasSuffix("|bot-group-member-demo") }.map { $0.turn.goAhead == nil } == true)
+        #expect(rows.contains { $0.turn.goAhead == true })
+        s.closed(id)
+    }
+
     @Test func structuredSessionComesFromThePaneKey() {
         #expect(structuredSessionId(BoardAgent(id: "w|s", paneKey: "structured-agent-session-abc123:tab-1", kind: .chat)) == "abc123")
         #expect(structuredSessionId(BoardAgent(id: "w|s", paneKey: "tab-1:leaf", kind: .terminal)) == nil)

@@ -1,5 +1,5 @@
 {
-  "count" : "21 agents · 13 workspaces",
+  "count" : "22 agents · 13 workspaces",
   "errors" : [
 
   ],
@@ -547,7 +547,7 @@
         "slashed" : false
       },
       {
-        "count" : 1,
+        "count" : 2,
         "key" : "unread",
         "label" : "Unread",
         "on" : false,
@@ -572,6 +572,11 @@
             "count" : 1,
             "label" : "1 needs you",
             "status" : "waiting"
+          },
+          {
+            "count" : 1,
+            "label" : "1 unread",
+            "status" : "unread"
           },
           {
             "count" : 1,
@@ -756,8 +761,8 @@
         "status" : "waiting"
       },
       {
-        "count" : 1,
-        "label" : "1 unread",
+        "count" : 2,
+        "label" : "2 unread",
         "status" : "unread"
       },
       {

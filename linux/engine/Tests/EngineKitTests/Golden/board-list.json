@@ -1,5 +1,5 @@
 {
-  "count" : "21 agents · 13 workspaces",
+  "count" : "22 agents · 13 workspaces",
   "errors" : [
 
   ],
@@ -163,6 +163,44 @@
       "tail" : "claude",
       "time" : "15m",
       "title" : "Approve the 2.4 release notes",
+      "workspaceId" : "Build server|folder:bot-release"
+    },
+    {
+      "agentKind" : "chat",
+      "answerInOrca" : false,
+      "avatar" : {
+        "color" : 0,
+        "kind" : "initial",
+        "text" : "R"
+      },
+      "canMarkRead" : true,
+      "canReply" : false,
+      "emphasis" : "unread",
+      "forked" : false,
+      "homeChat" : false,
+      "host" : "Build server",
+      "id" : "Build server|folder:bot-release|bot-group-member-demo",
+      "kind" : "card",
+      "message" : "The launch checklist is drafted; I can post it to the group when you say.",
+      "path" : "/srv/.orca/bots/release-watcher",
+      "profileKey" : "bot:Release Watcher",
+      "projectLine" : "Bots / Release Watcher",
+      "prs" : [
+
+      ],
+      "rename" : {
+        "available" : false,
+        "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
+      },
+      "replyButton" : false,
+      "sessionRef" : "orca_session_id:bot-group-member-demo",
+      "showStatus" : true,
+      "status" : "unread",
+      "statusLabel" : "unread",
+      "strong" : true,
+      "tail" : "claude",
+      "time" : "20m",
+      "title" : "Launch room",
       "workspaceId" : "Build server|folder:bot-release"
     },
     {
@@ -878,7 +916,7 @@
         "slashed" : false
       },
       {
-        "count" : 1,
+        "count" : 2,
         "key" : "unread",
         "label" : "Unread",
         "on" : false,
@@ -899,6 +937,7 @@
     "card:Local|repo-shop::/home/dev/code/web-shop|c-main-new",
     "card:Local|folder:bot-researcher|b-res-log",
     "card:Build server|folder:bot-release|b-rel-notes",
+    "card:Build server|folder:bot-release|bot-group-member-demo",
     "card:Local|folder:bot-researcher|b-res-plans",
     "card:Local|repo-shop::/home/dev/wt/search-filters|c-filters",
     "card:Local|repo-shop::/home/dev/wt/price-check|c-price",

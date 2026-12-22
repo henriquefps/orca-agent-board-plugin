@@ -243,6 +243,6 @@ private func visible(_ ws: [BoardWorkspace]) -> [VisibleWorkspace] {
     @Test func demoSuggestionsExist() {
         let b = demoSuggestions(now: 0)
         #expect(b.suggestion("c-filters")?.text == "Merge it, then start on the sort order")
-        #expect(b.bySession.count == 4)
+        #expect(b.bySession.count == 5)
     }
 }
