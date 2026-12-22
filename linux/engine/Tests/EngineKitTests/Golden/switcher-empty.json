@@ -100,6 +100,26 @@
       "workspaceId" : "Local|repo-shop::/home/dev/code/web-shop-cart"
     },
     {
+      "agentId" : "Build server|folder:bot-release|bot-group-member-demo",
+      "avatar" : {
+        "color" : 0,
+        "kind" : "initial",
+        "text" : "R"
+      },
+      "detail" : "Bots / Release Watcher",
+      "host" : "Build server",
+      "key" : "agent:Build server|folder:bot-release|bot-group-member-demo",
+      "kind" : "agent",
+      "section" : "rest",
+      "sectionLabel" : "Agents",
+      "sessionRef" : "orca_session_id:bot-group-member-demo",
+      "status" : "unread",
+      "strong" : true,
+      "time" : "20m",
+      "title" : "Launch room",
+      "workspaceId" : "Build server|folder:bot-release"
+    },
+    {
       "agentId" : "Local|folder:bot-researcher|b-res-plans",
       "avatar" : {
         "kind" : "image",

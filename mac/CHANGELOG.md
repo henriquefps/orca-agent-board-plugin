@@ -4,6 +4,8 @@ Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots ar
 
 ## Unreleased
 
+- **A group member's chat takes no message.** A bot's own seat in a group chat gets messages through the group only:
+  its card offers no Reply or suggested reply. Answer in Orca stays for its prompts.
 - **Cards count background work as Orca does.** The card's "how" row sums up the agent's live background work in
   Orca's words, "2 agents · 1 shell · 1 monitor": shell commands and monitors it left running count too, and finished
   ones no longer do. The card element is now called Background tasks.

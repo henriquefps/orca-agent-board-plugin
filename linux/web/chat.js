@@ -457,12 +457,14 @@ function limitHtml(it) {
   const card = limitCard(cut || { turnItemId: it.turn, resetsAt: it.limit.resetsAt ?? null }, cut ? C.limit : null, C.header?.caps || [])
   const meta = card.at == null ? '' : card.passed ? t('Reset') : card.account ? `${card.account} · ${clock(card.at)}` : t('Resets %@', clock(card.at))
   let h = `<div class="limit"><div class="lh">${icon('hourglass-medium', card.passed ? 'dim' : 'c-working')}<b>${esc(limitTitle(it.limit.window, t))}</b><span class="meta">${esc(meta)}</span></div>`
-  if (cut && card.auto) {
+  // A group member takes no message: no Continue, and Auto-continue only to turn it off.
+  const member = groupMember(C.header)
+  if (cut && card.auto && (!member || card.auto.on)) {
     const on = C.autoPending?.turn === cut.turnItemId ? C.autoPending.on : card.auto.on
     const label = card.at != null && !card.passed ? t('Auto-continue at %@', clock(card.at)) : t('Auto-continue')
     h += `<button class="lrow" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-c="auto" data-turn="${esc(cut.turnItemId)}" data-reset="${cut.resetsAt}" data-on="${!on}"${C.autoPending ? ' disabled' : ''}><span>${esc(t('Auto-continue'))}</span><span class="switch" aria-hidden="true"></span></button>`
   }
-  if (cut && card.continue) h += `<div class="lacts"><button class="btn primary" data-c="continue" data-turn="${esc(cut.turnItemId)}">${icon('paper-plane-right')}${esc(t('Continue'))}</button></div>`
+  if (cut && card.continue && !member) h += `<div class="lacts"><button class="btn primary" data-c="continue" data-turn="${esc(cut.turnItemId)}">${icon('paper-plane-right')}${esc(t('Continue'))}</button></div>`
   return h + '</div>'
 }
 
@@ -678,7 +680,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   $('.composer', v).classList.toggle('member', member)
   const steered = steering(C), queued = C.queued.filter((q) => !steered.includes(q))
   // Send all in the Queued header, as Orca's: disabled with Orca's reason while it can't go as one message.
-  const all = sendAllOffer(C, queued, { caps: C.header?.caps, status, connected: !C.reconnecting && !C.ended,
+  const all = !member && sendAllOffer(C, queued, { caps: C.header?.caps, status, connected: !C.reconnecting && !C.ended,
     busy: C.sendingAll || C.pending.some((p) => p.state === 'sending'), agent: C.header?.agent })
   const head = `<div class="q-head"><span class="eyebrow">${esc(t('Queued'))}</span>${all ? `<button class="btn" data-c="sendall" ${all.batch ? '' : 'disabled'}>${C.sendingAll ? icon('circle-notch', 'spin') : icon('paper-plane-right')}${esc(t('Send all'))}</button>` : ''}</div>` +
     (all?.block && !C.sendingAll ? `<div class="q-why dim">${esc(sendAllWhy(all.block, t))}</div>` : '')
@@ -687,7 +689,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
     const on = armed?.sel === deleteSel(q.id), dl = esc(t(on ? 'Tap again to delete' : 'Delete'))
     return `<div class="q"><button class="icon-btn${on ? ' armed' : ''}" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${dl}"${on ? ` title="${dl}"` : ''}>${icon('trash')}</button>
     <span class="grow">${esc(collapseMentions(q.text, chatTitle).text)}</span>
-    <button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${l}" title="${l}">${icon(stop ? 'stop' : 'paper-plane-right')}</button></div>` }).join('') : ''
+    ${member ? '' : `<button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${l}" title="${l}">${icon(stop ? 'stop' : 'paper-plane-right')}</button>`}</div>` }).join('') : ''
   // A send the host has not taken yet, while the agent is busy: in the list at once, dimmed, with a clock.
   const waiting = C.pending.filter((p) => p.queued && p.state === 'sending')
   if (waiting.length) $('.queued', v).innerHTML = (queued.length ? $('.queued', v).innerHTML : `<div class="eyebrow">${esc(t('Queued'))}</div>`) +

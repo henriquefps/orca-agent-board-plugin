@@ -11,7 +11,7 @@
     ],
     "label" : "Collapse all"
   },
-  "count" : "23 agents · 15 workspaces",
+  "count" : "24 agents · 15 workspaces",
   "errors" : [
 
   ],
@@ -912,6 +912,37 @@
               "time" : "15m",
               "title" : "Approve the 2.4 release notes",
               "workspaceId" : "Build server|folder:bot-release"
+            },
+            {
+              "agentKind" : "chat",
+              "answerInOrca" : false,
+              "canMarkRead" : true,
+              "canReply" : false,
+              "emphasis" : "unread",
+              "forked" : false,
+              "homeChat" : false,
+              "id" : "Build server|folder:bot-release|bot-group-member-demo",
+              "kind" : "card",
+              "message" : "The launch checklist is drafted; I can post it to the group when you say.",
+              "path" : "/srv/.orca/bots/release-watcher",
+              "profileKey" : "bot:Release Watcher",
+              "prs" : [
+
+              ],
+              "rename" : {
+                "available" : false,
+                "help" : "Renaming needs this machine paired over OrcaLink (Settings › Connection)"
+              },
+              "replyButton" : false,
+              "sessionRef" : "orca_session_id:bot-group-member-demo",
+              "showStatus" : true,
+              "status" : "unread",
+              "statusLabel" : "unread",
+              "strong" : true,
+              "tail" : "claude",
+              "time" : "20m",
+              "title" : "Launch room",
+              "workspaceId" : "Build server|folder:bot-release"
             }
           ],
           "counts" : [
@@ -1102,8 +1133,8 @@
           "status" : "waiting"
         },
         {
-          "count" : 1,
-          "label" : "1 unread",
+          "count" : 2,
+          "label" : "2 unread",
           "status" : "unread"
         },
         {
@@ -1244,7 +1275,7 @@
         "slashed" : false
       },
       {
-        "count" : 2,
+        "count" : 3,
         "key" : "unread",
         "label" : "Unread",
         "on" : false,
@@ -1281,6 +1312,7 @@
     "group:bot:Build server|Release Watcher",
     "card:Build server|folder:bot-release|b-rel-home",
     "card:Build server|folder:bot-release|b-rel-notes",
+    "card:Build server|folder:bot-release|bot-group-member-demo",
     "group:bot:Local|Researcher",
     "card:Local|folder:bot-researcher|b-res-home",
     "card:Local|folder:bot-researcher|b-res-log",

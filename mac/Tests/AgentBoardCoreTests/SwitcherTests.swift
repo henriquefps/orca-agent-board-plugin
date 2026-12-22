@@ -15,7 +15,7 @@ import Testing
         // Needs you (including a parent whose child waits), newest first; then running; then by last activity.
         #expect(Array(t.prefix(4)) == ["Rotate the signing keys", "Checkout redesign", "Payment step", "Approve the 2.4 release notes"])
         #expect(Array(t.dropFirst(4).prefix(2)) == ["Summarise this week's changelog", "Cart totals"])
-        #expect(t[6] == "Compare three hosting plans")
+        #expect(Array(t.dropFirst(6).prefix(2)) == ["Launch room", "Compare three hosting plans"])
         #expect(t.last == "Port the CSV importer")
         #expect(t.count == s.workspaces.flatMap(\.agents).count)
     }
@@ -25,7 +25,7 @@ import Testing
         #expect(titles("").contains("Cart totals"))
         #expect(titles("").contains("Port the CSV importer"))
         let build = titles("", host: "Build server")
-        #expect(Set(build) == ["Payment step", "Fix flaky tests", "Home Chat", "Approve the 2.4 release notes", "Webhook retries", "Coupon codes"])
+        #expect(Set(build) == ["Payment step", "Fix flaky tests", "Home Chat", "Approve the 2.4 release notes", "Webhook retries", "Coupon codes", "Launch room"])
     }
 
     @Test func floatingSettingIsRespected() {
@@ -52,7 +52,7 @@ import Testing
     @Test func matchesProjectWorkspaceBotAndMessage() {
         #expect(titles("payments api").contains("Rotate the signing keys"))      // project display name
         #expect(titles("key-rotation") == ["Rotate the signing keys"])            // workspace name
-        #expect(Set(titles("release watcher")) == ["Home Chat", "Approve the 2.4 release notes"]) // bot name
+        #expect(Set(titles("release watcher")) == ["Home Chat", "Approve the 2.4 release notes", "Launch room"]) // bot name
         #expect(titles("webhook secret") == ["Payment step"])                     // last message, substring
     }
 

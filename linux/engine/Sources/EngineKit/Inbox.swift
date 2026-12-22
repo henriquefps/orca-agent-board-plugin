@@ -755,10 +755,13 @@ extension Engine {
     func inboxRowVM(_ r: InboxRow) -> InboxRowVM? {
         guard let top = r.turns.first else { return nil }
         let found = findAgent(id: r.cardId, in: inputs.snapshot)
+        var turn = InboxTurnVM(top)
+        // No Go ahead where no message goes (the key ends in the session id).
+        if isGroupMember(r.key.split(separator: "|").last.map(String.init)) { turn.goAhead = nil }
         return InboxRowVM(key: r.key, cardId: r.cardId, title: r.title, project: r.project, workspace: r.workspace, branch: r.branch,
                           machine: r.machine, archived: r.archivedAt != nil, chat: phoneChat(found),
                           mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, inputs) },
-                          working: found?.0.state == .working, turn: InboxTurnVM(top), brief: r.brief.flatMap { $0.at == top.at ? $0 : nil })
+                          working: found?.0.state == .working, turn: turn, brief: r.brief.flatMap { $0.at == top.at ? $0 : nil })
     }
 
     /// The card's chat opens in the phone's chat (a structured chat on a linked machine; every demo card).
@@ -792,6 +795,10 @@ extension Inbox {
             ("b-res-limits", false, nil, [
                 (12, .blocked, nil, "Interrupted: the rate-limit endpoint answered **429** three times in a row, so I stopped before the limits table was complete.\n\nRetry in an hour, or should I use the documented limits instead?"),
             ]),
+            // A group member's seat: a row with a question, and no Go ahead though a plain yes would answer it.
+            ("bot-group-member-demo", false, nil, [
+                (20, .question, nil, "The launch checklist is drafted. Should I post it to the group?"),
+            ]),
             ("c-main-new", false, "a1", [
                 (4, .finished, nil, DemoChat.reply),
                 (60, .finished, 45, "I split the checkout into three steps: **cart**, **shipping** and **payment**. The payment step goes to a worker on the build server."),
@@ -822,6 +829,8 @@ extension Inbox {
             "c-hooks": ("Add retries to the payment webhooks.", "Retries are in: a failed delivery is tried after 1, 5 and 30 minutes, then lands in the dead-letter list.",
                         "In the payment provider's dashboard, add the new endpoint with the new signing secret, send a test event and tell the agent.",
                         false, .outside, 10, "The agent checks the signature end to end in the logs.", false),
+            "bot-group-member-demo": ("Get the launch ready.", "The checklist is drafted and not posted yet.",
+                                      "Say whether it posts the checklist to the group.", false, .quick, 1, "The bot posts it.", false),
             "c-legacy": ("Port the old CSV importer to the new stack.", "The importer is ported, its 42 tests pass and PR #71 is ready.",
                          "Answer whether it can merge PR #71.", false, .quick, 1, "The agent merges and moves on.", false),
             "b-res-limits": ("Collect the API rate limits into one table.", "Stopped halfway: the rate-limit endpoint answered 429 three times in a row.",
@@ -834,7 +843,7 @@ extension Inbox {
                            "Say whether to add anything before it posts the report.", true, .quick, 1, "", true),
             "c-main-new": ("Redesign the checkout.", "Fixed the crash on an empty profile list; three new tests pass.", "Nothing: it finished.", true, .none, 0, "", false),
         ]
-        let goAhead = ["The CSV importer"]
+        let goAhead = ["The CSV importer", "The launch checklist"]
         func turns(_ ts: [T], item: String?) -> [InboxTurn] {
             ts.enumerated().map { i, t in
                 InboxTurn(id: "\(now - t.ago * m)", text: t.text, at: now - t.ago * m, state: t.state, answeredAt: t.answered.map { now - $0 * m },

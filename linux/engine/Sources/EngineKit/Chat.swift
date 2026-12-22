@@ -365,6 +365,10 @@ public final class ChatHub {
             case .refused(let code, let message): throw IntentError(code, message)
             }
         }
+        // The other ways a message goes out: a queued one sent now, and the usage limit's "continue".
+        if type == "chat.queue.send" || type == "chat.queue.sendAll" || (type == "chat.autoContinue" && m["on"]?.bool == true) {
+            try Self.takesMessages(o.target)
+        }
         switch type {
         case "chat.older":
             guard let c = m["cursor"], let epoch = c["epoch"]?.string, let seq = c["sequence"]?.int else { throw IntentError.bad("cursor is missing.") }
@@ -423,8 +427,14 @@ public final class ChatHub {
         }
     }
 
+    /// Refuses a message to a group member's chat (`isGroupMember`), in the chat view's words.
+    static func takesMessages(_ target: ChatTarget) throws {
+        guard !isGroupMember(target.header.sessionRef) else { throw IntentError("group_member", L("Send messages in the group chat.")) }
+    }
+
     /// `chat.send {text, images, files}` to the chat behind `key`.
     func send(_ target: ChatTarget, _ key: String, _ m: WireValue, fence: Int64?) async throws -> WireValue {
+        try Self.takesMessages(target)
         var text = m["text"]?.string ?? ""
         let files = m["files"]?.strings ?? []
         if !files.isEmpty { text = (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text + "\n") + files.map(fileReference).joined(separator: " ") }
