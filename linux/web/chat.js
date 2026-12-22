@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -402,8 +402,7 @@ function rowHtml(r) {
     case 'images': return imagesHtml(r)
     case 'approval': return approvalHtml(r.item)
     case 'question': return questionHtml(r.item)
-    case 'files': return `<button class="files" data-c="files" data-row="${esc(r.id)}">${icon('file-text')}<span>${esc(t(r.files.length === 1 ? '%d file changed' : '%d files changed', r.files.length))}</span>
-      <span class="add">+${r.added}</span><span class="del">−${r.removed}</span>${icon('caret-right', 'dim')}</button>`
+    case 'files': return filesHtml(r)
     case 'note': return `<div class="note dim">${esc(r.item.text)}</div>`
     case 'plan': return planHtml(r.item.plan)
     case 'limit': return limitHtml(r.item)
@@ -413,6 +412,24 @@ function rowHtml(r) {
     case 'switched': return dividerHtml(switchLabel(r.item.switched, t, clock))
   }
   return ''
+}
+
+const FILES_SHOWN = 20
+/** What a turn changed, as Orca's card: its files with their counts, open until folded; a tap on a file opens its diff in place. */
+function filesHtml(r) {
+  const shut = `${r.id}:shut`, all = `${r.id}:all`, open = !C.open.has(shut)
+  const files = C.open.has(all) ? r.files : r.files.slice(0, FILES_SHOWN)
+  const counts = (f) => `${f.added ? `<span class="add">+${f.added}</span>` : ''}${f.removed ? `<span class="del">−${f.removed}</span>` : ''}`
+  let h = `<button class="files" data-c="files" data-row="${esc(shut)}" aria-expanded="${open}">${icon('file-text')}<span class="grow">${esc(t(r.files.length === 1 ? '%d file changed' : '%d files changed', r.files.length))}</span>${counts(r)}${icon(open ? 'caret-down' : 'caret-right', 'dim')}</button>`
+  if (!open) return h
+  for (const f of files) {
+    const id = `${r.id}:file:${f.path}`, on = C.open.has(id), name = f.path.split(/[\\/]/).pop()
+    h += `<button class="file" data-c="files" data-row="${esc(id)}" aria-expanded="${on}" aria-label="${esc(`${f.path} +${f.added} −${f.removed}`)}"><span class="fname">${esc(name)}</span><span class="grow dim"><bdi dir="ltr">${esc(f.path.slice(0, -name.length))}</bdi></span>${counts(f)}${icon(on ? 'caret-down' : 'caret-right', 'dim')}</button>`
+    if (on) h += `<pre class="diff">${f.patches.join('\n').split('\n').map((l) => `<span class="${l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${esc(l) || ' '}</span>`).join('')}</pre>
+      ${f.truncated ? `<p class="note">${esc(t('The change is cut here; Orca on the computer has it whole.'))}</p>` : ''}<button class="file" data-c="file" data-path="${esc(f.path)}">${icon('file-text', 'dim')}${esc(t('Open file'))}</button>`
+  }
+  if (files.length < r.files.length) h += `<button class="file dim" data-c="files" data-row="${esc(all)}">${esc(t('Show %d more', r.files.length - files.length))}</button>`
+  return h
 }
 
 /** A quiet line across the transcript with its label in the middle: a compaction or a switch, a running row, or a
@@ -468,7 +485,7 @@ function userHtml(it) {
 
 /** A bot's chat a mention names, by its title in the `@` list when it was read. */
 const chatTitle = (id) => C?.mentions?.agents?.find((a) => a.ref === `orca_session_id:${id}`)?.name
-const userParts = (it) => splitAttachments(it.text, t('Pasted text'))
+const userParts = (it) => splitAttachments(it.text, t('Pasted text'), it.images?.length)
 
 /** One attached file: its icon and name. A button (tap opens, long press offers Download and Copy path) once the chat's
  *  computer has said it has the file; until then, or when it hasn't, a plain chip. */
@@ -655,7 +672,10 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const v = $('#chat')
   if (!v || !C) return
   const ta = $('#chat-text', v)
-  ta.placeholder = t('Ask anything')
+  const member = groupMember(C.header)
+  ta.placeholder = member ? t('Send messages in the group chat.') : t('Ask anything')
+  ta.readOnly = $('#editor-text', v).readOnly = member
+  $('.composer', v).classList.toggle('member', member)
   const steered = steering(C), queued = C.queued.filter((q) => !steered.includes(q))
   // Send all in the Queued header, as Orca's: disabled with Orca's reason while it can't go as one message.
   const all = sendAllOffer(C, queued, { caps: C.header?.caps, status, connected: !C.reconnecting && !C.ended,
@@ -676,7 +696,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
   const qr = $('.quote-row', v), qh = quoting() ? `<button class="quote-bar" data-c="quote" data-keep aria-label="${esc(t('Quote'))}">${icon('quotes')}<span class="qt">${esc(quoting().replace(/\s+/g, ' '))}</span><span class="pill">${esc(t('Quote'))}</span></button>` : ''
   if (qr._html !== qh) { qr.innerHTML = qh; qr._html = qh }
-  const sugg = suggestionChip(C, ui.cardOf(C.key)?.suggestion, ta.value, status)
+  const sugg = !member && suggestionChip(C, ui.cardOf(C.key)?.suggestion, ta.value, status)
   $('.sugg-row', v).innerHTML = sugg && !qh ? `<button class="sugg" data-c="sugg" data-text="${esc(sugg)}">↳ <span>${esc(sugg.replace(/\n/g, ' '))}</span></button>` : ''
   $('.composer', v).classList.toggle('has-sugg', !!(sugg && !qh))
   const o = C.options
@@ -690,9 +710,9 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   drawSubagentsPill(v)
   syncOpen()
   const uploading = C.attach.some((a) => a.state === 'uploading')
-  const off = uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
+  const off = member || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
   // Working with nothing to send, the composer's Send is Stop (same size and place), as in Orca mobile.
-  const stop = status === 'working' && !ta.value.trim() && !C.attach.length
+  const stop = status === 'working' && (member || (!ta.value.trim() && !C.attach.length))
   const sb = $('.cfield .send', v)
   if (sb.dataset.c !== (stop ? 'stop' : 'send')) {
     sb.dataset.c = stop ? 'stop' : 'send'
@@ -721,6 +741,7 @@ async function loadOptions() {
  *  as a dimmed bubble until the host's copy arrives (settlePending). A refused send gives the text and files back.
  *  `text`: a fixed reply (the card's Go ahead), sent without touching the composer. */
 async function sendMessage(text = null, { continuing = null } = {}) {
+  if (groupMember(C.header)) return ui.toast(t('Send messages in the group chat.'), 'danger')
   const ta = $('#chat-text'), typed = text == null
   const ready = typed ? C.attach.filter((a) => a.state === 'ready') : []
   let body = typed ? expandMentions(ta.value, C.picks) : text
@@ -1181,16 +1202,6 @@ async function loadOlder() {
 
 // MARK: Sheets
 
-function filesSheet(rowId) {
-  const r = chatRows([...C.items.values()]).find((x) => x.id === rowId)
-  if (!r) return
-  ui.openSheet(t(r.files.length === 1 ? '%d file changed' : '%d files changed', r.files.length), (box) => {
-    box.insertAdjacentHTML('beforeend', ui.group(r.files.map((f) => `<details class="file"><summary><span class="grow mono">${esc(f.path)}</span><span class="add">+${f.added}</span><span class="del">−${f.removed}</span></summary>
-      <pre class="diff" data-no-drag>${f.patches.join('\n').split('\n').map((l) => `<span class="${l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${esc(l) || ' '}</span>`).join('\n')}</pre>
-      ${f.truncated ? `<p class="note">${esc(t('The change is cut here; Orca on the computer has it whole.'))}</p>` : ''}</details>`)))
-  }, null, C.header?.workspace)
-}
-
 function attachSheet() {
   const o = C.options
   const caps = C.header?.caps?.includes('agent-session.attachments.phone.v1')
@@ -1330,7 +1341,7 @@ async function onClick(e) {
     case 'jump': { const s = $('#chat .chat-scroll'); s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' }); return }
     case 'retry': C.error = null; C.ended = false; render(); return open()
     case 'orca': return ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile)
-    case 'steps': case 'agent': if (C.open.has(d.row)) C.open.delete(d.row); else C.open.add(d.row); return render('keep')
+    case 'steps': case 'agent': case 'files': if (C.open.has(d.row)) C.open.delete(d.row); else C.open.add(d.row); return render('keep')
     case 'tool': if (C.tools.has(d.item)) C.tools.delete(d.item); else C.tools.add(d.item); return render('keep')
     case 'copy-reply': {
       let it = C.items.get(d.item)
@@ -1386,7 +1397,6 @@ async function onClick(e) {
       else C.full.set(d.item, r.result)
       return render('keep')
     }
-    case 'files': return filesSheet(d.row)
     case 'file': return openFile(d.path)
     case 'img': {
       // The chat's images in reading order, so a swipe steps to the next one or the one before.

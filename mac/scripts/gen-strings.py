@@ -429,7 +429,7 @@ PT.update({
 "This computer's Orca has no chats for paired devices.": "O Orca deste computador não tem chats para dispositivos pareados.",
 "This computer's Orca takes no attachments from paired devices.": "O Orca deste computador não aceita anexos de dispositivos pareados.",
 "Waiting for you": "Esperando por você", "Worked for %@": "Trabalhou por %@", "Working": "Trabalhando", "Working for %@": "Trabalhando há %@",
-"%d file changed": "%d arquivo alterado", "%d files changed": "%d arquivos alterados", "%d step": "%d passo", "%d steps": "%d passos",
+"%d file changed": "%d arquivo alterado", "Open file": "Abrir arquivo", "Send messages in the group chat.": "Envie mensagens no chat do grupo.", "%d files changed": "%d arquivos alterados", "%d step": "%d passo", "%d steps": "%d passos",
 # Files the chat cites (linux/web/chat.js, viewer.js, the engine's ChatFiles.swift).
 "Close": "Fechar", "Copy path": "Copiar caminho", "Download": "Baixar", "The file is no longer there.": "O arquivo não está mais lá.",
 "This file is too large to show here.": "Este arquivo é grande demais para mostrar aqui.",

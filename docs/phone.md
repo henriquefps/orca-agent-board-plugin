@@ -12,7 +12,7 @@ the board, and **Inbox**, what waits on you across every conversation on main.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.81 (2026-12-21). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.81 (2026-12-22). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -116,7 +116,13 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Plan:** the plan an agent keeps while it works (Codex's plan, an ACP agent's steps) is a card titled "Plan" in
   its turn. A plan of checklist lines only is drawn as a checklist, as in Orca: a done step with a check, the running
   one marked and in bold, the rest dashed; any other plan reads as Markdown.
-- **Files changed:** a turn that edited files ends with "2 files changed +42 −1"; a tap lists them with their diffs.
+- **Files changed:** a turn that edited files ends with a card, as in Orca mobile: "2 files changed +42 −1" over the
+  files, each with its name, folder and counts (the first 20, then **Show N more**). A tap on a file opens its diff in
+  the card, with **Open file** under it; a tap on the card's header folds it.
+
+  | The files card (light) | (dark) |
+  |---|---|
+  | ![](screenshots/phone-files-card-light.png) | ![](screenshots/phone-files-card-dark.png) |
 - **Copy:** a quiet button under each finished reply puts its markdown, as the agent wrote it, on the clipboard; next to
   it **↑** ("Scroll this message to top", as in Orca mobile) puts the reply's start at the top of the view, and the
   transcript stops following the latest until you scroll back down; then the time the reply arrived (a live reply has
@@ -274,6 +280,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | `/usage` (light) | (dark) |
   |---|---|
   | ![](screenshots/phone-chat-usage-light.png) | ![](screenshots/phone-chat-usage-dark.png) |
+- **A bot's seat in a group chat:** its chat takes messages through the group only, so here it reads and can be stopped,
+  and the field says "Send messages in the group chat."
 - **Permissions and questions:** a permission card shows what the agent asks to run, with its options (Allow, Allow
   for this session, Deny). A plan the agent asks to carry out (Claude's plan mode) reads as Markdown, with its file
   under it. Under the options, as in Orca mobile, a field takes your own words ("Tell Claude instead…", for a plan "Or
@@ -329,6 +337,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   the text and shows one chip per file (icon and name) under it, in the same bubble. A chip opens like a file link
   (tap, or long press for **Download** and **Copy path**); when the chat's computer can't find the file it stays a
   plain chip. Ordinary `@` words, e-mails and paths in code stay text (`splitAttachments()` in `lib.js`, Orca mobile's rules).
+  The `[Image #1]` marks Orca's desktop app writes where a photo was placed leave the text the same way: the photo shows above it.
 
   | Attachment chips (light) | (dark) |
   |---|---|

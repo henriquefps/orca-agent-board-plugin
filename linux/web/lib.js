@@ -145,10 +145,11 @@ function blankCode(text) {
 
 /** A sent message split into its prose and the files it attaches: `{text, attachments: [{path, name}]}`. Prose has the
  *  tokens dropped and the space they leave tidied; a message of tokens only has empty text. Anything else with an `@`
- *  (a handle, an e-mail, a relative path, a path in code) stays in the text. `pasted` names Orca's pasted-text files. */
-export function splitAttachments(text, pasted = 'Pasted text') {
+ *  (a handle, an e-mail, a relative path, a path in code) stays in the text. `pasted` names Orca's pasted-text files.
+ *  With `images` photos on the message, the `[Image #N]` marks Orca wrote for them go too: the photos show already. */
+export function splitAttachments(text, pasted = 'Pasted text', images = 0) {
   const src = String(text ?? '')
-  if (!src.includes('@')) return { text: src, attachments: [] }
+  if (!src.includes('@') && !(images && src.includes('[Image #'))) return { text: src, attachments: [] }
   const prose = blankCode(src)
   const spans = []
   for (const m of prose.matchAll(ATTACH_TOKEN)) {
@@ -156,6 +157,12 @@ export function splitAttachments(text, pasted = 'Pasted text') {
     if (token.length > 8192) continue
     const path = token[1] === '"' ? token.slice(2, -1).replace(/\\"/g, '"') : token[1] === "'" ? token.slice(2, -1) : token.slice(1)
     if (ATTACH_PATH.test(path)) spans.push({ start: m.index, end: m.index + token.length, path })
+  }
+  if (images) {
+    for (const m of prose.matchAll(/\[Image #(\d+)\]/g)) {
+      if (+m[1] >= 1 && +m[1] <= images && !spans.some((s) => m.index >= s.start && m.index < s.end)) spans.push({ start: m.index, end: m.index + m[0].length })
+    }
+    spans.sort((a, b) => a.start - b.start)
   }
   if (!spans.length) return { text: src, attachments: [] }
   let out = '', pos = 0, line = 0, dropped = false
@@ -179,7 +186,7 @@ export function splitAttachments(text, pasted = 'Pasted text') {
   const seen = new Set()
   const attachments = []
   for (const { path } of spans) {
-    if (seen.has(path)) continue
+    if (!path || seen.has(path)) continue
     seen.add(path)
     const name = path.split(/[\\/]/).at(-1) || path
     attachments.push({ path, name: /^orca-paste-.*\.txt$/.test(name) ? pasted : name })
@@ -596,12 +603,15 @@ export function sendAllOffer(chat, cards, { caps = [], status, connected = true,
 /** The transcript item that shows a steering queued message (after everything the host holds). */
 export const steerItem = (q, n = 0) => ({ id: `steer:${q.id}`, kind: 'message', role: 'user', text: q.text, pending: 'sending', seq: Number.MAX_SAFE_INTEGER, idx: n })
 
+/** A reply or a thought of only spaces and line breaks (some agents save them): it draws no row, as in Orca. */
+const blankText = (it) => it.kind === 'message' && it.role !== 'user' && !/\S/.test(it.text || '')
+
 /** The transcript as rows: a person's messages, and per turn its steps (tool calls, reasoning, a subagent's rows and
  *  the replies before the last, collapsed as "Worked for …"), its prompts, its last reply and the files it changed.
  *  A message steered into a running turn (the host scopes it to that turn) shows where it came, as Orca: the turn's
  *  work before it reads as done, and what follows is its own part of the turn. */
 export function chatRows(itemsIn, now = Date.now()) {
-  const items = [...itemsIn].sort(order)
+  const items = [...itemsIn].filter((it) => !blankText(it)).sort(order)
   const rows = [], cur = new Map(), recs = new Map(), steers = new Map()
   const turnOf = (id) => {
     let t = cur.get(id)
@@ -634,8 +644,7 @@ function turnRows(t, now) {
   const replies = t.items.filter((it) => it.kind === 'message' && it.role === 'assistant' && !it.sub)
   const last = replies[replies.length - 1]
   const prompts = t.items.filter((it) => it.kind === 'approval' || it.kind === 'question')
-  const steps = t.items.filter((it) => it !== last && !prompts.includes(it) && it.kind !== 'status' &&
-    (it.kind !== 'message' || it.text || it.role === 'reasoning'))
+  const steps = t.items.filter((it) => it !== last && !prompts.includes(it) && it.kind !== 'status')
   const start = t.start ?? t.turn?.startedAt ?? t.items[0]?.at
   const end = running ? now : (t.end ?? t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
   const out = []
@@ -681,6 +690,9 @@ export function parseMail(text) {
   }
   return mail.map((m) => ({ ...m, body: m.body.join('\n').trim() }))
 }
+
+/** A bot's own seat in a group chat: it takes messages through the group only, so its chat here is read-only. */
+export const groupMember = (header) => !!header?.sessionRef?.startsWith('orca_session_id:bot-group-member-')
 
 /** What another agent sent (mail, a Dispatch's task, an automation's run): the host's `from`, else the mail header an
  *  older host leaves in the text. null for what the person typed. */

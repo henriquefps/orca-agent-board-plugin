@@ -217,7 +217,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   display: flex; align-items: center; gap: 12px; min-height: 3rem; padding: 8px 14px; text-align: left; width: 100%;
   font-size: 0.9375rem; color: var(--fg); background: none;
 }
-button.opt:active, label.opt:active, .file summary:active { background: var(--muted); }
+button.opt:active, label.opt:active { background: var(--muted); }
 @media (hover: hover) and (pointer: fine) { button.opt:hover { background: var(--card-hover); } }
 .opt .grow { flex: 1 1 auto; min-width: 0; }
 /* With a value, the label keeps its width and the value gives way first (the label truncates last). */
@@ -398,8 +398,14 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .step pre.out { max-height: 18rem; overflow: auto; }
 .step.msg .md { font-size: 0.875rem; }
 .small { font-size: 0.75rem; }
-.files { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 2.75rem; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); font-weight: 500; }
-.files > span:first-of-type { flex: 1; text-align: left; }
+.row.r-files { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.files, .file { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 2.75rem; padding: 0 12px; text-align: left; }
+.files { font-weight: 500; }
+.files[aria-expanded="true"] { border-bottom: 1px solid var(--border); }
+.files .grow, .file .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file .fname { flex: 0 1 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long folder is cut at its start: the end tells the files apart. */
+.file .grow { font-size: 0.8125rem; direction: rtl; text-align: left; }
 .add { color: var(--passing); font-family: var(--mono); font-size: 0.8125rem; }
 .del { color: var(--failed); font-family: var(--mono); font-size: 0.8125rem; }
 /* Another agent's message: one row (its sender's mark, title, type and sender, time, chevron) that opens below. */
@@ -502,6 +508,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .sugg-row .sugg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A swipe right on the suggestion (or the empty field under it) takes it: sideways moves are the page's there. */
 .sugg-row .sugg, .composer.has-sugg #chat-text { touch-action: pan-y; }
+.composer.member [data-c="plus"] { display: none; }
 .sugg-row .sugg { transition: transform .15s ease, opacity .15s ease; }
 /* The composer's box (as Orca mobile's): collapsed, one row (+, the field, Send); open (focused, or holding text,
    attachments or a quote), the field on top at full width and a toolbar under it (+, the model chip, Copy all and
@@ -576,10 +583,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .ed-foot .send:disabled { opacity: .35; }
 .editor .chat-head .icon-btn { width: 2.75rem; height: 2.75rem; }
 
-/* The files sheet */
-.file { overflow: hidden; }
-.file summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; min-width: 0; list-style: none; }
-.file summary .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; }
+/* A changed file's diff (the files card) */
 pre.diff { margin: 0; padding: 8px 0; overflow-x: auto; font: 0.75rem/1.5 var(--mono); background: var(--bg); border-top: 1px solid var(--border); }
 pre.diff span { display: block; padding: 0 12px; min-width: max-content; }
 pre.diff span.add { background: color-mix(in srgb, var(--passing) 14%, transparent); color: inherit; font-size: inherit; }
