@@ -62,10 +62,14 @@ extension ChatTests {
         // One of them turns out to be a group's member: it is answered in the group, so it is no target.
         let w = try #require(e.inputs.snapshot.workspaces.firstIndex { $0.agents.contains { $0.id == all[0] } })
         let a = try #require(e.inputs.snapshot.workspaces[w].agents.firstIndex { $0.id == all[0] })
-        #expect(AndroidCenter.about(all[0], e.inputs)["takes"] as? String == "1")
+        #expect(AndroidCenter.about(all[0], e.inputs)["takes"] as? Bool == true)
         e.inputs.snapshot.workspaces[w].agents[a].orcaSessionId = "bot-group-member-1"
         #expect(try await targets("2") == Array(all.dropFirst()))
         #expect(AndroidCenter.about(all[0], e.inputs)["takes"] == nil)
+        // The page gets what a notification says of a chat, a yes or no too.
+        let floating = try #require(e.inputs.snapshot.workspaces.firstIndex { $0.id != e.inputs.snapshot.workspaces[w].id && $0.bot == nil && !$0.agents.isEmpty })
+        e.inputs.snapshot.workspaces[floating].floating = true
+        #expect(AndroidCenter.shown(e.inputs.snapshot.workspaces[floating].agents[0].id, e.inputs)["floating"] == .bool(true))
         s.closed(id)
     }
 }

@@ -94,7 +94,7 @@ public final class AndroidCenter {
     var opensChat: (_ cardId: String) -> Bool = { _ in true }
     /// An Inbox row now.
     var row: (_ key: String) -> InboxRow? = { _ in nil }
-    /// Who speaks in a card's chat and where it lives: the agent's name, its picture or kind, its project (`about`).
+    /// Where a card's chat lives and what its picture shows: its project, a bot's name and picture (`about`).
     var about: (_ cardId: String) -> [String: Any] = { _ in [:] }
     /// The Inbox's rows in scope, and its plan while the AI analysis is on.
     var waitingRows: () -> (rows: [InboxRow], plan: InboxPlan?) = { ([], nil) }
@@ -521,18 +521,16 @@ func within<T>(_ seconds: Double, _ work: @escaping @MainActor () async -> T?) a
 }
 
 extension AndroidCenter {
-    /// `who`: the agent's name (a bot's own, else its kind's); `img` (a file under `/avatars/`) or `emoji`: a bot's own
-    /// picture; `agent`: its kind, for its mark; `project` and `group`: its project's name and a short key for it;
-    /// `takes`: it takes messages (a group's member does not), so it may be a target in Android's share sheet.
+    /// `project` and `group`: its project's name and a short key for it; `floating`: it has none; `bot`: a bot's name,
+    /// with `img` (a file under `/avatars/`) or `emoji`: its own picture; `takes`: it takes messages (a group's
+    /// member does not), so it may be a target in Android's share sheet.
     static func about(_ cardId: String, _ i: BoardInputs) -> [String: Any] {
         guard let (a, w) = findAgent(id: cardId, in: i.snapshot) else { return [:] }
-        let kind = a.agent.flatMap { $0.isEmpty ? nil : $0 }
         let bot = w.bot ?? w.workBot
-        var o: [String: Any] = ["who": pushShorten(bot ?? kind?.capitalized ?? L("Agent"), 40),
-                                "project": pushShorten(w.floating ? L("Floating workspace") : ViewModels.projectName(i.snapshot, w), 60),
+        var o: [String: Any] = ["project": pushShorten(w.floating ? L("Floating workspace") : ViewModels.projectName(i.snapshot, w), 60),
                                 "group": inboxHash(w.isBot ? "bots" : w.floating ? "floating" : w.project)]
-        if let kind { o["agent"] = String(kind.prefix(20)) }
-        if canReply(a) { o["takes"] = "1" }
+        if let bot { o["bot"] = pushShorten(bot, 40) } else if w.floating { o["floating"] = true }
+        if canReply(a) { o["takes"] = true }
         // A bot at work in a project's worktree has its picture on its home.
         let home = w.isBot ? w : bot.flatMap { b in i.snapshot.workspaces.first { $0.host == w.host && $0.bot == b } }
         if let home {
@@ -540,6 +538,11 @@ extension AndroidCenter {
             if v.kind == "image", let p = v.path { o["img"] = (p as NSString).lastPathComponent } else if v.kind == "emoji" { o["emoji"] = v.text }
         }
         return o
+    }
+
+    /// The same for the page, which hands it to the app when the person opens the chat.
+    static func shown(_ cardId: String, _ i: BoardInputs) -> [String: WireValue] {
+        about(cardId, i).compactMapValues { v in (v as? Bool).map(WireValue.bool) ?? (v as? String).map(WireValue.string) }
     }
 
     /// The engine's side: its chats, its Inbox.

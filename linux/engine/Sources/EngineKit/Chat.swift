@@ -195,8 +195,8 @@ public struct ChatHeader: Encodable, Equatable {
     var others: [ChatSibling]
     /// What the host offers: queued messages, attachments, full items, commands, options.
     var caps: [String]
-    /// Who speaks in it, for the Android app's share sheet (`AndroidCenter.about`).
-    var about: [String: String]?
+    /// Its project and picture, for the Android app's share sheet (`AndroidCenter.about`).
+    var about: [String: WireValue]?
 }
 
 public struct ChatSibling: Encodable, Equatable { var key: String; var title: String; var status: String; var structured: Bool }
@@ -239,7 +239,7 @@ extension Engine {
             key: key, title: agent?.title ?? L("New chat"), workspace: w.isMain ? w.repo : "\(w.repo)/\(w.name)", workspaceId: w.id,
             branch: w.branch, machine: w.host, agent: agent?.agent, sessionRef: agent.flatMap(orcaSessionRef) ?? "\(ORCA_SESSION_PREFIX)\(sessionId)",
             mobile: ViewModels.mobile(w, agent, inputs), canMarkRead: agent.map { canMarkRead($0, w) } ?? false, others: others, caps: caps,
-            about: agent.map { _ in AndroidCenter.about(key, inputs).compactMapValues { $0 as? String } })
+            about: agent.map { _ in AndroidCenter.shown(key, inputs) })
         return ChatTarget(port: port, sessionId: sessionId, header: header, worktree: "id:\(w.worktreeId)")
     }
 

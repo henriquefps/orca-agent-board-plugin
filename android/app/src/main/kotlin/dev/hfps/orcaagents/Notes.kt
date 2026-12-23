@@ -6,11 +6,15 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.TextUtils
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -18,11 +22,10 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.LocusIdCompat
 import androidx.core.content.edit
-import androidx.core.graphics.drawable.IconCompat
 import org.json.JSONObject
 
-/** The notifications: what the computer sent (docs/phone.md, "The Android app"), one per card, each a conversation with
- *  its agent, those of a project under one summary. */
+/** The notifications: what the computer sent (docs/phone.md, "The Android app"), one per card, each a conversation,
+ *  those of a project under one summary. */
 object Notes {
     private const val ID = 1
     private const val RESULT = "orca.result"
@@ -67,7 +70,7 @@ object Notes {
         if (front != null) o.put("quiet", true)
         post(c, o)
         // A bot's picture this phone does not have yet: the same notification again, with it.
-        if (Agent.fetch(c, o) && shown(c, tag(card))?.extras?.let { it.getString(NOTE) == o.optString("note") && !it.getBoolean(RESULT) } == true) post(c, o.put("quiet", true))
+        if (Chat.fetch(c, o) && shown(c, tag(card))?.extras?.let { it.getString(NOTE) == o.optString("note") && !it.getBoolean(RESULT) } == true) post(c, o.put("quiet", true))
     }
 
     private fun seen(c: Context) = c.getSharedPreferences("notes", Context.MODE_PRIVATE)
@@ -100,7 +103,7 @@ object Notes {
     /** Another computer: nothing of the old one stays. */
     fun forgetAll(c: Context) {
         manager(c).cancelAll()
-        Agent.forgetAll(c)
+        Chat.forgetAll(c)
         Shares.forgetAll(c)
     }
 
@@ -184,13 +187,13 @@ object Notes {
         val asks = o.optString("asks")
         // What an approval would run, as much as the notification can show: Android clips the rest without a sign.
         val runs = o.optString("runs").let { if (it.isEmpty()) it else shown(c, it, result) }
-        val lines = (if (runs.isEmpty()) listOf(result.orEmpty(), asks, says) else listOf(result.orEmpty(), runs, asks)).filter { it.isNotEmpty() }
+        val lines = (if (runs.isEmpty()) listOf(outcome(result), asks, says) else listOf(outcome(result), runs, asks)).filter { it.isNotEmpty() }
         val channel = if (manager(c).getNotificationChannel(kind) != null) kind else "notice"
         // On a locked phone: the chat and its state, nothing of the agent's words or of what would run.
         val hidden = NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.ic_note)
             .setContentTitle(if (channel == "notice") c.getString(R.string.app_name) else o.optString("title"))
             .setContentText(manager(c).getNotificationChannel(channel).name).build()
-        val text = lines.joinToString("\n").ifEmpty { where }
+        val text = if (lines.isEmpty()) where else TextUtils.concat(*lines.flatMap { listOf("\n", it) }.drop(1).toTypedArray())
         val b = NotificationCompat.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_note)
             .setContentTitle(o.optString("title"))
@@ -203,9 +206,7 @@ object Notes {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(hidden)
             .setCategory(if (kind == "needsYou") Notification.CATEGORY_MESSAGE else Notification.CATEGORY_STATUS)
-        // The app says what came of a button; with its buttons kept, one text, as measured for Approve.
-        val done = result?.takeIf { !again }
-        if (o.optString("id").isNotEmpty()) conversation(c, o, b, if (done == null) text else lines.drop(1).joinToString("\n").ifEmpty { where }, done)
+        if (o.optString("id").isNotEmpty()) conversation(c, o, b, text)
         val waits = kind == "needsYou" && (result == null || again)
         b.addExtras(Bundle().apply { putBoolean(RESULT, result != null); putBoolean(WAITS, waits); putString(NOTE, o.optString("note")) })
         if (result == null || again && !late) {
@@ -222,18 +223,19 @@ object Notes {
         return b.build()
     }
 
-    /** Makes [b] a conversation: the agent says [text] in the chat, then the app [done]; under its project, and a bubble may open it. */
-    private fun conversation(c: Context, o: JSONObject, b: NotificationCompat.Builder, text: String, done: String?) {
+    /** What came of a button, apart from the chat's words under it. */
+    private fun outcome(result: String?): CharSequence =
+        SpannableStringBuilder(result.orEmpty()).apply { setSpan(StyleSpan(Typeface.BOLD), 0, length, 0) }
+
+    /** Makes [b] a conversation: the chat says [text]; under its project, and a bubble may open it. */
+    private fun conversation(c: Context, o: JSONObject, b: NotificationCompat.Builder, text: CharSequence) {
         val id = tag(o.optString("id"))
-        val person = Agent.person(c, o)
-        Agent.publish(c, o, id, person)
+        val person = Chat.person(c, o)
+        Chat.publish(c, o, id, person)
         val at = o.optLong("at")
-        // A chat with a title of its own: Android then names who speaks above the words.
-        val talk = NotificationCompat.MessagingStyle(Person.Builder().setName(c.getString(R.string.you)).build())
-            .setConversationTitle(o.optString("title")).setGroupConversation(true)
-        talk.addMessage(text, at, person)
-        if (done != null) talk.addMessage(done, at, Person.Builder().setName(c.getString(R.string.app_name)).setIcon(IconCompat.createWithResource(c, R.mipmap.ic_launcher)).build())
-        b.setStyle(talk)
+        // Between two, the chat and the person: Android draws one picture and one name. With a conversation title or a
+        // second speaker it draws the speaker's again.
+        b.setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName(c.getString(R.string.you)).build()).addMessage(text, at, person))
             .setShortcutId(id).setLocusId(LocusIdCompat(id)).setWhen(at).setShowWhen(at > 0)
         val group = o.optString("group").let { if (it.isEmpty()) "" else "project:$it" }
         if (group.isNotEmpty()) b.setGroup(group).addExtras(Bundle().apply { putString(PROJECT, o.optString("project")) })
@@ -251,8 +253,8 @@ object Notes {
         val m = c.resources.displayMetrics
         val paint = TextPaint().apply { textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TEXT_SP, m) }
         val width = minOf(m.widthPixels, m.heightPixels) - (SIDES_DP * m.density).toInt()
-        fun height(s: String) = StaticLayout.Builder.obtain(s, 0, s.length, paint, width).build().height
-        val room = (ROOM_DP * m.density).toInt() - if (result.isNullOrEmpty()) 0 else height(result)
+        fun height(s: CharSequence) = StaticLayout.Builder.obtain(s, 0, s.length, paint, width).build().height
+        val room = (ROOM_DP * m.density).toInt() - if (result.isNullOrEmpty()) 0 else height(outcome(result))
         if (runs.length <= MAX_TEXT && height(runs) <= room) return runs
         var n = minOf(runs.length, MAX_TEXT)
         while (n > 0 && height(runs.take(n) + "…") > room) n -= maxOf(1, n / 20)

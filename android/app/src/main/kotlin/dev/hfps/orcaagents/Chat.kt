@@ -5,9 +5,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
+import android.graphics.Typeface
 import android.net.Uri
 import androidx.core.app.Person
 import androidx.core.content.LocusIdCompat
@@ -19,10 +20,11 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Who speaks in a conversation, from its message: the agent's name (`who`) and picture, a bot's own (`img`, a file the
- * computer serves; `emoji`) or its kind's mark (`agent`); and the shortcut that makes it a conversation to Android.
+ * A chat as Android's conversation, from its message: its title, its one picture and its shortcut. The picture tells
+ * the project: a bot's own (`img`, a file the computer serves; `emoji`), else the first letters of the project (or of a
+ * bot without a picture) on a colour of its own; a neutral one for a chat of no project (`floating`).
  */
-object Agent {
+object Chat {
     /** An adaptive icon's side, and the part of it every mask leaves visible. */
     private const val SIDE = 216
     private const val SEEN = 144
@@ -32,16 +34,16 @@ object Agent {
     private const val SHARE = "dev.hfps.orcaagents.SHARE"
 
     fun person(c: Context, o: JSONObject): Person {
-        val name = o.optString("who").ifEmpty { c.getString(R.string.agent) }
-        return Person.Builder().setName(name).setKey("agent:$name").setIcon(IconCompat.createWithAdaptiveBitmap(picture(c, o))).build()
+        val name = o.optString("title").ifEmpty { c.getString(R.string.app_name) }
+        return Person.Builder().setName(name).setKey("chat:${o.optString("id")}").setIcon(IconCompat.createWithAdaptiveBitmap(picture(c, o))).build()
     }
 
     /** Publishes [o]'s conversation as a shortcut named [id]. Android keeps the person's choices for it by that name, so it stays. */
     fun publish(c: Context, o: JSONObject, id: String, person: Person) {
         val chat = o.optString("id")
         val s = ShortcutInfoCompat.Builder(c, id)
-            .setCategories(if (o.optString("takes").isEmpty()) emptySet() else setOf(SHARE))
-            .setShortLabel(o.optString("title").ifEmpty { person.name!! })
+            .setCategories(if (o.optBoolean("takes")) setOf(SHARE) else emptySet())
+            .setShortLabel(person.name!!)
             .setIcon(person.icon).setPerson(person).setLongLived(true).setLocusId(LocusIdCompat(id))
             .setIntent(Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromParts("orca-open", chat, null)).putExtra(MainActivity.HASH, MainActivity.chatHash(chat)))
             .build()
@@ -80,30 +82,52 @@ object Agent {
         return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, minOf(size.outWidth, size.outHeight) / SEEN) })
     }
 
-    private fun picture(c: Context, o: JSONObject): Bitmap {
+    /** Android masks it (a circle, One UI's rounded square) and scales it down to 24 dp in a project's summary. */
+    fun picture(c: Context, o: JSONObject): Bitmap {
         val out = createBitmap(SIDE, SIDE)
         val canvas = Canvas(out)
         val edge = (SIDE - SEEN) / 2
         val seen = Rect(edge, edge, SIDE - edge, SIDE - edge)
         file(c, o)?.takeIf { it.exists() }?.let(::load)?.let {
-            canvas.drawColor(c.getColor(R.color.agent_back))
+            canvas.drawColor(c.getColor(R.color.picture_back))
             canvas.drawBitmap(it, null, seen, Paint(Paint.FILTER_BITMAP_FLAG))
             return out
         }
         val emoji = o.optString("emoji")
         if (emoji.isNotEmpty()) {
-            canvas.drawColor(c.getColor(R.color.agent_back))
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = SEEN * 0.55f; textAlign = Paint.Align.CENTER }
-            canvas.drawText(emoji, RectF(seen).centerX(), RectF(seen).centerY() - (p.ascent() + p.descent()) / 2, p)
+            canvas.drawColor(c.getColor(R.color.picture_back))
+            write(canvas, emoji, Paint(Paint.ANTI_ALIAS_FLAG))
             return out
         }
-        val (back, mark) = when (o.optString("agent")) {
-            "claude" -> R.color.agent_claude to R.drawable.ic_agent_claude
-            "codex" -> R.color.agent_codex to R.drawable.ic_agent_codex
-            else -> R.color.agent_other to R.drawable.ic_agent
+        val bot = o.optString("bot")
+        val letters = if (o.optBoolean("floating")) "" else letters(bot.ifEmpty { o.optString("project") })
+        if (letters.isEmpty()) {
+            canvas.drawColor(c.getColor(R.color.picture_none))
+            c.getDrawable(R.drawable.ic_chat)!!.apply { bounds = Rect(seen).apply { inset(SEEN / 5, SEEN / 5) }; draw(canvas) }
+            return out
         }
-        canvas.drawColor(c.getColor(back))
-        c.getDrawable(mark)!!.apply { bounds = Rect(seen).apply { inset(SEEN / 5, SEEN / 5) }; draw(canvas) }
+        canvas.drawColor(color(c, bot.ifEmpty { o.optString("group") }))
+        write(canvas, letters, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD })
         return out
+    }
+
+    /** [s] in the middle, as large as the part every mask shows allows. */
+    private fun write(canvas: Canvas, s: String, p: Paint) {
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = SEEN * 0.48f
+        p.textSize *= minOf(1f, SEEN * 0.68f / p.measureText(s))
+        canvas.drawText(s, SIDE / 2f, SIDE / 2f - (p.ascent() + p.descent()) / 2, p)
+    }
+
+    /** The first two letters: many names share the first one, or the initials of their words. */
+    private fun letters(name: String): String {
+        val two = name.codePoints().filter(Character::isLetterOrDigit).limit(2).toArray()
+        return String(two, 0, two.size).lowercase().replaceFirstChar { it.titlecase() }
+    }
+
+    /** The colour of the project (or bot) [key]: from the key alone, so it is the same on every phone and after a reinstall. */
+    private fun color(c: Context, key: String): Int {
+        val all = c.resources.getIntArray(R.array.picture_colors)
+        return all[key.hashCode().mod(all.size)]
     }
 }

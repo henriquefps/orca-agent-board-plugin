@@ -130,8 +130,8 @@ class ShellPlugin : Plugin() {
     fun suggest(call: PluginCall) = run(call) {
         val o = call.getObject("chat")!!
         val id = Notes.tag(o.getString("id")!!)
-        Agent.publish(context, o, id, Agent.person(context, o))
-        if (Agent.fetch(context, o)) Agent.publish(context, o, id, Agent.person(context, o))
+        Chat.publish(context, o, id, Chat.person(context, o))
+        if (Chat.fetch(context, o)) Chat.publish(context, o, id, Chat.person(context, o))
         call.resolve()
     }
 

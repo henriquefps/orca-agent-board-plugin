@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The conversations (Agent.kt) that Android's share sheet offers as direct targets. -->
+<!-- The conversations (Chat.kt) that Android's share sheet offers as direct targets. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <share-target android:targetClass="dev.hfps.orcaagents.ShareActivity">
         <data android:mimeType="*/*" />
