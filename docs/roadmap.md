@@ -108,10 +108,13 @@ the extras on when it runs inside the shell. In order:
    most urgent conversation, the running time of the turn you started. Gone when nothing runs or waits (done).
 4. Conversation-style notifications (each agent as a person, grouped by project) and bubbles that open the chat over
    any app (done).
-5. Recent conversations as direct targets in Android's share sheet, and a Quick Settings tile with the waiting count.
+5. Sharing into a chat: text, links and one or more images or files shared from any app go to the draft of the
+   conversation you pick (recent conversations are direct targets in Android's share sheet) and stay there until
+   sent; an image pasted in the message field is attached.
+6. A Quick Settings tile with the waiting count.
+7. The live notification in Samsung's Now Bar: One UI shows it in the shade, and its Now Bar does not take it.
 
-Not planned: home screen widgets. To check on a real Samsung phone: whether the Now Bar shows the live notification (Samsung
-may let in only the apps it chose; the status bar and the shade show it anyway).
+Not planned: home screen widgets.
 
 ## Later
 
