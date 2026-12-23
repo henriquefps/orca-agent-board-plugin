@@ -26,4 +26,5 @@ States:
 | `/mcp` screen: the chat's MCP servers, sign in and reconnect (Claude and Codex chats) | #42224, #51236 | `agent-session.mcp.v1` | waiting for a decision |
 | Switch the agent inside a chat (Claude ↔ Codex), queued while it works | #54304, #68844, #68972 | `switch-provider.v2`, `staged-target-selection.v1` | waiting for a decision |
 | `/fork`: a new chat from this one, with its history | #44250 | chat command | waiting for a decision |
+| `@` lists the bots of the other paired computers, each with its computer's name (the chat already shows such a mention as a chip) | #76475, #77401 | `bots.mobile.v1` and `pairedServerAsks.servers` on each computer | waiting for a decision |
 | Switch account from the usage-limit card | #69188 | host accounts | waiting for a decision |

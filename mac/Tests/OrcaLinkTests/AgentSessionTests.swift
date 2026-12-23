@@ -326,6 +326,52 @@ import Testing
         }
     }
 
+    @Test func aReplySentAsAppendsIsWholeAgain() throws {
+        func row(_ text: String, append: (Int, String)? = nil, done: Bool = false, epoch: String = "e") -> LinkJSON {
+            var body: [String: Any] = ["kind": "message", "role": "assistant", "blocks": [["type": "text", "text": text]]]
+            if done { body["completedAt"] = 5 }
+            var item: [String: Any] = ["itemId": "a", "revision": 1, "body": body, "turnScope": ["kind": "turn", "turnItemId": "t"]]
+            if let append { item["textAppend"] = ["from": append.0, "text": append.1] }
+            return LinkJSON(["type": "batch", "batch": ["cursor": ["epoch": epoch, "sequence": 1], "items": [item], "removedItemIds": [String]()]])
+        }
+        func text(_ f: LinkJSON?) -> String? { if case .batch(let items, _, _, _, _, _)? = f.map(ChatFrame.init) { items.first?.text } else { nil } }
+        var a = ChatAppends()
+        _ = a.whole(LinkJSON(["type": "snapshot", "page": ["epoch": "e", "items": [Any]()]]))
+        #expect(text(a.whole(row("Hi 👋"))) == "Hi 👋")
+        #expect(text(a.whole(row("", append: (5, " there")))) == "Hi 👋 there") // from counts UTF-16 units
+        #expect(text(a.whole(row("", append: (11, "!"), done: true))) == "Hi 👋 there!")
+        #expect(a.whole(row("", append: (12, "?"))) == nil) // finished: nothing is held for it
+        // A gap, a new epoch and an ended turn hold nothing to append to either.
+        _ = a.whole(row("One"))
+        #expect(a.whole(row("", append: (9, "x"))) == nil && a.whole(row("", append: (3, "x"), epoch: "e2")) == nil)
+        _ = a.whole(row("One", epoch: "e2"))
+        _ = a.whole(LinkJSON(["type": "batch", "batch": ["cursor": ["epoch": "e2"], "items": [["itemId": "t", "body": ["kind": "turn", "state": "completed"]]]]]))
+        #expect(a.whole(row("", append: (3, "x"), epoch: "e2")) == nil)
+    }
+
+    @Test func aCommandReadsByWhatItRuns() {
+        for (command, shown) in [
+            ("cd ~/code/shop && npm test", "npm test"),
+            ("set -euo pipefail\ncd \"$DIR\"\n# the tests\nnpm test\nnpm run lint", "npm test …"),
+            ("swift test \\\n  --filter A", "swift test --filter A"),
+            ("cd \"$(git rev-parse --show-toplevel)\" && ls", "cd \"$(git rev-parse --show-toplevel)\" && ls"), // the path runs code
+            ("cd ~/code", "cd ~/code"),
+            ("# only a comment", "# only a comment"),
+        ] { #expect(Self.item(["kind": "tool-call", "name": "Bash", "state": "completed", "input": ["command": command]]).summary == shown) }
+    }
+
+    @Test func noticesShownByTheirName() {
+        func notice(_ b: [String: Any]) -> String? { Self.item(["kind": "status", "text": "Words"].merging(b) { $1 }).notice }
+        let codex: [String: Any] = ["provider": "codex", "kind": "notification:configWarning", "payload": ["head": "{}"]]
+        #expect(notice(["providerFrame": codex, "tone": "warning"]) == "configuration")
+        #expect(notice(["providerFrame": ["provider": "codex", "kind": "notification:deprecationNotice"]]) == "deprecation")
+        #expect(notice(["providerFrame": ["provider": "codex", "kind": "notification:warning"]]) == nil)
+        #expect(notice(["failure": ["kind": "sessionNotRestored"]]) == "sessionNotRestored")
+        #expect(notice(["failure": ["kind": "sessionBackendChanged"]]) == "sessionContinued")
+        // A failure that carries Codex's frame is still a failure, in full.
+        #expect(notice(["providerFrame": codex, "failure": ["kind": "providerUnavailable"]]) == nil && notice([:]) == nil)
+    }
+
     @Test func usageLimitAndCompactionRows() {
         let limit = Self.item(["kind": "status", "text": "Claude hit its session limit.",
                                "failure": ["kind": "usageLimitReached", "usageLimit": ["window": "session", "resetsAt": 1_797_000_000_000, "blockers": []]]])

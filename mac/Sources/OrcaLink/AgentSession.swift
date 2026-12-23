@@ -72,6 +72,9 @@ public enum ChatCapability {
     public static let questionAnswers = "agent-session.question-answers.v1"
     /// `capabilities.liveTextViewer` on subscribe: a shown viewer gets a reply's text as it grows.
     public static let liveText = "agent-session.live-text-viewer.v1"
+    /// `capabilities.textAppend` on subscribe: a growing reply comes as only its new text (`ChatAppends`). Hosts of today
+    /// send a shown viewer live text only when it takes appends; without them a reply comes in its saves, seconds apart.
+    public static let textAppend = "agent-session.text-append.v1"
     /// `agentSession.accountUsage` from a phone (older hosts report `accountUsage` in options but refuse the call).
     public static let accountUsage = "agent-session.account-usage.phone.v1"
     /// The host continues a usage-limited chat at its reset and says so on `agentSession.subscribeStatus`
@@ -229,10 +232,12 @@ extension OrcaLinkConnection {
     /// an item's current state). Where the host advertises live-text viewers, this stream is one that says it is shown,
     /// so a reply's text grows while the agent writes it; elsewhere a reply arrives when it is saved. `promptSuggestions`
     /// (sent only where the host advertises it): the stream carries the chat's suggested reply, as Orca's composer shows it.
-    public func subscribeChat(_ sessionId: String, promptSuggestions: Bool = false) -> LinkSubscription {
+    /// `appends`: the caller puts each frame through a `ChatAppends`, which makes its items whole again.
+    public func subscribeChat(_ sessionId: String, promptSuggestions: Bool = false, appends: Bool = false) -> LinkSubscription {
         var params: [String: Any] = ["sessionId": sessionId]
         var caps: [String: Any] = [:]
         if supports(ChatCapability.liveText) { caps["liveTextViewer"] = ["id": UUID().uuidString.lowercased(), "shown": true, "seq": 0] }
+        if appends && supports(ChatCapability.textAppend) { caps["textAppend"] = 1 }
         if promptSuggestions && supports(HostCapability.promptSuggestions) { caps["promptSuggestions"] = 1 }
         if !caps.isEmpty { params["capabilities"] = caps }
         return subscribe(LinkMethod.subscribe, params: params)
@@ -638,6 +643,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var compaction: ChatCompaction?
     /// A switch of agent or model inside the chat (Orca's switch divider).
     public var switched: ChatSwitch?
+    /// A row shown by its name with its text folded: Codex's own `configuration` or `deprecation` notice, or the chat going
+    /// on in a new agent session (`sessionContinued`; `sessionNotRestored` when the earlier messages did not come along).
+    public var notice: String?
     /// A `/clear`, or the end of the history a fork copied: no rewind goes past it.
     public var rewindFloor: Bool?
     // turn
@@ -724,7 +732,12 @@ public struct ChatItem: Codable, Equatable, Sendable {
                 limit = ChatLimitHit(window: l["window"].optString, resetsAt: ChatUsage.number(l["resetsAt"]))
             case "compactionFailed", "compactionUnconfirmed":
                 compaction = ChatCompaction(failed: true, detail: failure["detail"].optString)
+            case "sessionNotRestored": notice = "sessionNotRestored"
+            case "sessionRestoredWithHistory", "sessionBackendChanged", "sessionReplacedForMcpServers": notice = "sessionContinued"
             default:
+                if b["presentation"].isNull, failure.isNull, b["orcaStop"].isNull, b["providerFrame"]["provider"].string == "codex" {
+                    notice = ["notification:configWarning": "configuration", "notification:deprecationNotice": "deprecation"][b["providerFrame"]["kind"].string]
+                }
                 if ["harness-switched", "model-switched"].contains(b["presentation"].string) { switched = ChatSwitch(b["harnessSwitch"]) }
                 if b["presentation"].string == "plan-document" { plan = text }
                 if b["presentation"].string == "compaction" {
@@ -770,11 +783,23 @@ public struct ChatItem: Codable, Equatable, Sendable {
     static func summary(_ input: LinkJSON) -> String? {
         let o = input.object
         for k in ["command", "file_path", "notebook_path", "path", "pattern", "url", "query", "description", "prompt", "skill"] {
-            if let s = o[k] as? String, !s.isEmpty { return Self.oneLine(s) }
+            if let s = o[k] as? String, !s.isEmpty { return k == "command" ? commandLine(s) : oneLine(s) }
         }
         if let qs = o["questions"] as? [[String: Any]], let q = qs.first?["question"] as? String { return oneLine(q) }
         if let s = input.raw as? String { return oneLine(s) }
         return nil
+    }
+
+    /// A command cut to what it runs, as Orca's rows show it: without the `cd`, `set` and comment lines on its way there
+    /// (a `cd` whose path runs code stays), its first line only, "…" for the lines after it.
+    static func commandLine(_ s: String) -> String {
+        let whole = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        let setup = #"^(?:cd[ \t]+(?:"[^"`(]*"|'[^']*'|[^\s;&|"'`()<>]+)[ \t]*(?:&&|;|\n)|#[^\n]*(?:\n|$)|set(?:[ \t]+[-+]\w+(?:[ \t]+[a-z]+)?)+[ \t]*(?:&&|;|\n))\s*"#
+        var text = whole
+        while let r = text.range(of: setup, options: .regularExpression) { text.removeSubrange(r) }
+        if text.isEmpty { text = whole }
+        text = text.replacingOccurrences(of: #"[ \t]\\\n[ \t]*"#, with: " ", options: .regularExpression)
+        return oneLine(text) + (text.contains(where: \.isNewline) ? " …" : "")
     }
 
     /// The agent's own words for a call (`input.description`), unless they read as shell: Orca's test for text a person
@@ -1311,6 +1336,56 @@ public struct ChatPage: Codable, Equatable, Sendable {
         hasOlder = j["hasOlder"].isTrue
         oldest = ChatCursor(j["window"]["oldest"])
         queued = ChatFrame.queued(j)
+    }
+}
+
+/// One stream's reader of text appends (`agent-session.text-append.v1`): a growing reply or thought comes with an empty
+/// text and `textAppend {from, text}`, the new text after the `from` UTF-16 units this stream last sent for it. Every
+/// frame of the stream goes through `whole`, in order.
+public struct ChatAppends {
+    /// The growing items' text so far, and the turn each belongs to.
+    private var held: [String: (text: String, turn: String?)] = [:]
+    private var epoch: String?
+    public init() {}
+
+    /// The frame with whole items; nil when an append doesn't start where the text held for its item ends: only a new
+    /// stream, which sends whole items, recovers.
+    public mutating func whole(_ f: LinkJSON) -> LinkJSON? {
+        let page = ["snapshot", "reset"].contains(f["type"].string)
+        guard page || f["type"].string == "batch" else { return f }
+        let now = page ? f["page"]["epoch"].optString : f["batch"]["cursor"]["epoch"].optString
+        if page || now != epoch { held = [:]; epoch = now }
+        if page { f["page"]["items"].array.forEach { note($0) }; return f }
+        var frame = f.object, batch = f["batch"].object, items: [Any] = []
+        for id in f["batch"]["removedItemIds"].array { held[id.string] = nil }
+        for j in f["batch"]["items"].array {
+            var item = j.object
+            if let append = item.removeValue(forKey: "textAppend") {
+                let a = LinkJSON(append)
+                guard let was = held[j["itemId"].string]?.text, Int64(was.utf16.count) == a["from"].int, let new = a["text"].raw as? String,
+                      var block = j["body"]["blocks"].array.first?.object else { return nil }
+                block["text"] = was + new
+                var body = j["body"].object
+                body["blocks"] = [block]
+                item["body"] = body
+            }
+            items.append(item)
+            note(LinkJSON(item))
+        }
+        batch["items"] = items
+        frame["batch"] = batch
+        for j in f["batch"]["items"].array where j["body"]["kind"].string == "turn" && j["body"]["state"].string != "running" {
+            held = held.filter { $0.value.turn != j["itemId"].string }
+        }
+        return LinkJSON(frame)
+    }
+
+    /// Holds a reply or thought that may still grow: one text block, whole, not finished.
+    private mutating func note(_ j: LinkJSON) {
+        let b = j["body"], blocks = b["blocks"].array
+        let grows = b["kind"].string == "message" && ["assistant", "reasoning"].contains(b["role"].string) && b["completedAt"].isNull
+            && !j["shortened"].isTrue && blocks.count == 1 && blocks[0]["type"].string == "text"
+        held[j["itemId"].string] = grows ? (blocks[0]["text"].string, j["turnScope"]["turnItemId"].optString) : nil
     }
 }
 

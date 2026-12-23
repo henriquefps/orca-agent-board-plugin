@@ -12,7 +12,7 @@ the board, and **Inbox**, what waits on you across every conversation on main.
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.81 (2026-12-22). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.82 (2026-12-23). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -98,6 +98,14 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   session id and New chat. Opening a chat marks its workspace read.
 - **Transcript:** your messages on the right, the agent's replies as Markdown (code blocks, lists, links, quotes, and
   tables that scroll sideways in their own box). The newest messages show first; older ones load as you scroll up.
+- **A message you send** glides up under the top of the chat, as in Orca mobile, and the reply fills in below it: the
+  words stay where they are while you read, also when the turn ends (while the turn has no steps yet, "Working for…"
+  shows under the reply). A reply longer than the screen goes on below, with ↓ to go to the latest and follow it. Your own
+  scroll always wins, and a permission or a question brings itself into view. A queued message is not pinned.
+
+  | A message just sent (light) | (dark) | Folded notices (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-sent-light.png) | ![](screenshots/phone-chat-sent-dark.png) | ![](screenshots/phone-chat-notices-light.png) | ![](screenshots/phone-chat-notices-dark.png) |
 - **Messages from other agents:** what another agent sent the chat through Orca (a worker's report, a question, a
   status, a handoff, a Dispatch's task, an automation's run) is one row, not your bubble: the sender's mark (a bot's
   avatar or initial, the agent's initial, else a generic agent), the subject or first line as the title, the type
@@ -108,7 +116,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   then how long it took ("· 31m 1s"); a turn that called no tools says "Worked for 31m 1s · 2 steps", a running one
   "Working for 2m 3s" with a spinner. A tap lists each call: what it was for in the agent's own words when it gave
   them (Claude's commands carry a description: "Run the new tests"), with the command under it, else the tool and
-  its command, file or pattern. A call that failed shows in red with its error line under it (the last line of its
+  its command, file or pattern. A command reads by what it runs, as in Orca: without the `cd … &&`, `set` and comment
+  lines before it, "…" standing for the lines after. A call that failed shows in red with its error line under it (the last line of its
   output that names an error, else its last line); one a stop cut short is not a failure. A call's tap shows its
   output (without the terminal's colour codes, as Orca shows it), and **Show full output** fetches it whole. A message steered into a running turn
   (Send now on a queued one) shows where the turn took it in, as in Orca: the computer scopes it to that turn, and the
@@ -131,7 +140,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   sending have none. Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
   still sending). Today's messages show the time only; older ones add the date. The time is not part of Copy or Quote.
 - **Copy a block:** under each quote and code block of a finished agent reply (or an opened agent message) sits the same quiet Copy button: a code block copies its code as written, a quote its markdown without the `>` markers. A nested quote has no button of its own; a code block inside a quote does. A code block also has a Wrap button (`aria-label` "Wrap lines", `aria-pressed` shows the state) beside Copy: one setting for the whole app, kept on the device and off by default, that wraps long lines in every code block instead of scrolling sideways.
-- **Live:** the reply's text grows while the agent writes it; while it works and the field is empty, the composer's
+- **Live:** the reply's text grows while the agent writes it, and an end that would show raw waits for its next words (a
+  list mark or heading with no word yet, a table before its `|---|` row); while it works and the field is empty, the composer's
   Send button is **Stop** (■) and ends the turn; with text in the field it is Send again, which queues. "Working"
   shows once, in the steps row. The ↓
   button jumps to the latest when you have scrolled up.
@@ -335,6 +345,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Compaction:** where the agent compacted its context, a quiet line across the transcript says so with the sizes
   ("Context compacted · 182.4k → 40.1k tokens"; "while idle" when it happened between turns); while it compacts, the
   line has a spinner and says "Compacting context…"; one that failed says why, in red.
+- **Folded notices:** Codex's own configuration and deprecation notices, and the chat going on in a new agent session
+  ("New Claude session", with "earlier messages weren't carried over" when they were not), are one line across the
+  transcript; a tap opens the full text. The automation cards Codex writes into a reply for its own app are left out.
 - **Provider retries:** while the agent's provider retries a failed request, the running line at the end says why and
   when, in Orca's words: "Rate limited · retrying in 8s (2/10)", "Server busy", "Connection problem", or "Temporary
   error" with its HTTP status. It shows over "Compacting context…" and leaves when the retry does.
@@ -870,8 +883,9 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   (`agent-session.account-usage.phone.v1`, with the chat's options reporting `accountUsage`) each follow their own
   capability, as do the usage limit's status stream (`agent-session.usage-limit-auto-continue.v1`), its switch
   (`….phone-cancel.v1` to turn it off, `….phone-resume.v1` to turn it back on) and Continue naming its turn
-  (`agent-session.send-usage-limit-continuation.v1`; without it, Continue is a plain message); the reply's live text needs `agent-session.live-text-viewer.v1` (the stream says it is a shown viewer),
-  else a reply appears when it is saved. The suggested reply needs `agent-session.prompt-suggestions.v1`: the open
+  (`agent-session.send-usage-limit-continuation.v1`; without it, Continue is a plain message); the reply's live text needs `agent-session.live-text-viewer.v1` (the stream says it is a shown viewer)
+  and `agent-session.text-append.v1` (it takes a growing reply as only its new text; `ChatAppends` makes the items whole
+  again, and a gap ends the stream, which opens again): with one of them missing a reply grows only as it is saved, seconds apart. The suggested reply needs `agent-session.prompt-suggestions.v1`: the open
   chat's stream asks for it (`promptSuggestion` on its frames, parsed by the board's `SuggestionFrame`), and the engine
   puts the current one on every `chat.frame` page and batch (`null` for none; absent where the host doesn't offer
   it). It also tells the board, so the card keeps it after the chat is read. Visuals have no capability: a host without them answers an error and the
@@ -945,6 +959,11 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `nativeChatToolOutputText`. A Send now or Send all the host refuses with `agent_session_operation_invalid` and one of
   Orca's queue reasons (Codex can't steer a message whose model, effort or tier differ from the running turn's) shows
   that reason in the phone's language (lib.js `queueRefusal()`). Model and effort choices wrap in the sheet.
+- **Reading a reply as it comes** (Orca mobile 0.0.82): chat.js `pinSent()`, `fitRoom()` and `followPin()` hold a sent message
+  under the top of the view (`.room` is the space under it); lib.js `withoutForming()` holds back a growing reply's raw end
+  and `withoutCards()` drops Codex's `display_automation` cards as items come in. A status item's `notice`
+  (`configuration`, `deprecation`, `sessionContinued`, `sessionNotRestored`) comes from its `providerFrame` or `failure` kind
+  and is worded by lib.js `noticeLabel()`. `ChatItem.commandLine` cuts a command to what it runs.
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's

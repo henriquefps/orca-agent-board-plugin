@@ -15,7 +15,7 @@
 // Inbox's AI switch, models and AI costs; with a shots dir, the Inbox's, the
 // chat card's and AI costs' screenshots), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
-// that fails, nothing sent). Needs Playwright (`npm i playwright` somewhere, then
+// that fails, nothing sent), and a sent message held at the top while its reply streams, with folded notices. Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -1307,6 +1307,65 @@ for (const dark of [false, true]) {
   const chips = await page.evaluate(() => [...[...document.querySelectorAll('#chat .rows .r-user')].at(-1).querySelectorAll('.mention')].map((c) => [c.textContent, c.title]))
   ok(chips.length === 2 && chips[0][1] === 'orca_session_id:c-cart' && chips[1][0].startsWith('@Researcher ›'), `${tag}: the sent message shows the chips again (${JSON.stringify(chips)})`)
   if (shots) await page.screenshot({ path: `${shots}/phone-chat-mention-sent-${m}.png` })
+  await ctx.close()
+}
+
+// A sent message stays under the top of the view while its reply streams in below (chat.js pinSent): the turn is played by
+// the page's own socket, so nothing reaches the demo. Also the reply's end that waits for its words (a bare list mark), the
+// words' place when the turn ends, a prompt that takes the view, and a notice folded to its name.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark })
+  const m = dark ? 'dark' : 'light', tag = `sent message ${m}`
+  let toPage = null
+  await page.routeWebSocket(/\/ws$/, (ws) => { const server = ws.connectToServer(); server.onMessage((x) => ws.send(x)); toPage = ws
+    ws.onMessage((x) => { let j; try { j = JSON.parse(x) } catch {} if (j?.type === 'chat.send') return ws.send(JSON.stringify({ type: 'reply', id: j.id, ok: true, result: {} })); server.send(x) }) })
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items > *', { timeout: 15000 })
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt'))
+  const key = await page.evaluate(() => [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-hooks')).dataset.id)
+  await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, key)
+  await page.waitForSelector('#chat .row.r-limit', { timeout: 10000 }); await page.waitForTimeout(600)
+  const now = Date.now()
+  const it = (id, seq, kind, more) => ({ id, seq, idx: 0, rev: ++it.rev, at: now, kind, sub: false, ...more }); it.rev = 1
+  const frame = async (items, working) => { toPage.send(JSON.stringify({ type: 'chat.frame', key, items, removed: [], working })); await page.waitForTimeout(300) }
+  const place = () => page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'), top = s.getBoundingClientRect().top, y = (e) => e ? Math.round(e.getBoundingClientRect().top - top) : null
+    const rows = [...s.querySelectorAll('.rows > .row')], reply = rows.findLast((r) => r.classList.contains('r-reply'))
+    return { sent: y(rows.findLast((r) => r.classList.contains('r-user'))), words: y(reply?.querySelector('.md')), after: rows.slice(-2).map((r) => r.className.split(' ')[1]).join(), text: reply?.querySelector('.md')?.textContent,
+      below: Math.round(s.scrollHeight - s.scrollTop - s.clientHeight), jump: !document.querySelector('#chat .jump').classList.contains('hide') } })
+  const send = async (text) => { await page.fill('#chat-text', text); await page.tap('#chat .cfield [data-c="send"]'); await page.waitForTimeout(500) }
+
+  await send('How does the retry work?')
+  let p = await place()
+  ok(Math.abs(p.sent - 12) <= 1 && p.below <= 2, `${tag}: Send puts the message under the top of the view (${p.sent} px)`)
+  const turn = (more) => it('pin-t', 301, 'turn', { startedAt: now, state: 'running', turnId: 'pin-run', ...more }), reply = (text) => it('pin-a', 302, 'message', { role: 'assistant', turn: 'pin-t', text })
+  await frame([it('pin-u', 300, 'message', { role: 'user', text: 'How does the retry work?' }), turn(), reply('It waits, then tries again:\n\n- ')], true)
+  p = await place()
+  ok(Math.abs(p.sent - 12) <= 1 && p.after === 'r-reply,r-steps' && !/-\s*$/.test(p.text), `${tag}: the reply starts under it, "Working for" below the reply, no bare list mark (${JSON.stringify(p)})`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-sent-${m}.png` })
+  const long = Array.from({ length: 40 }, (_, i) => `- Try ${i + 1} waits twice as long as the one before it, up to a minute.`).join('\n')
+  await frame([reply(`It waits, then tries again:\n\n${long}`)], true)
+  const q = await place()
+  ok(q.sent === p.sent && q.words === p.words && q.below > 300 && q.jump, `${tag}: a reply longer than the view leaves both where they are (${JSON.stringify([q.sent, q.words, q.below])})`)
+  await frame([turn({ state: 'completed', endedAt: now + 9000 })], false)
+  p = await place()
+  ok(p.sent === q.sent && p.words === q.words, `${tag}: the words stay put when the turn ends (${p.words} px)`)
+  await page.tap('#chat .jump'); await page.waitForTimeout(1200)
+  ok((await place()).below <= 1, `${tag}: the jump button goes to the latest`)
+
+  // A question in the turn takes the view: what waits on the person is never left below it.
+  await send('And then?')
+  await frame([it('pin-u2', 310, 'message', { role: 'user', text: 'And then?' }), it('pin-t2', 311, 'turn', { startedAt: now, state: 'running', turnId: 'pin-run-2' }), it('pin-a2', 312, 'message', { role: 'assistant', turn: 'pin-t2', text: long }),
+    it('pin-q', 313, 'question', { turn: 'pin-t2', resolution: 'pending', questions: [{ id: 'q', question: 'Go on?', multiSelect: false, freeText: false, options: [{ id: 'y', label: 'Yes' }] }] })], true)
+  const asked = await page.evaluate(() => { const q = document.querySelector('#chat .row.r-question:last-of-type').getBoundingClientRect(), s = document.querySelector('#chat .chat-scroll').getBoundingClientRect(); return q.top >= s.top && q.bottom <= s.bottom })
+  ok(asked && (await place()).after.endsWith('r-question'), `${tag}: a question, after the words before it, brings itself into view`)
+
+  await frame([it('pin-n', 320, 'status', { text: 'Unknown key "modle" in config.toml', notice: 'configuration' }), it('pin-s', 321, 'status', { text: 'The earlier session could not be reopened.', notice: 'sessionNotRestored' })], true)
+  const notes = () => page.evaluate(() => [...document.querySelectorAll('#chat .row.r-notice')].map((r) => ({ label: r.querySelector('.dl').textContent, open: r.querySelector('.note')?.textContent ?? null, h: r.querySelector('button').offsetHeight, fits: r.scrollWidth <= r.clientWidth })))
+  let n = await notes()
+  ok(n.length === 2 && n.every((x) => x.open === null && x.h >= 44 && x.fits) && n[0].label === (pt ? 'Aviso de configuração do Codex' : 'Codex configuration warning'), `${tag}: notices show folded to their names (${n.map((x) => x.label).join(' | ')})`)
+  await page.tap('#chat .row.r-notice button'); await page.waitForTimeout(200)
+  n = await notes()
+  ok(n[0].open?.includes('modle') && n[1].open === null, `${tag}: a tap opens the notice's own words`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-notices-${m}.png` })
   await ctx.close()
 }
 

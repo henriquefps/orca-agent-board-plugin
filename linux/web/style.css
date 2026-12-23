@@ -314,10 +314,10 @@ html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #inbox,
 .chat-head .ct { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 0 4px; }
 .chat-head .title { font-weight: 600; font-size: 0.9375rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-head .sub { display: flex; gap: 8px; font-size: 0.75rem; color: var(--muted-fg); min-width: 0; white-space: nowrap; }
-.chat-head .sub > span:first-child { flex: none; font-weight: 500; }
+.chat-head .sub > span:not(.where) { flex: none; font-weight: 500; }
 .chat-head .sub .where { overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
 .chat-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 24px; }
-.chat-scroll .rows { display: grid; gap: 12px; max-width: 760px; margin: 0 auto; grid-template-columns: minmax(0, 1fr); }
+.chat-scroll .rows { position: relative; display: grid; gap: 12px; max-width: 760px; margin: 0 auto; grid-template-columns: minmax(0, 1fr); }
 .chat-scroll .older .empty, .chat-error .empty { padding: 16px; }
 .chat-error { max-width: 760px; margin: 12px auto 0; }
 .chat-error:empty { display: none; }
@@ -464,7 +464,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .prompt.signin .acts .dim.small { flex: 1; align-self: center; }
 .prompt.signin.done { padding: 8px 14px; }
 .prompt.signin.done .dim { display: flex; align-items: center; gap: 6px; }
-.row.r-note .note { font-size: 0.8125rem; text-align: center; }
+.row.r-note .note, .row.r-notice .note { font-size: 0.8125rem; text-align: center; }
 /* Words sent with a decline: a field under the choices; with words in it, the choices give way to one button. */
 .prompt .decline { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
 .prompt textarea.decline-words { flex: 1; min-width: 0; border: 1px solid var(--input); border-radius: 12px; background: var(--bg); padding: 9px 12px;
@@ -492,6 +492,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .psteps li > .i { margin-top: 0.2em; }
 .psteps li.running { font-weight: 500; }
 .divider { display: flex; align-items: center; gap: 10px; min-height: 2rem; color: var(--muted-fg); font-size: 0.8125rem; min-width: 0; }
+button.divider { width: 100%; min-height: 2.75rem; }
 .divider .rule { flex: 1; min-width: 12px; height: 1px; background: var(--border); }
 .divider .dl { flex: 0 1 auto; min-width: 0; text-align: center; overflow-wrap: anywhere; }
 .divider.failed { color: var(--failed); } .divider.failed .rule { background: color-mix(in srgb, var(--failed) 45%, transparent); }

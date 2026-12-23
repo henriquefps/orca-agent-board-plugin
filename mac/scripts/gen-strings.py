@@ -569,6 +569,8 @@ PT.update({
 "This computer's Orca doesn't take this from paired devices.": "O Orca deste computador não aceita isso de dispositivos pareados.",
 "Context compacted": "Contexto compactado", "Context compacted while idle": "Contexto compactado enquanto ocioso",
 "%@ → %@ tokens": "%@ → %@ tokens", "from %@ tokens": "de %@ tokens", "now %@ tokens": "agora %@ tokens",
+"Codex configuration warning": "Aviso de configuração do Codex", "Codex deprecation notice": "Aviso de descontinuação do Codex",
+"New %@ session": "Nova sessão do %@", "earlier messages weren't carried over": "as mensagens anteriores não foram junto",
 "Compacting context…": "Compactando o contexto…", "Compaction failed.": "Falha na compactação.", "Compaction failed: %@.": "Falha na compactação: %@.",
 "Rate limited": "Limite de taxa atingido", "Server busy": "Servidor ocupado", "Connection problem": "Problema de conexão",
 "Temporary error": "Erro temporário", "retrying": "tentando novamente", "retrying in %@": "tentando novamente em %@",

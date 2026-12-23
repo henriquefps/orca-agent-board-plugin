@@ -366,6 +366,44 @@ export function splitVisuals(text) {
   return parts
 }
 
+const CARD = /\uE200genui\uE202([^\uE200\uE201]*)\uE201/g
+const AUTOMATION_CARD = /^\s*\{\s*"display_automation"\s*:\s*\{[^]*?"automation_id"\s*:\s*"[^"]/
+
+/** An item as the chat keeps it: a Codex reply without the automation cards it can hold (private-use marks around raw
+ *  JSON meant for Codex's own app), as Orca drops them. One written in code, and any other card, stays. */
+export function withoutCards(it) {
+  if (it.kind !== 'message' || it.role !== 'assistant' || it.sub || !it.text?.includes('\uE200')) return it
+  let out = '', pos = 0
+  for (const m of blankCode(it.text).matchAll(CARD)) {
+    if (!AUTOMATION_CARD.test(m[1])) continue
+    out += it.text.slice(pos, m.index)
+    pos = m.index + m[0].length
+  }
+  return pos ? { ...it, text: (out + it.text.slice(pos)).trim() } : it
+}
+
+const FORMING = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]*(?:\[[ xX]?\]?)?|#{1,6})[ \t*_`~]*$/
+const PIPE_ROW = /^[ \t]*\|/
+
+/** A growing reply without the end that would show raw until its next words come, as Orca holds it back: a list item or
+ *  heading with no word yet, a table before its `|---|` row, a card still being written. Code stays as it is. */
+export function withoutForming(text) {
+  const card = text.lastIndexOf('\uE200')
+  if (card >= 0 && !text.includes('\uE201', card)) text = text.slice(0, card)
+  const lines = text.split('\n'), code = blankCode(text).split('\n')
+  let end = lines.length
+  while (end && !lines[end - 1].trim()) end--
+  if (!end || !code[end - 1].trim()) return text
+  if (FORMING.test(lines[end - 1])) return lines.slice(0, end - 1).join('\n')
+  // A row with a blank line after it can no longer become a table.
+  if (lines.length - end > 1) return text
+  let top = end
+  while (top && PIPE_ROW.test(lines[top - 1])) top--
+  const rows = end - top, last = lines[end - 1]
+  const forming = rows === 1 || (rows === 2 && /^[\s|:-]*$/.test(last) && (!TABLE_SEP.test(last) || cells(last).length < cells(lines[top]).length))
+  return forming ? lines.slice(0, top).join('\n') : text
+}
+
 /** "31m 1s", "45s", "2h 5m". */
 export function duration(ms) {
   const s = Math.max(0, Math.round((ms || 0) / 1000))
@@ -394,7 +432,7 @@ export function applyFrame(chat, f) {
   if ('retry' in f) chat.retry = f.retry
   if ('limit' in f) chat.limit = f.limit
   if (f.page) {
-    chat.items = new Map(f.page.items.map((it) => [it.id, it]))
+    chat.items = new Map(f.page.items.map((it) => [it.id, withoutCards(it)]))
     chat.epoch = f.page.epoch || null
     chat.hasOlder = !!f.page.hasOlder
     chat.oldest = f.page.oldest || null
@@ -406,7 +444,7 @@ export function applyFrame(chat, f) {
   }
   for (const it of f.items || []) {
     const was = chat.items.get(it.id)
-    if (!was || it.rev >= was.rev || it.text?.length > (was.text?.length ?? -1)) chat.items.set(it.id, it)
+    if (!was || it.rev >= was.rev || it.text?.length > (was.text?.length ?? -1)) chat.items.set(it.id, withoutCards(it))
   }
   for (const id of f.removed || []) chat.items.delete(id)
   // Everything from its first item on: what this phone still shows after that and the host no longer has is gone.
@@ -524,7 +562,7 @@ export function backgroundSummary(rows, t, now = Date.now()) {
 
 /** An older page joins the front of the items. */
 export function addOlder(chat, page) {
-  for (const it of page.items || []) if (!chat.items.has(it.id)) chat.items.set(it.id, it)
+  for (const it of page.items || []) if (!chat.items.has(it.id)) chat.items.set(it.id, withoutCards(it))
   chat.hasOlder = !!page.hasOlder
   chat.oldest = page.oldest || null
   return chat
@@ -655,26 +693,34 @@ function turnRows(t, now) {
   const start = t.start ?? t.turn?.startedAt ?? t.items[0]?.at
   const end = running ? now : (t.end ?? t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
   const out = []
-  if (steps.length || running) out.push({ kind: 'steps', id: `${t.id}:steps`, items: steps, running, ms: start && end ? end - start : 0, summary: running ? null : turnSummary(steps) })
+  const head = { kind: 'steps', id: `${t.id}:steps`, items: steps, running, ms: start && end ? end - start : 0, summary: running ? null : turnSummary(steps) }
+  // A running turn that only answers so far says it works under its reply: the row leaves when the turn ends, and the
+  // words being read must not move up then.
+  const under = running && !steps.length && last
+  if (!under && (steps.length || running)) out.push(head)
   // Its own row, so a running turn's ticking header never reloads them.
   const images = [...new Set(steps.flatMap((it) => it.kind === 'tool-call' ? it.images || [] : []))]
   if (images.length) out.push({ kind: 'images', id: `${t.id}:images`, images })
-  for (const p of prompts) out.push({ kind: p.kind, id: p.id, item: p })
+  // What the agent asked after its words shows after them.
+  const late = prompts.filter((p) => last && order(p, last) > 0)
+  for (const p of prompts) if (!late.includes(p)) out.push({ kind: p.kind, id: p.id, item: p })
   for (const s of t.items) if (s.kind === 'status') { const n = statusRow(s); if (n) out.push(n) }
   if (last) out.push({ kind: 'reply', id: last.id, item: last, live: running && last === t.items[t.items.length - 1] })
+  if (under) out.push(head)
+  for (const p of late) out.push({ kind: p.kind, id: p.id, item: p })
   const files = changedFiles(t.items)
   if (files.length) out.push({ kind: 'files', id: `${t.id}:files`, files, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) })
   return out
 }
 
 /** A status item's row: a usage limit's card (`limit`), a compaction's divider (`compaction`), a switch's divider
- *  (`switched`), a plan document's card (`plan`), else its text as a note. */
+ *  (`switched`), a plan document's card (`plan`), a notice folded to its name (`notice`), else its text as a note. */
 function statusRow(it) {
   if (it.limit) return { kind: 'limit', id: it.id, item: it }
   if (it.compaction) return { kind: 'compaction', id: it.id, item: it }
   if (it.switched) return { kind: 'switched', id: it.id, item: it }
   if (it.plan != null) return { kind: 'plan', id: it.id, item: it }
-  return it.text ? { kind: 'note', id: it.id, item: it } : null
+  return it.text ? { kind: it.notice ? 'notice' : 'note', id: it.id, item: it } : null
 }
 
 const MAIL_HEAD = /^──── From: .*\((\S+)\)(?: \[(?:URGENT|HIGH)\])? \(([a-z_]+)\) ────$/
@@ -916,6 +962,17 @@ export function compactionLabel(c, t) {
   const b = c.before ? tokenCount(c.before) : null, a = c.after ? tokenCount(c.after) : null
   const sizes = b && a ? t('%@ → %@ tokens', b, a) : b ? t('from %@ tokens', b) : a ? t('now %@ tokens', a) : null
   return sizes ? `${label} · ${sizes}` : label
+}
+
+/** A folded notice's line (Orca's words): Codex's own configuration or deprecation notice, or the chat going on in a new
+ *  agent session. The host's full text opens under it. */
+export function noticeLabel(notice, agent, t) {
+  switch (notice) {
+    case 'configuration': return t('Codex configuration warning')
+    case 'deprecation': return t('Codex deprecation notice')
+    case 'sessionNotRestored': return `${t('New %@ session', agent)} · ${t('earlier messages weren\'t carried over')}`
+    default: return t('New %@ session', agent)
+  }
 }
 
 const RETRY_WHY = { rate_limited: 'Rate limited', server_error: 'Server busy', connection_error: 'Connection problem', temporary_error: 'Temporary error' }

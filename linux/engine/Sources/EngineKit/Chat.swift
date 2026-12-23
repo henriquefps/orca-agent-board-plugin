@@ -131,11 +131,14 @@ extension OrcaLinkConnection: ChatPort {
     }
 
     public func chatStream(_ sessionId: String) -> ChatStream {
-        let sub = subscribeChat(sessionId, promptSuggestions: true)
+        let sub = subscribeChat(sessionId, promptSuggestions: true, appends: true)
         let events = AsyncThrowingStream<ChatEvent, Error> { cont in
             let t = Task {
                 do {
-                    for try await f in sub.events {
+                    var appends = ChatAppends()
+                    for try await frame in sub.events {
+                        // Text that can't be put together ends the stream: the engine opens it again, whole.
+                        guard let f = appends.whole(frame) else { throw RPCError(code: "text_append_gap", message: "The chat's live text skipped a part.") }
                         // A page without `activity` is a turn doing nothing special; a batch without it changes nothing.
                         let page = ["snapshot", "reset"].contains(f["type"].string)
                         cont.yield(ChatEvent(ChatFrame(f), suggestion: SuggestionFrame.parse(f), compacting: ChatActivity.compacting(f) ?? (page ? false : nil),
