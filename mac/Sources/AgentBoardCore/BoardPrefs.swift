@@ -109,15 +109,19 @@ public struct BoardPrefs: Equatable, Sendable {
     public var expandedBots: Set<String> = []
     /// Profiles (0.10.2), in their order, and the active one's id ("" is All). Deleting the active one picks All.
     public var profiles: [BoardProfile] = [] {
-        didSet { if !activeProfile.isEmpty && !profiles.contains(where: { $0.id == activeProfile }) { activeProfile = "" } }
+        didSet {
+            if activeProfile == NO_PROFILE && !profiles.isEmpty { return }
+            if !activeProfile.isEmpty && !profiles.contains(where: { $0.id == activeProfile }) { activeProfile = "" }
+        }
     }
+    /// `NO_PROFILE` lasts until the app quits: the next start shows All.
     public var activeProfile = ""
 
     public init() {}
 
     /// The active profile's members, or nil for All.
     public var profileScope: Set<String>? { AgentBoardCore.profileScope(profiles, active: activeProfile) }
-    public var activeProfileName: String? { profiles.first { $0.id == activeProfile }?.name }
+    public var activeProfileName: String? { activeProfile == NO_PROFILE ? L("No profile") : profiles.first { $0.id == activeProfile }?.name }
 
     public mutating func zoom(_ a: Zoom.Action) { zoom = Zoom.apply(a, to: zoom) }
     public mutating func rememberOpen(_ key: String) { let n = rememberOpened(recentOpened, key); if n != recentOpened { recentOpened = n } }
@@ -193,8 +197,10 @@ public func decodeFilters(_ data: Data?) -> Filters {
 }
 
 extension BoardPrefs {
-    /// The board's query for a view: the host picker, the pills and the profile, with the search text.
-    public func query(view: ViewName, search: String, now: Int64) -> BoardQuery {
-        BoardQuery(view: view, host: host, q: search, filters: filters, now: now, profile: profileScope)
+    /// The board's query for a view: the host picker, the pills and the profile, with the search text. "No profile"
+    /// needs the board (`snap`); without it, it shows everything.
+    public func query(view: ViewName, search: String, now: Int64, in snap: BoardSnapshot? = nil) -> BoardQuery {
+        BoardQuery(view: view, host: host, q: search, filters: filters, now: now,
+                   profile: AgentBoardCore.profileScope(profiles, active: activeProfile, in: snap))
     }
 }

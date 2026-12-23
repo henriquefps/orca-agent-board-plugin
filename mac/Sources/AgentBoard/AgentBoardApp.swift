@@ -19,9 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let a = env["AGENTBOARD_APPEARANCE"].flatMap(AppearanceChoice.init(rawValue:)) { Prefs.shared.appearance = a }
             if let z = env["AGENTBOARD_ZOOM"].flatMap(Int.init) { Prefs.shared.zoom = Zoom.clamp(z) }
             if let v = env["AGENTBOARD_VIEW"].flatMap(ViewName.init(rawValue:)) { BoardStore.shared.view = v }
-            // Demo data only: starts on that profile (its id or name; empty for All).
+            // Demo data only: starts on that profile (its id or name; `no-profile`; empty for All).
             if BoardStore.demo, let p = env["AGENTBOARD_PROFILE"] {
-                Prefs.shared.activeProfile = Prefs.shared.profiles.first { $0.id == p || $0.name == p }?.id ?? ""
+                Prefs.shared.activeProfile = Prefs.shared.profiles.first { $0.id == p || $0.name == p }?.id ?? (p == NO_PROFILE ? p : "")
             }
             if let sc = env["AGENTBOARD_SETTINGS_SCREEN"].flatMap(SettingsScreen.init(rawValue:)) { SettingsView.initialScreen = sc }
             if env["AGENTBOARD_OPEN_SETTINGS"] == "1" {
@@ -128,7 +128,7 @@ struct AgentBoardApp: App {
                 Button(L("Zoom Out")) { prefs.zoom(.zoomOut) }.keyboardShortcut("-").disabled(prefs.zoom == Zoom.steps.first)
                 Button(L("Actual Size")) { prefs.zoom(.actualSize) }.keyboardShortcut("0").disabled(prefs.zoom == Zoom.actualSize)
             }
-            CommandMenu(L("Profiles")) { ProfileMenuItems(shortcuts: true).environmentObject(prefs) }
+            CommandMenu(L("Profiles")) { ProfileMenuItems(shortcuts: true).environmentObject(prefs).environmentObject(store) }
             CommandGroup(after: .windowArrangement) {
                 Toggle(L("Always on Top"), isOn: $prefs.alwaysOnTop).keyboardShortcut("t", modifiers: [.command, .option])
             }

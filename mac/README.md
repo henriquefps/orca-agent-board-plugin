@@ -145,9 +145,25 @@ before. A project can be in several profiles.
   bots on the board. A project saved in a profile but not on the board now stays in the list, muted, until you untick
   it. On the board, right-click a project header in Projects, or use a card's ⋯ or right-click menu, then
   **Profiles ▸** to tick or untick it in each profile.
+- **In no profile:** with at least one profile saved, a project or bot that is in none has a small dashed folder on its
+  cards and on its header. Click it and pick a profile. **No profile · 3** in the picker shows only those, and lists at
+  the end the ones the current view, pills, search or machine hide, so all of them can be filed there. It is there while
+  at least one is in no profile, and lasts until you pick another entry or quit. After the last one, **Back to All**.
+- **A folder that gains a Git remote** keeps its profiles: its key changes to the remote and the profiles follow. A
+  folder that moves, a machine that is renamed and a remote that changes or is removed make a new key, so the project
+  shows as in no profile.
 - **Not filtered:** the quick switcher and the menu-bar count always cover everything, like the pills.
 - A Run shows in the Runs view when its coordinator or one of its workers is in the profile. A profile with nothing
   to show says so, with an **Edit profiles…** button.
+
+<table>
+  <tr><th>Marked cards</th><th>No profile</th><th>After the last one</th></tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/no-profile-board-dark.png"><img src="docs/screenshots/no-profile-board-light.png" width="300" alt="The List: the two chats of the Release Watcher bot, which is in no profile, have a small dashed folder next to their time"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/no-profile-only-dark.png"><img src="docs/screenshots/no-profile-only-light.png" width="300" alt="No profile picked: only the cards in no profile, then the notes project under Not shown in this view"></picture></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/no-profile-done-dark.png"><img src="docs/screenshots/no-profile-done-light.png" width="300" alt="No profile picked with none left: Every project and bot is in a profile, and Back to All"></picture></td>
+  </tr>
+</table>
 
 ### Forks
 
@@ -728,7 +744,7 @@ Environment switches, for screenshots and checks:
 | `AGENTBOARD_SWITCHER=1` (+ `AGENTBOARD_SWITCHER_QUERY=<text>`, `AGENTBOARD_SWITCHER_MOVE=<n>`) | Opens the quick switcher 2 s after launch, with that text typed and the selection moved down n rows. |
 | `AGENTBOARD_SELECT=<n>` | Selects the board's n-th keyboard stop (0 is the first) 2 s after launch. |
 | `AGENTBOARD_WIDTH=<pt>` (+ `AGENTBOARD_HEIGHT=<pt>`, `AGENTBOARD_ORIGIN=<x>,<y>`) | Sizes the window to that width (and height, and moves its top-left corner there) 9 s after launch (float it in AeroSpace first). |
-| `AGENTBOARD_PROFILE=<id or name>` | Demo data only: starts on that profile (empty for All). |
+| `AGENTBOARD_PROFILE=<id or name>` | Demo data only: starts on that profile (`no-profile` for No profile, empty for All). |
 | `AGENTBOARD_STATUS_FRAME=1` | Prints the menu bar item's screen frame, to capture it with `screencapture -R`. |
 | `AGENTBOARD_SELFTEST=resize` | Prints the window's width limits and what a programmatic resize ends up as, and quits. |
 | `AGENTBOARD_SELFTEST=close-list` | Prints every PR's state, the uncommitted check and the close sheet's rows (eligible or why not), and quits. Removes nothing. |

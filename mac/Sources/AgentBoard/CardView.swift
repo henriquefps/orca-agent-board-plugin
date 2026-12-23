@@ -59,6 +59,7 @@ struct AgentCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let time = m.time { Text(time).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z) }
+                NoProfileMark(key: profileMemberKey(ws))
                 CardMenu(agent: agent, ws: w).frame(height: 20 * z)
             }
             if let msg = m.message {

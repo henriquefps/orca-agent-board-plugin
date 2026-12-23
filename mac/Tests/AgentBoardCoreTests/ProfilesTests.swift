@@ -120,6 +120,50 @@ import Testing
         #expect(profileScope(decodeProfiles(nil), active: "demo-personal") == nil)
     }
 
+    /// The picker's "No profile" lists and counts every project and bot that is in none, and filing the last one
+    /// empties it without leaving the entry.
+    @Test func noProfileShowsWhatIsInNone() {
+        var p = BoardPrefs()
+        #expect(unfiled(s, p.profiles).isEmpty && !inNoProfile(shop, p.profiles), "no profile saved: nothing is marked")
+
+        p.profiles = [BoardProfile(id: "a", name: "A", members: [shop, profileBotKey("Researcher")]), BoardProfile(id: "b", name: "B")]
+        #expect(!inNoProfile(shop, p.profiles) && !inNoProfile(profileBotKey("Researcher"), p.profiles))
+        #expect(inNoProfile(notes, p.profiles) && inNoProfile(profileBotKey("Release Watcher"), p.profiles))
+        let loose = unfiled(s, p.profiles)
+        // One per project however many machines and workspaces it has, plus the bot.
+        #expect(Set(loose.map(\.key)) == [pay, notes, "github.com/acme/legacy-importer", profileBotKey("Release Watcher")])
+        #expect(loose.count == 4)
+
+        p.activeProfile = NO_PROFILE
+        let vis = visibleWorkspaces(s, f, p.query(view: .projects, search: "", now: NOW, in: s)).map(\.ws)
+        #expect(Set(vis.map(profileMemberKey)).isSubset(of: Set(loose.map(\.key))))
+        #expect(vis.contains { $0.project == pay } && vis.contains { $0.bot == "Release Watcher" })
+        for c in loose { p.profiles[1] = toggleMember(p.profiles[1], c.key) }
+        #expect(unfiled(s, p.profiles).isEmpty)
+        #expect(p.activeProfile == NO_PROFILE, "stays, to say that all are filed")
+        #expect(visibleWorkspaces(s, f, p.query(view: .projects, search: "", now: NOW, in: s)).isEmpty)
+        p.profiles = []
+        #expect(p.activeProfile == "", "no profile left: All")
+    }
+
+    /// A folder gains a Git remote: its key goes from `<host>:<path>` to the remote, and it stays in its profiles.
+    @Test func aProjectThatGainsARemoteKeepsItsProfiles() {
+        func board(_ remote: String) -> BoardSnapshot {
+            let host = CliHost(env: "local", label: LOCAL_HOST)
+            return snapshotFromCli([CliHostData(
+                host: host, ps: json(#"{"worktrees":[{"worktreeId":"w1","repoId":"r1","repo":"garden","displayName":"main"}]}"#),
+                repos: reposFromCli(host: LOCAL_HOST, json(#"{"repos":[{"id":"r1","path":"/home/dev/garden","gitRemoteIdentity":\#(remote)}]}"#)))])
+        }
+        let before = board("null"), after = board(#"{"canonicalKey":"github.com/acme/garden"}"#)
+        let ps = [BoardProfile(id: "a", name: "A", members: [before.workspaces[0].project, "github.com/acme/garden"]),
+                  BoardProfile(id: "b", name: "B", members: [shop])]
+        #expect(followRemotes(ps, before) == ps)
+        let now = followRemotes([BoardProfile(id: "a", name: "A", members: [shop, before.workspaces[0].project])], after)
+        #expect(inProfile(profileScope(now, active: "a"), after.workspaces[0]))
+        #expect(unfiled(after, now).isEmpty)
+        #expect(followRemotes(ps, after).map(\.members) == [["github.com/acme/garden"], [shop]], "once, when both keys were saved")
+    }
+
     @Test func toggleAndCandidates() {
         var p = BoardProfile(id: "x", name: "X")
         p = toggleMember(p, shop)

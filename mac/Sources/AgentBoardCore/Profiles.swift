@@ -23,8 +23,34 @@ public func profileMemberKey(_ w: BoardWorkspace) -> String {
     return w.project
 }
 
+/// The active id of the picker's "No profile": what `unfiled` lists. Not a saved profile.
+public let NO_PROFILE = "no-profile"
+
+/// The project or bot is in no profile while there is at least one. With none saved nothing is out of place.
+public func inNoProfile(_ key: String, _ profiles: [BoardProfile]) -> Bool {
+    !profiles.isEmpty && !profiles.contains { $0.members.contains(key) }
+}
+
+/// The projects and bots on the board that are in no profile: what "No profile" counts and shows.
+public func unfiled(_ snap: BoardSnapshot, _ profiles: [BoardProfile]) -> [ProfileCandidate] {
+    profileCandidates(snap, []).filter { inNoProfile($0.key, profiles) }
+}
+
+/// The profiles with the keys of folders that gained a Git remote (`BoardSnapshot.movedKeys`) replaced by the remote,
+/// so a project stays in its profiles.
+public func followRemotes(_ profiles: [BoardProfile], _ snap: BoardSnapshot) -> [BoardProfile] {
+    profiles.map { p in
+        guard p.members.contains(where: { snap.movedKeys[$0] != nil }) else { return p }
+        var p = p, seen: Set<String> = []
+        p.members = p.members.map { snap.movedKeys[$0] ?? $0 }.filter { seen.insert($0).inserted }
+        return p
+    }
+}
+
 /// The members of the active profile, or nil for "All" (also when the active id is unknown: a deleted profile).
-public func profileScope(_ profiles: [BoardProfile], active: String) -> Set<String>? {
+/// "No profile" needs the board (`snap`) to know what is in none.
+public func profileScope(_ profiles: [BoardProfile], active: String, in snap: BoardSnapshot? = nil) -> Set<String>? {
+    if active == NO_PROFILE, let snap, !profiles.isEmpty { return Set(unfiled(snap, profiles).map(\.key)) }
     guard !active.isEmpty, let p = profiles.first(where: { $0.id == active }) else { return nil }
     return Set(p.members)
 }

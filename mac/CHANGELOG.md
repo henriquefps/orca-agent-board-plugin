@@ -4,6 +4,14 @@ Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots ar
 
 ## Unreleased
 
+- **Projects and bots in no profile are marked, and quick to file.** With at least one profile saved, a small dashed
+  folder shows on the cards, the project header and the bot header of whatever is in none. Click it and pick the
+  profile: the mark goes. The picker has a **No profile · 3** entry (while there is at least one) that shows only
+  those, with the ones the view or the pills hide listed at the end. After the last one the board says that every
+  project and bot is in a profile and offers **Back to All**.
+- **A project stays in its profiles when its folder gains a Git remote.** Its key changes from the machine and folder to
+  the remote, and the profiles now follow it. A project that fell out of a profile this way comes back by itself while
+  the profile still has the old key.
 - **A group member's chat takes no message.** A bot's own seat in a group chat gets messages through the group only:
   its card offers no Reply or suggested reply. Answer in Orca stays for its prompts.
 - **Cards count background work as Orca does.** The card's "how" row sums up the agent's live background work in

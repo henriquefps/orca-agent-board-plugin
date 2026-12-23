@@ -121,6 +121,8 @@ public struct BoardSnapshot: Equatable, Sendable {
     public var hosts: [String] = []
     /// Project key -> display name.
     public var projects: [String: String] = [:]
+    /// The key a folder had before it gained a Git remote (`<host>:<path>`) -> its key now (the remote).
+    public var movedKeys: [String: String] = [:]
     public var workspaces: [BoardWorkspace] = []
     /// Per-host failures worth showing ("Build server: timed out").
     public var errors: [String] = []
@@ -627,8 +629,11 @@ public func folderOf(_ path: String) -> String {
 
 public func projectKeyOf(_ r: RepoRow) -> String {
     if let k = r.canonicalKey, !k.isEmpty { return k }
-    return "\(r.host):\(r.path)"
+    return folderKeyOf(r)
 }
+
+/// The key of a repository without a Git remote.
+func folderKeyOf(_ r: RepoRow) -> String { "\(r.host):\(r.path)" }
 
 /// A name the person set in Orca (one that differs from the folder name) wins on any host; else this computer's.
 public func projectNames(_ repos: [RepoRow], localHost: String = LOCAL_HOST) -> [String: String] {

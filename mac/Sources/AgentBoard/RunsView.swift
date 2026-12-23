@@ -168,6 +168,7 @@ struct RunItemCard: View {
                     .lineLimit(2).multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(ago(item.at, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).frame(height: 20 * z)
+                if let w = item.ws { NoProfileMark(key: profileMemberKey(w)) }
             }
             VStack(alignment: .leading, spacing: 4 * z) {
                 if let note = note {

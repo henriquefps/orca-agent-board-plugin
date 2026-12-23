@@ -253,6 +253,7 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
     var snap = BoardSnapshot()
     snap.hosts = data.map(\.host.label)
     snap.projects = names
+    for r in repos where projectKeyOf(r) != folderKeyOf(r) { snap.movedKeys[folderKeyOf(r)] = projectKeyOf(r) }
     snap.workspaces = workspaces
     snap.errors = errors
     return snap
