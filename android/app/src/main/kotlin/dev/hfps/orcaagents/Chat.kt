@@ -30,6 +30,8 @@ object Chat {
     private const val SEEN = 144
     private const val MAX_PICTURE = 1 shl 20
     private const val KEPT = 50
+    /** A chat that takes messages is a direct target in Android's share sheet (res/xml/shortcuts.xml). */
+    private const val SHARE = "dev.hfps.orcaagents.SHARE"
 
     fun person(c: Context, o: JSONObject): Person {
         val name = o.optString("title").ifEmpty { c.getString(R.string.app_name) }
@@ -40,6 +42,7 @@ object Chat {
     fun publish(c: Context, o: JSONObject, id: String, person: Person) {
         val chat = o.optString("id")
         val s = ShortcutInfoCompat.Builder(c, id)
+            .setCategories(if (o.optBoolean("takes")) setOf(SHARE) else emptySet())
             .setShortLabel(person.name!!)
             .setIcon(person.icon).setPerson(person).setLongLived(true).setLocusId(LocusIdCompat(id))
             .setIntent(Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromParts("orca-open", chat, null)).putExtra(MainActivity.HASH, MainActivity.chatHash(chat)))

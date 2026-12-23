@@ -1392,3 +1392,58 @@ test('applyFrame: a whole batch drops what the host no longer has, a rewound pag
   assert.equal(restoreChat({}, chatToSave(chat)).epoch, 'e2')
   assert.equal(restoreChat({}, { items: [], oldest: { epoch: 'old', sequence: 1 } }).epoch, 'old', 'a copy saved before epochs were')
 })
+
+// Sharing into a chat and pasting images (chat.js, share.js).
+import { findTargets, imageKind, imageName, pastedFiles, sharedText, shareRest } from './lib.js'
+
+test('sharedText: after what is typed, never instead of it', () => {
+  assert.deepEqual(sharedText('', 'https://example.com/a'), { text: 'https://example.com/a', removed: 0 })
+  assert.equal(sharedText('Look at this:\n', 'https://example.com/a\n').text, 'Look at this:\n\nhttps://example.com/a')
+  assert.equal(sharedText(sharedText('One', 'two').text, 'three').text, 'One\n\ntwo\n\nthree', 'sharing again adds more')
+  assert.equal(sharedText('Kept as it is ', '  \n').text, 'Kept as it is ', 'a share without text leaves the draft alone')
+  assert.deepEqual(sharedText('A', 'b\u200b\u{e0041}c'), { text: 'A\n\nbc', removed: 2 })
+  assert.equal(sharedText(undefined, undefined).text, '')
+})
+
+test('a share joins the draft\'s attachments, and lands once', () => {
+  const at = 1000, one = { path: '/a/1.png', name: '1.png', image: true }, two = { path: '/a/2.pdf', name: '2.pdf', image: false }
+  const d = saveDraft({}, 'c', 'typed', at, [one])
+  const next = saveDraft(d, 'c', sharedText(draftOf(d, 'c', at), 'shared').text, at, [...draftAttachOf(d, 'c', at), two])
+  assert.deepEqual(next.c, { text: 'typed\n\nshared', at, attach: [one, two] })
+  const s = { id: 'x', text: 'shared', files: [{ n: 0, name: 'a' }, { n: 1, name: 'b', problem: 'large' }] }
+  assert.deepEqual(shareRest(s), { text: 'shared', files: s.files }, 'a file that was too large lands too, to say so')
+  assert.deepEqual(shareRest(s, ['t', 0]), { text: '', files: [s.files[1]] })
+  assert.deepEqual(shareRest(null), { text: '', files: [] })
+})
+
+test('findTargets: every word, in any case, without accents, in the order given', () => {
+  const chats = [{ title: 'Fix the checkout', place: 'Storefront / main', machine: 'Mac Mini' }, { title: 'Revisão do catálogo', place: 'Storefront / catalog', machine: 'cachy' }]
+  assert.deepEqual(findTargets(chats, ''), chats)
+  assert.deepEqual(findTargets(chats, 'STORE'), chats)
+  assert.deepEqual(findTargets(chats, 'catalogo revisao'), [chats[1]])
+  assert.deepEqual(findTargets(chats, 'mini checkout'), [chats[0]])
+  assert.deepEqual(findTargets(chats, 'nobody'), [])
+  assert.deepEqual(findTargets(null, 'x'), [])
+})
+
+test('an image is known by its bytes, and named after them', () => {
+  const b = (...x) => new Uint8Array([...x, ...Array(12).fill(0)].slice(0, 12)), c = (s) => b(...[...s].map((x) => x.charCodeAt(0)))
+  assert.equal(imageKind(b(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)), 'png')
+  assert.equal(imageKind(b(0xff, 0xd8, 0xff, 0xe0)), 'jpeg')
+  assert.equal(imageKind(c('GIF89a')), 'gif')
+  assert.equal(imageKind(c('RIFF1234WEBP')), 'webp')
+  for (const no of [c('RIFF1234WAVE'), c('<svg xmlns='), c('%PDF-1.7'), c('\0\0\0\x18ftypheic'), new Uint8Array()]) assert.equal(imageKind(no), null)
+  assert.equal(imageName('photo.JPG', 'jpeg'), 'photo.JPG')
+  assert.equal(imageName('photo.jpg', 'png'), 'photo.jpg.png')
+  assert.equal(imageName('1000012345', 'webp'), '1000012345.webp')
+  assert.equal(imageName('notes.png', null), 'notes.png')
+})
+
+test('pastedFiles: an image, not the picture that comes with copied cells', () => {
+  const f = [{ name: 'image.png' }]
+  assert.deepEqual(pastedFiles(f, ''), f)
+  assert.deepEqual(pastedFiles(f, 'image.png'), f, 'a file copied in a file manager')
+  assert.deepEqual(pastedFiles(f, 'A1\tB1'), [])
+  assert.deepEqual(pastedFiles([], 'text'), [])
+  assert.deepEqual(pastedFiles(undefined, undefined), [])
+})

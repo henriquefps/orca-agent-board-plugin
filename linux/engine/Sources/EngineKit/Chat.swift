@@ -195,6 +195,8 @@ public struct ChatHeader: Encodable, Equatable {
     var others: [ChatSibling]
     /// What the host offers: queued messages, attachments, full items, commands, options.
     var caps: [String]
+    /// Its project and picture, for the Android app's share sheet (`AndroidCenter.about`).
+    var about: [String: WireValue]?
 }
 
 public struct ChatSibling: Encodable, Equatable { var key: String; var title: String; var status: String; var structured: Bool }
@@ -236,7 +238,8 @@ extension Engine {
         let header = ChatHeader(
             key: key, title: agent?.title ?? L("New chat"), workspace: w.isMain ? w.repo : "\(w.repo)/\(w.name)", workspaceId: w.id,
             branch: w.branch, machine: w.host, agent: agent?.agent, sessionRef: agent.flatMap(orcaSessionRef) ?? "\(ORCA_SESSION_PREFIX)\(sessionId)",
-            mobile: ViewModels.mobile(w, agent, inputs), canMarkRead: agent.map { canMarkRead($0, w) } ?? false, others: others, caps: caps)
+            mobile: ViewModels.mobile(w, agent, inputs), canMarkRead: agent.map { canMarkRead($0, w) } ?? false, others: others, caps: caps,
+            about: agent.map { _ in AndroidCenter.shown(key, inputs) })
         return ChatTarget(port: port, sessionId: sessionId, header: header, worktree: "id:\(w.worktreeId)")
     }
 
@@ -355,6 +358,7 @@ public final class ChatHub {
 
     func run(_ client: Int, _ type: String, _ m: WireValue) async throws -> WireValue {
         if type == "chat.create" { return try await create(m) }
+        if type == "chat.targets" { return targets() }
         let key = try Engine.str(m, "key")
         if type == "chat.open" { return try await openChat(client, key, known: Set((m["known"]?.strings ?? []).prefix(Self.maxKnown)), epoch: m["epoch"]?.string) }
         if type == "chat.close" { await close(client, key); return .object([:]) }

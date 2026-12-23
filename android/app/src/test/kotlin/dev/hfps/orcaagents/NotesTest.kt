@@ -47,6 +47,14 @@ class NotesTest {
     private fun Notification.labels() = (actions ?: emptyArray()).map { it.title.toString() }
     private fun Notification.style() = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(this)
 
+    /** Android's share sheet offers a chat only when it takes messages (res/xml/shortcuts.xml names the category). */
+    @Test fun onlyAChatThatTakesMessagesIsAShareTarget() {
+        Notes.post(c, note(card = "a", more = arrayOf("takes" to true)))
+        Notes.post(c, note(card = "b"))
+        val by = ShortcutManagerCompat.getDynamicShortcuts(c).associate { it.id to it.categories.orEmpty() }
+        assertEquals(mapOf("card:a" to setOf("dev.hfps.orcaagents.SHARE"), "card:b" to emptySet()), by)
+    }
+
     @Test fun aNoteIsAConversationWithOnePicture() {
         Notes.post(c, note())
         val n = shown("card:Mac|shop|s1")!!

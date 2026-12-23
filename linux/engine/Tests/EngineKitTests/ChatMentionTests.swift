@@ -39,4 +39,37 @@ extension ChatTests {
         #expect(paths == ["src/checkout/totals.ts"])
         s.closed(id)
     }
+    /// The Android app's list to share into: every chat that takes messages, whatever the board shows, newest first.
+    @Test func targetsListEveryChatThatTakesMessages() async throws {
+        let (e, s) = await served()
+        let ch = EmbeddedChannel()
+        let id = s.open(ch)
+        s.receive(id, #"{"type":"client.hello"}"#)
+        _ = try await lines(ch) { ls in ls.contains { $0["board"] != nil } }
+        s.receive(id, #"{"id":"f","type":"board.search","text":"nothing has this"}"#)
+        func targets(_ n: String) async throws -> [String] {
+            s.receive(id, #"{"id":"\#(n)","type":"chat.targets"}"#)
+            let r = try #require(reply(try await lines(ch) { ls in self.reply(ls, n) != nil }, n)?["result"])
+            #expect(r["loaded"] == .bool(true))
+            let all = r["chats"]?.array ?? []
+            #expect(all.allSatisfy { $0["title"]?.string?.isEmpty == false && $0["place"]?.string?.isEmpty == false && $0["machine"]?.string?.isEmpty == false })
+            return all.compactMap { $0["id"]?.string }
+        }
+        let all = try await targets("1")
+        let agents = e.inputs.snapshot.workspaces.flatMap(\.agents)
+        let at = all.compactMap { k in agents.first { $0.id == k }?.updatedAt }
+        #expect(all.count > 5 && at.count == all.count && at == at.sorted(by: >))
+        // One of them turns out to be a group's member: it is answered in the group, so it is no target.
+        let w = try #require(e.inputs.snapshot.workspaces.firstIndex { $0.agents.contains { $0.id == all[0] } })
+        let a = try #require(e.inputs.snapshot.workspaces[w].agents.firstIndex { $0.id == all[0] })
+        #expect(AndroidCenter.about(all[0], e.inputs)["takes"] as? Bool == true)
+        e.inputs.snapshot.workspaces[w].agents[a].orcaSessionId = "bot-group-member-1"
+        #expect(try await targets("2") == Array(all.dropFirst()))
+        #expect(AndroidCenter.about(all[0], e.inputs)["takes"] == nil)
+        // The page gets what a notification says of a chat, a yes or no too.
+        let floating = try #require(e.inputs.snapshot.workspaces.firstIndex { $0.id != e.inputs.snapshot.workspaces[w].id && $0.bot == nil && !$0.agents.isEmpty })
+        e.inputs.snapshot.workspaces[floating].floating = true
+        #expect(AndroidCenter.shown(e.inputs.snapshot.workspaces[floating].agents[0].id, e.inputs)["floating"] == .bool(true))
+        s.closed(id)
+    }
 }

@@ -4,7 +4,8 @@
 // http://localhost:8450, which `adb reverse` gives the emulator, and stands in for Firebase, handing each message to the
 // app over adb. With `--firebase` the engine uses the real one: FCM_SERVICE_ACCOUNT from the environment, and an app built
 // with that project's GOOGLE_SERVICES_JSON.
-//   node android/scripts/demo.mjs [--firebase] [--engine <agent-board-engine>] [--android <folder with app.json and the APK>]
+//   node android/scripts/demo.mjs [--firebase] [--engine <agent-board-engine>] [--android <folder with app.json and the APK>] [--port <8450>]
+// (it uses that port and the next two; ANDROID_SERIAL picks the emulator when several run).
 // Then, from another terminal, make a demo chat ask something (`permission`, `permission-long`, `question`, `message` on a chat
 // of the Inbox such as c-legacy, `working`, `answered`; `rest` first: nothing on the board runs or waits):
 //   curl -X POST -H 'Origin: http://localhost:8450' localhost:8450/android/demo -d '{"session": "c-promo", "phase": "permission"}'
@@ -18,7 +19,7 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '../..')
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1] }
-const PORT = 8450, ENGINE = 8451, FIREBASE = 8452, OWNER = 'me@example.com'
+const PORT = +(arg('--port') || 8450), ENGINE = PORT + 1, FIREBASE = PORT + 2, OWNER = 'me@example.com'
 const real = process.argv.includes('--firebase')
 const adb = (...a) => new Promise((done) => execFile('adb', a, (e, out) => { if (e) console.error(`adb ${a[0]}: ${e.message.split('\n')[0]}`); done(out) }))
 const toApp = (key, value) => adb('shell', 'am', 'broadcast', '--include-stopped-packages', '-a', 'dev.hfps.orcaagents.DEBUG', '-n', 'dev.hfps.orcaagents/.DebugReceiver', '--es', key, value)

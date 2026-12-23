@@ -21,6 +21,7 @@ import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** The pages the computer serves, in Capacitor's WebView. Without a computer yet, the first run's screen. */
 open class MainActivity : BridgeActivity() {
@@ -46,6 +47,10 @@ open class MainActivity : BridgeActivity() {
         super.load()
         val web = bridge.webView
         bridge.webViewClient = object : BridgeWebViewClient(bridge) {
+            /** A file another app shared: the page reads it here, not from the computer. */
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                Shares.serve(this@MainActivity, server, request.url, request.isForMainFrame) ?: super.shouldInterceptRequest(view, request)
+
             override fun onPageFinished(view: WebView, url: String) { super.onPageFinished(view, url); loaded = true }
 
             // The page itself did not come (once it has, the service worker shows it, also offline).
@@ -57,9 +62,16 @@ open class MainActivity : BridgeActivity() {
                 if (request.isForMainFrame) setup(if (response.statusCode == 403) R.string.setup_forbidden else R.string.setup_unreachable)
             }
         }
+        (web as ShellWebView).onImage = ::pasted
         web.setDownloadListener { url, _, disposition, type, _ -> download(url, disposition, type) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                // The list to share into a chat: Back cancels it, and leaves for the app that shared when nothing was under it.
+                if (currentHash() == SHARE) {
+                    web.evaluateJavascript("history.back()", null)
+                    if (!canGoBack(web)) moveTaskToBack(true)
+                    return
+                }
                 if (canGoBack(web)) return web.goBack()
                 if (this@MainActivity !is BubbleActivity) { moveTaskToBack(true); return }
                 // Android closes the bubble itself.
@@ -68,6 +80,18 @@ open class MainActivity : BridgeActivity() {
                 isEnabled = true
             }
         })
+    }
+
+    /** An image from the keyboard, for the chat on screen (other fields take none): kept as a share is, and the page
+     *  attaches it. */
+    private fun pasted(uri: Uri, done: () -> Unit) {
+        val on = Uri.decode(currentHash()).takeIf { it.startsWith(CHAT) }?.removePrefix(CHAT)
+        if (on == null || !Shares.theirs(this, uri)) return done()
+        thread {
+            val kept = runCatching { Shares.keep(applicationContext, "", listOf(uri), on) }.getOrNull()
+            done()
+            if (kept != null) runOnUiThread { bridge?.webView?.evaluateJavascript("dispatchEvent(new CustomEvent('orca-paste', { detail: $kept }))", null) }
+        }
     }
 
     protected open fun canGoBack(web: WebView) = web.canGoBack()
@@ -118,6 +142,8 @@ open class MainActivity : BridgeActivity() {
     companion object {
         const val HASH = "hash"
         private const val CHAT = "#chat="
+        /** The page takes what was shared (linux/web/share.js). */
+        const val SHARE = "#share"
         /** The app and the open bubble may both be in front. */
         private val front = CopyOnWriteArraySet<MainActivity>()
 

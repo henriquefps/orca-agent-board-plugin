@@ -5,10 +5,11 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, imageKind, imageName, pastedFiles, sharedText } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
+import { sharedFile, sharedLanded, sharedRemoved, suggestTarget } from './share.js'
 
 /** What app.js lends: the connection, strings, icons, toasts, sheets, the board's cards and Orca mobile. */
 let ui = null
@@ -49,7 +50,7 @@ export function showChat(key, { at = null } = {}) {
   if (C?.key === key) return
   closeEditor(true)
   closeViewer(true)
-  if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true); closeStream(C.key) }
+  if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true); closeStream(C.key); setAside() }
   selected = held = ''
   disarm()
   C = { key, header: null, items: new Map(), epoch: null, queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
@@ -78,7 +79,8 @@ export function showChat(key, { at = null } = {}) {
   ta0.value = draft.text
   C.picks = draft.picks
   // Attachments kept with the draft are already on the chat's computer: ready again, the thumbnail read from there.
-  C.attach = draftAttachOf(drafts, key).map((a) => ({ name: a.name, image: a.image, state: 'ready', path: a.path, url: a.image ? imageUrl(a.path) : null, restored: true }))
+  C.attach = [...draftAttachOf(drafts, key).map(restored), ...(aside.get(key) || [])]
+  aside.delete(key)
   grow(ta0)
   if (ta0.value) ta0.setSelectionRange(ta0.value.length, ta0.value.length)
   render()
@@ -101,6 +103,7 @@ async function open() {
   }
   C.header = r.result
   C.error = null
+  suggestTarget(C.header)
   if (C.header.canMarkRead) ui.send('agent.markRead', { workspaceId: C.header.workspaceId, quiet: true }, { quietly: true }) // the board shows it read
   render()
   loadOptions()
@@ -114,7 +117,7 @@ export function hideChat() {
   keepDraft(C.key, $('#chat-text')?.value || '', true)
   keepChat(true)
   closeStream(C.key)
-  for (const a of C.attach) if (a.url) URL.revokeObjectURL(a.url)
+  setAside()
   C = null
   clearInterval(ticker)
   const v = $('#chat')
@@ -126,8 +129,12 @@ export function hideChat() {
 const closeStream = (key) => { if (ui.connected()) ui.send('chat.close', { key }) }
 
 /** The connection came back (or the page returned to the screen): the engine forgot the chat, open it again. The items
- *  stay: the engine sends what is missing from them. */
-export function chatReconnected() { if (C) { C.error = null; open() } }
+ *  stay: the engine sends what is missing from them. Attachments that found no connection go up now. */
+export function chatReconnected() {
+  const all = [...aside, ...(C ? [[C.key, C.attach]] : [])]
+  for (const [key, list] of all) for (const a of list) if (a.state === 'failed' && a.offline) upload(key, a)
+  if (C) { C.error = null; open() }
+}
 
 /** The connection changed: the chat's offline line. */
 export function chatRedraw() { if (C) render() }
@@ -227,16 +234,28 @@ function build() {
     $('.jump', v).classList.toggle('hide', scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 300)
     if (scroll.scrollTop < 400) loadOlder()
   }, { passive: true })
-  // A kept attachment whose thumbnail the computer can no longer read is gone there: drop it from the draft.
-  $('.attached', v).addEventListener('error', (e) => {
-    const i = +e.target.closest?.('.att')?.dataset.i, a = C?.attach[i]
-    if (!a?.restored || e.target.tagName !== 'IMG') return
+  // A kept attachment the computer says it no longer has leaves the draft; with no answer it stays, without its picture.
+  $('.attached', v).addEventListener('error', async (e) => {
+    const a = C?.attach[+e.target.closest?.('.att')?.dataset.i], url = a?.url
+    if (!a?.restored || e.target.tagName !== 'IMG' || !url) return
+    a.url = null
+    const gone = await fetch(url, { method: 'HEAD' }).then((r) => r.status === 404, () => false)
+    const i = C?.attach.indexOf(a) ?? -1
+    if (i < 0) return
+    if (!gone) return drawComposer()
     C.attach.splice(i, 1)
     keepDraft(C.key, ta.value, true)
     ui.toast(t('%@ is no longer on the computer.', a.name), 'danger')
     drawComposer()
   }, true)
   for (const x of [ta, $('#editor-text', v)]) x.addEventListener('beforeinput', () => { x._prev = x.value })
+  // An image (or a file) on the clipboard is attached, as one picked with +; a paste with text of its own stays the field's.
+  for (const x of [ta, $('#editor-text', v)]) x.addEventListener('paste', (e) => {
+    const files = pastedFiles(e.clipboardData?.files, e.clipboardData?.getData('text/plain'))
+    if (!files.length || !C || groupMember(C.header)) return
+    e.preventDefault()
+    pick(files)
+  })
   ta.addEventListener('input', () => { pickEdit(ta); grow(ta); drawComposer(); keepDraft(C?.key, ta.value); syncMention() })
   $('#editor-text', v).addEventListener('input', (e) => { pickEdit(e.target); ta.value = e.target.value; grow(ta); marks(e.target); drawComposer(); keepDraft(C?.key, ta.value) })
   for (const x of v.querySelectorAll('textarea#chat-text, textarea#editor-text')) x.addEventListener('scroll', () => { x.previousElementSibling.scrollTop = x.scrollTop }, { passive: true })
@@ -700,8 +719,9 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const waiting = C.pending.filter((p) => p.queued && p.state === 'sending')
   if (waiting.length) $('.queued', v).innerHTML = (queued.length ? $('.queued', v).innerHTML : `<div class="eyebrow">${esc(t('Queued'))}</div>`) +
     waiting.map((p) => `<div class="q sending"><span class="grow">${esc(collapseMentions(p.text, chatTitle).text.trim() || p.files.map((f) => f.split(/[\\/]/).at(-1)).join(', '))}</span><span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span></div>`).join('')
-  $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}" data-i="${i}">${a.url ? `<img alt="" src="${a.url}">` : icon('file-text')}<span class="nm">${esc(a.name)}</span>
-    ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state === 'failed' ? icon('warning-circle', 'c-failed') : ''}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
+  $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}" data-i="${i}">${a.url ? `<img alt="" src="${a.url}">` : icon(a.image ? 'image' : 'file-text')}<span class="nm">${esc(a.name)}</span>
+    ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state !== 'failed' ? '' : a.final ? icon('warning-circle', 'c-failed')
+      : `<button class="icon-btn c-failed" data-c="reattach" data-i="${i}" aria-label="${esc(t('Retry'))}">${icon('arrow-clockwise')}</button>`}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
   const qr = $('.quote-row', v), qh = quoting() ? `<button class="quote-bar" data-c="quote" data-keep aria-label="${esc(t('Quote'))}">${icon('quotes')}<span class="qt">${esc(quoting().replace(/\s+/g, ' '))}</span><span class="pill">${esc(t('Quote'))}</span></button>` : ''
   if (qr._html !== qh) { qr.innerHTML = qh; qr._html = qh }
   const sugg = !member && suggestionChip(C, ui.cardOf(C.key)?.suggestion, ta.value, status)
@@ -891,14 +911,14 @@ function takeBack(chat, it) {
     if (C?.key === chat.key) return takeBack(C, it)
     const d = loadDrafts(), held = draftAttachOf(d, chat.key)
     const all = [...held, ...attach.filter((a) => !held.some((h) => h.path === a.path))]
-    try { localStorage.setItem(DRAFTS, JSON.stringify(saveDraft(d, chat.key, returnedText(draftOf(d, chat.key), text), Date.now(), all))) } catch {}
+    storeDraft(saveDraft(d, chat.key, returnedText(draftOf(d, chat.key), text), Date.now(), all))
     return
   }
   const ta = $('#chat-text'), back = collapseMentions(text, chatTitle), next = returnedText(ta.value, back.text)
   if (next !== ta.value) C.picks = [...livePicks(ta.value, C.picks), ...back.picks]
   ta.value = next
   if (!$('#chat .editor').hidden) { $('#editor-text').value = next; marks($('#editor-text')) }
-  for (const a of attach) if (!C.attach.some((h) => h.path === a.path)) C.attach.push({ ...a, state: 'ready', url: a.image ? imageUrl(a.path) : null, restored: true })
+  for (const a of attach) if (!C.attach.some((h) => h.path === a.path)) C.attach.push(restored(a))
   keepDraft(C.key, ta.value, true)
   grow(ta)
   drawComposer()
@@ -1243,41 +1263,145 @@ function clearTap() {
   keepDraft(C.key, '', true)
 }
 
-// MARK: Drafts: the composer's text per chat in localStorage (attachments are not kept)
+// MARK: Drafts: the composer's text and its uploaded attachments, per chat, in localStorage
 
 const DRAFTS = 'ab.chat-drafts'
 let draftTimer = 0
 function loadDrafts() { try { return pruneDrafts(JSON.parse(localStorage.getItem(DRAFTS))) } catch { return {} } }
+function storeDraft(d) { try { Object.keys(d).length ? localStorage.setItem(DRAFTS, JSON.stringify(d)) : localStorage.removeItem(DRAFTS) } catch {} }
 /** Saves `text` as `key`'s draft (debounced; `now` writes at once, and an empty text clears it). */
 function keepDraft(key, text, now = false) {
   clearTimeout(draftTimer)
   const attach = C?.key === key ? draftAttachments(C.attach) : []
-  const write = () => { try { const d = saveDraft(loadDrafts(), key, C?.key === key ? expandMentions(text, C.picks) : text, Date.now(), attach); Object.keys(d).length ? localStorage.setItem(DRAFTS, JSON.stringify(d)) : localStorage.removeItem(DRAFTS) } catch {} }
+  const write = () => storeDraft(saveDraft(loadDrafts(), key, C?.key === key ? expandMentions(text, C.picks) : text, Date.now(), attach))
   if (now) write(); else draftTimer = setTimeout(write, 400)
 }
 addEventListener('pagehide', () => { if (C) { clearTimeout(draftTimer); keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true) } })
 
-/** Uploads picked files to the chat's computer; images show a preview. */
-async function pick(files) {
-  for (const f of files) {
-    const a = { name: f.name || 'file', image: (f.type || '').startsWith('image/'), state: 'uploading', url: null, path: null }
-    if (a.image) a.url = URL.createObjectURL(f)
-    C.attach.push(a)
-    drawComposer()
-    if (f.size > MAX_UPLOAD) { a.state = 'failed'; ui.toast(t('%@ is larger than 20 MB.', a.name), 'danger'); drawComposer(); continue }
-    try {
-      const r = await fetch(`/chat/upload?key=${encodeURIComponent(C.key)}&name=${encodeURIComponent(a.name)}`, { method: 'POST', body: f })
-      if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`)
-      a.path = (await r.json()).path
-      a.state = 'ready'
-      if (C) keepDraft(C.key, $('#chat-text').value)
-    } catch (e) {
-      a.state = 'failed'
-      ui.toast(t('Could not upload %@: %@', a.name, e.message), 'danger')
-    }
-    if (C) drawComposer()
-  }
+// The app and a bubble may show the same chat: a draft one of them changed shows in the other, which would write its
+// older copy over it when it closes.
+addEventListener('storage', (e) => {
+  if (e.key !== DRAFTS || !C) return
+  const of = (json) => { let d; try { d = JSON.parse(json) } catch { /* none */ } return { text: draftOf(d, C.key), attach: draftAttachOf(d, C.key) } }
+  const now = of(e.newValue)
+  if (JSON.stringify(now) === JSON.stringify(of(e.oldValue))) return
+  clearTimeout(draftTimer)
+  const kept = C.attach.filter((a) => a.state === 'ready')
+  C.attach = [...now.attach.map((a) => kept.find((k) => k.path === a.path) || restored(a)), ...C.attach.filter((a) => a.state !== 'ready')]
+  setText(now.text)
+})
+
+/** Fills the field (and the open editor) with a draft's text. */
+function setText(text) {
+  const ta = $('#chat-text'), d = collapseMentions(text)
+  ta.value = d.text
+  C.picks = d.picks
+  if (!$('#chat .editor').hidden) { $('#editor-text').value = d.text; marks($('#editor-text')) }
+  grow(ta)
+  drawComposer()
 }
+
+// MARK: Attachments. `{name, image, state: 'uploading' | 'ready' | 'failed', file | share, path, url}`: `file` picked or
+// pasted here, `share` one the Android app holds (share.js). They upload one at a time, and go on when the person leaves
+// the chat: what is not on the chat's computer yet waits in `aside` for the chat to open again.
+
+const aside = new Map()
+let uploads = Promise.resolve()
+
+/** One kept with the draft: already on the chat's computer, its thumbnail read from there. */
+const restored = (a) => ({ name: a.name, image: a.image, state: 'ready', path: a.path, url: a.image ? imageUrl(a.path) : null, restored: true })
+
+/** The person leaves the chat: its attachments still on the way go on without it. */
+function setAside() {
+  const rest = C.attach.filter((a) => a.state !== 'ready')
+  if (rest.length) aside.set(C.key, rest)
+  for (const a of C.attach) if (a.state === 'ready' && a.url) URL.revokeObjectURL(a.url)
+}
+
+/** The person took it away: an upload under way stops, and the app forgets a shared file. */
+function dropped(a) {
+  a.gone = true
+  a.stop?.abort()
+  if (a.url) URL.revokeObjectURL(a.url)
+  if (a.share) sharedRemoved(a.share)
+}
+
+function pick(files) { attach(C.key, files.map((file) => ({ name: file.name || 'file', file }))) }
+
+/** Attaches `list` to `key`'s chat, open or not, and uploads it. One with a `why` only says so: it was not taken. */
+function attach(key, list) {
+  const all = list.map((a) => ({ image: false, url: null, path: null, state: a.why ? 'failed' : 'uploading', final: !!a.why, ...a }))
+  if (C?.key === key) C.attach.push(...all); else aside.set(key, [...(aside.get(key) || []), ...all])
+  for (const a of all) a.why ? ui.toast(a.why, 'danger', 5) : upload(key, a)
+  if (C?.key !== key) return
+  drawComposer()
+  const row = $('#chat .attached')
+  row.scrollLeft = row.scrollWidth // the new ones in view
+}
+
+/** Sends one attachment to the chat's computer, after those before it. */
+function upload(key, a) {
+  const show = () => { if (C?.key === key) drawComposer() }
+  a.state = 'uploading'
+  show()
+  uploads = uploads.then(async () => {
+    if (a.gone) return
+    let late
+    try {
+      a.file ??= await sharedFile(a.share)
+      const kind = imageKind(new Uint8Array(await a.file.slice(0, 12).arrayBuffer()))
+      a.image = !!kind
+      a.name = imageName(a.name, kind)
+      if (kind && !a.url) a.url = URL.createObjectURL(a.file)
+      show()
+      if (a.file.size > MAX_UPLOAD) { a.final = true; throw new Error(t('%@ is larger than 20 MB.', a.name)) }
+      a.stop = new AbortController()
+      late = setTimeout(() => a.stop.abort(new DOMException('', 'TimeoutError')), 300_000)
+      const r = await fetch(`/chat/upload?key=${encodeURIComponent(key)}&name=${encodeURIComponent(a.name)}`, { method: 'POST', body: a.file, signal: a.stop.signal })
+      const why = r.ok ? '' : (await r.text()).trim()
+      if (r.status >= 502 && !why) throw new TypeError() // `tailscale serve`, with the engine down
+      if (!r.ok) throw new Error(t('Could not upload %@: %@', a.name, why || `HTTP ${r.status}`))
+      a.path = (await r.json()).path
+      if (a.gone) return
+      a.state = 'ready'
+      a.file = null
+      keepUploaded(key, a)
+    } catch (e) {
+      if (a.gone) return
+      a.state = 'failed'
+      // `fetch` itself failed (a TypeError, in the browser's own words): no answer from the computer.
+      a.offline = e instanceof TypeError || e.name === 'TimeoutError'
+      ui.toast(a.offline ? t('Could not upload %@: %@', a.name, t('Not connected')) : e.message, 'danger', 5)
+    } finally { clearTimeout(late) }
+    show()
+  })
+}
+
+/** It is on the chat's computer: from here on the draft keeps it. */
+function keepUploaded(key, a) {
+  if (C?.key === key) keepDraft(key, $('#chat-text').value, true)
+  else {
+    const rest = (aside.get(key) || []).filter((x) => x !== a), d = loadDrafts()
+    if (rest.length) aside.set(key, rest); else aside.delete(key)
+    if (a.url) URL.revokeObjectURL(a.url)
+    storeDraft(saveDraft(d, key, draftOf(d, key), Date.now(), [...draftAttachOf(d, key), a]))
+  }
+  if (a.share) sharedLanded(a.share)
+}
+
+/** What another app shared goes into `key`'s draft, after what it holds; nothing is sent. `files`: `attach`'s. */
+export function addToDraft(key, { text = '', files = [] }) {
+  if (text) {
+    const open = C?.key === key, d = loadDrafts()
+    const { text: next, removed } = sharedText(open ? expandMentions($('#chat-text').value, C.picks) : draftOf(d, key), text)
+    if (open) { setText(next); keepDraft(key, $('#chat-text').value, true) } else storeDraft(saveDraft(d, key, next, Date.now(), draftAttachOf(d, key)))
+    if (removed) hiddenToast(removed)
+  }
+  if (files.length) attach(key, files)
+}
+
+/** A share comes over the chat on screen: nothing may cover the list, or the composer it lands in. */
+export function uncover() { closeEditor(true); closeViewer(true) }
 
 async function loadOlder() {
   if (!C?.hasOlder || !C.oldest || C.loadingOlder) return
@@ -1568,7 +1692,8 @@ async function onClick(e) {
       else { C.queued = C.queued.filter((q) => q.id !== d.id); drawComposer() }
       return
     }
-    case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a?.url) URL.revokeObjectURL(a.url); keepDraft(C.key, $('#chat-text').value); return drawComposer() }
+    case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a) dropped(a); keepDraft(C.key, $('#chat-text').value); return drawComposer() }
+    case 'reattach': { const a = C.attach[+d.i]; if (a?.state === 'failed') upload(C.key, a); return }
     case 'sugg': return fillSuggestion($('#chat-text'), d.text)
     case 'mention': return pickMention(C.menuRows[+d.i])
     case 'mention-chats': return botChats(C.menuRows[+d.i])

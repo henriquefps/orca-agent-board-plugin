@@ -162,8 +162,13 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   `localStorage`: it comes back (caret at the end) when you reopen the chat, switch chats, reload or close the app,
   and is cleared once you tap Send. Attachments already uploaded are kept with the draft as their reference on the
   computer (path, name, whether it is an image; never the file), and come back ready with the thumbnail read again
-  from the computer; one still uploading when you leave is dropped, and one the computer no longer has is dropped
-  with a toast. Removing an attachment, Send and a refused-then-restored send update the draft; Clear empties the
+  from the computer; without a connection it stays, with a plain icon, and one the computer says it no longer has is dropped
+  with a toast. An upload goes on when you leave the chat for another, and ends with the page. One that failed shows
+  **Retry** beside its remove button, and goes up by itself when it only lacked the connection and that comes back. **An
+  image pasted in the field** (a screenshot, an image copied in another app) is attached as one picked with +, in the app
+  and in any browser that hands it to the page; text pastes as text, and cells copied from a spreadsheet paste as their
+  text. A file goes as an image when its first bytes are a PNG, JPEG, GIF or WebP, whatever its name says; anything else
+  (HEIC too) goes as a file. Removing an attachment, Send and a refused-then-restored send update the draft; Clear empties the
   text and the draft's text, and the attachments stay in the field and the draft. Drafts older than 30 days are
   dropped and only the 50 most recent are kept. Orca's suggested reply shows as a `↳` line above the field
   whenever the field is empty and the chat is idle (not working, no pending approval or question), as Orca's composer:
@@ -402,8 +407,8 @@ The app opens at once and reads without a connection, from what it keeps in the 
 - **Dropped:** a chat not opened for 30 days, a chat whose card is no longer on the board (checked when the board
   shows every card: List or Projects, no pill, search, machine or profile), and the oldest beyond 20.
 - **The drafts** (see The chat).
-- **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the chats and the
-  drafts from this phone. Settings, the Orca mobile ids and notifications stay.
+- **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the chats, the
+  drafts and what was shared and is not in a draft yet from this phone. Settings, the Orca mobile ids and notifications stay.
 
 ### Open chats in Orca mobile: one id per machine
 
@@ -599,10 +604,26 @@ browser's app keeps working without it. Android 12 or newer.
     news (the computer is off).
 - **When the computer forgot this phone** (its list of phones was lost), the board and the Inbox say so and offer **Turn on
   again**.
+- **Sharing into a chat:** in any app, Share › Orca Agents, or one of your chats straight from Android's share sheet: text,
+  links, one or more images, any file. It goes to that chat's draft and waits there: **nothing is sent until you tap Send.**
+
+  | Android's share sheet | Which chat (light) | (dark) | In the draft (light) | (dark) |
+  |---|---|---|---|---|
+  | ![](screenshots/android-share-sheet-light.png) | ![](screenshots/android-share-list-light.png) | ![](screenshots/android-share-list-dark.png) | ![](screenshots/android-share-draft-light.png) | ![](screenshots/android-share-draft-dark.png) |
+
+  - **Your chats in the share sheet** are the ones you opened last and the ones that notified you (at first, the four most
+    recent). Android orders them, by what you use, and shows a few. **Orca Agents** itself lists every chat that takes messages, on
+    every machine, the most recent first, with a search over title, project and machine; a group's members are not there.
+  - Text goes after what the field already says, with a page's title over its link; images and files join the
+    attachments. Sharing again adds more. The draft survives closing the app, as any draft.
+  - **Limits:** 20 files at a time, 20 MB each, 100,000 characters of text. What passes them is left out, and the app says so.
+  - Without a connection the draft takes it all the same: each file waits on the phone, marked, with **Retry**, and goes up
+    when the computer answers or the next time the app opens. Before the app has a computer, it says to connect first.
+  - Back or ✕ on the list cancels the share.
+  - **An image from the keyboard** (its clipboard, a sticker) is attached too.
 - **New versions:** the board shows **A new version of the Android app is ready** when the computer has one; **Update**
   downloads it and Android asks before installing. Changes to the screens arrive by themselves, as in the browser.
-- **Not carried over:** sharing a file or text into the app from another app (the browser's app has no share target
-  either), and what the browser kept: drafts, the saved board and chats, the Orca mobile ids and this phone's settings
+- **Not carried over:** what the browser kept: drafts, the saved board and chats, the Orca mobile ids and this phone's settings
   start empty.
 
 ### What works
@@ -768,6 +789,30 @@ outside, downloads go through Android's download manager, Back walks the page's 
 - A bubble is `BubbleActivity`: the same pages in a task of its own for each chat. Removing its notification would close it, so
   while it is open a `clear` only takes the buttons away, and closing it removes the notification.
 
+**Sharing into a chat** (`ShareActivity.kt`, `Shares.kt`, `ShellWebView.kt`; `linux/web/share.js`, `chat.js` `addToDraft`)
+
+- `ShareActivity` takes `SEND` and `SEND_MULTIPLE`, copies the content to the app's own storage while the other app's
+  permission to read it lasts (that activity's life), and opens the page at `#share`. It has a task of its own per share:
+  in the app's task, Android would only bring that to the front. A copy that takes a while (a photo from the cloud) shows a
+  small progress box.
+- The page asks the plugin for what waits (`shares`), and reads each file at `/_share/<id>/<n>` on its own origin: the app
+  answers in `shouldInterceptRequest`, and the request never reaches the computer. The file then goes up through
+  `POST /chat/upload`, as one picked with +.
+- **Neither lost nor twice:** the app keeps a share until the page says the draft has it (`shareDone`), 10 s after, because
+  the browser writes its storage to disk within seconds. `ab.landed`, in the same storage as the drafts, says what already
+  landed, so a phone that dies in between shows it once.
+- **What other apps hand over is not trusted.** Only `content:` addresses of other apps are read (a `file:` path or the app's
+  own provider would make it read its private files); the copy stops at 20 MB whatever size was claimed; a name loses its
+  path, its control and direction characters and what passes 120 characters; shared text loses hidden characters, as pasted text
+  does. A chat named by the share sheet is checked against `chat.targets`: one that is gone or takes no messages gives the
+  list. No text, name or content is logged.
+- The direct targets are the conversations' own shortcuts (`Chat.publish`) with the category of `res/xml/shortcuts.xml`; only a chat
+  whose `about` has `takes` gets it. The page publishes one for each chat it opens (`suggest`).
+- **The keyboard's images:** a WebView gives the page a `paste` event for the clipboard, and tells keyboards that its fields
+  take no images. `ShellWebView` says they do, and hands what comes to the page as a share for the chat on screen.
+- The app and a bubble may show the same chat: each follows the draft the other writes (the `storage` event). A bubble's
+  page takes no shares.
+
 **From the phone to the engine**
 
 - `POST /android/register` (`{fid, p256dh, auth, prefs}`) answers with the phone's id and a random 32-byte secret, once.
@@ -794,7 +839,7 @@ outside, downloads go through Android's download manager, Back walks the page's 
 `~/.local/share/agent-board/android` (`linux/install.sh` copies them from `android/dist`). The app checks that the file is
 a newer version of itself; Android installs it only when it is signed with the same key.
 
-**Never logged:** secrets, installation IDs, access tokens, titles, text and the computer's address. The engine names a phone by a
+**Never logged:** secrets, installation IDs, access tokens, titles, text, shared content and its names, and the computer's address. The engine names a phone by a
 short hash. `--demo` keeps its phones in a temporary file and never opens the Secret Service.
 
 ### The chat
@@ -848,7 +893,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `chat.autoContinue {turnItemId, resetsAt, on}`, `chat.send {…, continuing}` (the usage-limited turn Continue continues),
   `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}`, `chat.usage` (`/usage`:
   `{status, reason, provider, account, windows: [{label, usedPercent, resetsAt}], state, error, payPerUse}`),
-  `chat.create {workspaceId}`, `chat.files {key, paths}` (`{files: [{path, exists, kind, size, name, token}]}`) and
+  `chat.create {workspaceId}`, `chat.targets` (no key: every chat that opens on the phone and takes messages, newest first:
+  `{chats: [{id, title, place, machine, status, time, avatar, about}], loaded}`), `chat.files {key, paths}` (`{files: [{path, exists, kind, size, name, token}]}`) and
   the `@` list's (below) `chat.mentions`, `chat.mentionChats {botId}` and `chat.mentionFiles {query}`.
   `chat.open` may name the item ids the browser already shows (`known`: its saved copy,
   or what it had before the connection dropped); the stream's first page then joins them as a reconnect does (the
@@ -906,7 +952,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=` (an attached image or one a step showed: from the
   attachment store with `agentSessionAttachment.read`, any other path with `files.readChatImage {worktree, path}`
   under the host's chat-image rule, as Orca mobile reads them; two reads at a time, an image type from a fixed list
-  (no SVG), `no-store`; 404 when the host refuses or lacks the method) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
+  (no SVG), `no-store`; 404 when the host refuses or lacks the method, 502 or 503 when it did not answer) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
   chat).
 - **Mentions** (`linux/engine/Sources/EngineKit/ChatMentions.swift`; the PWA's `mention*` functions in `lib.js`):
   - `chat.mentions {key}` → `{agents: [{ref, name, agent, place, machine, at}], bots: [{id, name, purpose, avatar}],
@@ -1080,7 +1126,7 @@ node --test linux/web                                                           
   `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `saved.js` (the last board and the recent chats in IndexedDB
-  `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `style.css`, `sw.js`
+  `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `share.js` (what other apps share into the Android app), `style.css`, `sw.js`
   (network first, the shell and the strings offline, also when `tailscale serve` answers 502), `manifest.webmanifest`, `icons/` (exported by
   `designer icons mac/resources/icon.designer.json`, with the app's icon), `phosphor.js` (generated by `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac
   app's Inter).

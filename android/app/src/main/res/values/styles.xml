@@ -9,4 +9,12 @@
         <item name="android:windowLightNavigationBar">@bool/light</item>
         <item name="android:windowSplashScreenBackground">@color/page</item>
     </style>
+    <!-- Over the app that shares: nothing of it shows until the copy takes a while. -->
+    <style name="ShareTheme" parent="AppTheme.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

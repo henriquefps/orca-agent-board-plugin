@@ -56,6 +56,10 @@
     <string name="result_unreachable">Not confirmed: no answer from the computer. Is Tailscale on?</string>
     <string name="result_locked">Unlock the phone first.</string>
 
+    <string name="share_no_computer">Connect to your computer first, then share again.</string>
+    <string name="share_nothing">There was nothing to share that this app can take.</string>
+    <string name="share_reading">Getting what was shared…</string>
+
     <string name="push_no_firebase">This build of the app has no Firebase project, so it cannot get notifications.</string>
     <string name="push_no_token">Google Play services gave no address for notifications. Check the connection and try again.</string>
     <string name="update_failed">The new version could not be downloaded.</string>

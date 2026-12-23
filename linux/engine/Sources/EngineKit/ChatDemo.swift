@@ -42,6 +42,8 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     func rest() { lock.withLock { atRest = true; live = [:] } }
     private var atRest = false
     private var live: [String: (phase: Live, from: Live, pick: String, at: Int64)] = [:]
+    /// What the person attached, by the path it got: kept while the demo runs.
+    private var uploads: [String: Data] = [:]
     static let queuedText = "Also mention the crash in the changelog."
 
     static let t0: Int64 = 1_797_000_000_000
@@ -442,10 +444,17 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                                   "weekly": window(10080, 67, 77 * h), "fableWeekly": window(10080, 18, 77 * h)]]))
     }
 
-    public func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String { "/demo/attachments/\(name)" }
+    public func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String {
+        let path = "/home/me/.config/orca/agent-session-attachments/\(UUID().uuidString.lowercased())/\(name)"
+        lock.withLock { uploads[path] = bytes }
+        return path
+    }
     public func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
     public func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
-    public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
+    public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? {
+        guard let d = lock.withLock({ uploads[path] }), let m = ChatFilePolicy.images[(path as NSString).pathExtension.lowercased()] else { return nil }
+        return (d, m)
+    }
     public func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? {
         path == Self.screenshot ? DemoFiles.all["docs/screenshots/profiles-empty.png"].map { ($0.data, "image/png") }
             : path == Self.screenshotFixed ? (Self.screenshotFixedPNG, "image/png") : nil

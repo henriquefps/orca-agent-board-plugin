@@ -14,7 +14,8 @@
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
 // Inbox's AI switch, models and AI costs; with a shots dir, the Inbox's, the
 // chat card's and AI costs' screenshots), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
-// a reload). Needs Playwright (`npm i playwright` somewhere, then
+// a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
+// that fails, nothing sent). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node linux/tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -33,7 +34,7 @@ const owner = process.env.AGENT_BOARD_OWNER || 'me@example.com'
 let engineDown = false
 const proxy = http.createServer((req, res) => {
   if (engineDown) { req.resume(); return res.writeHead(502).end() }
-  const up = http.request({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: { ...req.headers, 'tailscale-user-login': owner } },
+  const up = http.request({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: { ...req.headers, 'tailscale-user-login': owner, ...(req.headers.origin === base ? { host: target.host, origin: `https://${target.host}` } : {}) } },
     (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) })
   up.on('error', () => res.writeHead(502).end())
   req.pipe(up)
@@ -1517,6 +1518,113 @@ for (const dark of [false, true]) {
   await page.evaluate(() => { const c = document.querySelector('#chat .chat-scroll'); c.scrollTop = c.scrollHeight }); await shot('rewound')
   await go(page)
   ok((await rows(page)).join() === kept.join() && await field() === 'Yes, open a pull request with a short description.', `${tag}: a reload shows the same chat and keeps the text`)
+  await ctx.close()
+}
+
+// Pasting an image in the message field, and what another app shared into the Android app (share.js): the fake app here
+// holds the shares as the real one does (android/, Shares.kt). Everything lands in the draft; nothing is sent.
+{
+  const png = () => Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, permissions: ['clipboard-read', 'clipboard-write'], serviceWorkers: 'block' })
+  // What the app holds, kept across reloads as its files are; `calls`: what the page told it.
+  const held = [], calls = [], wire = []
+  await ctx.exposeFunction('__app', (name, o = {}) => {
+    calls.push([name, o])
+    if (name === 'shares') return { shares: held }
+    const i = held.findIndex((s) => s.id === o.id)
+    if (name === 'shareTo') held[i].card = o.card
+    if (name === 'shareDone' && i >= 0 && o.what === undefined) held.splice(i, 1)
+    return name === 'status' ? { on: false, blocked: false, lost: false, reason: '', version: '1', versionCode: 1, debug: true } : {}
+  })
+  await ctx.addInitScript(() => {
+    const OrcaShell = Object.fromEntries(['status', 'setPrefs', 'shares', 'shareTo', 'shareDone', 'suggest'].map((n) => [n, (o) => window.__app(n, o)]))
+    window.Capacitor = { isNativePlatform: () => true, Plugins: { OrcaShell } }
+  })
+  await ctx.route('**/_share/**', (r) => r.fulfill({ status: 200, contentType: 'application/octet-stream', body: r.request().url().endsWith('/9') ? Buffer.from('plain text') : png() }))
+  const page = await ctx.newPage()
+  page.on('websocket', (ws) => ws.on('framesent', (f) => { try { wire.push(JSON.parse(f.payload).type) } catch {} }))
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.waitForSelector('#items > *', { timeout: 15000 })
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt'))
+  const atts = () => page.evaluate(() => [...document.querySelectorAll('#chat .att')].map((a) => `${a.classList[1]} ${a.querySelector('.nm').textContent}`))
+  const settled = (n) => page.waitForFunction((n) => document.querySelectorAll('#chat .att').length === n && !document.querySelector('#chat .att.uploading'), n, { timeout: 8000 }).then(() => true, () => false)
+  const field = () => page.evaluate(() => document.querySelector('#chat-text').value)
+  const toast = () => page.evaluate(() => document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent)
+  const share = (s) => { held.push({ at: 1, text: '', files: [], more: 0, taken: 20, cut: false, ...s }); return page.evaluate(() => { if (location.hash === '#share') dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = '#share' }) }
+  const three = [0, 1, 2].map((n) => ({ n, name: `IMG_${n + 1}.png` }))
+
+  const id = await openChat(page)
+  let tag = 'paste an image'
+  await page.evaluate(async (b64) => {
+    const b = new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/png' })
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })])
+  }, png().toString('base64'))
+  await page.focus('#chat-text')
+  await page.keyboard.press('Control+V')
+  ok(await settled(1) && (await atts())[0] === 'ready image.png' && await field() === '', `${tag}: it is attached and uploaded, the field stays as it was (${await atts()})`)
+  await page.evaluate(() => navigator.clipboard.writeText('Look at this'))
+  await page.keyboard.press('Control+V')
+  ok(await field() === 'Look at this' && (await atts()).length === 1, `${tag}: pasted text is text, as before`)
+  await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File([new Uint8Array(9)], 'image.png', { type: 'image/png' })); d.setData('text/plain', 'A1\tB1')
+    const e = new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }); document.querySelector('#chat-text').dispatchEvent(e); window.__stopped = e.defaultPrevented })
+  ok(await page.evaluate(() => !window.__stopped) && (await atts()).length === 1, `${tag}: copied cells paste as text, without the picture of them`)
+
+  tag = 'share to a chat'
+  const sends = () => wire.filter((x) => /send|approve|answer/.test(x)).length
+  await share({ id: 's1', card: id, text: 'https://example.com/a', files: three })
+  ok(await settled(4) && await field() === 'Look at this\n\nhttps://example.com/a' && (await atts()).slice(1).join() === 'ready IMG_1.png,ready IMG_2.png,ready IMG_3.png', `${tag}: a direct target adds the text and the three images to the chat's draft (${await atts()})`)
+  ok(await page.evaluate((id) => location.hash === `#chat=${encodeURIComponent(id)}`, id) && !sends(), `${tag}: the chat shows, and nothing was sent`)
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#chat .att')
+  ok(await settled(4) && await field() === 'Look at this\n\nhttps://example.com/a' && calls.filter(([n, o]) => n === 'shareDone' && o.id === 's1').length === 4, `${tag}: a reload keeps the draft with its attachments, adds nothing twice, and the app may forget the share (${await atts()})`)
+  const asked = calls.filter(([n]) => n === 'suggest').map(([, o]) => o.chat)
+  ok(new Set(asked.map((c) => c.id)).size === 4 && asked.filter((c) => c.id !== id).length === 3 && asked.at(-1).id === id && asked.every((c) => c.title && c.takes && c.project), `${tag}: Android's share sheet gets the four most recent chats once, and each one when it opens (${asked.map((c) => c.title)})`)
+  held.length = 0
+
+  // The app itself was picked: the list.
+  await page.goto(base); await page.waitForSelector('#items > *')
+  await share({ id: 's2', text: 'An article\nhttps://example.com/b', files: [...three, { n: 9, name: 'notes.txt' }, { n: 5, name: 'film.mp4', problem: 'large' }], more: 3 })
+  await page.waitForSelector('#share .opt', { timeout: 8000 })
+  const list = await page.evaluate(() => { const s = document.querySelector('#share'), sc = s.querySelector('.set-scroll'); return { n: s.querySelectorAll('.opt').length, first: s.querySelector('.opt .label').textContent, head: s.querySelector('h1').textContent, what: s.querySelectorAll('.share-what .att').length,
+    note: s.querySelector('.note')?.textContent, fits: sc.scrollWidth <= sc.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth, under: getComputedStyle(document.querySelector('#board')).visibility, member: s.textContent.includes('Launch room') } })
+  ok(list.n > 5 && list.what === 5 && list.fits && !list.member && list.under === 'hidden' && list.head === (pt ? 'Compartilhar em um chat' : 'Share to a chat') && /20/.test(list.note), `${tag}: the list says what is shared, what was left out, and offers every chat but a group member's (${JSON.stringify(list)})`)
+  if (shots) for (const m of ['light', 'dark']) { await page.emulateMedia({ colorScheme: m }); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-share-list-${m}.png` }) }
+  await page.fill('#share input', 'zzz'); ok(await page.evaluate(() => !document.querySelector('#share .opt') && !!document.querySelector('#share .empty')), `${tag}: a search without a match says so`)
+  await page.fill('#share input', 'cart'); const found = await page.evaluate(() => [...document.querySelectorAll('#share .opt')].map((o) => o.textContent.toLowerCase()))
+  ok(found.length && found.every((x) => x.includes('cart')), `${tag}: the search finds a chat by its words (${found.length})`)
+  await page.tap('#share .opt')
+  ok(await settled(5) && await field() === 'An article\nhttps://example.com/b', `${tag}: a tap puts it all in that chat's draft (${await atts()})`)
+  const got = await atts()
+  ok(got.includes('ready notes.txt') && got.includes('failed film.mp4') && await page.evaluate(() => !document.querySelector('#share:not([hidden])') && !document.querySelector('#chat .att.failed [data-c="reattach"]')), `${tag}: a file too large stays as one that was not taken, with no retry`)
+  await page.tap('#chat .att.failed [data-c="unattach"]')
+  ok((await atts()).length === 4 && !sends(), `${tag}: it can be removed, and nothing was sent`)
+  if (shots) for (const m of ['light', 'dark']) { await page.emulateMedia({ colorScheme: m }); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-share-draft-${m}.png` }) }
+
+  // A chat that is gone; then ✕.
+  held.length = 0
+  await share({ id: 's3', card: 'Local|gone|c-gone', text: 'Kept' })
+  await page.waitForSelector('#share:not([hidden]) .note', { timeout: 8000 })
+  ok(await page.evaluate(() => document.querySelector('#share .share-text').textContent) === 'Kept', `${tag}: a target that is gone gives the list, once, and says why`)
+  await page.tap('#share [data-act="share-cancel"]'); await page.waitForFunction(() => document.querySelector('#share').hidden)
+  ok(!held.length, `${tag}: ✕ makes the app forget it`)
+
+  // The computer does not answer: seen, and it goes up by a tap, or when the computer is back.
+  await page.goto(`${base}/#chat=${encodeURIComponent(id)}`); await page.waitForSelector('#chat .att'); const n = (await atts()).length
+  await ctx.route('**/chat/upload**', (r) => r.abort())
+  await share({ id: 's4', card: id, files: three.slice(0, 1) })
+  await page.waitForSelector('#chat .att.failed [data-c="reattach"]', { timeout: 8000 })
+  ok((await toast()).includes('IMG_1.png'), `${tag}: an upload that fails says so (${await toast()})`)
+  await page.reload(); await page.waitForSelector('#chat .att.failed', { timeout: 8000 })
+  ok((await atts()).length === n + 1, `${tag}: the file is still there after the app closes`)
+  await ctx.unroute('**/chat/upload**')
+  await page.tap('#chat .att.failed [data-c="reattach"]')
+  ok(await settled(n + 1) && !await page.$('#chat .att.failed'), `${tag}: Retry uploads it`)
+
+  // The app and a bubble on the same chat: neither writes its older draft over the other's.
+  const other = await ctx.newPage(); await other.goto(`${base}/#chat=${encodeURIComponent(id)}`); await other.waitForSelector('#chat .att')
+  await page.fill('#chat-text', 'Changed in the first'); await other.waitForFunction(() => document.querySelector('#chat-text').value === 'Changed in the first', null, { timeout: 5000 }).catch(() => {})
+  await other.close({ runBeforeUnload: true }); await page.waitForTimeout(300)
+  ok(await field() === 'Changed in the first' && await page.evaluate(() => localStorage.getItem('ab.chat-drafts').includes('Changed in the first')), `${tag}: a second view of the chat follows the draft`)
+  ok(!sends(), `${tag}: nothing was ever sent (${[...new Set(wire)].join()})`)
   await ctx.close()
 }
 

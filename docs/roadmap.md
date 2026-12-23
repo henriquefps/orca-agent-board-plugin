@@ -110,7 +110,7 @@ the extras on when it runs inside the shell. In order:
    any app (done).
 5. Sharing into a chat: text, links and one or more images or files shared from any app go to the draft of the
    conversation you pick (recent conversations are direct targets in Android's share sheet) and stay there until
-   sent; an image pasted in the message field is attached.
+   sent; an image pasted in the message field is attached (done).
 6. A Quick Settings tile with the waiting count.
 7. The live notification in Samsung's Now Bar: One UI shows it in the shade, and its Now Bar does not take it.
 
