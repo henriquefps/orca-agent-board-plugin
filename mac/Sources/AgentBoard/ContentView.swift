@@ -199,6 +199,7 @@ struct ProfilePicker: View {
 
 /// All, each profile with a check (and its ⌘1…⌘9 shortcut), then Edit profiles…: the picker's menu and the View menu.
 struct ProfileMenuItems: View {
+    @EnvironmentObject var store: BoardStore
     @EnvironmentObject var prefs: Prefs
     var shortcuts = false
     var body: some View {
@@ -207,6 +208,12 @@ struct ProfileMenuItems: View {
         ForEach(Array(prefs.profiles.enumerated()), id: \.element.id) { i, p in
             Toggle(isOn: Binding(get: { prefs.activeProfile == p.id }, set: { if $0 { prefs.activeProfile = p.id } })) { Text(verbatim: p.name) }
                 .keyboardShortcut(shortcuts && i < 9 ? KeyboardShortcut(KeyEquivalent(Character(String(i + 1))), modifiers: .command) : nil)
+        }
+        let loose = unfiled(store.snapshot, prefs.profiles).count
+        if loose > 0 {
+            Toggle(isOn: Binding(get: { prefs.activeProfile == NO_PROFILE }, set: { if $0 { prefs.activeProfile = NO_PROFILE } })) {
+                Text(L("No profile · %d", loose))
+            }
         }
         Divider()
         Button(L("Edit profiles…")) { openProfilesSettings() }
@@ -220,6 +227,77 @@ struct ProfileMenuItems: View {
     NotificationCenter.default.post(name: .openAgentBoardSettings, object: nil)
 }
 
+/// A check per profile: adds or removes a project (or a bot) from each.
+struct ProfileToggles: View {
+    @EnvironmentObject var prefs: Prefs
+    let key: String
+    var body: some View {
+        ForEach(prefs.profiles) { p in
+            Toggle(isOn: Binding(get: { p.members.contains(key) }, set: { _ in
+                if let i = prefs.profiles.firstIndex(where: { $0.id == p.id }) { prefs.profiles[i] = toggleMember(prefs.profiles[i], key) }
+            })) { Text(verbatim: p.name) }
+        }
+    }
+}
+
+/// The quiet mark of a project or bot that is in no profile: a click offers the profiles. Nothing once it is in one.
+struct NoProfileMark: View {
+    @Environment(\.zoom) private var z
+    @EnvironmentObject var prefs: Prefs
+    let key: String
+    @State private var hover = false
+    var body: some View {
+        if inNoProfile(key, prefs.profiles) {
+            Menu {
+                Section(L("Put in a profile")) { ProfileToggles(key: key) }
+                Divider()
+                Button(L("Edit profiles…")) { openProfilesSettings() }
+            } label: {
+                PhosphorIcon.folderDashed.image(14)
+                    .foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
+                    .frame(width: 20 * z, height: 20 * z)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? Theme.muted : Color.clear))
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .onHover { hover = $0 }
+            .help(L("In no profile. Click to put it in one."))
+            .accessibilityLabel(L("In no profile"))
+        }
+    }
+}
+
+/// The end of the board in "No profile": the projects and bots this view does not show (no chat here, or the pills,
+/// the search or the machine picker hide them), so every one the picker counts can be filed; or that none is left.
+struct NoProfileRest: View {
+    @Environment(\.zoom) private var z
+    @EnvironmentObject var store: BoardStore
+    @EnvironmentObject var prefs: Prefs
+    let shown: Set<String>
+    var body: some View {
+        let loose = unfiled(store.snapshot, prefs.profiles)
+        let rest = loose.filter { !shown.contains($0.key) }
+        if loose.isEmpty {
+            VStack(spacing: 12 * z) {
+                Text(L("Every project and bot is in a profile.")).foregroundStyle(Theme.mutedForeground)
+                QuietButton(title: L("Back to All")) { prefs.activeProfile = "" }
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 30 * z)
+        } else if !rest.isEmpty {
+            Eyebrow(L("Not shown in this view")).padding(.leading, 4 * z).padding(.top, 8 * z)
+            ForEach(rest) { c in
+                HStack(spacing: 8 * z) {
+                    (c.kind == .bot ? PhosphorIcon.robot : PhosphorIcon.folder).image(14).foregroundStyle(Theme.mutedForeground)
+                    Text(verbatim: c.name).font(Theme.Fonts.bodyMedium).foregroundStyle(Theme.foreground).lineLimit(1)
+                    Spacer(minLength: 4 * z)
+                    NoProfileMark(key: c.key)
+                }
+                .padding(.horizontal, 6 * z).padding(.vertical, 4 * z)
+            }
+        }
+    }
+}
+
 /// "Profiles ▸" with a check per profile: adds or removes a project (or a bot) from each. Nothing when there is no profile.
 struct ProfilesSubmenu: View {
     @EnvironmentObject var prefs: Prefs
@@ -227,11 +305,7 @@ struct ProfilesSubmenu: View {
     var body: some View {
         if !prefs.profiles.isEmpty {
             Menu(L("Profiles")) {
-                ForEach(prefs.profiles) { p in
-                    Toggle(isOn: Binding(get: { p.members.contains(key) }, set: { _ in
-                        if let i = prefs.profiles.firstIndex(where: { $0.id == p.id }) { prefs.profiles[i] = toggleMember(prefs.profiles[i], key) }
-                    })) { Text(verbatim: p.name) }
-                }
+                ProfileToggles(key: key)
                 Divider()
                 Button(L("Edit profiles…")) { openProfilesSettings() }
             }
@@ -357,12 +431,14 @@ struct Board: View {
                 case .runs:
                     ForEach(runs.groups) { g in RunSection(group: g).id(sectionId(g.key)) }
                     ShowOlderRow(older: runs.older)
-                    if let e = runsEmptyState(runs, snap, loaded: store.runsLoaded, profileName: prefs.activeProfileName, scope: prefs.profileScope,
+                    if prefs.activeProfile != NO_PROFILE, let e = runsEmptyState(runs, snap, loaded: store.runsLoaded, profileName: prefs.activeProfileName, scope: prefs.profileScope,
                                               searching: store.searching, filters: prefs.filters, days: store.runsQuery.days) {
                         EmptyStateView(state: e)
                     }
                 }
-                if store.view != .runs,
+                if store.loaded, prefs.activeProfile == NO_PROFILE {
+                    NoProfileRest(shown: shownKeys(content, runs))
+                } else if store.view != .runs,
                    let e = boardEmptyState(snap, content: content, loaded: store.loaded, profileName: prefs.activeProfileName, scope: prefs.profileScope) {
                     EmptyStateView(state: e)
                 }
@@ -382,6 +458,16 @@ struct Board: View {
     /// card and header is laid out and has its id.
     private func reveal(_ sel: NavStop, proxy: ScrollViewProxy) {
         withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(sel.id) }
+    }
+
+    /// The projects and bots with something in the current view.
+    private func shownKeys(_ c: BoardContent, _ r: RunsContent) -> Set<String> {
+        let ws = switch store.view {
+        case .runs: r.groups.flatMap { g in [g.coordinator?.ws].compactMap { $0 } + g.items.compactMap(\.ws) }
+        case .list: c.list.map(\.ws.ws) + (c.pinned?.nodes.map(\.ws.ws) ?? [])
+        case .projects, .tree: c.visible.map(\.ws)
+        }
+        return Set(ws.map(profileMemberKey))
     }
 
     private var runsUpdatedText: String { AgentBoardCore.runsUpdatedText(loaded: store.runsLoaded, at: store.runsAt, now: store.now) }
@@ -533,6 +619,7 @@ struct ProjectSection: View {
             if age {
                 Text(L("%d ws · %@", group.nodes.count, ago(group.lastAt, now: store.now))).font(Theme.Fonts.meta).foregroundStyle(Theme.mutedForeground).lineLimit(1)
             }
+            if group.key != BOTS_PROJECT { NoProfileMark(key: group.key) }
         }
     }
 
@@ -618,6 +705,8 @@ struct WorkspaceBlock: View {
                 if let k = w.kanban, k != "in-progress" { Tag(text: k) }
                 if w.pinned { PhosphorIcon.pushPin.image(14) }
                 Text(ago(w.lastAt, now: store.now)).font(Theme.Fonts.mono(12))
+                // Its cards carry the mark; without one, the header does.
+                if showProject && node.ws.agents.isEmpty { NoProfileMark(key: profileMemberKey(w)) }
             }
             .foregroundStyle(hover ? Theme.foreground : Theme.mutedForeground)
             .padding(.horizontal, 6 * z).padding(.vertical, 4 * z)
@@ -682,6 +771,7 @@ struct BotBlock: View {
                     }
                 }
                 Text(ago(w.lastAt, now: store.now)).font(Theme.Fonts.mono(12)).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+                NoProfileMark(key: profileMemberKey(w))
             }
             .padding(.horizontal, 6 * z).padding(.vertical, 4 * z)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover || selected ? Theme.muted : Color.clear))

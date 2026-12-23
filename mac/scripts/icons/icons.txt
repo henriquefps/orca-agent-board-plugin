@@ -22,6 +22,7 @@ circle-half
 kanban
 arrow-up-right
 folder
+folder-dashed
 keyboard
 git-pull-request
 git-merge

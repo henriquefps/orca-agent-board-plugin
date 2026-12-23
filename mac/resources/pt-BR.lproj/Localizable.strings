@@ -394,6 +394,14 @@
 "Bots" = "Bots";
 "Delete profile" = "Apagar perfil";
 "Edit profiles…" = "Editar perfis…";
+"No profile" = "Sem perfil";
+"No profile · %d" = "Sem perfil · %d";
+"In no profile" = "Em nenhum perfil";
+"In no profile. Click to put it in one." = "Em nenhum perfil. Clique para colocar em um.";
+"Put in a profile" = "Colocar em um perfil";
+"Not shown in this view" = "Não aparecem nesta visualização";
+"Every project and bot is in a profile." = "Todos os projetos e bots estão em um perfil.";
+"Back to All" = "Voltar para Todos";
 "In %@" = "Em %@";
 "Machine: %@" = "Máquina: %@";
 "Machines: %@ online" = "Máquinas: %@ online";

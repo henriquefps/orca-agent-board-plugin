@@ -151,7 +151,7 @@ final class BoardStore: ObservableObject {
     /// `AGENTBOARD_DEMO_HEALTH=online|offline|degraded` (demo data only): three hosts; `offline` takes Build server
     /// away for a few minutes, `degraded` makes Home server slow.
     static let demoHealth = ProcessInfo.processInfo.environment["AGENTBOARD_DEMO_HEALTH"]
-    var query: BoardQuery { prefs.model.query(view: view, search: search, now: now) }
+    var query: BoardQuery { prefs.model.query(view: view, search: search, now: now, in: snapshot) }
 
     /// `AGENTBOARD_PARITY=1`: each cycle also builds the CLI snapshot of the hosts OrcaLink read and logs any field
     /// difference, redacted (`~/Library/Logs/Agent Board/parity.log`). A debug switch, off in normal use.
@@ -338,6 +338,8 @@ final class BoardStore: ObservableObject {
         if Self.renderTiming { logRenderTime(cards: s.workspaces.reduce(0) { $0 + $1.agents.count }) }
         snapshot = s
         fam = family(s.workspaces)
+        let followed = followRemotes(prefs.profiles, s)
+        if followed != prefs.profiles { prefs.profiles = followed }
         now = Int64(Date().timeIntervalSince1970 * 1000)
         if !pendingTitles.isEmpty { pendingTitles = livePendingTitles(pendingTitles, Array(fam.byId.values), now: now) }
         loaded = true
