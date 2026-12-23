@@ -15,7 +15,6 @@
     <string name="channel_failed">Falhou</string>
     <string name="channel_notice">Avisos</string>
 
-    <string name="agent">Agente</string>
     <string name="you">Você</string>
     <plurals name="group_waits">
         <item quantity="one">%1$d espera</item>

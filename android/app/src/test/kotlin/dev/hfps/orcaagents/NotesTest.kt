@@ -4,9 +4,13 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.createBitmap
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,12 +24,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.util.Base64
 
 /** Each notification as Android gets it, from the computer's message. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31, 36], qualifiers = "w411dp-h914dp-420dpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // real pixels, for the pictures
 class NotesTest {
     private val c: Context get() = RuntimeEnvironment.getApplication()
     private val m: NotificationManager get() = c.getSystemService(NotificationManager::class.java)
@@ -35,20 +40,22 @@ class NotesTest {
 
     private fun note(card: String = "Mac|shop|s1", project: String = "Storefront", vararg more: Pair<String, Any>): JSONObject =
         JSONObject().put("id", card).put("title", "Fix the build").put("kind", "needsYou").put("body", "needs you · Storefront · Mac\nMay I open it?")
-            .put("note", "n-$card").put("who", "Claude").put("agent", "claude").put("project", project).put("group", project.lowercase())
+            .put("note", "n-$card").put("project", project).put("group", project.lowercase())
             .put("chat", true).put("at", at++).put("actions", org.json.JSONArray(listOf("reply", "goAhead"))).apply { for ((k, v) in more) put(k, v) }
 
     private fun shown(tag: String): Notification? = m.activeNotifications.firstOrNull { it.tag == tag }?.notification
     private fun Notification.labels() = (actions ?: emptyArray()).map { it.title.toString() }
     private fun Notification.style() = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(this)
 
-    @Test fun aNoteIsAConversationWithItsAgent() {
+    @Test fun aNoteIsAConversationWithOnePicture() {
         Notes.post(c, note())
         val n = shown("card:Mac|shop|s1")!!
         val s = n.style()!!
-        assertEquals("Fix the build", s.conversationTitle)
-        assertEquals("May I open it?", s.messages.single().text)
-        assertEquals("Claude", s.messages.single().person!!.name)
+        // Between two: with a title of its own, or as a group, Android draws a second picture beside the words.
+        assertFalse(s.isGroupConversation)
+        assertNull(s.conversationTitle)
+        assertEquals("May I open it?", s.messages.single().text.toString())
+        assertEquals("Fix the build", s.messages.single().person!!.name)
         assertNotNull(s.messages.single().person!!.icon)
         assertEquals(listOf("Reply", "Go ahead"), n.labels())
         // The shortcut Android's Conversations section and its per-conversation settings hang on.
@@ -83,7 +90,7 @@ class NotesTest {
         fun ask(runs: String) = Notes.build(c, note(more = arrayOf("runs" to runs, "asks" to "Allow Bash?", "actions" to org.json.JSONArray(listOf("approve", "deny")))))
         val whole = ask("git push\nmake")
         assertEquals(listOf("Approve", "Deny"), whole.labels())
-        assertEquals("git push\nmake\nAllow Bash?", whole.style()!!.messages.single().text)
+        assertEquals("git push\nmake\nAllow Bash?", whole.style()!!.messages.single().text.toString())
         // Every button asks to unlock.
         assertTrue(whole.actions.all { it.isAuthenticationRequired })
         for (long in listOf((1..30).joinToString("\n") { "step $it" }, "i".repeat(1100))) {
@@ -96,10 +103,10 @@ class NotesTest {
     @Test fun aResultTakesTheButtonsPlace() {
         val n = Notes.build(c, note(), c.getString(R.string.result_sent))
         assertEquals(emptyList<String>(), n.labels())
-        assertEquals(listOf("Claude: May I open it?", "Orca Agents: Sent"), n.style()!!.messages.map { "${it.person!!.name}: ${it.text}" })
+        assertEquals("Sent\nMay I open it?", n.style()!!.messages.single().text.toString())
         val again = Notes.build(c, note(), "No answer", again = true)
         assertEquals(listOf("Reply", "Go ahead"), again.labels())
-        assertEquals("No answer\nMay I open it?", again.style()!!.messages.single().text)
+        assertEquals("No answer\nMay I open it?", again.style()!!.messages.single().text.toString())
     }
 
     @Test fun aProjectsConversationsShareOneSummary() {
@@ -129,16 +136,42 @@ class NotesTest {
         assertNotNull(shown("project:payments"))
     }
 
-    @Test fun theBotsPictureIsTheOneKeptHere() {
-        val o = note(more = arrayOf("img" to "0123456789abcdef.png", "who" to "Researcher"))
-        assertEquals("Researcher", Agent.person(c, o).name)
+    private fun picture(project: String, vararg more: Pair<String, Any>) = Chat.picture(c, note(project = project, more = more))
+    private fun back(b: Bitmap) = b.getPixel(0, 0)
+    private fun white(b: Bitmap) = (0 until b.width).sumOf { x -> (0 until b.height).count { b.getPixel(x, it) == Color.WHITE } }
+
+    @Test fun aProjectHasOnePicture() {
+        val shop = picture("Storefront")
+        assertTrue(shop.sameAs(Chat.picture(c, note("another", "Storefront"))))
+        // A new name keeps the colour: it follows the project's key.
+        assertEquals(back(shop), back(picture("Shop", "group" to "storefront")))
+        assertFalse(shop.sameAs(picture("Payments")))
+        assertTrue("its letters", white(shop) > 200)
+        // Two projects of one colour, and of one first letter, still differ.
+        assertFalse(picture("orca-board", "group" to "k").sameAs(picture("oml-agent", "group" to "k")))
+        val colors = c.resources.getIntArray(R.array.picture_colors)
+        assertEquals(colors.toSet(), (1..200).map { back(picture("P$it")) }.toSet())
+        for (color in colors) assertTrue(ColorUtils.calculateContrast(Color.WHITE, color) >= 4.5)
+        // No project, or a name with no letter: the neutral one.
+        val none = picture("Floating workspace", "floating" to true)
+        assertEquals(c.getColor(R.color.picture_none), back(none))
+        assertTrue(none.sameAs(picture("🛒")))
+    }
+
+    @Test fun aBotsOwnPictureWins() {
+        val png = "0123456789abcdef.png"
+        val o = note(more = arrayOf("img" to png, "bot" to "Researcher"))
+        val letters = Chat.picture(c, o)
+        assertTrue("until its picture comes", letters.sameAs(picture("Bots", "bot" to "Researcher")))
+        assertFalse(letters.sameAs(picture("Storefront", "bot" to "Release Watcher")))
         File(c.filesDir, "avatars").mkdirs()
-        File(c.filesDir, "avatars/0123456789abcdef.png").writeBytes(Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
-        assertFalse("it is here already", Agent.fetch(c, o))
-        assertNotNull(Agent.person(c, o).icon)
+        val red = createBitmap(8, 8).apply { eraseColor(Color.RED) }
+        File(c.filesDir, "avatars/$png").outputStream().use { red.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertFalse("it is here already", Chat.fetch(c, o))
+        assertEquals(Color.RED, Chat.picture(c, o).let { it.getPixel(it.width / 2, it.height / 2) })
         // Only a picture's name, never a path.
-        assertFalse(Agent.fetch(c, note(more = arrayOf("img" to "../computer.xml"))))
-        for (extra in listOf("emoji" to "🔭", "agent" to "codex", "agent" to "other")) assertNotNull(Agent.person(c, note(more = arrayOf(extra))).icon)
+        assertFalse(Chat.fetch(c, note(more = arrayOf("img" to "../computer.xml"))))
+        assertEquals(c.getColor(R.color.picture_back), back(picture("Storefront", "bot" to "Scout", "emoji" to "🔭")))
     }
 
     // MARK: The live notification

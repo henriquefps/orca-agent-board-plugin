@@ -9,10 +9,21 @@
     <color name="input">#d4d4d4</color>
     <color name="danger">#b91c1c</color>
     <color name="icon_back">#0b0b0b</color>
-    <!-- Behind an agent's mark or a bot's picture, in both themes. -->
-    <color name="agent_claude">#d97757</color>
-    <color name="agent_codex">#0b0b0b</color>
-    <color name="agent_other">#525252</color>
-    <color name="agent_back">#e5e5e5</color>
+    <!-- Behind a bot's picture, a chat of no project, and a project's letters, in both themes. White reads on each of
+         the letters' (4.5:1), and each stands out from a light and a dark notification. A change recolours every project. -->
+    <color name="picture_back">#e5e5e5</color>
+    <color name="picture_none">#6b6b6b</color>
+    <array name="picture_colors">
+        <item>#dc2626</item>
+        <item>#c2410c</item>
+        <item>#a16207</item>
+        <item>#4d7c0f</item>
+        <item>#15803d</item>
+        <item>#0e7490</item>
+        <item>#2563eb</item>
+        <item>#7c3aed</item>
+        <item>#c026d3</item>
+        <item>#be185d</item>
+    </array>
     <bool name="light">true</bool>
 </resources>
