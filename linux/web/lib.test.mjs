@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupMember, sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName, viewerSwipe, viewerStep, interactionCommand, listReturn, markdownReturn, stripHidden, hiddenEdit, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
+import { withoutForming, withoutCards, noticeLabel, groupMember, sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName, viewerSwipe, viewerStep, interactionCommand, listReturn, markdownReturn, stripHidden, hiddenEdit, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -176,6 +176,41 @@ test('chatRows: a reply or a thought of only line breaks draws nothing', () => {
     it('a3', 8.7, 'message', { role: 'assistant', text: '\n' }), it('u3', 8.8, 'message', { role: 'user', text: '', images: ['/tmp/a.png'] })], 40_000)
   assert.deepEqual(rows.map((r) => r.id), ['u1', 'T1:steps', 'a1', 'T1:files', 'u3'])
   assert.equal(rows[1].items.length, 5)
+})
+
+test('chatRows: a running turn that only answers says it works under the reply, so its words stay put when it ends', () => {
+  const items = [it('u1', 1, 'message', { role: 'user', text: 'why?' }), it('T1', 2, 'turn', { state: 'running', startedAt: 2000 }), it('a1', 3, 'message', { role: 'assistant', text: 'Because', turn: 'T1' })]
+  assert.deepEqual(chatRows(items, 9000).map((r) => r.id), ['u1', 'a1', 'T1:steps'])
+  assert.deepEqual(chatRows([items[0], { ...items[1], state: 'completed', endedAt: 8000 }, items[2]], 9000).map((r) => r.id), ['u1', 'a1'])
+  // A question asked after the words comes after them.
+  assert.deepEqual(chatRows([...items, it('q1', 4, 'question', { resolution: 'pending', turn: 'T1' })], 9000).map((r) => r.id), ['u1', 'a1', 'T1:steps', 'q1'])
+  // With steps the row is above, where it stays once settled.
+  assert.deepEqual(chatRows([...items, it('b1', 2.5, 'tool-call', { name: 'Bash', turn: 'T1' })], 9000).map((r) => r.id), ['u1', 'T1:steps', 'a1'])
+})
+
+test('withoutForming: the end of a growing reply that would show raw waits for its words', () => {
+  const held = { 'Text\n- ': 'Text', 'Text\n- [ ]': 'Text', 'a\n12.': 'a', 'a\n## ': 'a', 'a\n\n| A | B |': 'a\n', 'a\n| A | B |\n|--': 'a', 'a\n| A | B |\n|': 'a', 'Done.\n\uE200genui\uE202{"disp': 'Done.\n' }
+  for (const [text, shown] of Object.entries(held)) assert.equal(withoutForming(text), shown, text)
+  for (const text of ['', 'Text', '- one', '- [x] a', '## Title', '| A | B |\n|---|---|', '| A | B |\n|---|---|\n| 1', '| a | is a pipe\n\n', '```\n| A |', '```\n- ', 'a\n---', 'It is 2026.'])
+    assert.equal(withoutForming(text), text, text)
+})
+
+test('withoutCards: a Codex automation card leaves the reply, one in code and other cards stay', () => {
+  const card = (body) => `\uE200genui\uE202${body}\uE201`, auto = card('{"display_automation":{"mode":"create","automation_id":"a-1"}}')
+  const shown = (text, more) => applyFrame({}, { page: { items: [it('a', 1, 'message', { role: 'assistant', text, ...more })] } }).items.get('a').text
+  assert.equal(shown(`Scheduled.\n\n${auto}\n`), 'Scheduled.')
+  assert.equal(shown(`One ${auto} two`), 'One  two')
+  for (const text of [`\`\`\`\n${auto}\n\`\`\``, card('{"weather":{}}'), 'plain ']) assert.equal(shown(text), text)
+  assert.equal(shown(auto, { role: 'user' }), auto)
+  assert.deepEqual(chatRows([withoutCards(it('a', 1, 'message', { role: 'assistant', text: auto }))]), [])
+})
+
+test('a folded notice says what it is, its words behind it', () => {
+  const t = (s, ...a) => format(s, a)
+  assert.equal(chatRows([it('n', 1, 'status', { text: 'long words', notice: 'deprecation' })])[0].kind, 'notice')
+  assert.equal(noticeLabel('configuration', 'Codex', t), 'Codex configuration warning')
+  assert.equal(noticeLabel('sessionContinued', 'Claude', t), 'New Claude session')
+  assert.equal(noticeLabel('sessionNotRestored', 'Claude', t), "New Claude session · earlier messages weren't carried over")
 })
 
 test('chatRows: a message steered into the running turn shows where it came, splitting the turn', () => {

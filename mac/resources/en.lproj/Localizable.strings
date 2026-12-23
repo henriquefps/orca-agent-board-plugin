@@ -836,6 +836,10 @@
 "%@ → %@ tokens" = "%@ → %@ tokens";
 "from %@ tokens" = "from %@ tokens";
 "now %@ tokens" = "now %@ tokens";
+"Codex configuration warning" = "Codex configuration warning";
+"Codex deprecation notice" = "Codex deprecation notice";
+"New %@ session" = "New %@ session";
+"earlier messages weren't carried over" = "earlier messages weren't carried over";
 "Compacting context…" = "Compacting context…";
 "Compaction failed." = "Compaction failed.";
 "Compaction failed: %@." = "Compaction failed: %@.";

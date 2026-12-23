@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, imageKind, imageName, pastedFiles, sharedText } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, imageKind, imageName, pastedFiles, sharedText } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -56,7 +56,7 @@ export function showChat(key, { at = null } = {}) {
   C = { key, header: null, items: new Map(), epoch: null, queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
-        declines: new Map(), compacting: false, retry: null, limit: null, autoPending: null, cut: null,
+        declines: new Map(), room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
         picks: [], mentions: null, mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
@@ -182,7 +182,7 @@ function build() {
       <button class="icon-btn" data-c="others" aria-label="${esc(t('Chats in this workspace'))}">${icon('chats')}</button>
       <button class="icon-btn" data-c="menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button>
     </header>
-    <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="ib-card" hidden></div><div class="blank" hidden></div><div class="chat-error"></div></div>
+    <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="ib-card" hidden></div><div class="blank" hidden></div><div class="chat-error"></div><div class="room" aria-hidden="true"></div></div>
     <button class="jump hide" data-c="jump" aria-label="${esc(t('Jump to latest'))}">${icon('arrow-down')}</button>
     <button class="subs-pill" data-c="subagents" hidden></button>
     <footer class="composer">
@@ -222,16 +222,21 @@ function build() {
   const scroll = $('.chat-scroll', v), ta = $('#chat-text', v)
   // The transcript stays at the latest while the composer opens, closes or grows, and while the keyboard opens.
   let pinned = true
-  new ResizeObserver(() => {
-    v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`)
-    if (pinned) scroll.scrollTop = scroll.scrollHeight
-  }).observe($('.composer', v))
-  new ResizeObserver(() => { if (pinned) scroll.scrollTop = scroll.scrollHeight }).observe(scroll)
+  const resized = () => {
+    if (!C) return
+    const top = fitRoom(scroll)
+    if (C.pin?.held) scroll.scrollTop = top
+    else if (pinned && !C.pin) scroll.scrollTop = scroll.scrollHeight
+  }
+  new ResizeObserver(() => { v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`); resized() }).observe($('.composer', v))
+  new ResizeObserver(resized).observe(scroll)
+  // The person's own touch takes the transcript from a sent message's hold; once its turn is over, the latest is followed again.
+  for (const type of ['touchstart', 'wheel', 'pointerdown']) scroll.addEventListener(type, () => { if (C?.pin) { C.pin.held = false; if (C.pin.over) C.pin = null } }, { passive: true })
   ta.addEventListener('focus', syncOpen)
   ta.addEventListener('blur', () => setTimeout(() => { syncOpen(); syncMention() }, 150)) // after the tap that took the focus has landed
   scroll.addEventListener('scroll', () => {
     pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
-    $('.jump', v).classList.toggle('hide', scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 300)
+    drawJump(scroll)
     if (scroll.scrollTop < 400) loadOlder()
   }, { passive: true })
   // A kept attachment the computer says it no longer has leaves the draft; with no answer it stays, without its picture.
@@ -315,6 +320,49 @@ function marks(ta) {
   box.scrollTop = ta.scrollTop
 }
 
+// MARK: A sent message stays under the top of the view while its reply fills in below it, as in Orca mobile, instead of the
+// transcript following each new line. `C.room`: that message's row, with room kept under it; `C.pin`: its turn is being
+// read (`held` until the person scrolls, `seen` once the agent works, `over` when it ended with more to read below).
+
+/** Keeps enough room under the sent message for it to reach the top of the view; returns where that is. */
+function fitRoom(scroll) {
+  const box = $('.room', scroll), rows = $('.rows', scroll), row = C.room && rows._keyed?.get(C.room)
+  if (!row) { box.style.height = ''; return null }
+  const top = rows.offsetTop + row.offsetTop - scroll.offsetTop - ROOM_TOP // .rows is each row's offsetParent
+  const end = box.offsetTop - scroll.offsetTop + parseFloat(getComputedStyle(scroll).paddingBottom)
+  box.style.height = `${Math.max(0, top + scroll.clientHeight - end + 1)}px`
+  return top
+}
+const ROOM_TOP = 12 // the room is 1 px over, as offsets are rounded
+
+/** ↓ shows when the latest is well below the view: after a scroll, and as a reply grows under a held message. */
+const drawJump = (scroll) => $('#chat .jump').classList.toggle('hide', scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 300)
+
+const dropPin = () => { C.room = C.pin = null }
+
+/** Pins the message just sent, its row gliding up from where it was drawn. */
+function pinSent(id) {
+  C.room = id
+  C.pin = { held: true, at: Date.now() }
+  const scroll = $('#chat .chat-scroll'), before = scroll.scrollTop
+  render()
+  const by = scroll.scrollTop - before
+  if (by > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) $('.rows', scroll).animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 250, easing: 'ease-out' })
+}
+
+/** Moves the pin along: the host's copy takes the sent row's place; a prompt lets go, to be seen; the turn's end lets go
+ *  once the whole reply fits. A message no turn answers in 30 s (a command) stops holding the view. */
+function followPin(rows, status, scroll) {
+  if (C.room && !rows.some((r) => r.id === C.room)) C.room = rows.findLast((r) => r.kind === 'user')?.id ?? null
+  if (!C.pin) return
+  if (!C.room || status === 'waiting') { C.pin = null; return }
+  if (status === 'working') C.pin.seen = true
+  else if (C.pin.seen || Date.now() - C.pin.at > 30_000) {
+    C.pin.over = true
+    if (scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 2) C.pin = null
+  }
+}
+
 function render(scrollTo) {
   const v = $('#chat')
   if (!v || !C) return
@@ -346,6 +394,7 @@ function render(scrollTo) {
   if (C.retry && C.working) rows.push({ kind: 'retry', id: 'retry' })
   else if (C.compacting && C.working) rows.push({ kind: 'compacting', id: 'compacting' })
   limitTimer()
+  const held = C.pin?.held
   syncRows($('.rows', v), rows)
   // A chat with nothing in it yet: the agent's mark and "Start a chat with Claude", centred above the composer.
   const blank = $('.blank', v), empty = C.loaded && !C.error && !C.reconnecting && !C.hasOlder && !rows.length
@@ -359,10 +408,14 @@ function render(scrollTo) {
   askFiles(rows)
   drawCard(v, status)
   drawComposer(status)
-  if (scrollTo === 'bottom' || (atBottom && scrollTo !== 'keep')) scroll.scrollTop = scroll.scrollHeight
+  followPin(rows, status, scroll)
+  const top = fitRoom(scroll)
+  if (C.pin?.held) scroll.scrollTop = top
+  else if (scrollTo === 'bottom' || (!C.pin && (atBottom || held) && scrollTo !== 'keep')) scroll.scrollTop = scroll.scrollHeight
   // Opened at a message (the Inbox's Open): there once it is drawn, until the live page has come.
   const at = C.at && $(`.rows [data-row="${CSS.escape(C.at)}"]`, v)
   if (at) { scroll.scrollTop = rowScrollTop(scroll.scrollTop, at.getBoundingClientRect().top, scroll.getBoundingClientRect().top); if (C.live) C.at = null }
+  drawJump(scroll)
 }
 
 /** The Inbox's card after the last message, while the chat's row waits unanswered and the chat is not working: the
@@ -389,7 +442,7 @@ export function chatInboxCard() {
   const scroll = $('.chat-scroll', v)
   const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
   drawCard(v, chatStatus([...C.items.values()], C.working))
-  if (atBottom) scroll.scrollTop = scroll.scrollHeight
+  if (atBottom && !C.pin) scroll.scrollTop = scroll.scrollHeight
 }
 
 const statusText = (s) => s === 'working' ? t('Working') : s === 'waiting' ? t('Waiting for you') : t('Finished')
@@ -426,6 +479,7 @@ function rowHtml(r) {
     case 'question': return questionHtml(r.item)
     case 'files': return filesHtml(r)
     case 'note': return `<div class="note dim">${esc(r.item.text)}</div>`
+    case 'notice': return noticeHtml(r)
     case 'plan': return planHtml(r.item.plan)
     case 'limit': return limitHtml(r.item)
     case 'compaction': return dividerHtml(compactionLabel(r.item.compaction, t), r.item.compaction.failed ? 'failed' : null)
@@ -467,6 +521,12 @@ function planHtml(plan) {
 }
 
 const dividerHtml = (label, state) => `<div class="divider${state ? ` ${state}` : ''}" role="note"><span class="rule"></span>${state === 'running' ? icon('circle-notch', 'spin') : state === 'failed' ? icon('warning-circle') : ''}<span class="dl">${esc(label)}</span><span class="rule"></span></div>`
+
+/** A notice folded to its name on a divider; a tap opens the host's full text under it. */
+function noticeHtml(r) {
+  const open = C.open.has(r.id)
+  return `<button class="divider" data-c="steps" data-row="${esc(r.id)}" aria-expanded="${open}"><span class="rule"></span><span class="dl">${esc(noticeLabel(r.item.notice, agentLabel(), t))}</span>${icon(open ? 'caret-down' : 'caret-right', 'dim')}<span class="rule"></span></button>${open ? `<div class="note dim">${esc(r.item.text)}</div>` : ''}`
+}
 
 const agentLabel = () => { const k = C.header?.agent; return k ? AGENT_KIND[k] || k[0].toUpperCase() + k.slice(1) : t('the agent') }
 
@@ -570,12 +630,12 @@ const copyOpt = () => ({ label: t('Copy'), icon: icon('copy'), wrapLabel: t('Wra
 
 function replyHtml(it, live) {
   const dark = document.documentElement.classList.contains('dark') ? 1 : 0
-  const parts = splitVisuals(it.text || '').map((p) => p.visual && !C.live
+  const parts = splitVisuals(live ? withoutForming(it.text || '') : it.text || '').map((p) => p.visual && !C.live
     // A saved chat keeps no visual pages: a placeholder until the chat is live.
     ? `<figure class="visual off">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="dim small">${icon('image')}${esc(t('Shows once the chat is connected.'))}</div></figure>`
     : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<iframe sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
         src="/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(p.visual)}&dark=${dark}"></iframe></figure>`
-    : `<div class="md">${markdown(p.text, { files: C.files, copy: live ? null : copyOpt() })}</div>`).join('')
+    : `<div class="md">${markdown(p.text, { files: C.files, copy: copyOpt() })}</div>`).join('')
   return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}
     ${!live && (it.text || '').trim() ? `<div class="reply-acts"><button class="icon-btn" data-c="copy-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Copy'))}">${icon('copy')}</button><button class="icon-btn" data-c="reply-top" aria-label="${esc(t('Scroll this message to top'))}">${icon('arrow-up')}</button><span class="time">${esc(clock(it.at))}</span></div>` : ''}`
 }
@@ -809,7 +869,7 @@ async function sendMessage(text = null, { continuing = null } = {}) {
     $('#editor-text').value = ''
     closeEditor()
   }
-  render('bottom')
+  if (p.queued) render('bottom'); else pinSent(p.id)
   const r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}) })
   if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) keepDraft(key, p.text, true); return }
   if (r.ok) {
@@ -820,6 +880,7 @@ async function sendMessage(text = null, { continuing = null } = {}) {
   } else {
     if (r.error && r.error.code !== 'offline') ui.toast(r.error.message, 'danger')
     p.state = 'failed'
+    if (C.room === p.id) dropPin()
     if (typed && failedSend(ta.value) === 'restore') restorePending(p.id)
   }
   render()
@@ -892,6 +953,7 @@ async function rewind(ask) {
   if (refused) { free(); return say(refused) }
   if (ask.files && filesToo(ask) && r.result.filesRestored === false) say(r.result.filesRollbackIncomplete ? 'files-partial' : 'files-failed')
   chat.rewound = true
+  chat.room = chat.pin = null
   chat.rewindTimer = setTimeout(() => { free(); say('timeout') }, 120_000)
   if (C === chat) { rewindSettled(); render('bottom'); loadOptions() }
 }
@@ -1558,7 +1620,7 @@ async function onClick(e) {
       const s = $('#chat .chat-scroll'), row = b.closest('.row')
       return s.scrollTo({ top: rowScrollTop(s.scrollTop, row.getBoundingClientRect().top, s.getBoundingClientRect().top), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     }
-    case 'jump': { const s = $('#chat .chat-scroll'); s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' }); return }
+    case 'jump': { C.pin = null; const s = $('#chat .chat-scroll'); s.scrollTo({ top: s.scrollHeight, behavior: 'smooth' }); return }
     case 'retry': C.error = null; C.ended = false; render(); return open()
     case 'orca': return ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile)
     case 'steps': case 'agent': case 'files': if (C.open.has(d.row)) C.open.delete(d.row); else C.open.add(d.row); return render('keep')
@@ -1568,7 +1630,7 @@ async function onClick(e) {
       // A cut message is fetched whole first, so the clipboard never holds half a reply.
       if (it?.truncated) {
         const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
-        if (r.ok && r.result.kind === 'message') { it = { ...r.result, truncated: false }; C.items.set(it.id, it) }
+        if (r.ok && r.result.kind === 'message') { it = withoutCards({ ...r.result, truncated: false }); C.items.set(it.id, it) }
       }
       return copyText(b, !it?.text || it.truncated ? null : it.text)
     }
@@ -1584,7 +1646,7 @@ async function onClick(e) {
       let it = C.items.get(d.item)
       if (it?.truncated) {
         const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
-        if (r.ok && r.result.kind === 'message') { it = { ...r.result, truncated: false }; C.items.set(it.id, it) }
+        if (r.ok && r.result.kind === 'message') { it = withoutCards({ ...r.result, truncated: false }); C.items.set(it.id, it) }
       }
       return copyText(b, !it?.text || it.truncated ? null : it.text)
     }
@@ -1614,7 +1676,7 @@ async function onClick(e) {
     case 'full': {
       const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
       if (!r.ok) return ui.toast(r.error?.message || t('Not connected'), 'danger')
-      if (r.result.kind === 'message') C.items.set(r.result.id, { ...r.result, truncated: false })
+      if (r.result.kind === 'message') C.items.set(r.result.id, withoutCards({ ...r.result, truncated: false }))
       else C.full.set(d.item, r.result)
       return render('keep')
     }
