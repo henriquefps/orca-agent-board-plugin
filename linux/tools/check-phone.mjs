@@ -1577,7 +1577,7 @@ for (const dark of [false, true]) {
   await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#chat .att')
   ok(await settled(4) && await field() === 'Look at this\n\nhttps://example.com/a' && calls.filter(([n, o]) => n === 'shareDone' && o.id === 's1').length === 4, `${tag}: a reload keeps the draft with its attachments, adds nothing twice, and the app may forget the share (${await atts()})`)
   const asked = calls.filter(([n]) => n === 'suggest').map(([, o]) => o.chat)
-  ok(asked.some((c) => c.id === id) && new Set(asked.map((c) => c.id)).size === 5 && asked.every((c) => c.title && c.takes && c.project), `${tag}: Android's share sheet gets the four most recent chats once, and each one opened (${asked.map((c) => c.title)})`)
+  ok(new Set(asked.map((c) => c.id)).size === 4 && asked.filter((c) => c.id !== id).length === 3 && asked.at(-1).id === id && asked.every((c) => c.title && c.takes && c.project), `${tag}: Android's share sheet gets the four most recent chats once, and each one when it opens (${asked.map((c) => c.title)})`)
   held.length = 0
 
   // The app itself was picked: the list.
