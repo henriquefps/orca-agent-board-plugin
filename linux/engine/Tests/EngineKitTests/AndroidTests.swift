@@ -415,33 +415,38 @@ final class FakePromptHost: ChatPort, @unchecked Sendable {
 
     // MARK: Conversations
 
-    @Test func aNoteSaysWhoSpeaksAndInWhichProject() async throws {
+    @Test func aNoteSaysItsProject() async throws {
         let w = try await World(Self.permission)
         w.snap.projects = ["k": "Storefront"]
         w.snap.workspaces[0].agents[0].agent = "claude"
         await w.show(.working)
         await w.show(.waiting, at: 2)
         let n = try w.note()
-        #expect(n["who"] as? String == "Claude" && n["agent"] as? String == "claude" && n["project"] as? String == "Storefront")
+        #expect(n["project"] as? String == "Storefront" && n["bot"] == nil && n["floating"] == nil)
         #expect(n["group"] as? String == inboxHash("k") && n["chat"] as? Bool == true && n["img"] == nil && n["emoji"] == nil)
         // What Android puts in its place for a chat that does not open here has no bubble.
         w.center.opensChat = { _ in false }
         await w.show(.working, at: 3)
         await w.show(.waiting, at: 4)
         #expect(try w.note()["chat"] as? Bool == false)
+        // A chat of no project says so.
+        w.snap.workspaces[0].floating = true
+        await w.show(.working, at: 5)
+        await w.show(.waiting, at: 6)
+        #expect(try w.note()["floating"] as? Bool == true)
     }
 
-    @Test func aBotSpeaksWithItsOwnPicture() throws {
+    @Test func aBotHasItsOwnPicture() throws {
         var i = makeEngine().0.inputs
         i.snapshot = Demo.snapshot(now: Engine.clock, titles: [:])
         i.avatarFile = { _, _ in "/cache/0123456789abcdef.png" }
         func about(_ session: String) throws -> [String: Any] {
             AndroidCenter.about(try #require(i.snapshot.workspaces.flatMap(\.agents).first { $0.orcaSessionId == session }).id, i)
         }
-        #expect(try about("b-res-survey")["who"] as? String == "Researcher")
+        #expect(try about("b-res-survey")["bot"] as? String == "Researcher")
         #expect(try about("b-res-survey")["img"] as? String == "0123456789abcdef.png")
-        // Without a picture of its own: its kind's mark. The bots of every machine are one group.
-        #expect(try about("b-rel-notes")["img"] == nil && about("b-rel-notes")["agent"] as? String == "claude")
+        // Without a picture of its own: its name, for its letters. The bots of every machine are one group.
+        #expect(try about("b-rel-notes")["img"] == nil && about("b-rel-notes")["bot"] is String)
         #expect(try about("b-rel-notes")["group"] as? String == about("b-res-survey")["group"] as? String)
         #expect(try about("c-hooks")["group"] as? String == about("c-keys")["group"] as? String, "one project on two machines")
         #expect(try about("c-hooks")["group"] as? String != about("c-promo")["group"] as? String)

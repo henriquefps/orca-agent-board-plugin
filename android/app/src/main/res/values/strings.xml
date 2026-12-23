@@ -18,7 +18,6 @@
     <string name="channel_failed">Failed</string>
     <string name="channel_notice">Notices</string>
 
-    <string name="agent">Agent</string>
     <string name="you">You</string>
     <plurals name="group_waits">
         <item quantity="one">%1$d needs you</item>

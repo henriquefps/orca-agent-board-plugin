@@ -553,13 +553,15 @@ browser's app keeps working without it. Android 12 or newer.
   - When something failed, the notification says why and keeps its buttons if trying again can help. When the chat moved
     on meanwhile (you answered elsewhere, or a newer request came), it says so and nothing is sent.
   - The notification goes away when the turn moves on, also when you answered on another device.
-- **Each chat is a conversation to Android:** the agent speaks in it (a bot by its own name and picture, any other by its
-  kind: Claude, Codex…), under the chat's title.
+- **Each chat is a conversation to Android,** with one picture, which says where it belongs: the first two letters of its
+  project on a colour that is always the project's, a bot's own picture or emoji (its letters when it has none), or a grey
+  speech bubble for a floating workspace. The bubble and the app icon's shortcuts have the same picture.
 
   | | Light | Dark |
   |---|---|---|
   | A conversation, closed | ![](screenshots/android-conversation-light.png) | ![](screenshots/android-conversation-dark.png) |
   | Open | ![](screenshots/android-conversation-open-light.png) | ![](screenshots/android-conversation-open-dark.png) |
+  | Two projects and a bot | ![](screenshots/android-projects-light.png) | ![](screenshots/android-projects-dark.png) |
   | A project's conversations, and how many need you | ![](screenshots/android-group-light.png) | ![](screenshots/android-group-dark.png) |
   | The project open | ![](screenshots/android-group-open-light.png) | ![](screenshots/android-group-open-dark.png) |
 
@@ -725,9 +727,9 @@ outside, downloads go through Android's download manager, Back walks the page's 
   its size.
 - The token for Firebase comes from a service account (an RS256 JWT, `CryptoExtras`), kept until it expires. A 404
   `UNREGISTERED` drops the phone.
-- Each note also says who speaks (`AndroidCenter.about`): `who`, `agent` (the kind, for its mark), `img` (a file under
-  `/avatars/`) or `emoji` for a bot's own picture, `project` and `group` (a hash of the project's key), and `chat`: whether
-  a bubble can open it.
+- Each note also says where the chat belongs (`AndroidCenter.about`): `project` and `group` (a hash of the project's key),
+  `floating` for a chat of no project, `bot` (its name) with `img` (a file under `/avatars/`) or `emoji` for its own
+  picture, and `chat`: whether a bubble can open it.
 - The engine remembers each phone's open notifications (ids and the chat's position, no text). When a turn moves on (its
   Inbox row answered, archived or on a newer turn end; else its card out of that state), it sends `{clear: <card id>}`. When a card
   stays *needs you* with another prompt, a new notification replaces the old one.
@@ -750,13 +752,18 @@ outside, downloads go through Android's download manager, Back walks the page's 
 - The app asks Android to promote it (`setRequestPromotedOngoing`; the permission `POST_PROMOTED_NOTIFICATIONS` is granted at
   install). A Live Update allows no layout of its own and no conversation style, so it is plain text with one action.
 
-**On the phone** (`Notes.kt`, `Agent.kt`, `BubbleActivity.kt`)
+**On the phone** (`Notes.kt`, `Chat.kt`, `BubbleActivity.kt`)
 
 - A conversation is a `MessagingStyle` notification with a long-lived shortcut named after the card. The shortcut is never
   removed, only at a change of computer: Android keeps the person's choices by it. It also puts the last chats under a
   long press on the app's icon.
+- It is a conversation between two: the chat is the person who speaks, named by its title. Android draws one
+  picture for that; with a conversation title or a second speaker it draws the speaker's again beside the words. So a
+  button's result is a bold first line of the same message.
+- The picture (`Chat.picture`) is drawn on the phone. The colour is one of ten, picked by `group` alone, so it needs no list and
+  never changes; two projects may share one, and then their letters tell them apart.
 - A bot's picture is fetched once from `/avatars/` over Tailscale and kept. The notification goes up at once with the
-  kind's mark, and again without a sound when the picture came.
+  bot's letters, and again without a sound when the picture came.
 - The summary of a project is the app's own count of what it shows.
 - A bubble is `BubbleActivity`: the same pages in a task of its own for each chat. Removing its notification would close it, so
   while it is open a `clear` only takes the buttons away, and closing it removes the notification.
