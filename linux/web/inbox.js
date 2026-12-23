@@ -10,7 +10,7 @@ import { applyInbox, effortLabel, inboxAge, inboxShownState, inboxView, markdown
 
 let ui = null
 const rows = new Map()
-const I = { loaded: false, allBranches: false, ai: null, plan: null, expanded: new Set() }
+const I = { loaded: false, on: null, allBranches: false, ai: null, plan: null, expanded: new Set() }
 const $ = (sel, el = document) => el.querySelector(sel)
 
 /** What app.js lends: send, strings, icons, toasts, sheets, grouped rows, the chat's route and the tab store. */
@@ -20,11 +20,14 @@ export function initInbox(u) { ui = u }
 export function inboxLine(m) {
   applyInbox(rows, m)
   I.loaded = true
+  I.on = m.on !== false
   I.allBranches = !!m.allBranches
   I.ai = m.ai || null
   I.plan = m.plan || null
 }
 
+/** The computer's switch (Settings › Inbox); null before the first line. Off, no rows come. */
+export const inboxOn = () => I.on
 export const inboxBranches = () => I.allBranches
 /** The AI analysis: `{on, missing, analysed, failed, usd, unknown, limit, offByLimit, models}` (today's counts and
  *  spend, the brief's and the plan's models), or null before the first line. */

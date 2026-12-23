@@ -54,7 +54,7 @@ enum Demo {
         DemoChat.shared.setLive(b.session, phase, pick: "allow")
         if phase == .answered, let r = inbox.rows.values.first(where: { $0.key.hasSuffix("|\(b.session)") }) { inbox.sent(cardId: r.cardId, now: Engine.clock) }
         await engine.refresh()
-        if phase == .message, let r = inbox.demoAsk(b.session), let t = r.turns.first {
+        if phase == .message, inbox.on, let r = inbox.demoAsk(b.session), let t = r.turns.first {
             android.notify(inbox.note(r, t, group: .topLevel), profiles: [])
         }
         return AndroidCenter.json(["ok": true])

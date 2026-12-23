@@ -162,7 +162,7 @@ public enum EngineMain {
                 inbox.plan = Inbox.demoPlan(Array(inbox.rows.values), now: Engine.clock)
             } else {
                 (inbox.classifier, inbox.writer, inbox.missingKeys) = InboxAI.clients()
-                log("inbox: AI analysis " + (inbox.missingKeys.count == 2 ? "unavailable (no keys)" : "\(inbox.aiSetting ? "on" : "off")"
+                log("inbox: \(inbox.on ? "on" : "off"), AI analysis " + (inbox.missingKeys.count == 2 ? "unavailable (no keys)" : "\(inbox.aiSetting ? "on" : "off")"
                     + (inbox.missingKeys.isEmpty ? "" : ", missing \(inbox.missingKeys.joined(separator: ", "))")))
             }
             inbox.onNote = { [unowned engine] note in push.notify(note, profiles: engine.prefs.profiles) }

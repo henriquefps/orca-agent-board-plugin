@@ -162,7 +162,7 @@ extension ChatTests {
         ] as [String: Any]]
         host.older[5] = ChatPage(LinkJSON(["items": [start], "hasOlder": true, "window": ["oldest": ["epoch": "e", "sequence": 1]]] as [String: Any]))
         let (s, ch, id, _) = try await openOnFake(host)
-        _ = try await lines(ch, wait: 500_000_000)
+        _ = try await lines(ch) { _ in !host.started.isEmpty }
         #expect(host.started == [ChatStart(dispatchId: "ctx_4c", runId: nil)])
         #expect(host.historyReads == 1, "it stops at the page that has one")
         s.chats.boardChanged()

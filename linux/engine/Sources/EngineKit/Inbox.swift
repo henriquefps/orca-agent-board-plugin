@@ -118,7 +118,7 @@ public struct InboxStore: Sendable {
         write(d, to: "\(dir)/plan.json")
     }
 
-    /// `allBranches`, `ai` (the AI analysis switch), `models` (`{brief, plan}`), today's counts (`day`, `analysed`,
+    /// `on` (the inbox itself), `allBranches`, `ai` (the AI analysis switch), `models` (`{brief, plan}`), today's counts (`day`, `analysed`,
     /// `failed`) and the monthly limit (`limit` in USD; `limitOff`, the month it turned AI off; `limitOverride`, the month
     /// it was turned back on past it).
     public func saveSettings(_ s: [String: Any]) {
@@ -160,6 +160,9 @@ public final class Inbox {
 
     public private(set) var rows: [String: InboxRow] = [:]
     public private(set) var allBranches = false
+    /// Settings › Inbox, on by default. Off, the inbox does nothing: no turn end is followed, no chat read, nothing sent to a
+    /// model, no note; the rows and the other settings stay as they were.
+    public private(set) var on = true
     let store: InboxStore?
     var baseline = false
     /// A row changed (the phones get it).
@@ -183,8 +186,8 @@ public final class Inbox {
     public private(set) var aiSetting = true
     public private(set) var models = (brief: InboxAI.models[0], plan: InboxAI.models[0])
     var today = (day: "", analysed: 0, failed: 0)
-    /// Off, or no key at all: nothing is sent to any model.
-    public var aiOn: Bool { aiSetting && (classifier != nil || writer != nil) }
+    /// Off (it or the inbox), or no key at all: nothing is sent to any model.
+    public var aiOn: Bool { on && aiSetting && (classifier != nil || writer != nil) }
     /// The order of the rows that wait (`plan.json`), and what decides when it is computed again.
     public internal(set) var plan: InboxPlan?
     var planRunning = false
@@ -221,6 +224,7 @@ public final class Inbox {
             let l = store.load()
             self.rows = Dictionary(l.rows.map { ($0.key, $0) }) { a, _ in a }
             allBranches = l.settings["allBranches"] as? Bool ?? false
+            on = l.settings["on"] as? Bool ?? true
             aiSetting = l.settings["ai"] as? Bool ?? true
             today = (l.settings["day"] as? String ?? "", l.settings["analysed"] as? Int ?? 0, l.settings["failed"] as? Int ?? 0)
             monthlyLimit = (l.settings["limit"] as? NSNumber)?.doubleValue
@@ -246,6 +250,7 @@ public final class Inbox {
     @discardableResult
     public func observe(_ snap: BoardSnapshot, now: Int64) -> InboxObservation {
         var out = InboxObservation()
+        guard on else { return out }
         var changed: Set<String> = []
         for w in snap.workspaces where w.staleSince == nil {
             let inScope = inboxScope(w, allBranches: allBranches)
@@ -326,7 +331,7 @@ public final class Inbox {
 
     /// The person sent the conversation a message from the phone or the board.
     public func sent(cardId: String, now: Int64) {
-        guard var row = rows.values.first(where: { $0.cardId == cardId }), row.turns.contains(where: { $0.answeredAt == nil }) else { return }
+        guard on, var row = rows.values.first(where: { $0.cardId == cardId }), row.turns.contains(where: { $0.answeredAt == nil }) else { return }
         markAnswered(&row, now: now)
         row.touchedAt = now
         rows[row.key] = row
@@ -342,6 +347,17 @@ public final class Inbox {
         save([key])
         planCheck()
         return true
+    }
+
+    /// Settings › Inbox. On again: the next read is like the engine's first one, so the turn ends that came meanwhile fill
+    /// the rows without notes, and what waits gets its brief (the backfill).
+    public func setOn(_ on: Bool) {
+        guard on != self.on else { return }
+        self.on = on
+        baseline = false
+        saveSettings()
+        log("inbox: \(on ? "on" : "off")")
+        onChange()
     }
 
     public func setAllBranches(_ on: Bool) {
@@ -416,7 +432,7 @@ public final class Inbox {
     public var offByLimit: Bool { !aiSetting && limitOff != nil }
 
     func saveSettings() {
-        var s: [String: Any] = ["allBranches": allBranches, "ai": aiSetting, "day": today.day, "analysed": today.analysed, "failed": today.failed]
+        var s: [String: Any] = ["on": on, "allBranches": allBranches, "ai": aiSetting, "day": today.day, "analysed": today.analysed, "failed": today.failed]
         s["limit"] = monthlyLimit; s["limitOff"] = limitOff; s["limitOverride"] = limitOverride
         s["models"] = ["brief": models.brief, "plan": models.plan]
         store?.saveSettings(s)
@@ -556,7 +572,7 @@ public final class Inbox {
             row.turns[i].goAhead = row.turns[i].waiting && !row.turns[i].onPrompt && judgment.goAhead >= InboxAI.goAheadFrom ? true : nil
         }
         let t = row.turns[i]
-        if t.waiting, t.answeredAt == nil, i == 0 {
+        if on, t.waiting, t.answeredAt == nil, i == 0 {
             let n = note(row, t, group: groups[key] ?? .topLevel)
             if wasWaiting { onBriefed(n) } else if clock() - t.at < Self.notifyWithinMs { onNote(n) }
         }
