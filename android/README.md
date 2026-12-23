@@ -1,7 +1,8 @@
 # Orca Agents for Android
 
 The phone app ([docs/phone.md](../docs/phone.md)) in a native shell: the pages come from your computer, as in the
-browser, and the app adds what a web app can't do: notifications you can answer, and its own updates. What it does and
+browser, and the app adds what a web app can't do: notifications you can answer, sharing from any app into a chat, and
+its own updates. What it does and
 how it works: [docs/phone.md, "The Android app"](../docs/phone.md#the-android-app).
 
 Kotlin and [Capacitor](https://capacitorjs.com) 9 from Maven Central; there is no Node project here. Android 12 or newer.
@@ -78,7 +79,7 @@ android/scripts/build.sh debug && adb install -r android/app/build/outputs/apk/d
 node android/scripts/demo.mjs                 # then type http://localhost:8450 in the app
 ```
 
-Its header says how to make a demo chat ask something, work, or everything rest. The status bar's chip needs an image of
+With several emulators, `ANDROID_SERIAL` picks one and `--port` another set of ports. Its header says how to make a demo chat ask something, work, or everything rest. The status bar's chip needs an image of
 Android 16 QPR1 (`android-36.1`) or newer. With the credentials in the environment, `--firebase` sends
 through the real service, on an emulator whose image has Google Play services:
 

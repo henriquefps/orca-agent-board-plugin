@@ -78,3 +78,4 @@ pulse
 flow-arrow
 pencil-simple
 arrow-elbow-down-left
+arrow-clockwise

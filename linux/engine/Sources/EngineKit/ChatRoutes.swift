@@ -21,6 +21,9 @@ enum ChatRoutes {
     /// A visual's images, inlined, in all.
     static let maxVisualImages = 8 * 1024 * 1024
 
+    /// The host did not answer: the file may well be there (the phone keeps a draft's image then, and drops one not found).
+    static let unreachable: Set = ["runtime_timeout", "remote_runtime_unavailable"]
+
     static func handles(_ uri: String) -> Bool { uri.hasPrefix("/chat/") }
 
     /// Image reads in flight on the hosts: each reply can be megabytes, and a burst overflows a slow link (Orca's phone
@@ -116,7 +119,7 @@ extension Server {
         }
         guard let key = q["key"] else { return text(.badRequest, "key is missing") }
         let target: ChatTarget
-        do { target = try await engine.chatTarget(key) } catch let e as IntentError { return text(.notFound, e.message) } catch { return text(.notFound, "\(error)") }
+        do { target = try await engine.chatTarget(key) } catch let e as IntentError { return text(e.code == "unavailable" ? .serviceUnavailable : .notFound, e.message) } catch { return text(.notFound, "\(error)") }
         let port = target.port, sid = target.sessionId
         do {
             switch (method, path) {
@@ -140,10 +143,13 @@ extension Server {
             case (.GET, "/chat/image"), (.HEAD, "/chat/image"):
                 guard let p = q["path"], !p.isEmpty, p.utf8.count <= 4096 else { return text(.badRequest, "bad path") }
                 let worktree = target.worktree
-                let img = try? await ChatRoutes.imageReads.run {
-                    ChatImages.isStored(p) ? try await port.chatAttachment(path: p) : try await port.chatHostImage(worktree: worktree, path: p)
-                }
-                guard let img = img ?? nil, let r = ChatRoutes.image(img.data, mime: img.mime) else { return text(.notFound, "Not found") }
+                var img: (data: Data, mime: String)?
+                do {
+                    img = try await ChatRoutes.imageReads.run {
+                        ChatImages.isStored(p) ? try await port.chatAttachment(path: p) : try await port.chatHostImage(worktree: worktree, path: p)
+                    }
+                } catch let e as RPCError where ChatRoutes.unreachable.contains(e.code) { throw e } catch {} // the host's own refusal: not found
+                guard let img, let r = ChatRoutes.image(img.data, mime: img.mime) else { return text(.notFound, "Not found") }
                 return r
             default:
                 return Site.Response(status: .methodNotAllowed, type: "text/plain; charset=utf-8", body: Data())

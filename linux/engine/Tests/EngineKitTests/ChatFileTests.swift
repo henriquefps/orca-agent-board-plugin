@@ -159,6 +159,20 @@ extension ChatTests {
         #expect(ChatRoutes.image(Data("x".utf8), mime: "IMAGE/WEBP")?.type == "image/webp")
     }
 
+    /// A draft's image: "not found" only when its host says so, since the phone then drops it from the draft.
+    @Test func aHostThatDoesNotAnswerHasNotLostTheImage() async throws {
+        let (e, s) = await served()
+        let (key, _) = try await askFiles(s, [])
+        e.chatPortOverride = LapsingGrants()
+        func get(_ name: String) async -> Site.Response {
+            func q(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
+            return await s.chatHTTP(method: .HEAD, uri: "/chat/image?key=\(q(key))&path=\(q("/home/me/.config/orca/agent-session-attachments/0b1c2d3e-0000-4000-a000-000000000001/\(name)"))",
+                                    headers: Self.mine, body: Data(), owner: "me@example.com")
+        }
+        #expect(await get("gone.png").status == .notFound)
+        #expect(await get("asleep.png").status == .badGateway)
+    }
+
     /// "Search filters" waits on a sign-in too: an approval whose subject is a page to open, as Orca writes an agent's
     /// URL request; the other chats have none.
     @Test func theDemoAsksForASignIn() {
@@ -258,7 +272,9 @@ final class LapsingGrants: ChatPort, @unchecked Sendable {
     func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String { "" }
     func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
     func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
-    func chatAttachment(path: String) async throws -> (data: Data, mime: String)? { nil }
+    func chatAttachment(path: String) async throws -> (data: Data, mime: String)? {
+        throw RPCError(code: path.contains("asleep") ? "runtime_timeout" : "not_found", message: "no")
+    }
     func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? { nil }
     func chatCreate(worktree: String, agent: String) async throws -> String { "" }
     func chatAgents() async throws -> [String] { [] }

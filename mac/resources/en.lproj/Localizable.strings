@@ -513,6 +513,15 @@
 "+%d messages" = "+%d messages";
 "No text." = "No text.";
 "%@ is larger than 20 MB." = "%@ is larger than 20 MB.";
+"Share to a chat" = "Share to a chat";
+"Search chats" = "Search chats";
+"Recent first" = "Recent first";
+"No chat matches." = "No chat matches.";
+"Only the first %d files were taken." = "Only the first %d files were taken.";
+"Could not read %@." = "Could not read %@.";
+"The shared text was too long: only its start was taken." = "The shared text was too long: only its start was taken.";
+"The shared file is no longer on this phone." = "The shared file is no longer on this phone.";
+"That chat takes no messages now. Choose another." = "That chat takes no messages now. Choose another.";
 "%@ is not connected over OrcaLink: open the chat in Orca mobile." = "%@ is not connected over OrcaLink: open the chat in Orca mobile.";
 "Accept edits" = "Accept edits";
 "Orca Agents chat" = "Orca Agents chat";

@@ -988,6 +988,52 @@ export const draftAttachOf = (drafts, key, now = Date.now()) => {
   return d && Array.isArray(d.attach) && now - d.at <= DRAFT_MAX_AGE ? d.attach.map(draftAttachment).filter(Boolean) : []
 }
 
+// MARK: Sharing into a chat (docs/phone.md, "Sharing into a chat"): what another app handed over becomes a chat's draft.
+
+/** Shared text put after what the draft already says, a blank line between; hidden characters leave it, as in a paste.
+ *  `{text, removed}`. */
+export function sharedText(draft, shared) {
+  const kept = String(draft ?? ''), { text, removed } = stripHidden(shared)
+  const add = text.trim()
+  return { text: !add ? kept : kept.trim() ? `${kept.trimEnd()}\n\n${add}` : add, removed }
+}
+
+/** What of a share is still to land: `done` lists what this phone's drafts already hold of it ('t' its text, a file's
+ *  number). Files the app could not take (`problem`) land too, to say so. `{text, files}`. */
+export function shareRest(share, done = []) {
+  return { text: done.includes('t') ? '' : String(share?.text ?? ''), files: (share?.files || []).filter((f) => !done.includes(f.n)) }
+}
+
+/** The chats a search finds, in their order: every word of it in the title, the place or the machine, in any case and
+ *  without accents. */
+export function findTargets(chats, query) {
+  const q = words(query)
+  return q.length ? (chats || []).filter((c) => { const s = fold(`${c.title} ${c.place} ${c.machine}`); return q.every((w) => s.includes(w)) }) : chats || []
+}
+
+const IMAGE_KINDS = [['png', ['png'], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], ['jpeg', ['jpg', 'jpeg'], [0xff, 0xd8, 0xff]], ['gif', ['gif'], [0x47, 0x49, 0x46, 0x38]]]
+/** An image the agents read, by its first 12 bytes (never by its name or the type it came with): 'png', 'jpeg', 'gif',
+ *  'webp', or null for anything else, which goes as a file. */
+export function imageKind(bytes) {
+  const has = (sig, at = 0) => sig.every((b, i) => bytes[at + i] === b)
+  if (has([0x52, 0x49, 0x46, 0x46]) && has([0x57, 0x45, 0x42, 0x50], 8)) return 'webp'
+  return IMAGE_KINDS.find(([, , sig]) => has(sig))?.[0] ?? null
+}
+
+/** A file's name with the ending its bytes call for: the agent's computer tells an image's type by it. */
+export function imageName(name, kind) {
+  if (!kind) return name
+  const ends = IMAGE_KINDS.find(([k]) => k === kind)?.[1] ?? [kind], ext = /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1]
+  return ext && ends.includes(ext.toLowerCase()) ? name : `${name}.${ends[0]}`
+}
+
+/** The files a paste attaches: those on the clipboard, unless it holds text of its own (a spreadsheet's cells come with
+ *  a picture of them; a file copied in a file manager, with its name). */
+export function pastedFiles(files, text) {
+  const list = [...(files || [])], s = String(text ?? '').trim()
+  return list.length && (!s || s === list.map((f) => f.name).join('\n')) ? list : []
+}
+
 // MARK: Kept on the phone (saved.js stores the last board and the recent chats; these decide what and when)
 
 export const SAVED_CHATS = 20

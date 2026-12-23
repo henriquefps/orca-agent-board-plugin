@@ -513,6 +513,15 @@
 "+%d messages" = "+%d mensagens";
 "No text." = "Sem texto.";
 "%@ is larger than 20 MB." = "%@ tem mais de 20 MB.";
+"Share to a chat" = "Compartilhar em um chat";
+"Search chats" = "Buscar chats";
+"Recent first" = "Mais recentes primeiro";
+"No chat matches." = "Nenhum chat encontrado.";
+"Only the first %d files were taken." = "Só os primeiros %d arquivos foram aceitos.";
+"Could not read %@." = "Não foi possível ler %@.";
+"The shared text was too long: only its start was taken." = "O texto compartilhado era longo demais: só o começo foi aceito.";
+"The shared file is no longer on this phone." = "O arquivo compartilhado não está mais neste celular.";
+"That chat takes no messages now. Choose another." = "Esse chat não recebe mensagens agora. Escolha outro.";
 "%@ is not connected over OrcaLink: open the chat in Orca mobile." = "%@ não está conectada pelo OrcaLink: abra o chat no Orca mobile.";
 "Accept edits" = "Aceitar edições";
 "Orca Agents chat" = "Chat do Orca Agents";

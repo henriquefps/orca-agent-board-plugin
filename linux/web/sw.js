@@ -2,11 +2,11 @@
 // file, so a new engine's files show at once; the cache is only the fallback, also when `tailscale serve` answers
 // 502 because the engine is down. The strings are kept the same way (the saved board then reads in the computer's
 // language). Never the WebSocket, bot pictures or the chat's files (the board's data; saved.js keeps the board and
-// the chats as text).
+// the chats as text), nor what the Android app holds for the page (`/_share/`, which only the page's own request reaches).
 importScripts('/push-sw.js') // notifications
 
-const CACHE = 'agent-board-shell-14'
-const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/sheet.js', '/toast.js', '/push.js', '/shell.js', '/settings.js', '/viewer.js', '/inbox.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
+const CACHE = 'agent-board-shell-15'
+const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/sheet.js', '/toast.js', '/push.js', '/shell.js', '/share.js', '/settings.js', '/viewer.js', '/inbox.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
   '/fonts/Inter-Regular.ttf', '/fonts/Inter-Medium.ttf', '/fonts/Inter-SemiBold.ttf']
 const TYPES = { '.js': 'javascript', '.css': 'css', '.ttf': 'font', '.png': 'image', '.svg': 'image', '.webmanifest': 'manifest' }
 
@@ -35,7 +35,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url)
   if (e.request.method !== 'GET' || url.origin !== location.origin) return
-  if (url.pathname === '/ws' || url.pathname.startsWith('/avatars/') || url.pathname.startsWith('/chat/')) return
+  if (url.pathname === '/ws' || url.pathname.startsWith('/avatars/') || url.pathname.startsWith('/chat/') || url.pathname.startsWith('/_share/')) return
   const kept = SHELL.includes(url.pathname) || url.pathname === '/strings.json'
   e.respondWith((async () => {
     const cached = () => caches.match(e.request.mode === 'navigate' ? '/' : url.pathname)

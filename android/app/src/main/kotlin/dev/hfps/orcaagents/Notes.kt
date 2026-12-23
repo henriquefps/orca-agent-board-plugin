@@ -101,6 +101,7 @@ object Notes {
     fun forgetAll(c: Context) {
         manager(c).cancelAll()
         Agent.forgetAll(c)
+        Shares.forgetAll(c)
     }
 
     // MARK: One project's notifications
@@ -158,7 +159,9 @@ object Notes {
         manager(c).notify(group, ID, n)
     }
 
-    private fun tag(card: String) = if (card.isEmpty()) "orca-agents" else "card:$card"
+    /** What Android knows a card's notification and its conversation by, and the card of it. */
+    fun tag(card: String) = if (card.isEmpty()) "orca-agents" else "card:$card"
+    fun cardOf(tag: String): String? = tag.takeIf { it.startsWith("card:") }?.removePrefix("card:")
 
     /**
      * Shows [o]. [result]: a button's outcome, in the text's place; [again] keeps the buttons (it may be tried again).

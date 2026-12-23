@@ -522,7 +522,8 @@ func within<T>(_ seconds: Double, _ work: @escaping @MainActor () async -> T?) a
 
 extension AndroidCenter {
     /// `who`: the agent's name (a bot's own, else its kind's); `img` (a file under `/avatars/`) or `emoji`: a bot's own
-    /// picture; `agent`: its kind, for its mark; `project` and `group`: its project's name and a short key for it.
+    /// picture; `agent`: its kind, for its mark; `project` and `group`: its project's name and a short key for it;
+    /// `takes`: it takes messages (a group's member does not), so it may be a target in Android's share sheet.
     static func about(_ cardId: String, _ i: BoardInputs) -> [String: Any] {
         guard let (a, w) = findAgent(id: cardId, in: i.snapshot) else { return [:] }
         let kind = a.agent.flatMap { $0.isEmpty ? nil : $0 }
@@ -531,6 +532,7 @@ extension AndroidCenter {
                                 "project": pushShorten(w.floating ? L("Floating workspace") : ViewModels.projectName(i.snapshot, w), 60),
                                 "group": inboxHash(w.isBot ? "bots" : w.floating ? "floating" : w.project)]
         if let kind { o["agent"] = String(kind.prefix(20)) }
+        if canReply(a) { o["takes"] = "1" }
         // A bot at work in a project's worktree has its picture on its home.
         let home = w.isBot ? w : bot.flatMap { b in i.snapshot.workspaces.first { $0.host == w.host && $0.bot == b } }
         if let home {

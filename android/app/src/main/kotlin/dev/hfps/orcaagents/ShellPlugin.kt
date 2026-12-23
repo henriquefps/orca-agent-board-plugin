@@ -20,6 +20,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.installations.FirebaseInstallations
 import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -107,6 +108,30 @@ class ShellPlugin : Plugin() {
     @PluginMethod
     fun bubbles(call: PluginCall) {
         activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        call.resolve()
+    }
+
+    // MARK: Sharing into a chat (linux/web/share.js)
+
+    /** What other apps shared and no draft has yet. The app's page takes it, never a bubble's. */
+    @PluginMethod
+    fun shares(call: PluginCall) = call.resolve(JSObject().put("shares", JSONArray(if (activity is BubbleActivity) emptyList<JSONObject>() else Shares.all(context))))
+
+    /** Its chat was chosen (`{id, card}`). */
+    @PluginMethod
+    fun shareTo(call: PluginCall) { Shares.setCard(context, call.getString("id")!!, call.getString("card")!!); call.resolve() }
+
+    /** The draft has it, or the person took it away (`{id, what}`; all of it without `what`). */
+    @PluginMethod
+    fun shareDone(call: PluginCall) { Shares.done(context, call.getString("id")!!, call.getString("what")); call.resolve() }
+
+    /** A chat the person opened (`{chat}`, as a notification describes it): a direct target in Android's share sheet. */
+    @PluginMethod
+    fun suggest(call: PluginCall) = run(call) {
+        val o = call.getObject("chat")!!
+        val id = Notes.tag(o.getString("id")!!)
+        Agent.publish(context, o, id, Agent.person(context, o))
+        if (Agent.fetch(context, o)) Agent.publish(context, o, id, Agent.person(context, o))
         call.resolve()
     }
 

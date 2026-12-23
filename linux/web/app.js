@@ -12,6 +12,7 @@ import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSett
 import { chatAct, chatInboxCard, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
+import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
 import { inboxAct, inboxLine, inboxWaiting, initInbox, renderInbox } from './inbox.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
@@ -85,10 +86,18 @@ function openChat(key, opts) { chatIntent = { key, ...opts }; goChat(key) }
 /** `#inbox`: the Inbox tab (a notification whose chat does not open on the phone); the address goes back to the tab's. */
 const INBOX_HASH = '#inbox'
 
+/** `#share`: what another app shared, for the person to choose its chat (share.js); over whatever is on screen. */
+const SHARE_HASH = '#share'
+
 let boardScroll = 0, firstRoute = true
 /** Shows what the URL names: a chat, Settings (`#settings`, `#settings/<screen>`), the Inbox tab, or the tab at the
  *  scroll it had. */
 function route() {
+  if (location.hash === SHARE_HASH) {
+    if (sheet) closeSheet(true)
+    return void takeShares({ open: true })
+  }
+  if (shareOpen()) { cancelShare(); hideShare() }
   if (location.hash === INBOX_HASH) {
     history.replaceState(null, '', location.pathname + location.search)
     setTab('inbox')
@@ -816,7 +825,7 @@ function toast(text, tone = 'info', seconds = 3) {
   if (!toastSwipe) { toastSwipe = true; initToastSwipe(tEl, { onDismiss: () => { clearTimeout(toastTimer); hide() }, onHold: () => clearTimeout(toastTimer), onResume: () => wait() }) }
   tEl.textContent = text
   tEl.className = tone === 'danger' ? 'danger' : ''
-  const head = document.querySelector('#chat:not([hidden]) .chat-head') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-head') || $('#top')
+  const head = document.querySelector('#share:not([hidden]) .set-head') || document.querySelector('#chat:not([hidden]) .chat-head') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-head') || $('#top')
   tEl.style.top = `${Math.max(0, head?.getBoundingClientRect().bottom ?? 0) + 8}px`
   tEl.hidden = false
   wait()
@@ -877,6 +886,8 @@ document.addEventListener('click', async (e) => {
     case 'card-menu': e.stopPropagation(); return item && cardMenu(item)
     case 'open': return openCard(item)
     case 'chat-id': closeSheet(); return whenSettled(() => goChat(d.id))
+    case 'share-to': return shareTo(d.id)
+    case 'share-cancel': return history.back()
     case 'chat-switch': closeSheet(); return whenSettled(() => goChat(d.key, true))
     case 'chat-new': {
       closeSheet()
@@ -924,7 +935,7 @@ document.addEventListener('click', async (e) => {
     case 'recent-days': closeSheet(); return act('board.setRecentDays', { days: +d.days })
     case 'sheet-cancel': return closeSheet()
     case 'clear-saved': return confirmClear()
-    case 'clear-saved-confirm': closeSheet(); await clearSaved(); return toast(t('Saved data cleared from this phone.'), 'success', 3)
+    case 'clear-saved-confirm': closeSheet(); await clearSaved(); await clearShares(); return toast(t('Saved data cleared from this phone.'), 'success', 3)
   }
 })
 
@@ -941,7 +952,7 @@ function refresh() {
 
 // Pull to refresh at the top of the board.
 let pullFrom = null, pullBy = 0
-addEventListener('touchstart', (e) => { pullFrom = scrollY <= 0 && !sheet && !chatKey() && !settingsOpen() ? e.touches[0].clientY : null; pullBy = 0 }, { passive: true })
+addEventListener('touchstart', (e) => { pullFrom = scrollY <= 0 && !sheet && !chatKey() && !settingsOpen() && !shareOpen() ? e.touches[0].clientY : null; pullBy = 0 }, { passive: true })
 addEventListener('touchmove', (e) => {
   if (pullFrom == null) return
   pullBy = Math.max(0, Math.min(110, e.touches[0].clientY - pullFrom))
@@ -983,6 +994,9 @@ async function start() {
     offline: () => down || live === 'offline' })
   initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
   initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: lostBanner })
+  initShare({ send, t, esc, icon, toast, store, row, group, goChat, avatar: avatarHtml, statusIcon: (s) => icon(STATUS_ICON[s] || 'check-circle', s === 'working' ? 'spin' : ''),
+    connected: () => ws?.readyState === 1, atShare: () => location.hash === SHARE_HASH, leaveShare: () => history.back(),
+    openShare: () => { if (location.hash !== SHARE_HASH) history.pushState(null, '', SHARE_HASH) } })
   document.documentElement.classList.toggle('tab-inbox', tab() === 'inbox')
   renderTabs()
   // Back: a sheet closes first, then the chat leaves for the board.
@@ -993,9 +1007,9 @@ async function start() {
     for (const fn of afterBack.splice(0)) fn()
   })
   addEventListener('hashchange', route)
-  // Opened at a chat (a notification): the tab sits under it, so back leaves it, not the app. Opened at a Settings
+  // Opened at a chat (a notification) or a share: the tab sits under it, so back leaves it, not the app. Opened at a Settings
   // screen: the list and the board sit under it.
-  if (location.hash.startsWith(CHAT_HASH)) {
+  if (location.hash.startsWith(CHAT_HASH) || location.hash === SHARE_HASH) {
     const h = location.hash
     history.replaceState(null, '', location.pathname + location.search)
     history.pushState(null, '', h)
@@ -1009,6 +1023,8 @@ async function start() {
   addEventListener('pagehide', flushBoard)
   connect()
   route()
+  if (location.hash !== SHARE_HASH) takeShares() // left from before: a file that did not go up, a chat not chosen yet
+  suggestFirst()
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
   listenForOpen()
   const shown = () => { schedule(); refreshSettings() }

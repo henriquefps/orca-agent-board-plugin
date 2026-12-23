@@ -58,6 +58,10 @@
     <string name="result_unreachable">Sem confirmação: o computador não respondeu. O Tailscale está ligado?</string>
     <string name="result_locked">Desbloqueie o celular primeiro.</string>
 
+    <string name="share_no_computer">Conecte ao seu computador primeiro e compartilhe de novo.</string>
+    <string name="share_nothing">Não havia nada que este app possa receber.</string>
+    <string name="share_reading">Preparando o que foi compartilhado…</string>
+
     <string name="push_no_firebase">Esta versão do app não tem um projeto do Firebase, então não recebe notificações.</string>
     <string name="push_no_token">O Google Play Services não deu um endereço para as notificações. Verifique a conexão e tente de novo.</string>
     <string name="update_failed">Não foi possível baixar a nova versão.</string>

@@ -270,6 +270,21 @@ html.in-settings #top, html.in-settings #board, html.in-settings #pull, html.in-
 .set-body .seg { background: var(--muted); }
 .set-body .seg button { height: 2.5rem; }
 
+/* Sharing into a chat (share.js): what was shared, a search and the chats, over whatever is on screen. */
+html.in-share, html.in-share body { overflow: hidden; }
+html.in-share body > :not(#share, #toast) { visibility: hidden; }
+#share { position: fixed; inset: 0; z-index: 25; background: var(--group-back); padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
+#share > .search, .share-what { width: calc(100% - 32px); max-width: 640px; margin: 0 auto; flex: none; }
+#share > .search { margin-bottom: 4px; }
+.share-what { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-bottom: 12px; }
+.share-text { padding: 9px 12px; border: 1px solid var(--border); background: var(--card); border-radius: 10px; }
+.share-text p { margin: 0; white-space: pre-line; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.share-what .att { padding-right: 10px; }
+.share-what .note { margin: 0 2px; }
+#share input::-webkit-search-cancel-button { filter: grayscale(1); }
+#share .avatar { width: 1.25rem; height: 1.25rem; }
+
 /* Toast and pull to refresh */
 #toast {
   position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 8px); z-index: 30; width: max-content;
@@ -504,6 +519,8 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .att { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--card); border-radius: 10px; padding: 3px 2px 3px 4px; flex: none; max-width: 14rem; }
 .att img { width: 2.25rem; height: 2.25rem; border-radius: 6px; object-fit: cover; }
 .att .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; min-width: 0; }
+.att > .i { font-size: 1.25rem; margin: 0 2px; }
+.att [data-c="reattach"] { color: var(--failed); margin: 0 -8px 0 -4px; }
 .att.failed { border-color: color-mix(in srgb, var(--failed) 55%, transparent); }
 .sugg-row .sugg { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; color: var(--muted-fg); font-style: italic; min-height: 2.25rem; padding: 0 6px; }
 .sugg-row .sugg span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
