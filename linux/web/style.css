@@ -651,6 +651,8 @@ pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparen
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; display: flex; justify-content: center; background: var(--bg);
   border-top: 1px solid var(--border); padding: 0 8px env(safe-area-inset-bottom);
 }
+html.no-tabs { --tabs-h: 0px; }
+html.no-tabs #tabs { display: none; }
 #tabs button {
   flex: 1; max-width: 240px; height: var(--tabs-h); display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 3px; color: var(--muted-fg); font-size: 0.75rem; font-weight: 500; position: relative;

@@ -385,6 +385,24 @@ final class FakePromptHost: ChatPort, @unchecked Sendable {
         #expect(try w.note()["clear"] as? String == "Mac Mini|wt1|s1")
     }
 
+    /// The Inbox turned off while one of its notifications shows: it can still be answered, and goes when its card moves on.
+    @Test func theInboxOffKeepsItsNotificationUntilTheCardMoves() async throws {
+        let w = try await World(FakePromptHost.page([Self.ask]))
+        w.inbox.setAllBranches(true)
+        await w.show(.blocked)
+        w.inbox.observe(w.snap, now: 1)
+        let row = try #require(w.inbox.rows.values.first)
+        w.center.notify(w.inbox.note(row, row.turns[0], group: .topLevel), profiles: [])
+        await w.settle()
+        let id = try #require(try w.note()["note"] as? String)
+        w.inbox.setOn(false)
+        await w.show(.blocked)
+        #expect(try w.note()["clear"] == nil)
+        #expect(await w.act(id, "reply", text: "Yes").code == 200)
+        await w.show(.working, at: 2)
+        #expect(try w.note()["clear"] as? String == row.cardId)
+    }
+
     @Test func aGroupMembersChatOffersNoReply() async throws {
         let w = try await World(FakePromptHost.page([Self.ask]), session: "bot-group-member-1")
         await w.show(.working)

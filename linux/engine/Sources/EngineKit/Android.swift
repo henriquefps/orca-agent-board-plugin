@@ -94,6 +94,8 @@ public final class AndroidCenter {
     var opensChat: (_ cardId: String) -> Bool = { _ in true }
     /// An Inbox row now.
     var row: (_ key: String) -> InboxRow? = { _ in nil }
+    /// Off, the notifications follow the board alone, also those an Inbox row gave.
+    var inboxOn: () -> Bool = { true }
     /// Where a card's chat lives and what its picture shows: its project, a bot's name and picture (`about`).
     var about: (_ cardId: String) -> [String: Any] = { _ in [:] }
     /// The Inbox's rows in scope, and its plan while the AI analysis is on.
@@ -255,11 +257,14 @@ public final class AndroidCenter {
     /// Whether the turn the notification is about is over: answered anywhere, archived, a newer turn end, or a card that
     /// left its state. A machine that did not answer changes nothing.
     func movedOn(_ n: AndroidNote) -> Bool {
-        if let key = n.row {
+        if let key = n.row, inboxOn() {
             guard let r = row(key), r.archivedAt == nil, let t = r.turns.first else { return true }
             return t.id != n.turn || t.answeredAt != nil || !t.waiting
         }
-        if let (a, w) = findAgent(id: n.cardId, in: snapshot) { return pushKind(a, w) != n.kind }
+        if let (a, w) = findAgent(id: n.cardId, in: snapshot) {
+            // A row's note with the Inbox off: the board may name its state differently, so it stays until the card moves.
+            return pushKind(a, w) != n.kind && (n.row == nil || a.updatedAt != n.seenAt)
+        }
         return snapshot.workspaces.contains { n.cardId.hasPrefix("\($0.host)|") && $0.staleSince == nil }
     }
 
@@ -287,7 +292,7 @@ public final class AndroidCenter {
                 guard let chat = await readChat(cardId), ChatSpot(chat.page) != c.note.spot, ChatSpot.pending(chat.page) != nil,
                       let (a, w) = findAgent(id: cardId, in: snapshot) else { return }
                 var n = pushNote(a, w, .needsYou, snapshot)
-                n.inbox = c.note.row; n.turn = c.note.turn
+                if inboxOn() { n.inbox = c.note.row; n.turn = c.note.turn }
                 issue(n, to: c.ids)
             }
         }
@@ -549,8 +554,10 @@ extension AndroidCenter {
     func connect(_ engine: Engine, chats: ChatHub, inbox: Inbox) {
         opensChat = { [unowned engine] in engine.phoneChat(cardId: $0) }
         row = { [unowned inbox] in inbox.rows[$0] }
+        inboxOn = { [unowned inbox] in inbox.on }
         waitingRows = { [unowned inbox] in
-            (inbox.rows.values.filter { !inbox.outOfScope.contains($0.key) }, inbox.aiSetting ? inbox.plan : nil)
+            guard inbox.on else { return ([], nil) }
+            return (inbox.rows.values.filter { !inbox.outOfScope.contains($0.key) }, inbox.aiSetting ? inbox.plan : nil)
         }
         about = { [unowned engine] in Self.about($0, engine.inputs) }
         readChat = { [unowned engine] card in

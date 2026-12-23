@@ -208,6 +208,75 @@ import Testing
         #expect(inbox.rows[key]?.turns.first?.answeredAt == NOW)
     }
 
+    /// Settings › Inbox, off from one browser: the other follows, a turn that ends makes no AI call and still notifies with
+    /// the reply's words, from the board; on again, the rows and the analysis are back.
+    @Test func offTheBoardNotifiesAndNothingIsAnalysed() async throws {
+        _ = testSetup
+        final class Ps: @unchecked Sendable { var state = "working", last = "", at: Int64 = 0 }
+        let ps = Ps()
+        var o = Engine.Options()
+        o.paths = testPaths(tempDir())
+        o.pullRequests = false
+        o.poll = false
+        o.cli = CliRunner(fake: { args in
+            switch Array(args.prefix(2)) {
+            case ["environment", "list"]: return .result(JSON.parse(Data(#"{"environments":[]}"#.utf8))!)
+            case ["repo", "list"]: return .result(JSON.parse(Data(#"{"repos":[{"id":"r1","path":"/src/shop","displayName":"shop"}]}"#.utf8))!)
+            case ["worktree", "ps"]: return .result(JSON.parse(Data("""
+                {"worktrees":[{"worktreeId":"r1::/src/shop","repoId":"r1","repo":"shop","path":"/src/shop","branch":"refs/heads/main","displayName":"main",
+                 "isMainWorktree":true,"agents":[{"paneKey":"structured-agent-session-s1:leaf-s1","address":"orca_session_id:s1","orcaSessionId":"s1",
+                 "agentType":"claude","state":"\(ps.state)","conversationName":"Cart","lastAssistantMessage":"\(ps.last)","updatedAt":\(ps.at),
+                 "children":[],"interrupted":false,"activity":{"unread":true}}]}]}
+                """.utf8))!)
+            default: return .failure("unexpected")
+            }
+        })
+        let e = Engine(storage: MemoryPrefsStorage([PrefKey.floatingChats: .bool(false)]), send: { _ in }, options: o)
+        let s = Server(engine: e), t = RecordingTransport(), phone = PushReceiver()
+        e.fanout = { s.fanout(full: $0) }
+        let file = PushSubscriberFile(path: tempDir() + "/subs.json")
+        file.save([PushSubscriber(endpoint: "https://push.example.net/a", p256dh: phone.p256dh, auth: phone.authSecret, prefs: PushPrefs(finished: true), addedAt: 0)])
+        let push = PushCenter(vapid: VAPID(), file: file, transport: t)
+        let store = InboxStore(dir: tempDir() + "/inbox"), judge = FakeJudge(answer: InboxJudgment(state: .question, goAhead: 0)), writer = FakeWriter()
+        let inbox = aiInbox(judge, writer, store: store)
+        inbox.clock = { Engine.clock }
+        inbox.onChange = { e.changed() }
+        s.inbox = inbox
+        e.onSnapshot = { push.observe($0, inbox: inbox.observe($0, now: Engine.clock).notes) }
+        func read(_ state: String, _ last: String) async {
+            (ps.state, ps.last, ps.at) = (state, last, max(ps.at + 1, Engine.clock))
+            await e.refresh()
+            await settle(inbox)
+            for _ in 0..<200 where push.inFlight > 0 { try? await Task.sleep(nanoseconds: 10_000_000) }
+        }
+        await read("done", "Ready.")
+        #expect(inbox.rows.count == 1)
+        let a = EmbeddedChannel(), b = EmbeddedChannel()
+        let ia = s.open(a), ib = s.open(b)
+        s.receive(ia, #"{"type":"client.hello"}"#); s.receive(ib, #"{"type":"client.hello"}"#)
+        #expect(try await line(b) { $0["type"]?.string == "inbox" && $0["on"] == .bool(true) && $0["rows"]?.array?.count == 1 } != nil)
+
+        s.receive(ia, #"{"id":"1","type":"inbox.setOn","on":false}"#)
+        #expect(try await line(b) { $0["type"]?.string == "inbox" && $0["on"] == .bool(false) && $0["removed"]?.array?.count == 1 } != nil)
+        await read("working", "Ready.")
+        await read("done", "The totals round per line now.")
+        #expect(judge.calls.count == 0 && writer.briefCount == 0 && writer.planCount == 0)
+        #expect(t.requests.count == 1)
+        let body = try phone.open(try #require(t.requests.last?.httpBody))
+        let n = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect((n["body"] as? String)?.hasSuffix("The totals round per line now.") == true && n["inbox"] == nil)
+        // Kept for the next start, beside the AI switch's own value.
+        let kept = Inbox(store: store)
+        #expect(!kept.on && kept.aiSetting)
+
+        s.receive(ia, #"{"id":"2","type":"inbox.setOn","on":true}"#)
+        #expect(try await line(b) { $0["type"]?.string == "inbox" && $0["rows"]?.array?.first?["turn"]?["text"]?.string == "The totals round per line now." } != nil)
+        #expect(judge.calls.count == 0 && t.requests.count == 1, "what came meanwhile fills the rows, no more")
+        await read("working", "")
+        await read("done", "Should I round per order too?")
+        #expect(judge.calls.count == 1 && writer.briefCount == 1)
+    }
+
     @Test func theInboxsNoteReplacesTheBoardsForTheSameCard() async throws {
         _ = testSetup
         let t = RecordingTransport()

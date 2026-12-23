@@ -12,7 +12,7 @@
 // read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's tap
 // opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
-// Inbox's AI switch, models and AI costs; with a shots dir, the Inbox's, the
+// Inbox's AI switch, models and AI costs, and the whole Inbox off and on, followed by another page; with a shots dir, the Inbox's, the
 // chat card's and AI costs' screenshots), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
 // that fails, nothing sent), and a sent message held at the top while its reply streams, with folded notices. Needs Playwright (`npm i playwright` somewhere, then
@@ -1201,6 +1201,55 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.tap('#tabs [data-tab="agents"]'); await page.waitForTimeout(300)
   ok(await page.evaluate(() => !!document.querySelector('#items .card') && getComputedStyle(document.querySelector('#board')).display !== 'none'), `${tag}: Agents shows the board again`)
   await ctx.close()
+}
+
+// Settings › Inbox off (the computer's switch): the bottom bar, the chat's card and `#inbox` go, on this page and on
+// another one that is open, with no reload; the cost history stays; on again, all of it is back.
+{
+  const { ctx, page } = await open(browser, { width: 390 })
+  const second = await open(browser, { width: 360 }), other = second.page
+  const bar = (p) => p.evaluate(() => getComputedStyle(document.querySelector('#tabs')).display !== 'none')
+  const onInbox = (p) => p.evaluate(() => getComputedStyle(document.querySelector('#inbox')).display !== 'none')
+  const onBoard = (p) => p.evaluate(() => !location.hash && getComputedStyle(document.querySelector('#board')).display !== 'none' && !!document.querySelector('#items .card'))
+  // The other page sits on the Inbox tab; a third one in a chat that shows the AI card.
+  await other.tap('#tabs [data-tab="inbox"]'); await other.waitForTimeout(400)
+  const third = await open(browser, { width: 390 }), chat = third.page
+  await chat.tap('#tabs [data-tab="inbox"]'); await chat.waitForTimeout(400)
+  await chat.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === 'Webhook retries').querySelector('.ititle').click())
+  await chat.waitForSelector('#chat .ib-card:not([hidden]) .ibc', { timeout: 10000 })
+  await page.goto(`${base}/#settings/inbox`); await page.waitForSelector('#settings [data-act="inbox-ai"]')
+  const flip = async () => { await page.click('#settings [data-act="inbox-on"]'); await page.waitForTimeout(800) }
+  ok(await page.evaluate(() => document.querySelector('#settings [data-act="inbox-on"]').getAttribute('aria-checked')) === 'true', 'inbox off: the switch is on by default')
+  await flip()
+  ok(await page.evaluate(() => document.querySelector('#settings [data-act="inbox-on"]').getAttribute('aria-checked') === 'false'
+    && !document.querySelector('#settings [data-act="inbox-ai"], #settings [data-act="inbox-model"], #settings [data-act="inbox-branches"]')), 'inbox off: only its switch and the cost history are offered')
+  ok(!await bar(other) && !await onInbox(other) && await onBoard(other), 'inbox off: another page on the Inbox tab lands on the board, no bar, no reload')
+  ok(await chat.evaluate(() => document.querySelector('#chat .ib-card').hidden && !document.querySelector('#chat').hidden), 'inbox off: an open chat stays, without the card')
+  await page.click('#settings [data-screen="ai-costs"]'); await page.waitForSelector('#settings .cbars')
+  ok(!await page.evaluate(() => document.querySelector('#costs-limit')), 'inbox off: AI costs shows the history, no monthly limit')
+  await page.goto(`${base}/#settings/inbox`); await page.waitForSelector('#settings [data-act="inbox-on"]')
+  if (shots) for (const m of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: m }); await page.waitForTimeout(400)
+    await page.screenshot({ path: `${shots}/phone-inbox-off-settings-${m}.png` })
+    await other.emulateMedia({ colorScheme: m }); await other.setViewportSize({ width: 390, height: 800 }); await other.waitForTimeout(400)
+    await other.screenshot({ path: `${shots}/phone-inbox-off-${m}.png` })
+  }
+  await other.evaluate(() => { location.hash = '#inbox' }); await other.waitForTimeout(400)
+  ok(!await onInbox(other) && await onBoard(other), 'inbox off: #inbox (an old notification) lands on the board')
+  // A phone that never heard of the switch, opened by an old notification; and a reload, which shows no bar from the start.
+  const fresh = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }), old = await fresh.newPage()
+  await old.goto(`${base}/#inbox`); await old.waitForSelector('#items .card'); await old.waitForTimeout(600)
+  ok(!await bar(old) && !await onInbox(old) && await onBoard(old), 'inbox off: a phone opened at #inbox lands on the board')
+  await fresh.close()
+  await other.reload(); await other.waitForSelector('#items .card')
+  ok(!await bar(other), 'inbox off: no bar after a reload')
+  await flip()
+  ok(await bar(other) && await onBoard(other) && await other.evaluate(() => +document.querySelector('#tabs .badge').textContent > 0), 'inbox on again: the bar and its badge are back on the other page, still on the board')
+  ok(await chat.evaluate(() => !document.querySelector('#chat .ib-card').hidden), 'inbox on again: the chat\'s card is back')
+  ok(await page.evaluate(() => document.querySelector('#settings [data-act="inbox-ai"]')?.getAttribute('aria-checked') === 'true'), 'inbox on again: AI analysis has the value it had')
+  await other.tap('#tabs [data-tab="inbox"]'); await other.waitForTimeout(400)
+  ok(await other.evaluate(() => document.querySelectorAll('#ib-body .irow').length > 3), 'inbox on again: its rows are back')
+  for (const c of [ctx, second.ctx, third.ctx]) await c.close()
 }
 
 // The Queued list (360 px): Delete sits on the far side from Send now, their touch targets apart; Delete takes two taps

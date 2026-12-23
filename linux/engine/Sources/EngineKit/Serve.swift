@@ -317,7 +317,7 @@ public final class Server {
         engine.applyView(base)
     }
 
-    /// `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.setAllBranches {on}`, `inbox.setAI {on}`, `inbox.costs {period}` (the AI costs page's totals, computed
+    /// `inbox.setOn {on}` (the whole Inbox), `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.setAllBranches {on}`, `inbox.setAI {on}`, `inbox.costs {period}` (the AI costs page's totals, computed
     /// here: `7d`, `month` or `lastMonth`), `inbox.setLimit {usd}` (null: none) and `inbox.setModel {part, model}` (`brief`
     /// or `plan`; `claude-haiku-5-5` or `claude-sonnet-5-5`); nil when the row is gone.
     func inboxIntent(_ inbox: Inbox, _ type: String, _ m: WireValue) -> WireValue? {
@@ -325,6 +325,11 @@ public final class Server {
         switch type {
         case "inbox.archive", "inbox.unarchive":
             return inbox.archive(key, on: type == "inbox.archive", now: Engine.clock) ? .object([:]) : nil
+        case "inbox.setOn":
+            let on = m["on"]?.bool ?? true
+            inbox.setOn(on)
+            if on { Task { await engine.refresh() } } // what happened while it was off
+            return .object([:])
         case "inbox.setAllBranches":
             inbox.setAllBranches(m["on"]?.bool ?? false)
             return .object([:])
@@ -345,13 +350,13 @@ public final class Server {
         }
     }
 
-    /// The browser's Inbox: every row (its profile's) when `full` or first, else the rows that changed and those gone.
+    /// The browser's Inbox (none of its rows while it is off): every row (its profile's) when `full` or first, else the rows that changed and those gone.
     func pushInbox(_ c: Client, full: Bool) {
         guard let inbox else { return }
         let scope = profileScope(engine.prefs.profiles, active: engine.prefs.activeProfile)
         var now: [String: Data] = [:]
         var vms: [String: InboxRowVM] = [:]
-        for r in inbox.rows.values where (scope?.contains(r.member) ?? true) && !inbox.outOfScope.contains(r.key) {
+        for r in inbox.rows.values where inbox.on && (scope?.contains(r.member) ?? true) && !inbox.outOfScope.contains(r.key) {
             guard let vm = engine.inboxRowVM(r), let d = try? Wire.encoder.encode(vm) else { continue }
             now[r.key] = d; vms[r.key] = vm
         }
@@ -367,16 +372,16 @@ public final class Server {
                                    "limit": inbox.monthlyLimit.map(WireValue.double) ?? .null, "offByLimit": .bool(inbox.offByLimit),
                                    "models": .object(["brief": .string(inbox.models.brief), "plan": .string(inbox.models.plan)])])
         // The plan (the order of the rows that wait), on the rows this browser gets.
-        let plan: WireValue = inbox.plan.map { p in
+        let plan: WireValue = (inbox.on ? inbox.plan : nil).map { p in
             .object(["at": .int(p.at), "model": .string(p.model), "order": .array(p.order.filter { now[$0.row] != nil }.map {
                 .object(["row": .string($0.row), "group": .string($0.group.rawValue), "reason": .string($0.reason)])
             })])
         } ?? .null
-        let settings = WireValue.object(["allBranches": .bool(inbox.allBranches), "ai": ai, "plan": plan])
+        let settings = WireValue.object(["on": .bool(inbox.on), "allBranches": .bool(inbox.allBranches), "ai": ai, "plan": plan])
         guard first || !changed.isEmpty || !removed.isEmpty || c.inboxSettings != settings else { return }
         c.inbox = now
         c.inboxSettings = settings
-        send(c, Wire.line(["type": WireValue.string("inbox"), "full": .bool(first), "allBranches": .bool(inbox.allBranches), "ai": ai, "plan": plan,
+        send(c, Wire.line(["type": WireValue.string("inbox"), "full": .bool(first), "on": .bool(inbox.on), "allBranches": .bool(inbox.allBranches), "ai": ai, "plan": plan,
                            "rows": .array(changed.compactMap { vms[$0].map(wire) }), "removed": .array(removed.map(WireValue.string))]))
     }
 

@@ -744,9 +744,12 @@
 "Nothing here yet: each conversation shows once it ends a turn." = "Nada aqui ainda: cada conversa aparece quando termina um turno.";
 "Nothing here yet: each conversation on main shows once it ends a turn." = "Nada aqui ainda: cada conversa na main aparece quando termina um turno.";
 "This row is no longer in the inbox." = "Esta linha não está mais na caixa de entrada.";
+"A second tab with what waits on you first." = "Uma segunda aba, com o que espera por você primeiro.";
+"Off, there is no Inbox and no AI analysis, so nothing is spent; notifications come from the board. Applies to every phone and browser." = "Desligada, não há Caixa de entrada nem análise por IA, então nada é gasto; as notificações vêm do quadro. Vale para todos os celulares e navegadores.";
+"What the AI analysis already spent." = "O que a análise por IA já gastou.";
 "All branches" = "Todos os branches";
 "Main only" = "Só a main";
-"Which conversations the Inbox tab gathers, and whether AI reads them." = "Quais conversas a aba Caixa de entrada reúne, e se a IA as lê.";
+"Whether there is an Inbox tab, which conversations it gathers and whether AI reads them." = "Se há uma aba Caixa de entrada, quais conversas ela reúne e se a IA as lê.";
 "Summary" = "Resumo";
 "AI analysis" = "Análise por IA";
 "Sorts each new turn end into a decision, plan, question, action, blocked or finished, keeps a brief of each conversation (what it is for, where it stands, what it needs from you) and orders what waits on you. Off, nothing is sent to the models." = "Classifica cada novo fim de turno em decisão, plano, pergunta, ação, bloqueado ou concluído, mantém um resumo de cada conversa (para que serve, em que pé está, o que precisa de você) e ordena o que espera por você. Desligado, nada é enviado aos modelos.";

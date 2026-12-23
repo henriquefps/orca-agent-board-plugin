@@ -38,6 +38,14 @@ screen, over both tabs, with an icon and a label each; the Inbox's badge counts 
 is kept on this phone, and each tab comes back where it was scrolled; a tap on the open tab scrolls it to the top. A
 chat and Settings cover the whole screen, without the bar.
 
+Settings › Inbox turns the Inbox off for every phone and browser of the computer: the bar, the tab and the card in the chat
+go, the board takes the whole screen, and a link or an older notification to the Inbox lands on the board. The rest of this
+section is the Inbox on.
+
+| The board with the Inbox off (light) | (dark) | Settings › Inbox, off (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-inbox-off-light.png) | ![](screenshots/phone-inbox-off-dark.png) | ![](screenshots/phone-inbox-off-settings-light.png) | ![](screenshots/phone-inbox-off-settings-dark.png) |
+
 - **One row per conversation** on the default branch (main checkouts, the floating workspace and the bots; Settings ›
   Inbox › All branches adds every workspace), holding the conversation's last turn end. With the AI analysis on and a
   plan from the computer, three groups in the plan's order: **Now** (what to do first; a row that waits but came after
@@ -452,8 +460,9 @@ The gear in the header opens Settings, a full-screen page at `#settings`: groupe
 the current value and a chevron, opening its own screen at `#settings/<screen>`.
 
 - **Preferences:** Appearance (System, Light, Dark) and Text size (90 to 125%).
-- **Board:** Notifications (On or Off; see below), Tapping a card opens (Chat or Orca mobile) and Inbox: **All
-  branches** (the conversations the Inbox gathers) and **AI analysis** (on by default; off, nothing is sent to the
+- **Board:** Notifications (On or Off; see below), Tapping a card opens (Chat or Orca mobile) and Inbox: **Inbox**
+  (on by default; off, there is no Inbox and nothing is spent on AI, and only this switch and AI costs show:
+  [inbox.md](inbox.md#turning-the-inbox-off)), **All branches** (the conversations the Inbox gathers) and **AI analysis** (on by default; off, nothing is sent to the
   models and new turn ends get the states from Orca, with no brief and no new order; when the monthly limit turned it
   off, it says "Off: monthly limit of US$X reached"). Under the switch, today's line ("Today US$0.0123", then the
   analyses and any failed calls) opens **AI costs**; a note names a key the computer lacks, and without both keys the
@@ -471,7 +480,7 @@ the current value and a chevron, opening its own screen at `#settings/<screen>`.
   shows that day's amounts, with the same numbers as a table under it; chips for Last 7 days, This month (the default)
   and Last month, giving that period's spend, analyses, average per analysis, calls and failed calls, and its split by
   model and by project. Calls to a model missing from the computer's price table count as "unknown", never guessed.
-  Last, the **Monthly limit** (US$, empty by default), kept on the computer.
+  Last, while the Inbox is on, the **Monthly limit** (US$, empty by default), kept on the computer.
 
 | AI costs (light) | (dark) | By model and project (light) | (dark) |
 |---|---|---|---|
@@ -512,7 +521,8 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
 - **The Inbox:** a conversation the Inbox follows notifies when its row enters *Waiting on you*, under Needs you
   (and Which chats), instead of the card's own needs-you or failed note for that turn; a tap opens the chat (the Inbox
   tab when the chat does not open on the phone). A turn end
-  the AI analysis moves into *Waiting on you* notifies a few seconds later, when its answer arrives.
+  the AI analysis moves into *Waiting on you* notifies a few seconds later, when its answer arrives. With the Inbox off,
+  every notification is the card's own.
 - **Look:** the Orca Agents glyph in the status bar and the notification's small-icon circle
   (`linux/web/icons/badge-96.png`, made by `linux/tools/make-badge.sh`), the app icon on the right.
 - **Content:** the card's title; then the state, project and machine; then the question or last message, shortened.
@@ -585,7 +595,7 @@ browser's app keeps working without it. Android 12 or newer.
 
   - Hold one to make it **Priority** (first in the list, its picture on the lock screen) or **Silent**. Android keeps that
     choice per conversation and per category, so one silenced under **Needs you** can still sound under **Failed**.
-  - Two or more of one project fold under one summary that says how many need you; a tap on it opens the Inbox. The bots
+  - Two or more of one project fold under one summary that says how many need you; a tap on it opens the Inbox (the board, with the Inbox off). The bots
     of every machine are one group.
 - **Bubbles:** the button at the corner of an open conversation turns it into a bubble: the chat itself, over any app,
   to read and answer as in the app. Android remembers it, and that chat's next notification arrives as a bubble.
@@ -600,6 +610,7 @@ browser's app keeps working without it. Android 12 or newer.
 - **The live notification:** one that stays while any agent works or waits on you, and is gone otherwise: how many wait and
   how many work, the chat to open next (the Inbox's first under **Now** with the AI analysis on, else the one that has
   waited longest) and the time of the running turn you started last. A tap opens the Inbox, **Open next chat** that chat.
+  With the Inbox off, who waits comes from the board and a tap opens it.
 
   | | Light | Dark |
   |---|---|---|
@@ -765,7 +776,7 @@ outside, downloads go through Android's download manager, Back walks the page's 
   `floating` for a chat of no project, `bot` (its name) with `img` (a file under `/avatars/`) or `emoji` for its own
   picture, and `chat`: whether a bubble can open it.
 - The engine remembers each phone's open notifications (ids and the chat's position, no text). When a turn moves on (its
-  Inbox row answered, archived or on a newer turn end; else its card out of that state), it sends `{clear: <card id>}`. When a card
+  Inbox row answered, archived or on a newer turn end; else, or with the Inbox off, its card out of that state), it sends `{clear: <card id>}`. When a card
   stays *needs you* with another prompt, a new notification replaces the old one.
 
 **The live notification** (`AndroidLive.swift`)
@@ -1117,7 +1128,7 @@ then enables and starts the user service and runs `tailscale serve --bg --https=
 | The PWA | `~/.local/share/agent-board/web` |
 | Its log | `~/.local/state/agent-board/serve.log`, and `journalctl --user -u agent-board-serve` |
 | Phones' notification subscriptions | `~/.config/agent-board/push-subscriptions.json` |
-| The Inbox's rows (with their briefs), its plan and its settings (All branches, AI analysis, the models, today's counts) | `~/.config/agent-board/inbox/` |
+| The Inbox's rows (with their briefs), its plan and its settings (on or off, All branches, AI analysis, the models, today's counts) | `~/.config/agent-board/inbox/` |
 | The Inbox's AI keys | the `skv` vault: groups `typesafe` and `anthropic` (the service starts through `agent-board-serve.sh`) |
 | The Web Push key | the Secret Service, `dev.hfps.agent-board.push` / `vapid` |
 | The Android app's phones (installation ID, public key, secret, prefs, open notifications' ids) | `~/.config/agent-board/android-devices.json` (0600) |
@@ -1167,7 +1178,7 @@ node --test linux/web                                                           
   under Waiting on you, the tab kept after a reload, no detail screen route, a row's tap opening the chat at the
   message and Back to the Inbox, a row with no chat opening in place, the plan's groups with No pending ask folded and
   opening, a row's brief, effort chip and reason, the AI card at the end of the chat with its whole brief, Go ahead
-  answering the row and the card going, Archive and Unarchive, Settings › Inbox's AI switch and models), and Edit and
+  answering the row and the card going, Archive and Unarchive, Settings › Inbox's AI switch and models, the whole Inbox off and on with another open page following), and Edit and
   resend (no pencil without the capability, a refusal in words, a rewind that a second phone and a reload show too).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second

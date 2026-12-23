@@ -23,7 +23,7 @@ const SCREENS = {
   'text-size': { group: 'Preferences', icon: 'text-aa', title: 'Text size', lead: 'How big the board, the chats and the sheets read on this phone.' },
   notifications: { group: 'Board', icon: 'bell-simple', title: 'Notifications', lead: 'What this phone is told about while you are away from the board.' },
   'card-tap': { group: 'Board', icon: 'hand-tap', title: 'Tapping a card opens', lead: 'Where a tap on a card takes you.' },
-  inbox: { group: 'Board', icon: 'tray', title: 'Inbox', lead: 'Which conversations the Inbox tab gathers, and whether AI reads them.' },
+  inbox: { group: 'Board', icon: 'tray', title: 'Inbox', lead: 'Whether there is an Inbox tab, which conversations it gathers and whether AI reads them.' },
   machines: { group: 'Devices and apps', icon: 'desktop', title: 'Machines', lead: 'The computers this board reads, and how each one is doing now.' },
   'orca-mobile': { group: 'Devices and apps', icon: 'device-mobile', title: 'Orca mobile ids', lead: 'Lets Open in Orca mobile land on the right computer and workspace.' },
   about: { group: 'Help', icon: 'info', title: 'About', lead: 'What runs this board, and in which language.' },
@@ -43,7 +43,7 @@ function valueOf(id) {
     case 'text-size': return `${store.get('zoom', 100)}%`
     case 'notifications': return pushLabel
     case 'card-tap': return store.get('tapOpens', 'chat') === 'chat' ? t('Chat') : t('Orca mobile')
-    case 'inbox': return inboxBranches() ? t('All branches') : t('Main only')
+    case 'inbox': return store.get('inboxOff', false) ? t('Off') : inboxBranches() ? t('All branches') : t('Main only')
     case 'machines': return hosts.length ? t(hosts.length === 1 ? '%d machine' : '%d machines', hosts.length) : t('None')
     case 'orca-mobile': {
       const ids = ui.hostIds()
@@ -145,10 +145,10 @@ function costsScreen(lead) {
     { note: t('Counts the calls the APIs answered. A failed call that got no answer (an error or a timeout) is not billed and is not here.') }) +
     group(groups(p.byModel, 'No calls in this period.'), { title: t('By model') }) +
     group(groups(p.byProject, 'No calls in this period.'), { title: t('By project') }) + '</section>' +
-    `<section aria-label="${esc(t('Monthly limit'))}">` + group(`<div class="field"><label for="costs-limit">${esc(t('Monthly limit (US$)'))}</label>
+    (ui.store.get('inboxOff', false) ? '' : `<section aria-label="${esc(t('Monthly limit'))}">` + group(`<div class="field"><label for="costs-limit">${esc(t('Monthly limit (US$)'))}</label>
       <input id="costs-limit" inputmode="decimal" autocomplete="off" placeholder="${esc(t('None'))}" value="${esc(ai?.limit ? ai.limit.toLocaleString(ui.S.locale || 'en', { useGrouping: false, maximumFractionDigits: 6 }) : '')}"></div>`,
     { title: t('Monthly limit'), note: [t('When this month\'s spend reaches it, the computer turns AI analysis off. Turned back on by hand, it stays on until next month or a new limit. Empty: no limit.'),
-      ai?.offByLimit ? t('Off: monthly limit of %@ reached', usd(ai.limit)) : ''] }) + '</section>'
+      ai?.offByLimit ? t('Off: monthly limit of %@ reached', usd(ai.limit)) : ''] }) + '</section>')
 }
 
 function build() {
@@ -285,7 +285,12 @@ function drawScreen() {
       break
     }
     case 'inbox':
-      body.innerHTML = lead + group(row(t('All branches'), { on: inboxBranches(), act: 'inbox-branches',
+      // The computer's switch for the whole Inbox; off, only what the AI analysis already spent is left to see.
+      body.innerHTML = lead + group(row(t('Inbox'), { on: !store.get('inboxOff', false), act: 'inbox-on',
+        sub: t('A second tab with what waits on you first.') }),
+      { note: t('Off, there is no Inbox and no AI analysis, so nothing is spent; notifications come from the board. Applies to every phone and browser.') })
+      if (store.get('inboxOff', false)) { body.innerHTML += group(row(t('AI costs'), { to: 'ai-costs', sub: t('What the AI analysis already spent.') })); break }
+      body.innerHTML += group(row(t('All branches'), { on: inboxBranches(), act: 'inbox-branches',
         sub: t('Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots.') }),
       { note: t('The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn.') }) + aiGroup()
       break

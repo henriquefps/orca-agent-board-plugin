@@ -744,9 +744,12 @@
 "Nothing here yet: each conversation shows once it ends a turn." = "Nothing here yet: each conversation shows once it ends a turn.";
 "Nothing here yet: each conversation on main shows once it ends a turn." = "Nothing here yet: each conversation on main shows once it ends a turn.";
 "This row is no longer in the inbox." = "This row is no longer in the inbox.";
+"A second tab with what waits on you first." = "A second tab with what waits on you first.";
+"Off, there is no Inbox and no AI analysis, so nothing is spent; notifications come from the board. Applies to every phone and browser." = "Off, there is no Inbox and no AI analysis, so nothing is spent; notifications come from the board. Applies to every phone and browser.";
+"What the AI analysis already spent." = "What the AI analysis already spent.";
 "All branches" = "All branches";
 "Main only" = "Main only";
-"Which conversations the Inbox tab gathers, and whether AI reads them." = "Which conversations the Inbox tab gathers, and whether AI reads them.";
+"Whether there is an Inbox tab, which conversations it gathers and whether AI reads them." = "Whether there is an Inbox tab, which conversations it gathers and whether AI reads them.";
 "Summary" = "Summary";
 "AI analysis" = "AI analysis";
 "Sorts each new turn end into a decision, plan, question, action, blocked or finished, keeps a brief of each conversation (what it is for, where it stands, what it needs from you) and orders what waits on you. Off, nothing is sent to the models." = "Sorts each new turn end into a decision, plan, question, action, blocked or finished, keeps a brief of each conversation (what it is for, where it stands, what it needs from you) and orders what waits on you. Off, nothing is sent to the models.";

@@ -14,6 +14,8 @@ attention. Phone first; the desktop apps get it later, from the same engine.
 
 Demo data (`agent-board-engine --serve <port> --demo`). Using it on the phone: [phone.md](phone.md#the-inbox).
 
+The whole inbox can be [turned off](#turning-the-inbox-off) in Settings; the rest of this page describes it on.
+
 ## What it shows
 
 - **One row per conversation**, holding its latest turn end. Each time an agent ends a turn, the conversation's
@@ -86,6 +88,25 @@ chats and is always on. Phones read it over the same connection as the board.
 - **The first read** only fills the rows: notes come for turn ends seen later, and never for one more than 10 minutes
   old (a machine coming back).
 
+### Turning the inbox off
+
+Settings › Inbox › **Inbox** (on by default) turns all of it off for every phone and browser of this computer; open pages
+follow at once. The engine keeps it as `on` in `inbox/settings.json`, apart from the AI analysis switch, which keeps its own
+value. While off:
+
+- **The engine does no inbox work:** `Inbox.observe` follows no turn end, no chat is read for a whole message or a
+  transcript, and no brief, plan or Jev call starts, not even one already queued. A call already on its way ends, and its
+  cost is recorded. The rows, the plan and the costs stay on disk, untouched.
+- **Phones get no rows:** the `inbox` line says `on: false`, so there is no bottom bar, no Inbox tab and no card in the chat;
+  `#inbox` and the tap of an older notification land on the board. Settings › Inbox shows only the switch and AI costs (the
+  history, without the monthly limit).
+- **Notifications come from the board alone** ([phone.md](phone.md#notifications)), with the message's own words. In the
+  Android app, one a row gave before stays, and can be answered, until its card moves on; the live notification counts who
+  waits from the board.
+
+Turned on again, the engine reads every machine and treats that read as its first: turn ends that came meanwhile fill the
+rows without notes, and rows that wait without a brief get one ([the backfill](#the-brief)) when the AI analysis is on.
+
 ### The store
 
 `~/.config/agent-board/inbox/` (mode 0700): one file per row (`<hash of the row key>.json`, mode 0600, written
@@ -97,7 +118,7 @@ first (at most 20): the message, when, the state, `answeredAt`, the item id when
 Whether a turn end waits on you is not stored: it is its state (every state but finished). A row untouched for 30
 days is dropped. The person's prompt is never stored: the AI analysis gets it in memory when the turn end is seen.
 `plan.json` (0600) holds the [plan](#the-plan): `at`, `model`, `order: [{row, group, reason}]` and `seen` (what each
-row it read looked like, so a row changed since asks for a new one). `settings.json` holds All branches, the AI switch
+row it read looked like, so a row changed since asks for a new one). `settings.json` holds the inbox's own switch (`on`), All branches, the AI switch
 (`ai`), the models (`models: {brief, plan}`), today's counts (`day`, `analysed`, `failed`) and the monthly limit
 (`limit`, `limitOff`, `limitOverride`); `costs/` holds the AI analysis's [costs](#costs). Nothing about the inbox
 reaches the log but the switches and models and the calls' timings and HTTP statuses (`inbox: analysed 1 (Jev 0.3 s,
@@ -118,7 +139,7 @@ for rows stored before this rule.
 
 ### The phone
 
-- **`inbox` lines** on the board's WebSocket: `{full, rows, removed, allBranches, ai, plan}`. The first (and after each
+- **`inbox` lines** on the board's WebSocket: `{full, on, rows, removed, allBranches, ai, plan}`. The first (and after each
   `client.hello`) has every row of the browser's profile; then only the rows that changed and the keys that left
   (a profile change counts), or the settings and plan when they changed. Rows whose workspace the last read showed
   outside the inbox's scope (All branches turned off) are not sent. A row: `key`, `cardId`, `title`, `project`,
@@ -129,7 +150,7 @@ for rows stored before this rule.
   the env keys missing, today's counts, today's spend and calls of unknown cost, the monthly limit and whether it
   turned the switch off, the models). `plan`: `{at, model, order: [{row, group, reason}]}` on the rows the browser
   gets, or null. The phone groups by the plan only while `ai.on`.
-- **Intents:** `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.setAllBranches {on}`, `inbox.setAI {on}`,
+- **Intents:** `inbox.setOn {on}` (the whole inbox), `inbox.archive {row}`, `inbox.unarchive {row}`, `inbox.setAllBranches {on}`, `inbox.setAI {on}`,
   `inbox.setModel {part: "brief"|"plan", model: "claude-haiku-5-5"|"claude-sonnet-5-5"}`, `inbox.costs {period}` (the
   AI costs page's totals, see [Costs](#costs)) and `inbox.setLimit {usd}` (null: none).
   Go ahead is the chat's own `chat.send {key: cardId, text}` (in the open chat, through the chat's Send, so it shows
@@ -208,7 +229,7 @@ Every analysed turn end writes it, whatever the message's length:
 - **An update** reads the previous brief, the person's last prompt (2 500 characters, memory only), the row's 3
   previous turn ends (600 characters each) and the new message (14 000); the model keeps what still holds, updates
   what changed and rewrites the ask from the newest message only. A brief never replaces one for a newer turn end.
-- **The backfill:** when the engine starts with AI on (after its first read) and when AI is switched on, the rows
+- **The backfill:** when the engine starts with AI on (after its first read) and when AI or the inbox is switched on, the rows
   that wait without a brief (in scope, not archived, unanswered, newest turn end under 7 days old) get one, newest
   first, at most 30 at a time, through the same queue (Jev not asked). A row is taken once in the engine's life.
 - **The call:** the Messages API (`anthropic-version: 2026-10-21`), structured output (`output_config.format`

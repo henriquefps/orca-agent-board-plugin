@@ -13,7 +13,7 @@ import { chatAct, chatInboxCard, chatKey, chatLine, chatReconnected, chatRedraw,
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
-import { inboxAct, inboxLine, inboxWaiting, initInbox, renderInbox } from './inbox.js'
+import { inboxAct, inboxLine, inboxOn, inboxWaiting, initInbox, renderInbox } from './inbox.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
 /** What the board draws from, as the phone saves it. */
@@ -100,7 +100,7 @@ function route() {
   if (shareOpen()) { cancelShare(); hideShare() }
   if (location.hash === INBOX_HASH) {
     history.replaceState(null, '', location.pathname + location.search)
-    setTab('inbox')
+    setTab(inboxOn() === false ? 'agents' : 'inbox')
   }
   const set = settingsOfHash(location.hash)
   const key = chatOfHash(location.hash)
@@ -212,7 +212,7 @@ function onLine(text) {
   switch (m.type) {
     case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); refreshSettings(); break
     case 'chat.frame': chatLine(m); break
-    case 'inbox': inboxLine(m); chatInboxCard(); schedule(); break
+    case 'inbox': inboxLine(m); followInbox(); chatInboxCard(); schedule(); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) L[k] = m[k]
       if (m.profiles) syncPushProfile(m.profiles.active) // notifications can follow the board's profile
@@ -407,21 +407,32 @@ function renderTop() {
     : b.empty ? `<div class="empty"><span>${esc(b.empty.text)}</span>${b.empty.kind === 'profile' ? `<button class="btn" data-act="profile" data-id="">${esc(t('Show all'))}</button>` : ''}</div>` : ''
 }
 
-// MARK: The bottom bar: Agents (the board) and Inbox, kept per phone, each tab where it was scrolled.
+// MARK: The bottom bar: Agents (the board) and Inbox, kept per phone, each tab where it was scrolled. With the Inbox off
+// (Settings › Inbox, the computer's; `inboxOff` keeps it for the next start) there is no bar and only the board.
 
-const tab = () => store.get('tab', 'agents') === 'inbox' ? 'inbox' : 'agents'
+const tab = () => !store.get('inboxOff', false) && store.get('tab', 'agents') === 'inbox' ? 'inbox' : 'agents'
 const tabScroll = {}
 function setTab(name) {
   if (tab() === name && document.documentElement.classList.contains(`tab-${name}`)) return
   if (!chatKey() && !settingsOpen()) tabScroll[tab()] = scrollY
   store.set('tab', name)
-  document.documentElement.classList.toggle('tab-inbox', name === 'inbox')
+  document.documentElement.classList.toggle('tab-inbox', tab() === 'inbox')
   renderTabs()
-  if (name === 'inbox') renderInbox()
+  if (tab() === 'inbox') renderInbox()
   if (!chatKey() && !settingsOpen()) requestAnimationFrame(() => scrollTo(0, tabScroll[name] || 0))
 }
 
+/** An `inbox` line: the Inbox's switch, turned here or on another phone. */
+function followInbox() {
+  const off = !inboxOn()
+  if (off && store.get('tab', 'agents') === 'inbox') setTab('agents')
+  if (off === store.get('inboxOff', false)) return
+  store.set('inboxOff', off)
+  setTab(store.get('tab', 'agents')) // `#inbox` opened before this line came
+}
+
 function renderTabs() {
+  document.documentElement.classList.toggle('no-tabs', store.get('inboxOff', false))
   const bar = $('#tabs')
   if (!bar._built) {
     bar._built = true
@@ -850,6 +861,7 @@ document.addEventListener('click', async (e) => {
   if (d.act.startsWith('ib-') && await inboxAct(d.act, d, t0)) return
   switch (d.act) {
     case 'tab': return d.tab === tab() ? scrollTo({ top: 0, behavior: 'smooth' }) : setTab(d.tab)
+    case 'inbox-on': return act('inbox.setOn', { on: t0.getAttribute('aria-checked') !== 'true' })
     case 'inbox-branches': return act('inbox.setAllBranches', { on: t0.getAttribute('aria-checked') !== 'true' })
     case 'inbox-ai': return act('inbox.setAI', { on: t0.getAttribute('aria-checked') !== 'true' })
     case 'inbox-model': return act('inbox.setModel', { part: d.part, model: d.model })
