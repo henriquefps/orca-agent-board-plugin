@@ -1661,6 +1661,14 @@ export function applyTasks(tasks, m) {
   return tasks
 }
 
+/** A chat's tasks (`key`: its card), whatever its part in them: the `open` ones, in progress first, then the last change
+ *  first; the `done` ones; `asks`: one of the open waits on the person's answer. */
+export function chatTasks(tasks, key) {
+  const all = [...tasks].filter((x) => x.chats.some((c) => c.cardId === key)).sort(byChange)
+  const open = all.filter((x) => x.state !== 'done').sort((a, b) => (b.state === 'doing') - (a.state === 'doing'))
+  return { open, done: all.filter((x) => x.state === 'done'), asks: open.some((x) => taskShown(x) === 'ask') }
+}
+
 /** What the Tasks tab shows of the engine's tasks (already the board's profile's), the last change first everywhere.
  *  - `view`: `recent`, one flat list (`rows`); `state`, a section per state; `project`, a group per project, the one the
  *    person last acted in first.

@@ -851,6 +851,8 @@
 "No task in this profile." = "No task in this profile.";
 "No task matches." = "No task matches.";
 "Nothing open." = "Nothing open.";
+"Tasks of this chat" = "Tasks of this chat";
+"%d done" = "%d done";
 "This task is no longer in the list." = "This task is no longer in the list.";
 "Resume in the chat" = "Resume in the chat";
 "Mark done" = "Mark done";

@@ -582,7 +582,7 @@ PT.update({
 "Nothing here yet. What you ask your agents from now on shows here once a chat ends a turn.":
     "Nada aqui ainda. O que você pedir aos agentes a partir de agora aparece aqui quando um chat termina um turno.",
 "Start with old chats…": "Começar pelos chats antigos…", "No task in this profile.": "Nenhuma tarefa neste perfil.", "No task matches.": "Nenhuma tarefa encontrada.",
-"Nothing open.": "Nada em aberto.",
+"Nothing open.": "Nada em aberto.", "Tasks of this chat": "Tarefas deste chat", "%d done": "%d feitas",
 "This task is no longer in the list.": "Esta tarefa não está mais na lista.",
 "Resume in the chat": "Retomar no chat", "Mark done": "Marcar feita",
 "Let's go back to the task “%@”. Where does it stand, and what is the next step?": "Vamos retomar a tarefa “%@”. Em que pé está e qual é o próximo passo?",

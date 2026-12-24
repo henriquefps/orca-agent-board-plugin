@@ -1532,6 +1532,78 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(true, `${tag}: the engine back, the tasks are live again`)
   await ctx.close(); await second.ctx.close()
 }
+// A chat's tasks: the pill at the left of the activity pill's row counts its open ones, whatever its part in them, alone or
+// beside that pill (320 px, also at the largest text size), in the waiting colour when one asks something; its sheet lists them,
+// a row opens the task and Back returns to the message being read, with the draft; a task finished on another phone changes
+// the number and the open sheet; no pill in a chat without tasks, or with Tasks off. It finishes one of the demo's tasks.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark }), tag = `chat tasks ${dark ? 'dark' : 'light'}`
+  const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-chat-tasks-${name}-${dark ? 'dark' : 'light'}.png` }) } }
+  let ledger = new Map(), wire = []
+  const watch = (p) => p.on('websocket', (w) => { w.on('framesent', (f) => wire.push(JSON.parse(f.payload).type)); w.on('framereceived', (f) => { const m = JSON.parse(f.payload); if (m.type !== 'tasks') return; if (m.full) ledger = new Map(); for (const x of m.tasks) ledger.set(x.id, x); for (const x of m.removed) ledger.delete(x) }) })
+  watch(page); await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  const of = (sid) => [...ledger.values()].filter((x) => x.state !== 'done' && x.chats.some((c) => c.id === sid))
+  const go = async (sid) => { const id = [...ledger.values()].flatMap((x) => x.chats).find((c) => c.id === sid)?.cardId ?? sid; await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id); await page.waitForSelector('#chat:not([hidden]) .row'); await page.waitForTimeout(500) }
+  const pill = () => page.evaluate(() => { const e = document.querySelector('#chat .tasks-pill'), s = document.querySelector('#chat .subs-pill'), box = (x) => { const r = x.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, mid: (r.left + r.right) / 2 } }
+    return e.hidden ? null : { n: e.textContent.trim(), asks: e.classList.contains('asks'), label: e.getAttribute('aria-label'), cut: e.scrollWidth > e.clientWidth, me: box(e), subs: s.hidden ? null : box(s), top: document.querySelector('#chat .composer').getBoundingClientRect().top } })
+  const beside = (p) => p?.subs && p.me.l >= 0 && p.me.r <= p.subs.l && !p.cut && Math.abs(p.subs.mid - page.viewportSize().width / 2) < 2 && p.me.t === p.subs.t && p.me.b < p.top
+  await go('c-main-new')
+  let p = await pill()
+  ok(p?.n === String(of('c-main-new').length) && beside(p), `${tag}: beside the activity pill, which stays centred, it counts the chat's open tasks (${JSON.stringify(p)})`)
+  await shot('working')
+  await page.setViewportSize({ width: 320, height: 700 })
+  for (const size of ['100%', '150%']) {
+    await page.evaluate((s) => { document.documentElement.style.fontSize = s }, size); await page.waitForTimeout(300)
+    p = await pill()
+    ok(beside(p), `${tag}: both fit 320 px with the text at ${size} (${JSON.stringify(p)})`)
+    if (!dark && size === '100%') await shot('320')
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = '' }); await page.setViewportSize({ width: 390, height: 800 })
+  await go('c-price'); p = await pill()
+  ok(p && !p.subs && !p.asks && p.n === String(of('c-price').length), `${tag}: an idle chat has it alone, and nothing asks (${JSON.stringify(p)})`)
+  await shot('idle')
+  await go('c-flaky'); p = await pill()
+  const open0 = of('c-flaky'), shown = () => page.evaluate(() => [...document.querySelectorAll('.sheet .tk-chat [data-task]')].map((x) => x.dataset.task))
+  ok(p?.asks && p.n === String(open0.length) && open0.length > 1 && /, (Asks you something|Pede algo a você)$/.test(p.label), `${tag}: a task that asks something marks it, in words too (${p?.label})`)
+  await shot('waiting')
+  // Reading back in the transcript, with a draft.
+  await page.fill('#chat-text', 'half a thought'); await page.waitForTimeout(300)
+  await page.evaluate(() => { document.activeElement.blur(); document.querySelector('#chat .chat-scroll').scrollTop = 420 }); await page.waitForTimeout(400)
+  const reading = () => page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'), top = s.getBoundingClientRect().top; const r = window.readRow ? s.querySelector(`[data-row="${window.readRow}"]`) : [...s.querySelectorAll('.rows > [data-row]')].find((e) => e.getBoundingClientRect().bottom > top)
+    window.readRow = r?.dataset.row; return { top: r && Math.round(r.getBoundingClientRect().top - top), below: s.scrollHeight - s.scrollTop - s.clientHeight } })
+  const was = await reading()
+  await page.tap('#chat .tasks-pill'); await page.waitForSelector('.sheet .tk-chat .card'); await page.waitForTimeout(400)
+  const ids = await shown(), byChange = [...open0].sort((a, b) => (b.state === 'doing') - (a.state === 'doing') || b.changedAt - a.changedAt).map((x) => x.id)
+  ok(ids.join() === byChange.join() && await fitsAll(page), `${tag}: the sheet has the open ones, in progress first, then the last change (${ids.join()})`)
+  await shot('sheet')
+  await page.tap(`.sheet [data-task="${ids[0]}"]`); await page.waitForSelector('#task:not([hidden]) .tk-title'); await page.waitForTimeout(300)
+  ok(await page.evaluate((id) => location.hash === `#task=${id}` && document.querySelector('#sheet-layer').hidden, ids[0]), `${tag}: a tap on a row opens that task`)
+  await page.tap('#task [data-act="tk-back"]'); await page.waitForSelector('#chat:not([hidden]) .row'); await page.waitForTimeout(900)
+  const now = await reading()
+  ok(was.below > 100 && Math.abs(now.top - was.top) <= 2 && await page.inputValue('#chat-text') === 'half a thought' && await page.evaluate(() => document.querySelector('#sheet-layer').hidden), `${tag}: Back returns to the chat at the message being read, with the draft (${JSON.stringify([was, now])})`)
+  await page.fill('#chat-text', '')
+  if (!dark) {
+    const { ctx: c2, page: other } = await open(browser, { width: 360 })
+    await page.tap('#chat .tasks-pill'); await page.waitForSelector('.sheet .tk-chat .card')
+    await openTask(other, ids[0].replace('t-demo-', '')); await other.tap('#task .tk-acts [data-act="tk-set"][data-state="done"]')
+    await page.waitForFunction((n) => document.querySelector('#chat .tasks-pill').textContent.trim() === n, String(ids.length - 1), { timeout: 8000 }).catch(() => {})
+    ok((await pill()).n === String(ids.length - 1) && (await shown()).join() === ids.slice(1).join(), `${tag}: finished on another phone, it leaves the number and the open sheet`)
+    await page.tap('.sheet [data-act="tk-chat-done"]')
+    ok((await shown()).at(-1) === ids[0], `${tag}: and is under the done ones, folded until now`)
+    const flip = async () => { await other.goto(`${base}/#settings/tasks`); await other.waitForSelector('#settings [data-act="tasks-on"]'); await other.waitForTimeout(300); await other.click('#settings [data-act="tasks-on"]'); await other.waitForTimeout(700) }
+    await page.goBack(); await page.waitForTimeout(300)
+    await flip(); ok(await pill() === null, `${tag}: Tasks off: no pill, with no reload`)
+    await flip(); ok((await pill())?.n === String(ids.length - 1), `${tag}: on again, it is back`)
+    await c2.close()
+  }
+  await page.goto(`${base}/`); await page.waitForSelector('#items .card')
+  const none = await page.evaluate((busy) => [...document.querySelectorAll('.card')].find((c) => c._item?.chat && !busy.includes(c.dataset.id))?.dataset.id, [...ledger.values()].flatMap((x) => x.chats.map((c) => c.cardId)))
+  await go(none)
+  ok(!!none && await pill() === null, `${tag}: a chat with no task has no pill (${none})`)
+  await shot('none')
+  ok(!wire.some((x) => /^chat\.(send|steer)/.test(x)), `${tag}: nothing was sent`)
+  await ctx.close()
+}
 { // What the demo ledger does not have, put on the wire: worst-case tasks, a chat that left the board, an older page, no task.
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true }), page = await ctx.newPage(), tag = 'tasks, odd states'
   let mode = 'worst'

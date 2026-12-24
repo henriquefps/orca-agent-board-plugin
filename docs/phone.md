@@ -342,6 +342,25 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | The pill (light) | (dark) | The sheet (light) | (dark) |
   |---|---|---|---|
   | ![](screenshots/phone-chat-subagents-light.png) | ![](screenshots/phone-chat-subagents-dark.png) | ![](screenshots/phone-chat-subagents-sheet-light.png) | ![](screenshots/phone-chat-subagents-sheet-dark.png) |
+- **The chat's tasks:** with [Tasks](#tasks) on, a small pill at the left of that same row has the Tasks icon and how many
+  open tasks have this chat (not done), whether they were asked here, are worked on here or only asked this chat something, in any
+  profile. It is there whether the agent works or not, and leaves the pill above where it is; with no open task there is none. In
+  the waiting colour, with a raised hand, one of them asks you something. A tap opens *Tasks of this chat*: the open ones as the
+  Tasks tab's rows, those in progress first, then the last change first, and the done ones folded under "2 done". A row opens the
+  task's page, and Back returns to the message you were reading, with your draft. The number and the open sheet follow each
+  change with no reload.
+
+  | While the agent works (light) | (dark) | One asks you something (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-tasks-working-light.png) | ![](screenshots/phone-chat-tasks-working-dark.png) | ![](screenshots/phone-chat-tasks-waiting-light.png) | ![](screenshots/phone-chat-tasks-waiting-dark.png) |
+
+  | The sheet (light) | (dark) | Idle (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-tasks-sheet-light.png) | ![](screenshots/phone-chat-tasks-sheet-dark.png) | ![](screenshots/phone-chat-tasks-idle-light.png) | ![](screenshots/phone-chat-tasks-idle-dark.png) |
+
+  | 320 px, pt-BR | A chat with no open task |
+  |---|---|
+  | ![](screenshots/phone-chat-tasks-320-light.png) | ![](screenshots/phone-chat-tasks-none-light.png) |
 - **Mentions (`@`):** typing `@` at the start or after a space opens a list above the field, in three groups:
   - **Agents:** the owner's Orca agent sessions on every machine the board reads (not this chat), by their title, with
     their workspace (or bot), machine and last activity; the ones picked lately first, then the most recent. Picking
@@ -1270,7 +1289,8 @@ node --test linux/web                                                           
   answering the row and the card going, Archive and Unarchive, Settings › Inbox's AI switch and models, the whole Inbox and Tasks off and on with another open page following), the
   Tasks (the demo ledger by state and by project, a chip, the search; a state, a step, a merge, a new name and "not a task"
   showing on a second phone; Resume's draft with nothing sent; a chat opened at a message on an older page; the plan, start and stop of
-  Old chats; worst-case, empty and offline lists), and Edit and
+  Old chats; worst-case, empty and offline lists), a chat's tasks (the pill beside the activity pill, its sheet, a task and Back,
+  one finished on a second phone, Tasks off), and Edit and
   resend (no pencil without the capability, a refusal in words, a rewind that a second phone and a reload show too).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second

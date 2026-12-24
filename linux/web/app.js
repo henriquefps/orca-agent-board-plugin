@@ -9,12 +9,12 @@ import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
 import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings, tasksHistory, tasksLine } from './settings.js'
-import { chatAct, chatInboxCard, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
+import { chatAct, chatInboxCard, chatTasksPill, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
 import { inboxAct, inboxLine, inboxOn, inboxWaiting, initInbox, renderInbox } from './inbox.js'
-import { hideOld, hideTask, initTasks, ledgerLine, renderTask, renderTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksWaiting } from './tasks.js'
+import { hideOld, hideTask, initTasks, ledgerLine, redrawChatTasks, renderTask, renderTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksWaiting } from './tasks.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
 /** What the board draws from, as the phone saves it. */
@@ -125,7 +125,7 @@ function route() {
   if (!task) hideTask(!!key)
   if (!old) hideOld(!!(key || task))
   if (key && chatKey() !== key) {
-    const intent = chatIntent?.key === key ? chatIntent : {}
+    const intent = chatIntent?.key === key ? chatIntent : { back: true }
     chatIntent = null
     showChat(key, intent)
   } else if (!key && chatKey()) hideChat()
@@ -221,7 +221,7 @@ function onLine(text) {
     case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); refreshSettings(); break
     case 'chat.frame': chatLine(m); break
     case 'inbox': inboxLine(m); followTab('inbox', inboxOn()); chatInboxCard(); schedule(); break
-    case 'tasks': tasksLine(m); ledgerLine(m); followTab('tasks', tasksOn()); renderTask(); schedule(); break
+    case 'tasks': tasksLine(m); ledgerLine(m); followTab('tasks', tasksOn()); renderTask(); chatTasksPill(); redrawChatTasks(); schedule(); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) L[k] = m[k]
       if (m.profiles) syncPushProfile(m.profiles.active) // notifications can follow the board's profile
@@ -1091,7 +1091,7 @@ async function start() {
     offline: () => down || live === 'offline' })
   initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
   initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: lostBanner })
-  initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, whenSettled, openOrca, openChat, banner: lostBanner, offlineLine, offline: () => down || live === 'offline' })
+  initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, currentSheet: () => sheet, whenSettled, openOrca, openChat, banner: lostBanner, offlineLine, offline: () => down || live === 'offline' })
   initShare({ send, t, esc, icon, toast, store, row, group, goChat, avatar: avatarHtml, statusIcon: (s) => icon(STATUS_ICON[s] || 'check-circle', s === 'working' ? 'spin' : ''),
     connected: () => ws?.readyState === 1, atShare: () => location.hash === SHARE_HASH, leaveShare: () => history.back(),
     openShare: () => { if (location.hash !== SHARE_HASH) history.pushState(null, '', SHARE_HASH) } })

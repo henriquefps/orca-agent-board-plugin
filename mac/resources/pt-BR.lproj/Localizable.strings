@@ -851,6 +851,8 @@
 "No task in this profile." = "Nenhuma tarefa neste perfil.";
 "No task matches." = "Nenhuma tarefa encontrada.";
 "Nothing open." = "Nada em aberto.";
+"Tasks of this chat" = "Tarefas deste chat";
+"%d done" = "%d feitas";
 "This task is no longer in the list." = "Esta tarefa não está mais na lista.";
 "Resume in the chat" = "Retomar no chat";
 "Mark done" = "Marcar feita";

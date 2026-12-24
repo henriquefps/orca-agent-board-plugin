@@ -344,7 +344,18 @@ html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #inbox,
 .subs-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .subs-pill .lead { display: inline-flex; }
 .subs-pill .detail { color: var(--muted-fg); font-weight: 400; }
-#chat.has-subs .chat-scroll { padding-bottom: 64px; }
+/* The chat's open tasks: at the left of that row, inside the 4rem the pill above leaves on each side, at any text size. */
+.tasks-pill {
+  position: absolute; left: 0.625rem; bottom: calc(var(--composer-h, 140px) + 12px); z-index: 2; height: 2.25rem; min-width: 2.75rem; max-width: 3.125rem; padding: 0 0.375rem;
+  border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem;
+  background: var(--card); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 0.8125rem; font-weight: 500; font-variant-numeric: tabular-nums;
+}
+.tasks-pill[hidden] { display: none; }
+.tasks-pill::after { content: ''; position: absolute; inset: -5px 0; }
+.tasks-pill > .i { font-size: 1rem; }
+.tasks-pill.asks { color: var(--waiting); border-color: color-mix(in srgb, var(--waiting) 45%, transparent); }
+.tasks-pill .hand { position: absolute; top: -0.4375rem; right: -0.1875rem; padding: 0.1875rem; border-radius: 50%; background: var(--waiting); color: var(--card); font-size: 0.75rem; display: inline-flex; }
+#chat.has-subs .chat-scroll, #chat.has-tasks .chat-scroll:not(:has(> .blank:not([hidden]))) { padding-bottom: 64px; }
 
 /* Rows */
 .row { min-width: 0; }
@@ -820,9 +831,11 @@ html.tab-tasks body, html.tab-tasks #tk-top { background: var(--group-back); }
 #tk-body .ifold > span { flex: 1; }
 #tk-body .ifold .mark { color: var(--muted-fg); }
 .tk-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-#tk-body .card { width: 100%; text-align: left; background: var(--group); border-color: var(--hairline); }
-#tk-body .card .msg.asks { color: var(--fg); }
-#tk-body .tk-n, .tk-steps { color: var(--muted-fg); font-size: 0.75rem; }
+:is(#tk-body, .tk-chat) .card { width: 100%; text-align: left; background: var(--group); border-color: var(--hairline); }
+:is(#tk-body, .tk-chat) .card .msg.asks { color: var(--fg); }
+.tk-chat { margin-top: 12px; }
+.tk-chat .ifold { width: 100%; min-height: 2.75rem; margin: 6px 0; font-size: 0.875rem; }
+:is(#tk-body, .tk-chat) .tk-n, .tk-steps { color: var(--muted-fg); font-size: 0.75rem; }
 .tk-steps { display: flex; align-items: center; gap: 8px; }
 .tk-bar { display: inline-flex; gap: 3px; }
 .tk-bar i { width: 14px; height: 4px; border-radius: 2px; background: var(--switch-off); }

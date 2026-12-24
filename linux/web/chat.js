@@ -5,8 +5,9 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, imageKind, imageName, pastedFiles, sharedText } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, imageKind, imageName, pastedFiles, sharedText } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
+import { chatTasksSheet, tasksOfChat } from './tasks.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 import { sharedFile, sharedLanded, sharedRemoved, suggestTarget } from './share.js'
@@ -45,8 +46,8 @@ export const chatKey = () => C?.key ?? null
 // MARK: Opening and closing
 
 /** Shows `key`'s chat (building the view once) and asks the engine for it. From the Inbox or a task: `at` the message (an item
- *  id) to show instead of the latest. */
-export function showChat(key, { at = null } = {}) {
+ *  id) to show instead of the latest. `back`: no message was asked for, so a chat left for one of its tasks is where it was. */
+export function showChat(key, { at = null, back = false } = {}) {
   if (C?.key === key) return
   closeEditor(true)
   closeViewer(true)
@@ -58,6 +59,10 @@ export function showChat(key, { at = null } = {}) {
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
         declines: new Map(), room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
         picks: [], mentions: null, mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
+  if (reading?.key === key) {
+    if (back) Object.assign(C, reading)
+    reading = null
+  }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
   C.restoring = loadChat(key).then((sv) => {
     if (C?.key !== key || C.loaded || !sv?.items?.length) return
@@ -88,6 +93,15 @@ export function showChat(key, { at = null } = {}) {
   open()
   clearInterval(ticker)
   ticker = setInterval(() => { if ((C?.working || pillTicks) && !document.hidden) render() }, 1000)
+}
+
+/** The chat about to be left for one of its tasks: the row at the top of the view (none at the latest) and what is unfolded. */
+let reading = null
+export function keepReading() {
+  const scroll = $('#chat .chat-scroll'), top = scroll.getBoundingClientRect().top
+  const row = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight >= 80 &&
+    [...scroll.querySelectorAll('.rows > [data-row]')].find((e) => e.getBoundingClientRect().bottom > top)
+  reading = { key: C.key, at: row ? row.dataset.row : null, atGap: row ? row.getBoundingClientRect().top - top : undefined, open: C.open, tools: C.tools, full: C.full }
 }
 
 async function open() {
@@ -187,6 +201,7 @@ function build() {
     <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="ib-card" hidden></div><div class="blank" hidden></div><div class="chat-error"></div><div class="room" aria-hidden="true"></div></div>
     <button class="jump hide" data-c="jump" aria-label="${esc(t('Jump to latest'))}">${icon('arrow-down')}</button>
     <button class="subs-pill" data-c="subagents" hidden></button>
+    <button class="tasks-pill" data-c="chat-tasks" aria-haspopup="dialog" hidden></button>
     <footer class="composer">
       <div class="queued"></div>
       <div class="attached"></div>
@@ -418,7 +433,7 @@ function render(scrollTo) {
   // One folded into its turn's steps shows at that row; one on an older page brings the pages up to it.
   const row = C.at && (rows.find((r) => r.id === C.at) || rows.find((r) => r.items?.some((it) => it.id === C.at)))
   const at = row && $(`.rows [data-row="${CSS.escape(row.id)}"]`, v)
-  if (at) { scroll.scrollTop = rowScrollTop(scroll.scrollTop, at.getBoundingClientRect().top, scroll.getBoundingClientRect().top); if (C.live) C.at = null }
+  if (at) { scroll.scrollTop = rowScrollTop(scroll.scrollTop, at.getBoundingClientRect().top, scroll.getBoundingClientRect().top, C.atGap); if (C.live) C.at = null }
   else if (C.at && C.live) { if (C.hasOlder && !C.items.has(C.at)) loadOlder(); else C.at = null }
   drawJump(scroll)
 }
@@ -802,6 +817,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   if (ch._html !== chips) { ch.innerHTML = chips; ch._html = chips }
   v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`)
   drawSubagentsPill(v)
+  drawTasksPill(v)
   syncOpen()
   const uploading = C.attach.some((a) => a.state === 'uploading')
   const off = member || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
@@ -1016,6 +1032,27 @@ function drawSubagentsPill(v) {
   const html = `${subIcon(waiting ? 'waiting' : 'working')}<span><span class="words">${esc(sum.words)}</span>${sum.detail ? `<span class="detail"> — ${esc(sum.detail)}</span>` : ''}</span>`
   if (pill._html !== html) { pill._html = html; pill.innerHTML = html }
   pill.setAttribute('aria-label', sum.detail ? `${sum.words} — ${sum.detail}` : sum.words)
+}
+
+/** The chat's open tasks (tasks.js), at the left of that row, working or not; in the waiting colour, with the hand, when one asks something. */
+function drawTasksPill(v) {
+  const { open, asks } = tasksOfChat(C.key), n = open.length, pill = $('.tasks-pill', v)
+  pill.hidden = !n
+  v.classList.toggle('has-tasks', !!n)
+  if (!n) return
+  pill.classList.toggle('asks', asks)
+  const html = `${icon('list-checks')}<span>${shortCount(n)}</span>${asks ? `<span class="hand">${icon('hand-palm')}</span>` : ''}`
+  if (pill._html !== html) { pill._html = html; pill.innerHTML = html }
+  pill.setAttribute('aria-label', [t('Tasks of this chat'), t('Open · %d', n), asks && t('Asks you something')].filter(Boolean).join(', '))
+}
+
+/** A `tasks` line: the open chat's pill follows, the transcript kept at the latest when it was there. */
+export function chatTasksPill() {
+  const v = $('#chat')
+  if (!v || !C || v.hidden) return
+  const scroll = $('.chat-scroll', v), atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
+  drawTasksPill(v)
+  if (atBottom && !C.pin) scroll.scrollTop = scroll.scrollHeight
 }
 
 let subsSheet = null
@@ -1796,6 +1833,7 @@ async function onClick(e) {
     case 'plus': return attachSheet()
     case 'model': return modelSheet()
     case 'subagents': return subagentsSheet()
+    case 'chat-tasks': return chatTasksSheet(C.key)
   }
 }
 
