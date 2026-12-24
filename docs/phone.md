@@ -45,6 +45,18 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 |---|---|---|---|
 | ![](screenshots/phone-task-light.png) | ![](screenshots/phone-task-dark.png) | ![](screenshots/phone-tasks-merge-light.png) | ![](screenshots/phone-tasks-merge-dark.png) |
 
+| Dropped, its filter on (light) | (dark) | A dropped task (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-tasks-dropped-light.png) | ![](screenshots/phone-tasks-dropped-dark.png) | ![](screenshots/phone-task-dropped-light.png) | ![](screenshots/phone-task-dropped-dark.png) |
+
+| The states (light) | (dark) |
+|---|---|
+| ![](screenshots/phone-task-states-light.png) | ![](screenshots/phone-task-states-dark.png) |
+
+| 320 px, in Portuguese: the filter | A dropped task | The states | Old tasks |
+|---|---|---|---|
+| ![](screenshots/phone-tasks-dropped-320-pt.png) | ![](screenshots/phone-task-dropped-320-pt.png) | ![](screenshots/phone-task-states-320-pt.png) | ![](screenshots/phone-tasks-old-320-pt.png) |
+
 | Commenting (light) | (dark) | What became of it (light) | (dark) |
 |---|---|---|---|
 | ![](screenshots/phone-task-comment-field-light.png) | ![](screenshots/phone-task-comment-field-dark.png) | ![](screenshots/phone-task-comment-outcomes-light.png) | ![](screenshots/phone-task-comment-outcomes-dark.png) |
