@@ -54,6 +54,8 @@ public struct TaskVM: Encodable, Equatable {
     var suggest: String?
     /// Where a new chat of its project can start (a workspace), when a comment found its chats closed.
     var newChat: String?
+    /// None of its chats is in the browser's profile: a chat shows it, the Tasks tab does not.
+    var outside = false
 }
 
 extension Tasks {
@@ -136,14 +138,16 @@ extension Server {
         }
     }
 
-    /// The browser's ledger (no task while it is off): every task of its profile when `full` or first, else those that
-    /// changed and those gone. A task is in a profile when one of its chats is.
+    /// The browser's ledger (no task while it is off): every task when `full` or first, else those that changed and those
+    /// gone. A task is in the browser's profile when one of its chats is; the others go marked `outside`, since a chat of
+    /// another profile opens too (a notification, a worker's row) and shows its tasks.
     func pushTasks(_ c: Client, full: Bool) {
         guard let tasks else { return }
         let scope = profileScope(engine.prefs.profiles, active: engine.prefs.activeProfile)
         var now: [String: Data] = [:], vms: [String: TaskVM] = [:]
-        for t in tasks.tasks.values where tasks.on && !t.discarded && (scope.map { s in t.chats.contains { s.contains($0.member) } } ?? true) {
-            let vm = tasks.vm(t)
+        for t in tasks.tasks.values where tasks.on && !t.discarded {
+            var vm = tasks.vm(t)
+            vm.outside = scope.map { s in !t.chats.contains { s.contains($0.member) } } ?? false
             guard let d = try? Wire.encoder.encode(vm) else { continue }
             now[t.id] = d; vms[t.id] = vm
         }

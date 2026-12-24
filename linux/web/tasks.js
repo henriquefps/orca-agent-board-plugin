@@ -1,15 +1,18 @@
 // The phone's Tasks (docs/tasks.md, docs/phone.md "Tasks"): a tab with what the person asked their agents to do, the last
 // change first, by state or by project; a page per task (`#task=<id>`); and the old ones one at a time (`#old=<kind>`). The
-// engine keeps the ledger and sends it as `tasks` lines (every task of the board's profile, then those that changed);
-// lib.js `tasksView` decides the list. Each correction is an intent, and shows when the engine sends the task back. The
+// engine keeps the ledger and sends it as `tasks` lines (every task, then those that changed; those outside the board's
+// profile are marked, and only their chats show them); lib.js `tasksView` decides the list. A chat's own tasks open in a
+// sheet from its pill (chat.js). Each correction is an intent, and shows when the engine sends the task back. The
 // phone keeps the last tasks (saved.js) to read without a connection, and what the person picked: the view, the filters
 // and what is folded.
-import { TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskContext, taskEventWords, taskOld, taskShown, taskTwin, tasksView } from './lib.js'
+import { TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskContext, taskEventWords, taskOld, taskShown, taskTwin, tasksView } from './lib.js'
 import { keepTasks, loadTasks } from './saved.js'
-import { addToDraft, draftHas } from './chat.js'
+import { addToDraft, chatKey, draftHas, keepReading } from './chat.js'
 
 let ui = null
 const tasks = new Map()
+/** The board's profile's tasks: the tab's, its badge's and what can be merged. */
+const listed = () => [...tasks.values()].filter((x) => !x.outside)
 /** `on`: the computer's switch (null before the first line). `live`: the engine's own tasks came, not the saved ones. */
 const T = { drafts: new Map(), sending: false, said: null, on: null, live: false, savedAt: 0, query: '', searching: false, page: null, scroll: null, history: false, old: null,
   // What changed a moment ago (id → its state before, and when), and a finger or a moving list, which a change waits for.
@@ -50,7 +53,7 @@ export async function showSavedTasks() {
 /** The computer's switch (Settings › Tasks); null before the first line. Off, no task comes. */
 export const tasksOn = () => T.on
 /** The badge: the tasks that wait on the person (the board's profile). */
-export const tasksWaiting = () => tasksView(tasks.values()).waiting
+export const tasksWaiting = () => tasksView(listed()).waiting
 
 const STATE = { ask: ['hand-palm', 'c-waiting'], stopped: ['stop', 'c-waiting'], you: ['hand-palm', 'c-waiting'], doing: ['circle-notch', 'c-working'], todo: ['circle', 'c-done'], parked: ['pause-circle', 'c-merged'], done: ['check-circle', 'c-passing'] }
 const COUNT = { ask: 'Asks you · %d', stopped: 'Stopped · %d', you: 'Waiting on you · %d', doing: 'In progress · %d', todo: 'To do · %d', parked: 'Parked · %d', done: 'Done · %d' }
@@ -68,7 +71,7 @@ const linkState = (l) => ui.t({ open: 'open pull request', draft: 'draft', merge
 // MARK: The list
 
 /** What the phone shows now: the view, the filters and the folds it remembers. */
-const viewNow = (view = ui.store.get('tasksView', 'recent')) => tasksView(tasks.values(), { view, query: T.query, hidden: ui.store.get('tasksHidden', TASKS_HIDDEN), projects: ui.store.get('tasksProjects', []), folds: ui.store.get('tasksFolds', {}) })
+const viewNow = (view = ui.store.get('tasksView', 'recent')) => tasksView(listed(), { view, query: T.query, hidden: ui.store.get('tasksHidden', TASKS_HIDDEN), projects: ui.store.get('tasksProjects', []), folds: ui.store.get('tasksFolds', {}) })
 
 /** Something came from the computer: drawn at once, or when the finger is off the list and it stopped moving. */
 export function renderTasks() {
@@ -109,7 +112,7 @@ function draw(live = false) {
   }
   const v = viewNow(), picked = v.projects.filter((p) => p.on)
   const filters = $('#tk-filters')
-  filters.hidden = !tasks.size
+  filters.hidden = !listed().length
   set(filters, `<button class="pill ${picked.length ? 'set' : ''}" data-act="tk-projects" aria-haspopup="dialog">${icon('folder')}<span class="tk-cut">${esc(!picked.length ? t('Projects') : picked.length === 1 ? picked[0].project || t('No project') : t('%d projects', picked.length))}</span>${icon('caret-down')}</button>` +
     v.states.map((s) => `<button class="pill ${s.on ? '' : 'off'}" aria-pressed="${s.on}" data-act="tk-hide" data-kind="${s.kind}">${stateIcon(s.kind)}<span>${esc(t(COUNT[s.kind], s.count))}</span></button>`).join(''))
   set($('#tk-filtered'), v.filtered ? `<span>${esc(t('Filtered: %d of %d tasks', v.shown, v.total))}</span><button class="quiet" data-act="tk-clear">${icon('x')}${esc(t('Clear filters'))}</button>` : '')
@@ -162,7 +165,7 @@ function emptyHtml(v) {
   const say = (text, button = '') => `<div class="empty">${icon('list-checks')}<span>${esc(t(text))}</span>${button}</div>`
   if (v.filtered && v.total) return say('No task passes the filters.', `<button class="btn" data-act="tk-clear">${esc(t('Clear filters'))}</button>`)
   if (T.query.trim()) return say('No task matches.')
-  if (tasks.size) return say('Nothing open.')
+  if (listed().length) return say('Nothing open.')
   if (!T.live) return ui.offline() ? '' : `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
   if (S.profiles?.active) return say('No task in this profile.', `<button class="btn" data-act="profile" data-id="">${esc(t('Show all'))}</button>`)
   return say('Nothing here yet. What you ask your agents from now on shows here once a chat ends a turn.', `<button class="btn" data-act="set-go" data-screen="tasks">${esc(t('Start with old chats…'))}</button>`)
@@ -337,7 +340,7 @@ export function renderTask() {
   if (!x) {
     return set($('.set-body', v), ui.offlineLine(T.live, T.savedAt) + `<div class="empty">${T.live || ui.offline() ? `${icon('list-checks')}<span>${esc(t('This task is no longer in the list.'))}</span>` : icon('circle-notch', 'spin')}</div>`)
   }
-  const twin = taskTwin(tasks.values(), x), first = x.chats[0], quiet = quietFor(x)
+  const twin = taskTwin(listed(), x), first = x.chats[0], quiet = quietFor(x)
   const resume = x.state !== 'done' && first?.chat
   const chats = new Map(x.chats.map((c) => [c.id, c]))
   const events = T.history ? x.history : x.history.slice(0, 12)
@@ -401,6 +404,22 @@ function eventRow(e, chats, locale) {
 
 // MARK: Sheets
 
+/** The open chat's tasks, for its pill (chat.js); none with Tasks off. */
+export const tasksOfChat = (key) => chatTasks((T.on ?? ui.store.get('tasksOn', false)) ? tasks.values() : [], key)
+
+let chatSheet = null, chatDone = false
+export function chatTasksSheet(key) {
+  chatDone = false
+  const fill = (box) => {
+    const { t, esc, icon, note } = ui, { open, done } = tasksOfChat(key)
+    const cards = (rows) => `<div class="tk-cards">${rows.map((x) => cardHtml(x, true)).join('')}</div>`
+    set($('.tk-chat', box), (open.length ? cards(open) : note(t('Nothing open.'))) + (done.length
+      ? `<button class="ifold" data-act="tk-chat-done" aria-expanded="${chatDone}">${icon(chatDone ? 'caret-down' : 'caret-right')}<span>${esc(t('%d done', done.length))}</span></button>${chatDone ? cards(done) : ''}` : ''))
+  }
+  chatSheet = ui.openSheet(ui.t('Tasks of this chat'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="tk-chat"></div>'); fill(box) }, fill)
+}
+export function redrawChatTasks() { if (chatSheet && ui.currentSheet() === chatSheet) chatSheet.refresh() }
+
 function menuSheet(x) {
   const { t, row, group } = ui
   ui.openSheet(x.title, (box) => box.insertAdjacentHTML('beforeend', group([
@@ -430,12 +449,12 @@ function renameSheet(x) {
 
 function mergeSheet(x) {
   const { t, row, group, note } = ui
-  const twin = taskTwin(tasks.values(), x), all = mergeTargets(tasks.values(), x).filter((o) => o.id !== twin?.task.id)
+  const twin = taskTwin(listed(), x), all = mergeTargets(listed(), x).filter((o) => o.id !== twin?.task.id)
   const pick = (o) => row(o.title, { act: 'tk-merge-pick', data: { other: o.id }, sub: [t(TASK_STATE_NAME[taskShown(o)]), o.project === x.project ? '' : o.project].filter(Boolean).join(' · '), lead: `<span class="lead ${STATE[taskShown(o)][1]}">${stateIcon(taskShown(o))}</span>` })
   ui.openSheet(t('Merge with another task'), (box) => box.insertAdjacentHTML('beforeend',
     (twin ? group([pick(twin.task), row(t('Keep apart'), { icon: 'x', act: 'tk-apart' })], { title: t('May be the same') }) : '') +
     group(all.filter((o) => o.project === x.project).map(pick), { title: t('Same project') }) + group(all.filter((o) => o.project !== x.project).map(pick), { title: t('Other projects') }) +
-    (tasks.size < 2 ? note(t('No other task.')) : '')), null, t('The one you pick joins this task and leaves the list.'))
+    (listed().length < 2 ? note(t('No other task.')) : '')), null, t('The one you pick joins this task and leaves the list.'))
 }
 
 function confirmSheet(title, text, label, act, data = '', danger = false) {
@@ -493,7 +512,11 @@ export async function tasksAct(act, d) {
       if (T.searching) input.focus()
       return true
     }
-    case 'tk-open': location.hash = `#task=${encodeURIComponent(d.task)}`; return true
+    case 'tk-open':
+      if (chatKey()) { keepReading(); ui.closeSheet() }
+      ui.whenSettled(() => { location.hash = `#task=${encodeURIComponent(d.task)}` })
+      return true
+    case 'tk-chat-done': chatDone = !chatDone; redrawChatTasks(); return true
     case 'tk-back': leave(); return true
     case 'tk-more': T.history = true; renderTask(); return true
   }
@@ -519,7 +542,7 @@ export async function tasksAct(act, d) {
       return true
     }
     case 'tk-merge-yes': ui.closeSheet(); await ui.act('tasks.merge', { task: x.id, other: d.other }); return true
-    case 'tk-apart': ui.closeSheet(); { const twin = taskTwin(tasks.values(), x); if (twin) await ui.act('tasks.keepApart', { task: twin.on }) } return true
+    case 'tk-apart': ui.closeSheet(); { const twin = taskTwin(listed(), x); if (twin) await ui.act('tasks.keepApart', { task: twin.on }) } return true
     case 'tk-discard': confirmSheet(t('Not a task?'), t('It leaves the list on every phone and does not come back when the chat goes on. This can\'t be undone.'), t('Not a task'), 'tk-discard-yes', '', true); return true
     case 'tk-discard-yes':
       ui.closeSheet()

@@ -73,8 +73,8 @@ export function initToastSwipe(el, { onDismiss = () => {}, onHold = () => {}, on
     el.addEventListener('transitionend', finish, { once: true })
     setTimeout(finish, 320)
   }
-  // The toast is on top of the board: a tap on it never reaches what is under it.
-  const click = (e) => { e.stopPropagation(); e.preventDefault() }
+  // The toast is on top of the board: a tap on it never reaches what is under it. Its own button (Undo) works.
+  const click = (e) => { if (e.target.closest('button')) return; e.stopPropagation(); e.preventDefault() }
 
   el.addEventListener('pointerdown', down)
   el.addEventListener('pointermove', move)

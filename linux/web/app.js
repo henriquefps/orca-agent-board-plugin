@@ -9,13 +9,13 @@ import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
 import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings, tasksHistory, tasksLine } from './settings.js'
-import { chatAct, chatInboxCard, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
+import { chatAct, chatInboxCard, chatTasksPill, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
 import { botsAct, botsWaiting, hasBots, initBots, renderBots } from './bots.js'
 import { inboxAct, inboxLine, inboxOn, inboxWaiting, initInbox, renderInbox } from './inbox.js'
-import { hideOld, hideTask, initTasks, ledgerLine, renderTask, renderTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksWaiting } from './tasks.js'
+import { hideOld, hideTask, initTasks, ledgerLine, redrawChatTasks, renderTask, renderTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksWaiting } from './tasks.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close', 'bots']
 /** What the board draws from, as the phone saves it. */
@@ -127,7 +127,7 @@ function route() {
   if (!task) hideTask(!!key)
   if (!old) hideOld(!!(key || task))
   if (key && chatKey() !== key) {
-    const intent = chatIntent?.key === key ? chatIntent : {}
+    const intent = chatIntent?.key === key ? chatIntent : { back: true }
     chatIntent = null
     showChat(key, intent)
   } else if (!key && chatKey()) hideChat()
@@ -223,7 +223,7 @@ function onLine(text) {
     case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); refreshSettings(); break
     case 'chat.frame': chatLine(m); break
     case 'inbox': inboxLine(m); followTab('inbox', inboxOn()); chatInboxCard(); schedule(); break
-    case 'tasks': tasksLine(m); ledgerLine(m); followTab('tasks', tasksOn()); renderTask(); schedule(); break
+    case 'tasks': tasksLine(m); ledgerLine(m); followTab('tasks', tasksOn()); renderTask(); chatTasksPill(); redrawChatTasks(); schedule(); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) L[k] = m[k]
       if (m.profiles) syncPushProfile(m.profiles.active) // notifications can follow the board's profile
@@ -263,7 +263,7 @@ async function showSaved(saving) {
 
 function confirmClear() {
   openSheet(t('Clear saved data?'), (box) => box.insertAdjacentHTML('beforeend',
-    note(t('The last board and tasks, the recent chats and your drafts are removed from this phone. Unsent drafts are lost; the chats stay on the computer.')) +
+    note(t('The last board and tasks, the recent chats, your drafts and the messages saved for later are removed from this phone. What you have not sent is lost; the chats stay on the computer.')) +
     `<div class="acts"><button class="btn" data-act="sheet-cancel">${esc(t('Cancel'))}</button><button class="btn danger" data-act="clear-saved-confirm">${icon('trash')}${esc(t('Clear'))}</button></div>`))
 }
 
@@ -920,13 +920,20 @@ document.addEventListener('change', (e) => {
 
 // Under the header, never over the composer or a sheet's buttons; swiped up or sideways it leaves (toast.js).
 let toastTimer, toastSwipe = false
-function toast(text, tone = 'info', seconds = 3) {
+/** `undo`: called by an Undo button beside the text. */
+function toast(text, tone = 'info', seconds = 3, undo = null) {
   const tEl = $('#toast')
   const hide = () => { tEl.hidden = true }
   const wait = () => { clearTimeout(toastTimer); toastTimer = setTimeout(hide, Math.max(2, seconds) * 1000) }
   if (!toastSwipe) { toastSwipe = true; initToastSwipe(tEl, { onDismiss: () => { clearTimeout(toastTimer); hide() }, onHold: () => clearTimeout(toastTimer), onResume: () => wait() }) }
   tEl.textContent = text
   tEl.className = tone === 'danger' ? 'danger' : ''
+  if (undo) {
+    const b = el('button')
+    b.textContent = t('Undo')
+    b.onclick = () => { clearTimeout(toastTimer); hide(); undo() }
+    tEl.append(b)
+  }
   const head = document.querySelector('#share:not([hidden]) .set-head') || document.querySelector('#chat:not([hidden]) .chat-head') || document.querySelector('#task:not([hidden]) .set-head, #old:not([hidden]) .set-head') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-head') || $('#top')
   tEl.style.top = `${Math.max(0, head?.getBoundingClientRect().bottom ?? 0) + 8}px`
   tEl.hidden = false
@@ -1102,7 +1109,7 @@ async function start() {
     offline: () => down || live === 'offline' })
   initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
   initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: lostBanner })
-  initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, whenSettled, openOrca, openChat, banner: lostBanner, offlineLine, offline: () => down || live === 'offline' })
+  initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, currentSheet: () => sheet, whenSettled, openOrca, openChat, banner: lostBanner, offlineLine, offline: () => down || live === 'offline' })
   initBots({ S, t, esc, icon, store, sync, avatar: avatarHtml, openCard, banner: lostBanner, offlineLine })
   initShare({ send, t, esc, icon, toast, store, row, group, goChat, avatar: avatarHtml, statusIcon: (s) => icon(STATUS_ICON[s] || 'check-circle', s === 'working' ? 'spin' : ''),
     connected: () => ws?.readyState === 1, atShare: () => location.hash === SHARE_HASH, leaveShare: () => history.back(),

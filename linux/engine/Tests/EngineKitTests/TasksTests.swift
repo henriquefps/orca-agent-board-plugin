@@ -521,6 +521,19 @@ final class TaskWorld {
         #expect(w.task("Refunds")?["steps"]?.array?.first?["proof"]?.string == "v2.3.0" && w.summary.contains("Refunds: doing x-"), "one step of two")
     }
 
+    /// A chat of another profile opens too (a notification): the phone gets its tasks, told apart from the profile's own.
+    @Test func aTaskOutsideTheProfileComesMarked() async throws {
+        let w = await TaskWorld()
+        await w.read()
+        await Self.asked(w)
+        #expect(w.task("Export button")?["outside"] == .bool(false))
+        w.engine.updatePrefs { $0.profiles = [BoardProfile(id: "p", name: "Other", members: ["elsewhere"]), BoardProfile(id: "q", name: "Shop", members: ["github.com/acme/shop"])] }
+        await w.send("profiles.set", ["profile": "p"])
+        #expect(w.task("Export button")?["outside"] == .bool(true))
+        await w.send("profiles.set", ["profile": "q"])
+        #expect(w.task("Export button")?["outside"] == .bool(false))
+    }
+
     @Test func hisCorrectionsStick() async throws {
         let w = await TaskWorld()
         await w.read()

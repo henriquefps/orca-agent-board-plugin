@@ -75,6 +75,7 @@ robot
 quotes
 tray
 archive
+bookmark-simple
 pulse
 flow-arrow
 pencil-simple
