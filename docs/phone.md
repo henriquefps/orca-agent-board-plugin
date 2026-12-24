@@ -1,7 +1,7 @@
 # Orca Agents for the phone
 
-The board on an Android phone, as an installed web app (PWA). A Linux computer that runs Orca Agents' engine
-serves it over Tailscale; it shows every machine the Linux board reads. Tapping a card opens its chat in the app
+The board on an Android phone, as an installed web app (PWA). One computer of yours, Linux or a
+Mac, serves it over Tailscale ([setup](#setup-on-the-computer)); it shows every machine that computer's Orca Agents reads. Tapping a card opens its chat in the app
 itself (Orca's structured chats) or in Orca mobile (agents in a terminal). Replies, Orca's suggested replies and
 closing merged worktrees work from the cards, as on the Mac and Linux apps. Floating tabs at the bottom, up to four: **Agents**,
 the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots; and **Inbox**, what waits on you across every conversation on main.
@@ -21,7 +21,7 @@ releases: [`orca-watch.md`](orca-watch.md).
 
 1. Install Tailscale on the phone and sign in with the same Tailscale account as the computer.
 2. Open the board's address in Chrome: `https://<computer>.<tailnet>.ts.net:<port>` (the address
-   `linux/phone-setup.sh` printed).
+   `engine/phone-setup.sh` printed).
 3. Chrome menu (⋮) › **Install app** (in some versions **Add to Home screen** › **Install**). Orca Agents appears
    among the apps and opens without Chrome's address bar.
 
@@ -837,7 +837,7 @@ browser's app keeps working without it. Android 12 or newer.
   other chats and its workers stay. The Bots tab still has it, also when it needs you.
 - **In no profile:** while there is at least one profile, a small dashed folder marks a project or bot that is in none: on
   its cards, on a project's and a bot's header and on a Run's tasks. A tap opens the profiles with a switch each; a switch files it
-  there at once, on every phone and in the Linux app, and the mark goes. **Profiles** in a card's or workspace's **⋯** opens the same
+  there at once, on every phone and in the computer's own app, and the mark goes. **Profiles** in a card's or workspace's **⋯** opens the same
   sheet, also to take it out. The profile picker ends with **No profile · N** while something is in none: it shows only
   that, and lists at the end what the view, pills, search or machine hide (**Not shown in this view**), so all N can be filed
   there. The Inbox, Tasks and **Only the current profile's projects** follow it like a profile.
@@ -877,7 +877,7 @@ browser's app keeps working without it. Android 12 or newer.
 - **Live:** the board updates as agents change; pull down at the top to read every machine now. The connection
   closes 20 s after the app leaves the screen and comes back when it returns.
 - **Per phone:** the open tab, the Inbox's chip and the folded groups of bots, the view, pills, search, machine, profile and
-  open groups, the theme (System, Light, Dark) and the text size. Profiles, card elements and the machines come from the Linux board's settings: the phone adds or removes one project or bot in a
+  open groups, the theme (System, Light, Dark) and the text size. Profiles, card elements and the machines come from the settings of the computer's own app: the phone adds or removes one project or bot in a
   profile; profiles are created, renamed and deleted there, and the rest is edited there.
 - **Notifications:** see above.
 - **Messages:** errors, and results the screen does not show (Copied, Saved), show for a few seconds under the header,
@@ -888,10 +888,12 @@ browser's app keeps working without it. Android 12 or newer.
 
 ### How it works
 
-`agent-board-engine --serve <port>` (`engine/Sources/EngineKit/Serve.swift`) is a second engine next to the
-Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
+`agent-board-engine --serve <port>` (`engine/Sources/EngineKit/Serve.swift`) is the engine the Linux app runs, without
+stdio: the same read cycle, OrcaLink links and Core rules. On a Mac it runs next to the Mac app, which has the same rules built in.
+What differs by platform is behind `EnginePlatform` (`Platform.swift`, `PlatformMac.swift`): the folders, the settings it shares with the
+computer's app and the keyring's name. The keyring itself is `CredentialStore` in `OrcaLink`.
 
-- **HTTP on 127.0.0.1 only:** the PWA's files (`web/`, installed to `~/.local/share/agent-board/web`), bot
+- **HTTP on 127.0.0.1 only:** the PWA's files (`web/`, installed beside the engine), bot
   pictures (`/avatars/<hash>.png` for uploads, `/mascots/<id>.webp`) and `/strings.json` (the shared strings table in the computer's language).
 - **Bot pictures:** Orca's `bots.list` gives a bot `avatar` (`mascot:<id>`, `upload:<version>`, an emoji or nothing), `avatarColor`
   (the mascot's tile) and `avatarOutfit` (read, not drawn). `BotInfo.boardAvatar` picks what to draw; a mascot goes out as its id,
@@ -922,13 +924,16 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
 - **Cards carry `mobile`** (`machine`, `worktreeId`, `paneKey`, and `botId` for a bot's chats) in this mode, what
   Orca mobile's links need, and `chat: true` when the chat view can open them (a structured chat, its pane key
   `structured-agent-session-<session>:…`, on a machine connected over OrcaLink). Workspaces carry `newChat`.
-- **The settings file:** this engine reads `~/.config/agent-board/settings.json` and writes only its profiles (a project or
-  bot filed from a phone, a folder that gained its Git remote); the rest is the Linux app's engine's. Each reads the file
-  again before it writes, and within a second after the other saved.
-- **The pairings** are the Linux board's, from the Secret Service; both engines hold their own OrcaLink connections
-  with them at the same time. That is why the service starts with the Plasma session, where the keyring is
-  unlocked.
-- **Logs:** the journal and `~/.local/state/agent-board/serve.log` (its own, as `engine.log` is the Linux app's).
+- **The settings** are the computer's own app's: `~/.config/agent-board/settings.json` on Linux, the Mac app's preferences
+  (`dev.hfps.agent-board`) on a Mac. This engine writes only the profiles (a project or bot filed from a phone, a folder that
+  gained its Git remote). It reads them again before it writes, and within a second after the app saved; the app shows what the
+  phone filed as soon as it is saved (the Mac app after 0.12.1; an older one at its next start).
+- **The pairings** are the computer's own app's, from the Secret Service or the Keychain; the app and this engine hold their own
+  OrcaLink connections with them at the same time. That is why the service starts with the session (Plasma's, or the Mac's
+  login), where the keyring is unlocked. The Keychain gives a Mac's engine the app's pairings without asking when both are signed by the same
+  Developer ID team: `mac/install-server.sh` signs the engine with the app's identifier. Otherwise macOS asks for access to the
+  notification key and each pairing (**Always Allow**), again after each update, and the phone app starts once the first is answered. The engine never re-creates those items; only the app does.
+- **Logs:** `serve.log` (its own, as `engine.log` is the Linux app's), and on Linux the journal ([where](#setup-on-the-computer)).
   Never tokens, pairing codes, access links or the owner's login.
 
 ### Notifications (Web Push)
@@ -947,10 +952,10 @@ encrypts each message itself.
   note to every subscription whose prefs want its kind: `TTL` 6 hours, `Urgency: high` for needs you, `Topic` per card.
   Sends run in their own tasks through `URLSession` (10 s per request, 20 s in all) and never hold the board's loop.
   A 404 or 410 from the push service drops that subscription.
-- **The key:** made once and kept in the Secret Service (service `dev.hfps.agent-board.push`, account `vapid`, label
-  "Orca Agents phone notifications (Web Push key)"), never in a file. Without the Secret Service the board works and
+- **The key:** made once and kept in the Secret Service or the Keychain (service `dev.hfps.agent-board.push`, account `vapid`, label
+  "Orca Agents phone notifications (Web Push key)"), never in a file. Without it the board works and
   the routes answer 503.
-- **Subscriptions:** `~/.config/agent-board/push-subscriptions.json` (mode 0600): each phone's endpoint, its public
+- **Subscriptions:** `push-subscriptions.json` in the config folder (mode 0600): each phone's endpoint, its public
   key and auth secret, and its prefs. A file, because the subscriptions change from the phone and only grant sending
   with the key above; the key is the secret.
 - **Routes** (same access as the files, and a POST only from the board's own page, as the WebSocket):
@@ -966,7 +971,7 @@ encrypts each message itself.
   an https link. A tap opens `url` when there is one, else the app. Exit 0 when at least one push service took it, 1
   when none did, 2 for bad arguments, no subscribed phone or no key. The daily orca-watch run uses it.
 - **Logs** name a subscription by a short hash of its endpoint. Never endpoints, keys or message text.
-- `--demo` uses a throwaway key and subscriptions file: never the Secret Service or the real phones.
+- `--demo` uses a throwaway key and subscriptions file: never the keyring or the real phones.
 
 ### The Android app
 
@@ -1074,11 +1079,11 @@ outside, downloads go through Android's download manager, Back walks the page's 
 - A reply and Go ahead go out through the chat's own send, which refuses a group member's chat.
 
 **The app offers its updates:** `GET /android/app.json` (`{versionCode, versionName}`) and `/android/orca-agents.apk`, from
-`~/.local/share/agent-board/android` (`linux/install.sh` copies them from `android/dist`). The app checks that the file is
+the `android` folder beside the installed web app (`linux/install.sh` and `mac/install-server.sh` copy them from `android/dist`). The app checks that the file is
 a newer version of itself; Android installs it only when it is signed with the same key.
 
 **Never logged:** secrets, installation IDs, access tokens, titles, text, shared content and its names, and the computer's address. The engine names a phone by a
-short hash. `--demo` keeps its phones in a temporary file and never opens the Secret Service.
+short hash. `--demo` keeps its phones in a temporary file and never opens the keyring.
 
 ### The chat
 
@@ -1315,44 +1320,85 @@ Checked against Orca's source (2026-12-14) and on a phone:
 
 ### Setup on the computer
 
-After `linux/install.sh` (which also installs the web files and the service):
+A Linux computer or a Mac, from a checkout of this repository. The first command builds the engine and installs it with the web
+app and the service, for this user and with no sudo; run it again to update. The second turns the service on, once.
 
-```sh
-linux/phone-setup.sh          # or: linux/phone-setup.sh <port>; the default is 8445
-```
+| | Linux | Mac |
+|---|---|---|
+| Install or update | `linux/install.sh` (with the Linux app) | `mac/install-server.sh` (needs Xcode; the [Mac app](../mac/README.md) is installed on its own) |
+| Turn it on | `engine/phone-setup.sh` | `engine/phone-setup.sh` |
 
-It writes `~/.config/agent-board/serve.env` (mode 0600):
+`engine/phone-setup.sh <port>` takes another port than 8445: pick one `tailscale serve status` does not list yet. It writes
+`serve.env` (mode 0600):
 
 ```sh
 AGENT_BOARD_OWNER=<your Tailscale login, from tailscale status --json>
 AGENT_BOARD_PORT=8445
 ```
 
-then enables and starts the user service and runs `tailscale serve --bg --https=8445 http://127.0.0.1:8445`.
-`tailscale serve` without sudo needs `tailscale set --operator=$USER` once. Pick an HTTPS port that
-`tailscale serve status` does not list yet.
+then starts the service and runs `tailscale serve --bg --https=8445 http://127.0.0.1:8445`. On Linux, `tailscale serve` without
+sudo needs `tailscale set --operator=$USER` once. On a Mac the script finds Tailscale on the PATH or in
+`/Applications/Tailscale.app`; `$TAILSCALE` names it anywhere else.
 
-| What | Where |
+| What | Linux | Mac |
+|---|---|---|
+| The service | `~/.config/systemd/user/agent-board-serve.service`, wanted by `graphical-session.target` | the launchd agent `~/Library/LaunchAgents/dev.hfps.agent-board.serve.plist` |
+| The config folder | `~/.config/agent-board/` | `~/Library/Application Support/agent-board/` |
+| The engine and its start script | `~/.local/libexec/agent-board/` | `server/bin/` in the config folder |
+| The web app, and the Android app it offers | `~/.local/share/agent-board/web`, `…/android` | `server/share/agent-board/web`, `…/android` in the config folder |
+| Bot pictures | `~/.cache/agent-board/avatars/` | `~/Library/Caches/agent-board/avatars/` |
+| Its log | `~/.local/state/agent-board/serve.log`, and `journalctl --user -u agent-board-serve` | `~/Library/Logs/agent-board/serve.log`, and `start.log` for what failed before it |
+| The settings it shares with the computer's app | `settings.json` in the config folder | the Mac app's preferences, `dev.hfps.agent-board` |
+| The keys: Web Push (`vapid`) and the Firebase service account (`fcm`, from `agent-board-engine --fcm-account < key.json`) | the Secret Service, `dev.hfps.agent-board.push` | the login Keychain, `dev.hfps.agent-board.push` |
+
+In the config folder on both:
+
+| What | File |
 |---|---|
-| The service | `~/.config/systemd/user/agent-board-serve.service`, wanted by `graphical-session.target` |
-| Its config | `~/.config/agent-board/serve.env` |
-| The PWA | `~/.local/share/agent-board/web` |
-| Its log | `~/.local/state/agent-board/serve.log`, and `journalctl --user -u agent-board-serve` |
-| Phones' notification subscriptions | `~/.config/agent-board/push-subscriptions.json` |
-| The Inbox's rows (with their briefs), its plan and its settings (on or off, All branches, AI analysis, the models, today's counts) | `~/.config/agent-board/inbox/` |
-| The Inbox's AI keys | the `skv` vault: groups `typesafe` and `anthropic` (the service starts through `agent-board-serve.sh`) |
-| The Web Push key | the Secret Service, `dev.hfps.agent-board.push` / `vapid` |
-| The Android app's phones (installation ID, public key, secret, prefs, open notifications' ids) | `~/.config/agent-board/android-devices.json` (0600) |
-| The Firebase service account | the Secret Service, `dev.hfps.agent-board.push` / `fcm` (`agent-board-engine --fcm-account < key.json`) |
-| The Android app it offers | `~/.local/share/agent-board/android` |
+| The service's config | `serve.env` |
+| The tasks | `tasks/` |
+| The Inbox's rows (with their briefs), its plan and its settings (on or off, All branches, AI analysis, the models, today's counts) | `inbox/` |
+| Phones' notification subscriptions | `push-subscriptions.json` |
+| The Android app's phones (installation ID, public key, secret, prefs, open notifications' ids) | `android-devices.json` (0600) |
+
+The AI keys come from the `skv` vault on both (groups `typesafe` and `anthropic`): the service starts through `agent-board-serve.sh`,
+which runs the engine under `skv run`. macOS keeps a launchd agent out of external disks, so a Mac's `skv` must be on the internal one;
+when `skv` does not run, the engine starts without AI and `start.log` says so.
 
 ```sh
+# Linux
 systemctl --user status agent-board-serve       # is it running
-systemctl --user restart agent-board-serve      # after editing serve.env (linux/install.sh restarts it on update)
+systemctl --user restart agent-board-serve      # after editing serve.env
+# Mac
+launchctl print gui/$(id -u)/dev.hfps.agent-board.serve
+launchctl kickstart -k gui/$(id -u)/dev.hfps.agent-board.serve
+# Both
 tailscale serve status                          # the published ports
 ```
 
-Turn it off: `systemctl --user disable --now agent-board-serve` and `tailscale serve --https=<port> off`.
+The service starts when you log in, and again when it dies. A Mac serves only while it is awake and you are logged in.
+
+**Remove it**
+
+- Linux: `engine/phone-setup.sh --off` takes the port off the tailnet and `systemctl --user disable --now agent-board-serve` stops the
+  service.
+- Mac: `mac/install-server.sh --remove` takes the port off the tailnet and removes the agent, the engine, the logs, the config folder and
+  the notification keys. The Mac app, its settings and its pairings stay. When there are tasks or Inbox rows it stops and asks for
+  `--keep-data` (the config folder and the keys stay) or `--delete-data`.
+
+### One computer serves at a time
+
+The computer that serves holds the Tasks list and the Inbox. Two computers serving would keep two lists, and nothing brings them
+together. To move from one to the other:
+
+1. On the old computer, stop the service and take its port off the tailnet: `engine/phone-setup.sh --off`, then
+   `systemctl --user disable --now agent-board-serve` on Linux, or `launchctl bootout gui/$(id -u)/dev.hfps.agent-board.serve` on a Mac.
+2. Copy `tasks/` and `inbox/` from its config folder to the new computer's.
+3. On the new computer, install and turn it on as above. Its Orca must be paired with the same machines; the profiles are its own app's.
+4. If you use the Android app, save the Firebase service account there too (`--fcm-account`).
+5. On the phone, open the new address, install the app and turn notifications on again (the Android app: Settings › About ›
+   **Change computer…**).
+6. Remove the old install when the new one has what you need.
 
 ### Development
 
@@ -1408,8 +1454,11 @@ node --test web/*.test.mjs                                                      
 - `agentboard-link chat <host> create|send|cancel|approve|answer|option|upload|capture …` (`mac/`) drives one structured
   chat from a terminal the way the phone does, and `capture` prints its stream's frames whole: for a throwaway chat
   only, as it prints chat text.
+- **An install to try on a Mac**, apart from the real one: with `AGENT_BOARD_NAME=agent-board-try AGENT_BOARD_DEMO=1` in the environment,
+  `mac/install-server.sh`, `engine/phone-setup.sh <port>` and `--remove` use folders, an agent and Keychain items of that name, with
+  invented data.
 - **CI** (`.github/workflows/ci.yml`, every pull request and push to `main`): `swift build` and `swift test` in
-  `mac/` on macOS; on Linux (the `swift:6.4.3-noble` image) the strings check, `node --test web/*.test.mjs`,
+  `mac/` and `engine/` on macOS, and the engine's release build that a Mac installs; on Linux (the `swift:6.4.3-noble` image) the strings check, `node --test web/*.test.mjs`,
   `check-contrast.mjs`, the shared package's and the engine's tests, and `check-phone.mjs` in headless Chromium
   against two `--demo` engines (English and Portuguese); and the Android app's unit tests, lint and debug build. The Keychain and Secret Service tests are skipped there
   (`ORCALINK_SKIP_KEYCHAIN_TESTS=1`); they run on the developers' machines.

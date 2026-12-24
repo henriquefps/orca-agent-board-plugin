@@ -1,6 +1,6 @@
 # agent-board-engine protocol
 
-`agent-board-engine` runs Orca Agents on Linux: it reads this machine's Orca and every paired machine, keeps the board's state and computes everything the board shows with the shared Swift targets (`AgentBoardCore`, `AgentBoardLink`). The Qt/QML interface starts it, draws what it sends and sends back what the person does. The interface holds no board rules: no filtering, grouping, counting, ranking or wording of board text.
+`agent-board-engine` runs Orca Agents on Linux and serves the phone on Linux and macOS: it reads this machine's Orca and every paired machine, keeps the board's state and computes everything the board shows with the shared Swift targets (`AgentBoardCore`, `AgentBoardLink`). The Qt/QML interface starts it, draws what it sends and sends back what the person does. The interface holds no board rules: no filtering, grouping, counting, ranking or wording of board text.
 
 - **Transport:** the engine's stdin and stdout, one JSON object per line (UTF-8, `\n`-terminated, no pretty printing).
 - **Direction:** the engine sends *messages* (`hello`, `state`, `reply`, `toast`, `notify`). The interface sends *intents*.
@@ -18,7 +18,7 @@ agent-board-engine --serve <port> [--web <dir>] [--demo]  # the board for a phon
 agent-board-engine --version
 ```
 
-Environment:
+Environment (on Linux; on a Mac the folders are in `~/Library`, see [`phone.md`](../../docs/phone.md#setup-on-the-computer)):
 
 | Variable | Effect |
 |---|---|

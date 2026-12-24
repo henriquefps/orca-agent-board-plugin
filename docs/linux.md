@@ -257,7 +257,7 @@ linux/install.sh
   | `~/.local/share/knotifications6/agent-board.notifyrc` | the notification event (System Settings › Notifications › Orca Agents) |
   | `~/.local/share/agent-board/fonts`, `…/strings` | Inter and the shared `Localizable.strings` |
   | `~/.config/autostart/dev.hfps.agent-board.desktop` | starts the tray at login (`agent-board --hidden`) |
-  | `~/.local/share/agent-board/web`, `~/.config/systemd/user/agent-board-serve.service` | the board for the phone ([`phone.md`](phone.md)), off until `linux/phone-setup.sh` |
+  | `~/.local/share/agent-board/web`, `~/.config/systemd/user/agent-board-serve.service` | the board for the phone ([`phone.md`](phone.md)), off until `engine/phone-setup.sh` |
 
 - **Update:** run it again. It rebuilds, reinstalls and restarts a running board.
 - **Needs:** `swift` (swiftly), `cmake` and ECM in `~/.local`, and the system packages above (see "Building on Linux").
@@ -358,7 +358,7 @@ The Flatpak keeps its own copies under `~/.var/app/dev.hfps.agent-board/` (`conf
 ### The board for the phone
 
 The same computer can serve the board to a phone over Tailscale: `agent-board-engine --serve`, a user service next
-to the app, with the PWA in `web/`. `linux/install.sh` installs it; `linux/phone-setup.sh` turns it on. See
+to the app, with the PWA in `web/`. `linux/install.sh` installs it; `engine/phone-setup.sh` turns it on. See
 [`docs/phone.md`](phone.md).
 
 ### Uninstall

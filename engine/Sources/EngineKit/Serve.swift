@@ -10,7 +10,7 @@ import OrcaLink
 // WebSocket at `/ws` that carries the stdio protocol's messages and a subset of its intents, on 127.0.0.1 only;
 // `tailscale serve` puts it on the tailnet and adds `Tailscale-User-Login`, which must be the owner's login.
 // Each browser has its own view (view, pills, search, machine, profile, open groups); of the settings file only the
-// profiles are written (a project or bot filed from a phone), the rest is the Linux app's engine's. See docs/phone.md.
+// profiles are written (a project or bot filed from a phone), the rest is the computer's own app's. See docs/phone.md.
 
 // MARK: Each browser's view
 
@@ -65,7 +65,7 @@ extension Engine {
         inputs.prefs = prefs
     }
 
-    /// The settings file changed (the Linux app saved): its settings, with the view as it is.
+    /// The settings changed (this computer's app saved): its settings, with the view as it is.
     public func reloadShared(_ fresh: BoardPrefs) {
         let v = currentView()
         prefs = fresh

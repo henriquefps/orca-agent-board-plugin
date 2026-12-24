@@ -8,7 +8,7 @@ import NIOHTTP1
 import OrcaLink
 
 // `--serve`: notifications on the phone with standard Web Push (docs/phone.md, "Notifications"). The engine holds a
-// VAPID key (Secret Service), the phones' subscriptions (a 0600 file) and sends one push per card state change
+// VAPID key (the computer's keyring), the phones' subscriptions (a 0600 file) and sends one push per card state change
 // (Core's `PushWatch`), encrypted for each phone (AgentBoardLink's `WebPush`). Sends run in their own tasks with
 // timeouts, never in the board's loop. Logs name a subscription by a short hash, never its endpoint or keys, and never
 // the message text.
@@ -43,7 +43,7 @@ public struct PushSubscriber: Codable, Equatable, Sendable {
     }
 }
 
-/// The subscriptions file: `$XDG_CONFIG_HOME/agent-board/push-subscriptions.json`, mode 0600, written atomically.
+/// The subscriptions file: `push-subscriptions.json` in the config folder, mode 0600, written atomically.
 public struct PushSubscriberFile: Sendable {
     public var path: String
     public init(path: String) { self.path = path }
@@ -93,21 +93,17 @@ public struct URLSessionPushTransport: PushTransport {
     }
 }
 
-/// The VAPID key: the Secret Service item `dev.hfps.agent-board.push` / `vapid` (made once), never a file.
+/// The VAPID key: the item `dev.hfps.agent-board.push` / `vapid` in the Secret Service or the Keychain (made once), never a file.
 public enum PushKeys {
-    public static let service = "dev.hfps.agent-board.push"
+    public static let service = "dev.hfps.\(Platform.name).push"
 
     public static func load() throws -> VAPID {
-        #if canImport(Security)
-        throw CredentialStoreError.notFound("vapid") // The phone's board runs on Linux only.
-        #else
         let store = CredentialStore(service: service)
         if let text = try store.loadText(account: "vapid"), let raw = Base64URL.decode(text), let v = VAPID(raw: raw) { return v }
         let v = VAPID()
         try store.saveText(Base64URL.encode(v.raw), account: "vapid", label: "Orca Agents phone notifications (Web Push key)")
-        log("push: made the Web Push key (Secret Service)")
+        log("push: made the Web Push key, in \(Platform.keyStore)")
         return v
-        #endif
     }
 }
 
@@ -234,7 +230,7 @@ public final class PushCenter {
                           body: (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data())
         }
         guard path.hasPrefix("/push/") else { return nil }
-        guard let vapid else { return json(["error": "Notifications need the Secret Service on the computer."], .serviceUnavailable) }
+        guard let vapid else { return json(["error": "Notifications need \(Platform.keyStore) on the computer."], .serviceUnavailable) }
         switch (method, path) {
         case ("GET", "/push/key"):
             return json(["publicKey": vapid.publicKey])

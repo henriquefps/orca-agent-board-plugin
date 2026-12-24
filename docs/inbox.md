@@ -109,7 +109,7 @@ rows without notes, and rows that wait without a brief get one ([the backfill](#
 
 ### The store
 
-`~/.config/agent-board/inbox/` (mode 0700): one file per row (`<hash of the row key>.json`, mode 0600, written
+`inbox/` in the [config folder](phone.md#setup-on-the-computer) (mode 0700): one file per row (`<hash of the row key>.json`, mode 0600, written
 atomically) and `settings.json`. A row is keyed by machine and session and holds project, workspace, branch,
 machine, title, the profile member key, `archivedAt`, its [brief](#the-brief) (`brief`: about, status, ask, optional,
 effort, minutes, unblocks, stale, `at` the turn end it reflects, and the model that wrote it) and its turn ends newest
@@ -195,7 +195,7 @@ for rows stored before this rule.
   10 minutes old) notifies then, under Needs you, its body the new brief's ask.
 - **Keys:** `TYPESAFE_API_KEY` (Jev) and `ANTHROPIC_API_KEY` (the brief and the plan) from the engine's environment,
   nothing else. They live in the computer's `skv` vault (groups `typesafe` and `anthropic`); the service starts the
-  engine through `libexec/agent-board/agent-board-serve.sh`, which runs it under `skv run typesafe,anthropic` when skv
+  engine through `agent-board-serve.sh`, which runs it under `skv run typesafe,anthropic` when skv
   has those groups and starts it plainly otherwise. The engine never writes a key to a file or a log. Without a key,
   that model is unavailable and Settings names the key; without both, the switch is disabled and the inbox works
   without AI.
@@ -283,7 +283,7 @@ The person pays the calls with their own keys, so the engine records what each o
   (none for a plan: "—"), whether it worked, the feature when it is not the Inbox (`tasks`: [tasks.md](tasks.md)), and a random id shared by the calls of one analysis (it counts
   analyses; a plan is one of its own). Never any text. A call
   that got no answer (an HTTP error, a timeout) has no usage and is not billed: it counts only in today's failed calls.
-- **Where:** `~/.config/agent-board/inbox/costs/` (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`),
+- **Where:** `inbox/costs/` in the config folder (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`),
   appended; files older than 13 months are deleted. The engine keeps this month's and last month's records in memory.
 - **Prices** (`InboxPrices`, one table with the date and the source in a comment), USD per million tokens, checked
   2026-12-16 (Sonnet 5.5 2026-12-19, Sonnet 5.6 and Jev 1.16 2026-12-24):

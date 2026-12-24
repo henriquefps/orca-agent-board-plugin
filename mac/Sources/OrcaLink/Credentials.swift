@@ -68,30 +68,48 @@ public struct CredentialStore: Sendable {
     public func save(_ c: HostCredential) throws {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .millisecondsSince1970
-        let data = try enc.encode(c)
-        let update: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: "Orca Agents link: \(c.name)"]
-        var status = SecItemUpdate(base(c.name) as CFDictionary, update as CFDictionary)
+        try put(try enc.encode(c), account: c.name, label: "Orca Agents link: \(c.name)", kind: "Orca paired-device credential (OrcaLink)")
+    }
+
+    private func put(_ data: Data, account: String, label: String, kind: String) throws {
+        let update: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: label]
+        var status = SecItemUpdate(base(account) as CFDictionary, update as CFDictionary)
         if status == errSecItemNotFound {
-            var add = base(c.name).merging(update) { $1 }
+            var add = base(account).merging(update) { $1 }
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            add[kSecAttrDescription as String] = "Orca paired-device credential (OrcaLink)"
+            add[kSecAttrDescription as String] = kind
             status = SecItemAdd(add as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw CredentialStoreError.keychain(status, "save") }
     }
 
     public func load(_ name: String) throws -> HostCredential {
-        var q = base(name)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        let status = SecItemCopyMatching(q as CFDictionary, &out)
-        if status == errSecItemNotFound { throw CredentialStoreError.notFound(name) }
-        guard status == errSecSuccess, let data = out as? Data else { throw CredentialStoreError.keychain(status, "read") }
+        guard let data = try get(name) else { throw CredentialStoreError.notFound(name) }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .millisecondsSince1970
         guard let c = try? dec.decode(HostCredential.self, from: data) else { throw CredentialStoreError.corrupt(name) }
         return c
+    }
+
+    private func get(_ account: String) throws -> Data? {
+        var q = base(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = out as? Data else { throw CredentialStoreError.keychain(status, "read") }
+        return data
+    }
+
+    /// Another secret as text in this store's service (the phone board's Web Push key): `account` names it.
+    public func saveText(_ text: String, account: String, label: String) throws {
+        try put(Data(text.utf8), account: account, label: label, kind: "Orca Agents key")
+    }
+
+    /// The text saved under `account`, or nil when there is none.
+    public func loadText(account: String) throws -> String? {
+        try get(account).map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// Host names, without reading any secret.

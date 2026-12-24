@@ -15,12 +15,12 @@ public struct IntentError: Error, Equatable {
     static func notFound(_ m: String) -> IntentError { IntentError("not_found", m) }
 }
 
-/// The Linux board: the read cycle, the board's state, the intents. The same work as the Mac app's `BoardStore`,
+/// The board without a window: the read cycle, the board's state, the intents. The same work as the Mac app's `BoardStore`,
 /// with Core's rules; what it shows goes out as `state` lines (`ViewModels`).
 @MainActor
 public final class Engine {
     public struct Options {
-        public var paths = XDGPaths()
+        public var paths = EnginePaths()
         /// A fixed CLI (tests); nil resolves `OrcaCLI` on every read, as the Mac app does.
         public var cli: CliRunner?
         /// The opening calls (tests); nil uses `BoardOpener` over the runtime socket, OrcaLink and the CLI.
@@ -254,10 +254,10 @@ public final class Engine {
         if prefs != old { prefs.save(changedFrom: old, to: storage); changed(); syncSuggestions() }
     }
 
-    /// The profiles as the settings file has them: the Linux app's engine and the phone's both change them. Before a
-    /// change here, and when the file changes.
+    /// The profiles as they are saved: this computer's app and the phone's engine both change them. Before a
+    /// change here, and when they change.
     func reloadProfiles() {
-        guard !opts.demo, let saved = (storage as? FilePrefsStorage)?.saved(PrefKey.profiles) else { return }
+        guard !opts.demo, let saved = (storage as? SharedPrefs)?.saved(PrefKey.profiles) else { return }
         let fresh = decodeProfiles(saved)
         if fresh != prefs.profiles { prefs.profiles = fresh; changed() }
     }

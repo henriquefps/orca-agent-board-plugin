@@ -23,4 +23,15 @@ import Testing
         #expect(throws: CredentialStoreError.self) { try store.load("alpha") }
         #expect(try store.names() == ["beta"])
     }
+
+    /// The phone's notification key: a second one made at each start would cut every subscribed phone off.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ORCALINK_SKIP_KEYCHAIN_TESTS"] != "1"))
+    func aKeyIsReadBackAsSaved() throws {
+        let service = "dev.hfps.agent-board.push.tests.\(UUID().uuidString)", store = CredentialStore(service: service)
+        defer { try? store.delete("vapid") }
+        #expect(try store.loadText(account: "vapid") == nil)
+        try store.saveText("first", account: "vapid", label: "Orca Agents test")
+        try store.saveText("second", account: "vapid", label: "Orca Agents test")
+        #expect(try CredentialStore(service: service).loadText(account: "vapid") == "second")
+    }
 }

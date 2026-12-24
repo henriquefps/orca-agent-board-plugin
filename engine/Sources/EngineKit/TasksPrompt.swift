@@ -264,7 +264,7 @@ struct DemoPromptJudge: PromptJudge {
 
 extension EngineMain {
     /// `--tasks-prompts [--line 0.7]`: how often Jev's kept answers agree with the turns' readings at that line. Calls nobody.
-    static func tasksPrompts(args: [String], paths: XDGPaths) async -> Int32 {
+    static func tasksPrompts(args: [String], paths: EnginePaths) async -> Int32 {
         var line = Tasks.promptFrom
         if let i = args.firstIndex(of: "--line") {
             guard i + 1 < args.count, let v = Double(args[i + 1]), (0...1).contains(v) else {
@@ -272,7 +272,7 @@ extension EngineMain {
             }
             line = v
         }
-        let d = FileManager.default.contents(atPath: "\(paths.config)/agent-board/tasks/prompts.jsonl") ?? Data()
+        let d = FileManager.default.contents(atPath: "\(paths.config)/tasks/prompts.jsonl") ?? Data()
         print(Tasks.agreement(Tasks.promptRecords(d), line: line))
         return 0
     }

@@ -7,7 +7,8 @@ import Security
 /// Moves the board's Keychain items to the app's signing team, once per item and team (see
 /// `CredentialStore.recreate`). Earlier builds had no Team ID, so their items are pinned to one build's code hash;
 /// after one "Always Allow" on the first read, the item is re-created by this team-signed build and later builds of
-/// the same team read it without a prompt. Without a Team ID (local or ad-hoc signing) it does nothing.
+/// the same team read it without a prompt. Without a Team ID (local or ad-hoc signing) it does nothing, nor outside the
+/// app: the phone's engine reads the same items and leaves them the app's.
 public enum KeychainRepin {
     /// The running app's Team ID, if its signature has one. Always nil on Linux (no code-signing teams, nothing to move).
     #if !canImport(Security)
@@ -36,7 +37,8 @@ public enum KeychainRepin {
     /// After a successful read: re-creates the item once for this app's team. Returns true when it did.
     @discardableResult
     public static func afterRead(_ c: HostCredential, store: CredentialStore, defaults: UserDefaults = .standard) -> Bool {
-        lock.withLock {
+        guard Bundle.main.bundleIdentifier == "dev.hfps.agent-board" else { return false }
+        return lock.withLock {
             let done = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
             guard needed(c.name, team: teamId, done: done), let team = teamId else { return false }
             do { try store.recreate(c) } catch { return false }

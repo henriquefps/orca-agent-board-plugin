@@ -6,7 +6,7 @@ import OrcaLink
 // in. When a followed chat ends a turn, the turn alone and the chat's listed tasks go to a text model (TasksAI.swift),
 // which proposes changes; `apply` is the only thing that writes them, each tied to a line of the turn. Facts (a pull
 // request merged, a release out) and other chats' answers move tasks without a model. Kept in
-// `~/.config/agent-board/tasks/` (0700), one 0600 file per task. Logs never carry titles, quotes or message text.
+// `tasks/` in the config folder (`EnginePaths`) (0700), one 0600 file per task. Logs never carry titles, quotes or message text.
 
 public struct TaskStep: Codable, Equatable, Sendable {
     public var title: String

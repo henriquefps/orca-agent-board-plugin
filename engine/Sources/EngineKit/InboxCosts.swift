@@ -3,7 +3,7 @@ import Foundation
 // What the Inbox's AI analysis (Jev, the briefs and the plan) and the tasks' ledger (Tasks.swift) spend (docs/inbox.md, "Costs"). One record per call the API answered with usage
 // (successful or not): when, which provider and model, the tokens, the cost in USD (nil when the model is not in the
 // price table: shown as unknown, never guessed), the row's project and whether it worked. Never any text. Kept in
-// `~/.config/agent-board/inbox/costs/` (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`), appended, 13 months.
+// `inbox/costs/` in the config folder (`EnginePaths`) (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`), appended, 13 months.
 
 /// One call's tokens as the API reported them.
 public struct InboxUsage: Sendable, Equatable {

@@ -1,6 +1,6 @@
 # The board for the phone (docs/phone.md): agent-board-engine --serve on 127.0.0.1, published on the tailnet by
 # `tailscale serve`. It starts with the Plasma session, where the Secret Service keyring (the OrcaLink pairings) is
-# unlocked. linux/install.sh installs it; linux/phone-setup.sh writes serve.env and enables it.
+# unlocked. linux/install.sh installs it; engine/phone-setup.sh writes serve.env and enables it.
 [Unit]
 Description=Orca Agents for the phone
 Documentation=https://github.com/henriquefps/orca-agent-board-plugin/blob/main/docs/phone.md
