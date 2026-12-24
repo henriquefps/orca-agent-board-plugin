@@ -805,9 +805,13 @@ html.tab-tasks body, html.tab-tasks #tk-top { background: var(--group-back); }
 .tk-bar { display: inline-flex; gap: 3px; }
 .tk-bar i { width: 14px; height: 4px; border-radius: 2px; background: var(--switch-off); }
 .tk-bar i.ok { background: var(--passing); }
-.tk-proj { display: flex; align-items: center; gap: 8px; margin: 18px 2px 8px; font-size: 0.9375rem; min-width: 0; }
-.tk-proj span:not(.n) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tk-proj .n { font-weight: 500; font-size: 0.8125rem; }
+.tk-proj { margin: 2px; font-size: 0.9375rem; min-width: 0; }
+.tk-proj button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; min-height: 2.75rem; font-weight: 600; text-align: left; }
+.tk-proj button > .i { color: var(--muted-fg); }
+.tk-proj .tk-cut { flex: 1 1 8rem; }
+.tk-counts { display: inline-flex; gap: 10px; font-size: 0.8125rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tk-counts > span { display: inline-flex; align-items: center; gap: 3px; }
+.tk-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-proj + .list { margin-top: 0; }
 .tk-mini { align-items: flex-start; }
 .opt .when { flex: none; font: 0.75rem var(--mono); color: var(--muted-fg); margin-top: 3px; }
@@ -815,11 +819,50 @@ html.tab-tasks body, html.tab-tasks #tk-top { background: var(--group-back); }
 .tk-mini .sub.c-waiting { color: var(--waiting); }
 .opt > .lead .i.c-waiting { color: var(--waiting); } .opt > .lead .i.c-working { color: var(--working); } .opt > .lead .i.c-merged { color: var(--merged); } .opt > .lead .i.c-passing { color: var(--passing); }
 
+/* The filters: a state left out is dashed and struck; a project picked is filled. */
+#tk-filters { gap: 5px; }
+#tk-filters .pill { background: var(--group); padding: 0 9px; gap: 5px; font-size: 0.8125rem; }
+#tk-filters .pill.off { background: none; border-style: dashed; color: var(--muted-fg); text-decoration: line-through; }
+#tk-filters .pill.off .i { color: var(--muted-fg); }
+#tk-filters .pill.set { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+#tk-filters .tk-cut { max-width: 9rem; }
+#tk-filtered { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.8125rem; color: var(--muted-fg); margin: -4px 2px 0; }
+#tk-filtered:empty { display: none; }
+#tk-filtered .quiet { min-height: 2.25rem; }
+#tk-news { position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); border-color: var(--primary); border-radius: 999px; white-space: nowrap; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+.tk-order { margin: 4px 2px 8px; font-size: 0.8125rem; color: var(--muted-fg); }
+/* Rows off screen are not laid out, so several hundred open and scroll as a few do. A redrawn row starts with the height it
+   had (tasks.js `drawRows`), so nothing shifts when it comes into view (less its padding and border). */
+#tk-body .card { content-visibility: auto; contain-intrinsic-height: auto calc(var(--h, 130px) - 26px); }
+.tk-mini { content-visibility: auto; contain-intrinsic-height: auto calc(var(--h, 76px) - 16px); }
+.tk-word { font-weight: 500; }
+.tk-word s { color: var(--muted-fg); font-weight: 400; }
+.tk-kind { display: flex; align-items: center; gap: 6px; margin: 16px 2px 8px; font-size: 0.8125rem; font-weight: 600; color: var(--waiting); }
+.tk-older { display: flex; align-items: center; gap: 8px; margin: 8px 2px; }
+#tk-body .tk-older .ifold { flex: 1; width: auto; min-height: 2.75rem; font-size: 0.875rem; }
+.tk-older .btn { min-height: 2.75rem; }
+/* The old ones, one at a time: the answers stay under the thumb. */
+#old .eyebrow { margin: 14px 2px 6px; } #old .note { margin: 10px 2px 4px; }
+#old .set-head h1 { font-variant-numeric: tabular-nums; }
+#old .tk-word { font-size: 0.875rem; } #old .tk-word .i { font-size: 1rem; }
+#old .set-body > .quiet { justify-self: start; min-height: 2.75rem; }
+.tk-last { margin: 0 2px; padding: 2px 0 2px 12px; border-left: 3px solid var(--input); overflow-wrap: anywhere; }
+.tk-last p { margin: 0 0 4px; font-size: 0.9375rem; font-style: italic; } .tk-last footer { font-size: 0.8125rem; color: var(--muted-fg); }
+.tk-answers { flex: none; width: 100%; max-width: 640px; margin: 0 auto; padding: 8px 16px calc(env(safe-area-inset-bottom) + 12px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.tk-four { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tk-four .btn { min-height: 3.25rem; height: auto; padding: 6px 10px; justify-content: center; background: var(--group); }
+.tk-four .btn.primary { background: var(--primary); }
+.tk-undo { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: var(--muted-fg); }
+.tk-undo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-undo .btn { min-height: 2.75rem; color: var(--fg); }
+
 /* A task's page (`#task=<id>`): full screen over the tab, as Settings; its words wrap, never cut. */
 html.in-task, html.in-task body { overflow: hidden; }
 html.in-task #top, html.in-task #board, html.in-task #pull, html.in-task #tasks, html.in-task #inbox, html.in-task #tabs,
 html.in-settings #tasks, html.in-chat #tasks { display: none; }
-#task { position: fixed; inset: 0; z-index: 9; background: var(--group-back); padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
+html.in-old, html.in-old body { overflow: hidden; }
+html.in-old #top, html.in-old #board, html.in-old #pull, html.in-old #tasks, html.in-old #inbox, html.in-old #tabs { display: none; }
+#task, #old { position: fixed; inset: 0; z-index: 9; background: var(--group-back); padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
 #task .grow { flex: 1; }
 .tk-title { margin: 0 2px 10px; font-size: 1.25rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .tk-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 2px 10px; }

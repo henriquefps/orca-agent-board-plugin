@@ -109,6 +109,8 @@ public struct LedgerTask: Codable, Equatable, Sendable {
     public var suggest: String?
     var distinct: [String] = []
     var imported: TaskImportMark?
+    /// When the person last acted on it: their message moved or mentioned it, or they corrected it (TasksShown.swift).
+    var actedAt: Int64?
 }
 
 /// What the ledger knows of one chat, by session id.
@@ -194,6 +196,11 @@ public final class Tasks {
     /// Tasks joined into others: an answer on its way lands on the one that stayed, and an import does not bring them back.
     var joined: [String: String] = [:]
     var releasesAt: [String: Int64] = [:]
+    /// TasksShown.swift: the tasks answered while going through the old ones, as they were before and when that was; how each
+    /// task in progress last showed, with its chats on the board then; and when that last changed by itself.
+    var sorted: [String: (was: LedgerTask, at: Int64)] = [:]
+    var lastShown: [String: (shown: TaskShown, here: [String])] = [:]
+    var movedAt: [String: Int64] = [:]
     var retryDelay: () async -> Void = { try? await Task.sleep(nanoseconds: InboxAI.retryAfterNs) }
     var clock: () -> Int64 = { Engine.clock }
 
@@ -201,6 +208,7 @@ public final class Tasks {
     public init(engine: Engine, inbox: Inbox, dir: String?, tasks: [LedgerTask] = []) {
         self.engine = engine; self.inbox = inbox
         store = dir.map(InboxStore.init)
+        defer { for id in self.tasks.keys { self.tasks[id]?.fillActed() } }
         for t in tasks { self.tasks[t.id] = t }
         guard let dir else { return }
         let fm = FileManager.default, dec = JSONDecoder()
@@ -291,6 +299,7 @@ public final class Tasks {
         for t in tasks.values where t.state == .done && !t.discarded && now - t.touchedAt > Self.keepMs { drop(t.id); changed = true }
         if changed { saveChats() }
         pump()
+        track()
     }
 
     /// Where every structured chat is now (`seen` 0 while it works), and its title on the tasks it is part of.
@@ -326,6 +335,8 @@ public final class Tasks {
                 await self?.readTurn(sid)
                 self?.busy.remove(sid)
                 self?.pump()
+                self?.track()
+                self?.onChange()
             }
         }
     }
@@ -739,6 +750,7 @@ public final class Tasks {
                 t.touchedAt = l.at
             }
             if !t.chats.contains(where: { $0.id == sid }) { t.chats.append(chat(sid, .consulted)) }
+            if let at = piece.asked(l) { t.act(at) }
             tasks[id] = t
             if !touched.contains(id) { touched.append(id) }
         }
@@ -782,6 +794,7 @@ public final class Tasks {
             }.min { $0.at < $1.at }
             guard let turned, turned.at > t.personAt ?? .min else { continue }
             move(&t, .parked, TaskEvent(at: turned.at, by: "person", what: "state", text: turned.text, chat: sid, item: turned.item))
+            t.act(turned.at)
             tasks[t.id] = t
             out.append(t.id)
         }
@@ -896,6 +909,7 @@ public final class Tasks {
         guard var t = tasks[id], !t.discarded else { throw IntentError.notFound(L("This task is no longer in the list.")) }
         try change(&t)
         t.touchedAt = max(t.touchedAt, clock())
+        t.act(t.touchedAt)
         tasks[id] = t
         save([id])
     }

@@ -6,16 +6,17 @@ something parked, a job handed to another chat that never came back. An agent's 
 forgets what was put aside, so the engine keeps the ledger from outside.
 
 It is kept by the engine that serves the phone (`agent-board-engine --serve`), one per computer that serves, and is **off by
-default** (Settings › Tasks). The phone app shows and corrects it: a list by state or by project, and a page per task
-([phone.md](phone.md#tasks)).
+default** (Settings › Tasks). The phone app shows and corrects it: one list with the last change first, the same tasks by state
+or by project, filters, and a page per task ([phone.md](phone.md#tasks)).
 
-| By state | By project | A task |
-|---|---|---|
-| ![](screenshots/phone-tasks-light.png) | ![](screenshots/phone-tasks-project-light.png) | ![](screenshots/phone-task-light.png) |
+| Recent | By state | By project | A task |
+|---|---|---|---|
+| ![](screenshots/phone-tasks-light.png) | ![](screenshots/phone-tasks-state-light.png) | ![](screenshots/phone-tasks-project-light.png) | ![](screenshots/phone-task-light.png) |
 
 Code, in `linux/engine/Sources/EngineKit/`: `Tasks.swift` (the ledger and everything that changes it), `TasksAI.swift` (what is
 read and the model's call), `TasksSteps.swift` (what the engine reads in the words itself: sequences, what a release covers, what
-waits on the person), `TasksServe.swift` (the apps' lines and intents, the dry run), `TasksImport.swift` (a list from a
+waits on the person), `TasksShown.swift` (who has the ball, when the person last acted, the answers for old tasks),
+`TasksServe.swift` (the apps' lines and intents, the dry run), `TasksImport.swift` (a list from a
 file), `TasksDemo.swift` (invented data).
 
 ## A task
@@ -33,6 +34,40 @@ file), `TasksDemo.swift` (invented data).
   correction), the short quote or the fact, when, and the chat and item, so the app opens the chat there.
 - **Links:** the pull requests and releases that deliver it or one of its steps, with their state.
 - When it was asked and last touched, and **quiet**: open and not mentioned for 5 days.
+
+## Who has the ball
+
+An agent works only when somebody writes to it, so a task its messages leave `doing` may be standing still. The test for
+showing it in progress is whether it would move without the person. `Tasks.shown` answers it each time a task is sent; the
+ledger keeps the state the messages gave, and no model is asked. A task that is `doing` in the ledger shows, by the first of
+these that holds:
+
+1. **In progress** while one of its chats works, or its last turn is still being read. A chat that was only `consulted` counts
+   while its answer is awaited, not after.
+2. **In progress** when the person set that by hand and none of its chats ended a turn since.
+3. **Waiting on you, asks you something** when one of its chats waits on a question or an approval, or is blocked.
+4. **In progress** while another chat or a worker owes it an answer asked for in the last 24 hours. After that it is not
+   coming by itself.
+5. **In progress** while an open pull request of it runs its checks.
+6. Else **Waiting on you, stopped, your move**.
+
+Every other state shows as the ledger has it; a ledger `you` asks something. GitHub does not say whose job a merge is, so an
+open pull request whose checks ended counts as the person's move, unless a chat still owes something.
+
+When a chat starting or stopping changes what a task shows, that is a change of the task (`changedAt`), as a turn, a merge or a
+correction is. These changes are kept in memory: after a restart the order falls back to when each task was last mentioned. A
+chat that appears on the board or leaves it is not a change.
+
+## The order
+
+The last change of any kind comes first, everywhere. By project, the first project is the one the person last acted in
+(`actedAt`): their message moved or mentioned a task, or they corrected it in the app. A message counts from when it was written,
+also when the agent's answer is what moved the task; a turn that another agent's mail opened does not count.
+
+A task nobody works on and nothing changed for 3 days is **old**. By state folds those under a line per section, and the phone
+goes through them one at a time with four answers (`tasks.sort`): still matters, parked, done, not a task. An answer is a
+correction like any other, and the last one of each task can be taken back (`tasks.unsort`) until something else happens to it
+or the engine restarts.
 
 ## Which chats
 
@@ -270,13 +305,16 @@ A task:
 
 | Field | |
 |---|---|
-| `id`, `title`, `state`, `stateAt`, `project` | `project`: that of the chat it was asked in |
+| `id`, `title`, `state`, `stateAt`, `project` | `state`: as it shows ([above](#who-has-the-ball)). `project`: that of the chat it was asked in |
+| `stopped` | with `state` `you`: nobody works on it and nothing was asked |
 | `expects`, `status` | "" when there is nothing to say |
 | `steps` | `[{title, done, proof?, at?}]` |
 | `chats` | `[{id, cardId, title, machine, project, role, waiting?, chat, mobile?, working, asking}]`, the one it was asked in first; `chat`: it opens with `chat.open {key: cardId}`; `asking`: it waits on the person (a question, an approval, a blocked turn) |
 | `history` | newest first: `[{at, by, what, state?, step?, text, chat?, item?}]`; `chat` is a `chats[].id`, `item` the message to open it at. `what`: `state`, `step`, `handoff`, `answered`, `merged`, `released`, `renamed`, `joined`, `imported`, `note`. An imported line has no `item` |
 | `links` | `[{kind: "pr"|"release", ref, url, state, step?}]`; `state`: `unknown`, `open`, `draft`, `merged`, `closed`, `pending`, `published`; `step` counts from 1 |
 | `askedAt`, `touchedAt`, `quiet` | |
+| `changedAt` | the last change of any kind: `touchedAt`, or later when a chat started or stopped |
+| `actedAt` | when the person last acted on it; absent when they never did |
 | `suggest` | another task that may be the same one |
 
 **Intents**, each answered with a `reply`:
@@ -290,12 +328,14 @@ A task:
 | `tasks.merge {task, other}` | `other` joins `task` and is gone |
 | `tasks.keepApart {task}` | drops its `suggest` for good |
 | `tasks.discard {task}` | "this is not a task" |
+| `tasks.sort {task, answer}` | an old task's answer: `keep`, `park`, `done` or `discard` |
+| `tasks.unsort {task}` | takes the last `tasks.sort` back; refused (`conflict`) when the task changed since |
 | `tasks.planHistory {chat}` or `{days}` | `{chats: [{chat, title, messages, pieces, usd}], messages, pieces, usd}`; 7 days by default |
 | `tasks.startHistory {chats}` | the plan's `chat` ids |
 | `tasks.stopHistory` | |
 
 `--demo` serves an invented ledger on the demo board's chats, in memory: several projects, every state, a plan with steps, a task
-in three chats, one awaited, a quiet one and a suggested merge. Corrections work; a history can be started and stopped, and
+in three chats, one awaited, one whose chat stopped, a suggested merge, and old ones to go through. Corrections work; a history can be started and stopped, and
 changes nothing.
 
 ## The dry run
