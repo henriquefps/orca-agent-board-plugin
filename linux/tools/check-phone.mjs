@@ -1052,6 +1052,7 @@ for (const dark of [false, true]) {
     return { danger: b?.classList.contains('danger'), last: !!last?.contains(b), alone: last?.children.length === 1, note: !!last?.nextElementSibling?.classList.contains('note') } })
   ok(rowEl.danger && rowEl.last && rowEl.alone && rowEl.note, `${tag}: Clear saved data is a red row alone in the last group, with a note`)
   await page.evaluate(() => document.querySelector('#settings [data-act="clear-saved"]').scrollIntoView({ block: 'center' }))
+  await page.evaluate(() => localStorage.setItem('ab.chat-later', '{"k":[]}'))
   await page.click('#settings [data-act="clear-saved"]'); await page.waitForTimeout(400)
   ok(await page.evaluate(() => !!document.querySelector('.sheet [data-act="clear-saved-confirm"]')), `${tag}: Clear saved data asks first`)
   if (shots) await page.screenshot({ path: `${shots}/phone-clear-saved-${dark ? 'dark' : 'light'}.png` })
@@ -1061,10 +1062,10 @@ for (const dark of [false, true]) {
     r.onsuccess = () => {
       const tx = r.result.transaction(['board', 'chats'])
       const a = tx.objectStore('board').count(), b = tx.objectStore('chats').count()
-      tx.oncomplete = () => done({ board: a.result, chats: b.result, drafts: localStorage.getItem('ab.chat-drafts'), toast: !document.querySelector('#toast').hidden })
+      tx.oncomplete = () => done({ board: a.result, chats: b.result, drafts: localStorage.getItem('ab.chat-drafts'), later: localStorage.getItem('ab.chat-later'), toast: !document.querySelector('#toast').hidden })
     }
   }))
-  ok(left.board === 0 && left.chats === 0 && left.drafts === null && left.toast, `${tag}: Clear saved data empties the board, the chats and the drafts, and says so (${JSON.stringify(left)})`)
+  ok(left.board === 0 && left.chats === 0 && left.drafts === null && left.later === null && left.toast, `${tag}: Clear saved data empties the board, the chats, the drafts and the messages saved for later, and says so (${JSON.stringify(left)})`)
   await ctx.close()
 }
 engineDown = false
@@ -1604,6 +1605,67 @@ for (const dark of [false, true]) {
   ok(!!none && await pill() === null, `${tag}: a chat with no task has no pill (${none})`)
   await shot('none')
   ok(!wire.some((x) => /^chat\.(send|steer)/.test(x)), `${tag}: nothing was sent`)
+  await ctx.close()
+}
+// Saved for later: the composer's button moves the draft to the chat's list and empties the field, with Undo; the pill at the
+// right of the row counts them, beside the other two (320 px too, and with large text); a row puts its message back, trading
+// places with what the field holds; Remove has Undo; all of it outlives a reload, and nothing is sent.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark }), tag = `saved for later ${dark ? 'dark' : 'light'}`, wire = []
+  const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-chat-later-${name}-${dark ? 'dark' : 'light'}.png` }) } }
+  page.on('websocket', (w) => w.on('framesent', (f) => { try { wire.push(JSON.parse(f.payload).type) } catch { /* not ours */ } }))
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  const id = await page.evaluate(() => [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-main-new')).dataset.id)
+  await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id); await page.waitForSelector('#chat .subs-pill:not([hidden])')
+  const field = () => page.inputValue('#chat-text'), settle = () => page.waitForTimeout(350)
+  const pill = () => page.evaluate(() => { const e = document.querySelector('#chat .later-pill'); return e.hidden ? null : e.textContent.trim() })
+  const button = () => page.evaluate(() => { const b = document.querySelector('#chat [data-c="save-later"]'), r = b.getBoundingClientRect(); return !b.hidden && !b.disabled && r.width >= 44 && r.right <= innerWidth && !!b.getAttribute('aria-label') })
+  const save = async (text) => { await page.fill('#chat-text', text); await settle(); await page.tap('#chat [data-c="save-later"]'); await settle() }
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.sheet .later-row')].map((r) => [r.querySelector('.label').textContent, r.querySelector('.sub').textContent]))
+  const sheet = async () => { await page.tap('#chat .later-pill'); await page.waitForSelector('.sheet .later-body'); await settle() }
+  ok(!await button() && await pill() === null, `${tag}: with an empty field there is no button, and no pill with nothing saved`)
+  const first = '> a line of his\n\nAsk about the refund limits before touching the totals'
+  await page.fill('#chat-text', first); await settle()
+  ok(await button(), `${tag}: with text the button shows`)
+  await shot('composer')
+  await page.tap('#chat [data-c="save-later"]'); await settle()
+  ok(await field() === '' && await pill() === '1' && !await page.evaluate(() => localStorage.getItem('ab.chat-drafts')), `${tag}: saving empties the field and its draft, and the pill counts one`)
+  await page.tap('#toast button'); await settle()
+  ok(await field() === first && await pill() === null, `${tag}: Undo brings it back, and the pill goes`)
+  await page.tap('#chat [data-c="save-later"]'); await settle()
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#chat .later-pill:not([hidden])')
+  await sheet(); ok((await rows()).length === 1, `${tag}: it is still there after a reload`)
+  await page.tap('.sheet [data-act="chat-later-back"]'); await settle()
+  ok(await field() === first && await pill() === null, `${tag}: a tap on it fills the field with all of it and takes it off the list`)
+  await page.tap('#chat [data-c="save-later"]'); await settle()
+  // One with a picture, then the row with the three pills, and the two traded.
+  await page.setInputFiles('#chat-photos', { name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })
+  await page.waitForSelector('#chat .att.ready'); await save('This receipt shows the wrong total')
+  ok(await field() === '' && await pill() === '2' && !await page.evaluate(() => document.querySelector('#chat .att')), `${tag}: its attachment goes with it`)
+  await page.evaluate(() => { document.querySelector('#toast').hidden = true; document.activeElement.blur() }); await settle()
+  await shot('row')
+  const fits = () => page.evaluate(() => { const r = (s) => document.querySelector(`#chat ${s}`).getBoundingClientRect(), a = r('.tasks-pill'), b = r('.subs-pill'), c = r('.later-pill'), j = r('.jump')
+    return a.width > 0 && a.left >= 0 && a.right <= b.left && b.right <= c.left && c.right <= innerWidth && a.top === c.top && b.top === c.top && Math.abs(b.left + b.right - innerWidth) < 3 && j.bottom <= c.top })
+  ok(await fits(), `${tag}: the three pills sit side by side, the jump button over them`)
+  await page.setViewportSize({ width: 320, height: 700 }); await settle(); ok(await fits(), `${tag}: also at 320 px`)
+  if (!dark) await shot('320')
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%' }); await settle(); ok(await fits(), `${tag}: and with large text`)
+  await page.evaluate(() => { document.documentElement.style.fontSize = '' }); await page.setViewportSize({ width: 390, height: 800 }); await settle()
+  await sheet()
+  const two = await rows()
+  ok(two.length === 2 && two[0][0].startsWith('This receipt') && /1 (attachment|anexo)/.test(two[0][1]) && !/attachment|anexo/.test(two[1][1]) && await fitsAll(page), `${tag}: the sheet has the newest first, with its attachment (${JSON.stringify(two)})`)
+  await shot('sheet')
+  await page.goBack(); await settle()
+  await page.fill('#chat-text', 'something newer'); await settle(); await sheet()
+  await page.tap('.sheet .later-row:first-child [data-act="chat-later-back"]'); await settle()
+  ok(await field() === 'This receipt shows the wrong total' && await page.evaluate(() => document.querySelectorAll('#chat .att.ready').length === 1) && await pill() === '2', `${tag}: with something in the field, the two trade places`)
+  await sheet(); ok((await rows())[0][0] === 'something newer', `${tag}: what the field had is on the list`)
+  await page.tap('.sheet .later-row:first-child [data-act="chat-later-drop"]'); await settle()
+  const dropped = (await rows()).length
+  await page.tap('#toast button'); await settle()
+  ok(dropped === 1 && (await rows())[0][0] === 'something newer', `${tag}: Remove takes one off, and Undo puts it back`)
+  await page.goBack(); await settle()
+  ok(!wire.some((x) => /^chat\.(send|steer|answer|approve|queue)|^reply\.send/.test(x)), `${tag}: nothing was sent (${[...new Set(wire)].join()})`)
   await ctx.close()
 }
 { // What the demo ledger does not have, put on the wire: worst-case tasks, a chat that left the board, an older page, no task.

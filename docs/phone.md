@@ -361,6 +361,21 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | 320 px, pt-BR | A chat with no open task |
   |---|---|
   | ![](screenshots/phone-chat-tasks-320-light.png) | ![](screenshots/phone-chat-tasks-none-light.png) |
+- **Saved for later:** the bookmark in the open composer's toolbar, before Copy all, shows while the field has text or an attachment.
+  One tap moves the whole message (text, quotes, mentions, attachments) to this chat's list and empties the field, with **Undo** in
+  the toast. It waits while an attachment is uploading; one that failed to upload stays in the field. A pill at the right of the
+  same row counts the chat's saved messages, and is there only while it has any (the jump button then sits above it). A tap opens
+  *Saved for later*, newest first: how each message starts, when it was saved and its attachments. A tap on one puts it back in
+  the field and takes it off the list; what the field held takes its place there, so nothing is lost. **Remove** has Undo too.
+  Nothing is ever sent by itself. The list stays on this phone, beside the drafts (`ab.chat-later`), with no age limit.
+
+  | The composer (light) | (dark) | The three pills (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-later-composer-light.png) | ![](screenshots/phone-chat-later-composer-dark.png) | ![](screenshots/phone-chat-later-row-light.png) | ![](screenshots/phone-chat-later-row-dark.png) |
+
+  | The sheet (light) | (dark) | 320 px, pt-BR |
+  |---|---|---|
+  | ![](screenshots/phone-chat-later-sheet-light.png) | ![](screenshots/phone-chat-later-sheet-dark.png) | ![](screenshots/phone-chat-later-320-light.png) |
 - **Mentions (`@`):** typing `@` at the start or after a space opens a list above the field, in three groups:
   - **Agents:** the owner's Orca agent sessions on every machine the board reads (not this chat), by their title, with
     their workspace (or bot), machine and last activity; the ones picked lately first, then the most recent. Picking
@@ -526,9 +541,9 @@ The app opens at once and reads without a connection, from what it keeps in the 
   and a step's output is fetched with **Show full output** once connected.
 - **Dropped:** a chat not opened for 30 days, a chat whose card is no longer on the board (checked when the board
   shows every card: List or Projects, no pill, search, machine or profile), and the oldest beyond 20.
-- **The drafts** (see The chat).
+- **The drafts and the messages saved for later** (see The chat).
 - **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the tasks, the chats, the
-  drafts and what was shared and is not in a draft yet from this phone. Settings, the Orca mobile ids and notifications stay.
+  drafts, the messages saved for later and what was shared and is not in a draft yet from this phone. Settings, the Orca mobile ids and notifications stay.
 
 ### Open chats in Orca mobile: one id per machine
 
@@ -1291,7 +1306,7 @@ node --test linux/web                                                           
   Tasks (the demo ledger by state and by project, a chip, the search; a state, a step, a merge, a new name and "not a task"
   showing on a second phone; Resume's draft with nothing sent; a chat opened at a message on an older page; the plan, start and stop of
   Old chats; worst-case, empty and offline lists), a chat's tasks (the pill beside the activity pill, its sheet, a task and Back,
-  one finished on a second phone, Tasks off), and Edit and
+  one finished on a second phone, Tasks off), a message saved for later (the pill, a reload, the swap, Undo, nothing sent), and Edit and
   resend (no pencil without the capability, a refusal in words, a rewind that a second phone and a reload show too).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second

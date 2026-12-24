@@ -261,7 +261,7 @@ async function showSaved(saving) {
 
 function confirmClear() {
   openSheet(t('Clear saved data?'), (box) => box.insertAdjacentHTML('beforeend',
-    note(t('The last board and tasks, the recent chats and your drafts are removed from this phone. Unsent drafts are lost; the chats stay on the computer.')) +
+    note(t('The last board and tasks, the recent chats, your drafts and the messages saved for later are removed from this phone. What you have not sent is lost; the chats stay on the computer.')) +
     `<div class="acts"><button class="btn" data-act="sheet-cancel">${esc(t('Cancel'))}</button><button class="btn danger" data-act="clear-saved-confirm">${icon('trash')}${esc(t('Clear'))}</button></div>`))
 }
 
@@ -910,13 +910,20 @@ document.addEventListener('change', (e) => {
 
 // Under the header, never over the composer or a sheet's buttons; swiped up or sideways it leaves (toast.js).
 let toastTimer, toastSwipe = false
-function toast(text, tone = 'info', seconds = 3) {
+/** `undo`: called by an Undo button beside the text. */
+function toast(text, tone = 'info', seconds = 3, undo = null) {
   const tEl = $('#toast')
   const hide = () => { tEl.hidden = true }
   const wait = () => { clearTimeout(toastTimer); toastTimer = setTimeout(hide, Math.max(2, seconds) * 1000) }
   if (!toastSwipe) { toastSwipe = true; initToastSwipe(tEl, { onDismiss: () => { clearTimeout(toastTimer); hide() }, onHold: () => clearTimeout(toastTimer), onResume: () => wait() }) }
   tEl.textContent = text
   tEl.className = tone === 'danger' ? 'danger' : ''
+  if (undo) {
+    const b = el('button')
+    b.textContent = t('Undo')
+    b.onclick = () => { clearTimeout(toastTimer); hide(); undo() }
+    tEl.append(b)
+  }
   const head = document.querySelector('#share:not([hidden]) .set-head') || document.querySelector('#chat:not([hidden]) .chat-head') || document.querySelector('#task:not([hidden]) .set-head, #old:not([hidden]) .set-head') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-head') || $('#top')
   tEl.style.top = `${Math.max(0, head?.getBoundingClientRect().bottom ?? 0) + 8}px`
   tEl.hidden = false

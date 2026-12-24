@@ -489,10 +489,13 @@ PT.update({
 "%d min ago": "há %d min", "%d h ago": "há %d h", "%d d ago": "há %d d",
 "This needs a connection to the computer.": "Isso precisa de conexão com o computador.",
 "Saved data": "Dados salvos", "Clear saved data": "Limpar dados salvos", "Clear saved data?": "Limpar dados salvos?", "Clear": "Limpar",
-"This phone keeps the last board and tasks, the recent chats as text and your drafts, so the app opens at once and reads without a connection. Settings and notifications are not touched.":
-    "Este celular guarda o último quadro e as tarefas, os chats recentes como texto e seus rascunhos, para o app abrir na hora e ser lido sem conexão. Ajustes e notificações não são afetados.",
-"The last board and tasks, the recent chats and your drafts are removed from this phone. Unsent drafts are lost; the chats stay on the computer.":
-    "O último quadro, as tarefas, os chats recentes e seus rascunhos são removidos deste celular. Rascunhos não enviados se perdem; os chats continuam no computador.",
+"This phone keeps the last board and tasks, the recent chats as text, your drafts and the messages saved for later, so the app opens at once and reads without a connection. Settings and notifications are not touched.":
+    "Este celular guarda o último quadro e as tarefas, os chats recentes como texto, seus rascunhos e as mensagens guardadas para depois, para o app abrir na hora e ser lido sem conexão. Ajustes e notificações não são afetados.",
+"The last board and tasks, the recent chats, your drafts and the messages saved for later are removed from this phone. What you have not sent is lost; the chats stay on the computer.":
+    "O último quadro, as tarefas, os chats recentes, seus rascunhos e as mensagens guardadas para depois são removidos deste celular. O que não foi enviado se perde; os chats continuam no computador.",
+"Save for later": "Guardar para depois", "Saved for later": "Guardadas para depois", "Saved for later.": "Guardada para depois.", "Removed.": "Removida.",
+"%d attachment": "%d anexo", "%d attachments": "%d anexos", "Nothing saved for later.": "Nada guardado para depois.",
+"This phone could not save the message; it stays in the field.": "Este celular não conseguiu guardar a mensagem; ela continua no campo.",
 "Saved data cleared from this phone.": "Dados salvos removidos deste celular.",
 "Image": "Imagem", "Pasted text": "Texto colado", "Shows once the chat is connected.": "Aparece quando o chat estiver conectado.",
 })

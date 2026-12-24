@@ -235,6 +235,10 @@ button.opt:active, label.opt:active { background: var(--muted); }
 .opt .mark { color: var(--muted-fg); font-size: 1rem; }
 .opt .check { width: 1.15rem; height: 1.15rem; color: var(--fg); flex: none; }
 .opt.link { color: var(--unread); }
+.later-row { align-items: center; padding-right: 4px; }
+.later-row .grow { text-align: left; min-height: 2.75rem; }
+.later-row .label { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.later-row .icon-btn { width: 2.75rem; height: 2.75rem; flex: none; color: var(--muted-fg); }
 .opt.danger, .opt.danger .i.lead { color: var(--failed); }
 .opt:disabled { opacity: .5; }
 .opt.stack { display: grid; gap: 10px; }
@@ -293,6 +297,7 @@ html.in-share body > :not(#share, #toast) { visibility: hidden; }
   box-shadow: 0 4px 14px rgba(0,0,0,.18); font-weight: 500;
 }
 #toast.danger { background: var(--failed); color: #fff; }
+#toast button { min-height: 2.75rem; margin: -10px -10px -10px 6px; padding: 0 10px; font-weight: 600; text-decoration: underline; color: inherit; }
 #pull {
   position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: calc(50% + var(--rail) / 2); z-index: 6; width: 36px; height: 36px; margin-left: -18px;
   border-radius: 50%; background: var(--card); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center;
@@ -344,18 +349,21 @@ html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #inbox,
 .subs-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .subs-pill .lead { display: inline-flex; }
 .subs-pill .detail { color: var(--muted-fg); font-weight: 400; }
-/* The chat's open tasks: at the left of that row, inside the 4rem the pill above leaves on each side, at any text size. */
-.tasks-pill {
-  position: absolute; left: 0.625rem; bottom: calc(var(--composer-h, 140px) + 12px); z-index: 2; height: 2.25rem; min-width: 2.75rem; max-width: 3.125rem; padding: 0 0.375rem;
+/* The chat's open tasks at the left of that row and its messages saved for later at the right, each inside the 4rem the pill
+   above leaves on its side, at any text size. The jump button moves over the right one. */
+.side-pill {
+  position: absolute; bottom: calc(var(--composer-h, 140px) + 12px); z-index: 2; height: 2.25rem; min-width: 2.75rem; max-width: 3.125rem; padding: 0 0.375rem;
   border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem;
   background: var(--card); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 0.8125rem; font-weight: 500; font-variant-numeric: tabular-nums;
 }
-.tasks-pill[hidden] { display: none; }
-.tasks-pill::after { content: ''; position: absolute; inset: -5px 0; }
-.tasks-pill > .i { font-size: 1rem; }
+.tasks-pill { left: 0.625rem; } .later-pill { right: 0.625rem; }
+.side-pill[hidden] { display: none; }
+.side-pill::after { content: ''; position: absolute; inset: -5px 0; }
+.side-pill > .i { font-size: 1rem; }
+#chat.has-later .jump { bottom: calc(var(--composer-h, 140px) + 20px + 2.25rem); }
 .tasks-pill.asks { color: var(--waiting); border-color: color-mix(in srgb, var(--waiting) 45%, transparent); }
 .tasks-pill .hand { position: absolute; top: -0.4375rem; right: -0.1875rem; padding: 0.1875rem; border-radius: 50%; background: var(--waiting); color: var(--card); font-size: 0.75rem; display: inline-flex; }
-#chat.has-subs .chat-scroll, #chat.has-tasks .chat-scroll:not(:has(> .blank:not([hidden]))) { padding-bottom: 64px; }
+#chat.has-subs .chat-scroll, #chat:is(.has-tasks, .has-later) .chat-scroll:not(:has(> .blank:not([hidden]))) { padding-bottom: 64px; }
 
 /* Rows */
 .row { min-width: 0; }
@@ -543,8 +551,8 @@ button.divider { width: 100%; min-height: 2.75rem; }
 .composer.member [data-c="plus"] { display: none; }
 .sugg-row .sugg { transition: transform .15s ease, opacity .15s ease; }
 /* The composer's box (as Orca mobile's): collapsed, one row (+, the field, Send); open (focused, or holding text,
-   attachments or a quote), the field on top at full width and a toolbar under it (+, the model chip, Copy all and
-   Clear, Send). The order is CSS only: the field is the same element in both. */
+   attachments or a quote), the field on top at full width and a toolbar under it (+, the model chip, Save for later,
+   Copy all and Clear, Send). The order is CSS only: the field is the same element in both. */
 .cfield {
   display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 4px; border: 1px solid var(--input);
   border-radius: 24px; background: var(--card);
@@ -558,6 +566,7 @@ button.divider { width: 100%; min-height: 2.75rem; }
 .cfield.open .chips { display: flex; order: 2; flex: 1; min-width: 0; }
 .cfield.open .tool:not([hidden]) { display: inline-flex; order: 3; }
 .cfield.open .tool[data-c="clear"] { order: 4; }
+.cfield .tool:disabled { opacity: .35; }
 .editor [data-keep][hidden] { display: none; }
 [data-c="clear"].armed, [data-c="unqueue"].armed { color: var(--failed); background: color-mix(in srgb, var(--failed) 14%, transparent); }
 /* The quote bar: the transcript's selected text on one line and Quote, above the field (as Orca's). */

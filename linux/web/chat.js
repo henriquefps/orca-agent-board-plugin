@@ -201,7 +201,8 @@ function build() {
     <div class="chat-scroll"><div class="older"></div><div class="rows"></div><div class="ib-card" hidden></div><div class="blank" hidden></div><div class="chat-error"></div><div class="room" aria-hidden="true"></div></div>
     <button class="jump hide" data-c="jump" aria-label="${esc(t('Jump to latest'))}">${icon('arrow-down')}</button>
     <button class="subs-pill" data-c="subagents" hidden></button>
-    <button class="tasks-pill" data-c="chat-tasks" aria-haspopup="dialog" hidden></button>
+    <button class="side-pill tasks-pill" data-c="chat-tasks" aria-haspopup="dialog" hidden></button>
+    <button class="side-pill later-pill" data-c="later" aria-haspopup="dialog" hidden></button>
     <footer class="composer">
       <div class="queued"></div>
       <div class="attached"></div>
@@ -216,6 +217,7 @@ function build() {
           <button class="icon-btn expand" data-c="expand" hidden aria-label="${esc(t('Expand message'))}">${icon('arrows-out-simple')}</button>
         </div>
         <div class="chips"></div>
+        <button class="icon-btn tool" data-c="save-later" hidden aria-label="${esc(t('Save for later'))}">${icon('bookmark-simple')}</button>
         <button class="icon-btn tool" data-c="copy-all" data-keep hidden aria-label="${esc(t('Copy all'))}">${icon('copy')}</button>
         <button class="icon-btn tool" data-c="clear" data-keep hidden aria-label="${esc(t('Clear message'))}">${icon('trash')}</button>
         <button class="send" data-c="send" aria-label="${esc(t('Send'))}">${icon('paper-plane-right')}</button>
@@ -306,7 +308,7 @@ const grow = (ta) => {
   const btn = $('#chat [data-c="expand"]')
   if (btn) btn.hidden = !wantsExpand(ta.scrollHeight, parseFloat(cs.lineHeight), parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom))
   marks(ta)
-  for (const b of document.querySelectorAll('#chat .cfield .tool, #chat .editor [data-keep]')) b.hidden = !ta.value
+  for (const b of document.querySelectorAll('#chat .cfield .tool[data-keep], #chat .editor [data-keep]')) b.hidden = !ta.value
   if (!ta.value && armed?.sel === CLEAR) disarm()
 }
 
@@ -818,8 +820,12 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`)
   drawSubagentsPill(v)
   drawTasksPill(v)
+  drawLaterPill(v)
   syncOpen()
   const uploading = C.attach.some((a) => a.state === 'uploading')
+  const later = $('[data-c="save-later"]', v)
+  later.hidden = member || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
+  later.disabled = uploading // an attachment still on its way has nowhere to be kept
   const off = member || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
   // Working with nothing to send, the composer's Send is Stop (same size and place), as in Orca mobile.
   const stop = status === 'working' && (member || (!ta.value.trim() && !C.attach.length))
@@ -1046,12 +1052,15 @@ function drawTasksPill(v) {
   pill.setAttribute('aria-label', [t('Tasks of this chat'), t('Open · %d', n), asks && t('Asks you something')].filter(Boolean).join(', '))
 }
 
-/** A `tasks` line: the open chat's pill follows, the transcript kept at the latest when it was there. */
-export function chatTasksPill() {
+/** A `tasks` line: the open chat's pill follows. */
+export const chatTasksPill = () => keepBottom(drawTasksPill)
+
+/** Draws a pill that may come or go, the transcript kept at the latest when it was there. */
+function keepBottom(drawPill) {
   const v = $('#chat')
   if (!v || !C || v.hidden) return
   const scroll = $('.chat-scroll', v), atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
-  drawTasksPill(v)
+  drawPill(v)
   if (atBottom && !C.pin) scroll.scrollTop = scroll.scrollHeight
 }
 
@@ -1386,6 +1395,7 @@ addEventListener('pagehide', () => { if (C) { clearTimeout(draftTimer); keepDraf
 // The app and a bubble may show the same chat: a draft one of them changed shows in the other, which would write its
 // older copy over it when it closes.
 addEventListener('storage', (e) => {
+  if (e.key === LATER) return laterChanged()
   if (e.key !== DRAFTS || !C) return
   const of = (json) => { let d; try { d = JSON.parse(json) } catch { /* none */ } return { text: draftOf(d, C.key), attach: draftAttachOf(d, C.key) } }
   const now = of(e.newValue)
@@ -1404,6 +1414,80 @@ function setText(text) {
   if (!$('#chat .editor').hidden) { $('#editor-text').value = d.text; marks($('#editor-text')) }
   grow(ta)
   drawComposer()
+}
+
+// MARK: Saved for later: messages set aside, per chat, in localStorage beside the drafts, in a draft's shape (`{id, text, at,
+// attach}`) and with no age limit. Putting one back only fills the field; what the field held takes its place in the list.
+
+const LATER = 'ab.chat-later'
+function loadLater() { try { return JSON.parse(localStorage.getItem(LATER)) || {} } catch { return {} } }
+/** `key`'s saved messages, the newest first. */
+const laterOf = (key) => [...(loadLater()[key] || [])].sort((a, b) => b.at - a.at)
+/** False, and says so, when the phone could not keep them: nothing may leave the field then. */
+function storeLater(key, list) {
+  const all = loadLater()
+  if (list.length) all[key] = list; else delete all[key]
+  try { localStorage.setItem(LATER, JSON.stringify(all)) } catch { ui.toast(t('This phone could not save the message; it stays in the field.'), 'danger', 5); return false }
+  laterChanged()
+  return true
+}
+const laterEntry = (text, attach) => (text.trim() || attach.length ? { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, text, at: Date.now(), attach } : null)
+const inField = () => laterEntry(expandMentions($('#chat-text').value, C.picks), draftAttachments(C.attach))
+
+/** The field holds `entry` (null: nothing); an attachment that is not on the computer yet stays. */
+function fillField(entry) {
+  for (const a of C.attach) if (a.state === 'ready' && a.url) URL.revokeObjectURL(a.url)
+  C.attach = [...(entry?.attach || []).map(restored), ...C.attach.filter((a) => a.state !== 'ready')]
+  setText(entry?.text || '')
+  keepDraft(C.key, $('#chat-text').value, true)
+}
+
+function saveLater() {
+  const key = C.key, entry = inField()
+  if (!entry || !storeLater(key, [entry, ...laterOf(key)])) return
+  closeMention()
+  fillField(null)
+  ui.toast(t('Saved for later.'), 'info', 5, () => putBack(key, entry.id))
+}
+
+/** Back in the field of `key`'s chat, or in its draft when the chat is not open; what was there is saved in its place. */
+function putBack(key, id) {
+  const list = laterOf(key), entry = list.find((x) => x.id === id), open = C?.key === key, d = loadDrafts()
+  if (!entry) return
+  const now = open ? inField() : laterEntry(draftOf(d, key), draftAttachOf(d, key))
+  if (!storeLater(key, [...(now ? [now] : []), ...list.filter((x) => x !== entry)])) return
+  if (open) fillField(entry); else storeDraft(saveDraft(d, key, entry.text, Date.now(), entry.attach))
+}
+
+function dropLater(key, id) {
+  const list = laterOf(key), entry = list.find((x) => x.id === id)
+  if (entry && storeLater(key, list.filter((x) => x !== entry))) ui.toast(t('Removed.'), 'info', 5, () => storeLater(key, [...laterOf(key), entry]))
+}
+
+/** How many, at the right of the activity pill's row, as the tasks are at its left. */
+function drawLaterPill(v) {
+  const n = laterOf(C.key).length, pill = $('.later-pill', v), html = `${icon('bookmark-simple')}<span>${shortCount(n)}</span>`
+  pill.hidden = !n
+  v.classList.toggle('has-later', !!n)
+  if (pill._html !== html) { pill._html = html; pill.innerHTML = html }
+  pill.setAttribute('aria-label', `${t('Saved for later')}, ${n}`)
+}
+
+let laterSheet = null
+function openLater() {
+  laterSheet = ui.openSheet(t('Saved for later'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="later-body"></div>'); fillLater(box) }, fillLater)
+}
+function fillLater(box) {
+  const rows = laterOf(C.key).map((x) => { const n = x.attach.length
+    return `<div class="opt later-row"><button class="grow" data-act="chat-later-back" data-id="${esc(x.id)}"><span class="label">${esc(collapseMentions(x.text, chatTitle).text.trim() || x.attach.map((a) => a.name).join(', '))}</span>
+      <span class="sub">${esc([inboxAge(t, x.at), n && t(n === 1 ? '%d attachment' : '%d attachments', n)].filter(Boolean).join(' · '))}</span></button>
+      <button class="icon-btn" data-act="chat-later-drop" data-id="${esc(x.id)}" aria-label="${esc(t('Remove'))}">${icon('trash')}</button></div>` })
+  $('.later-body', box).innerHTML = ui.group(rows) || ui.note(t('Nothing saved for later.'))
+}
+function laterChanged() {
+  if (!C) return
+  keepBottom(drawLaterPill)
+  if (laterSheet && ui.currentSheet() === laterSheet) fillLater(laterSheet.box)
 }
 
 // MARK: Attachments. `{name, image, state: 'uploading' | 'ready' | 'failed', file | share, path, url}`: `file` picked or
@@ -1642,6 +1726,8 @@ export async function chatAct(act, d) {
     case 'chat-orca': ui.closeSheet(); ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile); return true
     case 'chat-rewind-files': { const s = ui.currentSheet(); C.rewindAsk.on = !C.rewindAsk.on; if (s) fillRewind(s.box, C.rewindAsk); return true }
     case 'chat-rewind-go': ui.closeSheet(); rewind(C.rewindAsk); return true
+    case 'chat-later-back': ui.closeSheet(); putBack(C.key, d.id); return true
+    case 'chat-later-drop': dropLater(C.key, d.id); return true
     case 'chat-file-dl': ui.closeSheet(); await downloadFile(d.path); return true
   }
   return false
@@ -1834,6 +1920,8 @@ async function onClick(e) {
     case 'model': return modelSheet()
     case 'subagents': return subagentsSheet()
     case 'chat-tasks': return chatTasksSheet(C.key)
+    case 'later': return openLater()
+    case 'save-later': return saveLater()
   }
 }
 
