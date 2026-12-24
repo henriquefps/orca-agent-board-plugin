@@ -313,7 +313,7 @@ PT = {
 "this profile": "este perfil",
 "Named sets of projects and bots. The picker at the top of the board shows one profile, or All; the quick switcher and the menu bar count always cover everything.": "Conjuntos nomeados de projetos e bots. O seletor no topo do quadro mostra um perfil, ou Todos; o seletor rápido e a contagem na barra de menus sempre cobrem tudo.",
 "No profiles yet. Add one, pick its projects, then choose it from the picker at the top of the board (⌘1 to ⌘9).": "Nenhum perfil ainda. Adicione um, escolha seus projetos e selecione-o no seletor no topo do quadro (⌘1 a ⌘9).",
-# The Linux engine (linux/engine).
+# The engine (engine/).
 "this computer": "este computador", "%@ (this computer)": "%@ (este computador)",
 "Paired over SSH as %@: this computer is device %@ on %@.": "Pareado por SSH como %@: este computador é o dispositivo %@ em %@.",
 "Paired: this computer is device %@ on %@.": "Pareado: este computador é o dispositivo %@ em %@.",
@@ -356,7 +356,7 @@ PT.update({
 "none": "nenhum",
 "Show in the switcher": "Mostrar no seletor",
 })
-# The phone's board (linux/web): its own words; the board's text comes from the engine.
+# The phone's board (web/): its own words; the board's text comes from the engine.
 PT.update({
 "Orca mobile ids": "Ids do Orca mobile",
 "Optional. Orca mobile names each computer with its own id (host-…), which the board cannot read. Paste each machine's id or an orca://h/… link once, and Open in Orca mobile lands on the right workspace. Empty, it opens Orca mobile's home; a bot's card opens its bot either way.":
@@ -369,7 +369,7 @@ PT.update({
 "Saved": "Salvo", "Set the Orca mobile id of %@ in Settings to open its workspaces.": "Defina o id do Orca mobile de %@ em Ajustes para abrir os workspaces dela.",
 "%d machines": "%d máquinas", "Test": "Testar", "Text size": "Tamanho do texto", "That is not an Orca mobile id or link.": "Isso não é um id nem um link do Orca mobile.",
 })
-# The phone's notifications (linux/web/push.js, linux/engine Push.swift, Core's PushNotes).
+# The phone's notifications (web/push.js, the engine's Push.swift, Core's PushNotes).
 PT.update({
 "Notifications": "Notificações", "Notifications on this phone": "Notificações neste celular",
 "The computer sends them while Orca Agents runs there.": "O computador as envia enquanto o Orca Agents roda nele.",
@@ -397,7 +397,7 @@ PT.update({
 "Never": "Nunca",
 "Workspaces with a parent recorded: the workers and subagents a chat starts.": "Workspaces com um pai registrado: os workers e subagentes que um chat inicia.",
 })
-# The phone's chat (linux/web/chat.js and the engine's chat messages).
+# The phone's chat (web/chat.js and the engine's chat messages).
 PT.update({
 "question": "pergunta", "status": "status", "handoff": "repasse", "escalation": "escalonamento", "decision": "decisão",
 "merge ready": "pronto para merge", "dispatch": "tarefa enviada", "task": "tarefa", "automation": "automação",
@@ -439,11 +439,11 @@ PT.update({
 "This computer's Orca takes no attachments from paired devices.": "O Orca deste computador não aceita anexos de dispositivos pareados.",
 "Waiting for you": "Esperando por você", "Worked for %@": "Trabalhou por %@", "Working": "Trabalhando", "Working for %@": "Trabalhando há %@",
 "%d file changed": "%d arquivo alterado", "Open file": "Abrir arquivo", "Send messages in the group chat.": "Envie mensagens no chat do grupo.", "%d files changed": "%d arquivos alterados", "%d step": "%d passo", "%d steps": "%d passos",
-# Files the chat cites (linux/web/chat.js, viewer.js, the engine's ChatFiles.swift).
+# Files the chat cites (web/chat.js, viewer.js, the engine's ChatFiles.swift).
 "Close": "Fechar", "Copy path": "Copiar caminho", "Download": "Baixar", "The file is no longer there.": "O arquivo não está mais lá.",
 "This file is too large to show here.": "Este arquivo é grande demais para mostrar aqui.",
 "This link has expired: open the chat again.": "Este link expirou: abra o chat de novo.",
-# The chat's /usage sheet (linux/web/chat.js usageSheet, the engine's chat.usage).
+# The chat's /usage sheet (web/chat.js usageSheet, the engine's chat.usage).
 "Show account and usage for this chat": "Mostrar a conta e o uso deste chat", "%@ usage": "Uso do %@", "Loading %@ usage…": "Carregando o uso do %@…",
 "%@ usage couldn’t be loaded.": "Não foi possível carregar o uso do %@.", "Account used by this chat": "Conta usada por este chat", "Usage": "Uso",
 "System default": "Padrão do sistema", "%@ account": "Conta do %@", "Saved Google account": "Conta do Google salva",
@@ -454,7 +454,7 @@ PT.update({
 "Codex usage isn’t available with an API key. Sign in to Codex with a ChatGPT account to view usage.": "O uso do Codex não está disponível com uma chave de API. Entre no Codex com uma conta do ChatGPT para ver o uso.",
 "This computer's Orca doesn't show this chat's usage to paired devices.": "O Orca deste computador não mostra o uso deste chat a dispositivos pareados.",
 })
-# The phone's Settings screens and grouped sheets (linux/web/settings.js, push.js, app.js, chat.js).
+# The phone's Settings screens and grouped sheets (web/settings.js, push.js, app.js, chat.js).
 PT.update({
 "%d of %d": "%d de %d", "%d machine": "%d máquina", "None": "Nenhum", "Devices and apps": "Dispositivos e apps", "Help": "Ajuda",
 "About": "Sobre", "Version": "Versão", "Engine protocol": "Protocolo do engine", "Computer's language": "Idioma do computador",
@@ -483,7 +483,7 @@ PT.update({
 "Sends one through the push service now.": "Envia uma agora pelo serviço de push.",
 "A tap puts it in the message field.": "Um toque o coloca no campo da mensagem.",
 })
-# What the phone keeps: the last board and the recent chats (linux/web/saved.js, app.js, chat.js, settings.js).
+# What the phone keeps: the last board and the recent chats (web/saved.js, app.js, chat.js, settings.js).
 PT.update({
 "Updating…": "Atualizando…", "Offline · saved %@": "Offline · salvo %@", "just now": "agora mesmo",
 "%d min ago": "há %d min", "%d h ago": "há %d h", "%d d ago": "há %d d",
@@ -499,18 +499,18 @@ PT.update({
 "Saved data cleared from this phone.": "Dados salvos removidos deste celular.",
 "Image": "Imagem", "Pasted text": "Texto colado", "Shows once the chat is connected.": "Aparece quando o chat estiver conectado.",
 })
-# The chat's composer: quoting the transcript, Copy all and Clear (linux/web/chat.js).
+# The chat's composer: quoting the transcript, Copy all and Clear (web/chat.js).
 PT.update({
 "Wrap lines": "Quebrar linhas", "Quote": "Citar", "Copy": "Copiar", "Couldn't copy": "Não foi possível copiar", "Copy all": "Copiar tudo", "Copied": "Copiado", "Clear message": "Limpar mensagem", "Tap again to clear": "Toque de novo para limpar", "Tap again to delete": "Toque de novo para apagar",
 "Not sent": "Não enviada", "%@ is no longer on the computer.": "%@ não está mais no computador.", "Restore": "Restaurar", "Sending": "Enviando", "Ask anything": "Pergunte qualquer coisa", "Start a chat with %@": "Inicie um chat com %@", "Start a chat": "Inicie um chat",
 })
-# The chat's @ mentions (linux/web/chat.js; the engine's ChatMentions.swift).
+# The chat's @ mentions (web/chat.js; the engine's ChatMentions.swift).
 PT.update({
 "Chats of %@": "Chats de %@", "For: %@": "Para: %@", "This bot's chats couldn't be read.": "Não foi possível ler os chats deste bot.",
 "This bot has no other chats.": "Este bot não tem outros chats.", "Home": "Início",
 "This computer's Orca doesn't take a bot's chats from paired devices.": "O Orca deste computador não aceita chats de bots vindos de dispositivos pareados.",
 })
-# The phone's Inbox (linux/web/inbox.js, app.js's tabs, settings.js; the engine's Inbox.swift and Serve.swift).
+# The phone's Inbox (web/inbox.js, app.js's tabs, settings.js; the engine's Inbox.swift and Serve.swift).
 PT.update({
 "Inbox": "Caixa de entrada", "Inbox (tab)": "Entrada", "Tabs": "Abas",
 "Waiting on you · %d": "Esperando por você · %d", "Decisions · %d": "Decisões · %d", "Plans · %d": "Planos · %d",
@@ -537,7 +537,7 @@ PT.update({
 "The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn.":
     "O computador guarda a caixa de entrada, então isso vale para todos os celulares. Uma conversa aparece quando termina um turno.",
 })
-# The Inbox's briefs and order (linux/web/inbox.js, chat.js, lib.js, settings.js).
+# The Inbox's briefs and order (web/inbox.js, chat.js, lib.js, settings.js).
 PT.update({
 "Now": "Agora", "Later": "Depois", "No pending ask": "Nada pendente",
 "Quick": "Rápido", "Decide": "Decidir", "Outside the chat": "Fora do chat", "%d min": "%d min",
@@ -545,7 +545,7 @@ PT.update({
 "Briefs": "Resumos", "Order": "Ordem",
 "Sonnet 5.5 writes a little better and costs about 20× more than Haiku 5.5.": "O Sonnet 5.5 escreve um pouco melhor e custa cerca de 20× mais que o Haiku 5.5.",
 })
-# Settings › Tasks and the ledger's messages (linux/web/settings.js; the engine's Tasks.swift).
+# Settings › Tasks and the ledger's messages (web/settings.js; the engine's Tasks.swift).
 PT.update({
 "Tasks": "Tarefas", "%d call": "%d chamada", "%d calls": "%d chamadas",
 "Whether the computer keeps a list of what you asked your agents to do, across every chat you type in.":
@@ -558,7 +558,7 @@ PT.update({
 "Turn Tasks on first.": "Ligue as Tarefas primeiro.",
 "A history is already being read.": "Um histórico já está sendo lido.",
 })
-# The Tasks tab, a task's page and Settings › Tasks › Old chats (linux/web/tasks.js, lib.js, settings.js).
+# The Tasks tab, a task's page and Settings › Tasks › Old chats (web/tasks.js, lib.js, settings.js).
 PT.update({
 "By state": "Por estado", "Search tasks": "Buscar tarefas", "Close search": "Fechar a busca", "Group": "Agrupar",
 "Open · %d": "Abertas · %d", "In progress · %d": "Em andamento · %d", "To do · %d": "A fazer · %d", "Parked · %d": "Estacionadas · %d", "Done · %d": "Feitas · %d", "Dropped · %d": "Descontinuadas · %d",
@@ -639,7 +639,7 @@ PT.update({
 "Stopped by the monthly limit.": "Parada pelo limite mensal.", "Stopped: a call to the model failed. Start again to go on from there.": "Parada: uma chamada ao modelo falhou. Comece de novo para continuar dali.",
 "The old chats were read.": "Os chats antigos foram lidos.",
 })
-# Settings › Inbox › AI costs (linux/web/settings.js; the engine's InboxCosts.swift).
+# Settings › Inbox › AI costs (web/settings.js; the engine's InboxCosts.swift).
 PT.update({
 "AI costs": "Custos de IA",
 "What the Inbox's AI analysis and Tasks spend on the computer's API keys, from each call's tokens. Amounts in US dollars.":
@@ -659,7 +659,7 @@ PT.update({
 "When this month's spend reaches it, the computer turns AI analysis and Tasks off. Turned back on by hand, each stays on until next month or a new limit. Empty: no limit.":
     "Quando o gasto do mês chega a ele, o computador desliga a análise por IA e as Tarefas. Religada à mão, cada uma fica ligada até o mês seguinte ou um novo limite. Vazio: sem limite.",
 })
-# The chat's steps, usage limits, compaction rows and approvals with words (linux/web/chat.js, lib.js; Orca mobile's own words).
+# The chat's steps, usage limits, compaction rows and approvals with words (web/chat.js, lib.js; Orca mobile's own words).
 PT.update({
 "1 file edited": "1 arquivo editado", "%d files edited": "%d arquivos editados", "1 file read": "1 arquivo lido", "%d files read": "%d arquivos lidos",
 "1 search": "1 busca", "%d searches": "%d buscas", "1 folder listed": "1 pasta listada", "%d folders listed": "%d pastas listadas",
@@ -690,7 +690,7 @@ PT.update({
 "Opened the sign-in page in your browser.": "A página de login foi aberta no navegador.", "Open again": "Abrir de novo",
 "Sign-in finished": "Login concluído", "Sign-in finished · %@": "Login concluído · %@",
 })
-# The Queued list's Send all and why it waits (linux/web/chat.js, lib.js sendAllWhy; Orca's own words).
+# The Queued list's Send all and why it waits (web/chat.js, lib.js sendAllWhy; Orca's own words).
 PT.update({
 "The queue changed. Check the latest messages and try again.": "A fila mudou. Veja as mensagens mais recentes e tente de novo.",
 "Wait for the agent to stop before sending the queue.": "Espere o agente parar antes de enviar a fila.",
@@ -705,7 +705,7 @@ PT.update({
 "The queued messages exceed the limits for one message.": "As mensagens da fila passam dos limites de uma mensagem.",
 "The full queue must be loaded to send all messages.": "A fila inteira precisa estar carregada para enviar todas as mensagens.",
 })
-# Edit and resend: a rewind and why it waits or was refused (linux/web/lib.js rewindWords; Orca mobile's own words).
+# Edit and resend: a rewind and why it waits or was refused (web/lib.js rewindWords; Orca mobile's own words).
 PT.update({
 "Edit": "Editar",
 "Rewind to here?": "Voltar até aqui?",
@@ -741,7 +741,7 @@ PT.update({
 "Chat was rewound, but workspace files could not be restored. File changes on disk were kept.": "O chat foi revertido, mas não foi possível restaurar os arquivos do espaço de trabalho. As alterações nos arquivos em disco foram mantidas.",
 "Chat was rewound, but workspace file restore and rollback did not finish cleanly. A backup of your previous files was kept on disk.": "O chat foi revertido, mas a restauração e o rollback dos arquivos do espaço de trabalho não foram concluídos corretamente. Um backup dos seus arquivos anteriores foi mantido em disco.",
 })
-# The Android app (linux/web/shell.js, linux/engine Android.swift; its native strings are in android/).
+# The Android app (web/shell.js, the engine's Android.swift; its native strings are in android/).
 PT.update({
 "A new version of the Android app is ready.": "Uma nova versão do app Android está pronta.", "Update": "Atualizar",
 "Downloading the new version…": "Baixando a nova versão…", "Update to %@": "Atualizar para %@",
@@ -761,7 +761,7 @@ PT.update({
 "Bubbles": "Balões",
 "Let a conversation open over any app. Android asks which ones.": "Deixe uma conversa abrir sobre qualquer app. O Android pergunta quais.",
 })
-# The phone's Bots tab (linux/web/bots.js) and the pill that hides the bots' Home Chats.
+# The phone's Bots tab (web/bots.js) and the pill that hides the bots' Home Chats.
 PT.update({
 "Need you · %d": "Precisam de você · %d", "All bots": "Todos os bots", "Search bots": "Buscar bots", "%d bot": "%d bot", "%d bots": "%d bots",
 "No bot matches.": "Nenhum bot corresponde.", "No bots.": "Nenhum bot.", "Paused": "Pausado", "Idle": "Inativo",
@@ -769,8 +769,8 @@ PT.update({
 "Hide each bot's Home Chat. Its other chats and its workers stay.": "Oculta o chat principal de cada bot. Os outros chats e os workers dele continuam.",
 })
 used = set()
-# The Linux engine reads the same strings (linux/engine).
-for f in glob.glob("Sources/**/*.swift", recursive=True) + glob.glob("../linux/engine/Sources/**/*.swift", recursive=True):
+# The engine reads the same strings (engine/).
+for f in glob.glob("Sources/**/*.swift", recursive=True) + glob.glob("../engine/Sources/**/*.swift", recursive=True):
     src = open(f).read()
     for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', src):
         pass
@@ -781,7 +781,7 @@ for f in glob.glob("../linux/app/qml/*.qml") + glob.glob("../linux/app/src/*.cpp
     src = open(f).read()
     used |= set(re.findall(r'S\.t\("((?:[^"\\]|\\.)*)"', src))
     used |= set(re.findall(r'm_s->t\(QStringLiteral\("((?:[^"\\]|\\.)*)"\)', src))
-for f in glob.glob("../linux/web/*.js"):
+for f in glob.glob("../web/*.js"):
     used |= {k.replace("\\'", "'") for k in re.findall(r"\bt\('((?:[^'\\]|\\.)*)'", open(f).read())}
 missing = sorted(k for k in used if k not in PT and not k.startswith("%") or (k.startswith("%") and k not in PT))
 missing = [k for k in missing if k not in ("", " · ") and "\\(" not in k]

@@ -778,7 +778,7 @@ mac/
                             snapshot equivalence), OrcaLinkTests, AgentBoardAppTests
   resources/                Inter, the app icon, en and pt-BR strings. The icon's source is icon.designer.json (open it
                             in the Designer); `designer icons resources/icon.designer.json` exports glyph.svg, icon.svg
-                            (black #0b0b0b tile) and the web icons in linux/web/icons
+                            (black #0b0b0b tile) and the web icons in web/icons
   scripts/build-app.sh      assembles and signs "Orca Agents.app" (--release: hardened runtime, for release.sh)
   scripts/release.sh        the notarized DMG for a GitHub release (Releasing)
   scripts/make-signing-identity.sh  creates the local signing identity (fallback without a Developer ID), once

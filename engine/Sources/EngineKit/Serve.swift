@@ -6,7 +6,7 @@ import NIOPosix
 import NIOWebSocket
 import OrcaLink
 
-// `agent-board-engine --serve <port>`: the board for a phone. The engine serves the PWA (`linux/web`) and a
+// `agent-board-engine --serve <port>`: the board for a phone. The engine serves the PWA (`web/`) and a
 // WebSocket at `/ws` that carries the stdio protocol's messages and a subset of its intents, on 127.0.0.1 only;
 // `tailscale serve` puts it on the tailnet and adds `Tailscale-User-Login`, which must be the owner's login.
 // Each browser has its own view (view, pills, search, machine, profile, open groups); the settings file is read,
@@ -176,7 +176,7 @@ public struct Site: Sendable {
     }
 
     /// The PWA's folder: `$AGENT_BOARD_WEB`, `<prefix>/share/agent-board/web` beside the executable, or the repo's
-    /// `linux/web` above it (a development build).
+    /// `web/` above it (a development build).
     public static func webDirectory(env: [String: String] = ProcessInfo.processInfo.environment,
                                     executable: String = CommandLine.arguments.first ?? "") -> String? {
         let fm = FileManager.default
@@ -189,8 +189,9 @@ public struct Site: Sendable {
         }
         var dir = exe
         for _ in 0..<8 {
-            let candidate = dir.appendingPathComponent("linux/web").path
-            if has(candidate) { return candidate }
+            let candidate = dir.appendingPathComponent("web").path
+            // Beside `engine/`: an installed engine must not pick up someone's own `web` folder higher up.
+            if has(candidate), fm.fileExists(atPath: dir.appendingPathComponent("engine/Package.swift").path) { return candidate }
             dir = dir.deletingLastPathComponent()
         }
         return nil

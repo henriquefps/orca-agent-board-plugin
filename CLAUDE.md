@@ -7,9 +7,10 @@ repository is public.
 
 - `mac/`: the macOS app (SwiftUI, SwiftPM) and the shared Swift packages (`AgentBoardCore`, `OrcaLink`,
   `AgentBoardLink`) that the engine also builds on.
-- `linux/engine/`: the engine (`EngineKit`, the `agent-board-engine` binary). It serves the phone and feeds the Linux app.
-- `linux/web/`: the phone's web app (plain JavaScript, no build step), served by the engine.
-- `linux/app/`: the Linux app (Qt, QML).
+- `engine/`: the engine (`EngineKit`, the `agent-board-engine` binary). It serves the phone and feeds the Linux app.
+- `web/`: the phone's web app (plain JavaScript, no build step), served by the engine.
+- `linux/`: the Linux app (`linux/app/`: Qt, QML), its packaging, `install.sh` and `phone-setup.sh`.
+- `tools/`: the web app's checks and badge, and the Orca Watch precheck.
 - `android/`: the Android app around the phone's web app.
 - `plugin/`: the Orca plugin, in maintenance. Its manifest `orca-plugin.json` stays at the root.
 - `docs/`: how each part works. `docs/phone.md`, `docs/tasks.md`, `docs/inbox.md` and `docs/linux.md` describe what is
@@ -18,8 +19,8 @@ repository is public.
 ## Verify
 
 CI (`.github/workflows/ci.yml`) is the check that counts, and it has three jobs. Run the one your change touches
-before opening a pull request and paste its output there; anything under `linux/` or the shared packages needs the
-Linux steps.
+before opening a pull request and paste its output there; anything under `web/`, `engine/`, `linux/` or the shared
+packages needs the Linux steps.
 
 **Linux steps**, from the repository root (Swift 6.4, Node 22, Python 3):
 
@@ -27,9 +28,9 @@ Linux steps.
 python3 mac/scripts/gen-strings.py && git diff --exit-code -- mac/resources
 python3 mac/scripts/icons/generate_icons.py --names mac/scripts/icons/icons.txt \
   --out mac/Sources/AgentBoard/Theme/PhosphorIcons.swift --check
-node --test linux/web/*.test.mjs && node linux/tools/check-contrast.mjs
+node --test web/*.test.mjs && node tools/check-contrast.mjs
 (cd mac && swift build && swift test)
-(cd linux/engine && swift build && swift test)
+(cd engine && swift build && swift test)
 ```
 
 Then the phone check, against the demo engine in English and in Portuguese. It needs Playwright with Chromium
@@ -39,9 +40,9 @@ Then the phone check, against the demo engine in English and in Portuguese. It n
 export AGENT_BOARD_OWNER=me@example.com
 for lang in en_US.UTF-8:8445 pt_BR.UTF-8:8446; do
   LANG=${lang%%:*} AGENT_BOARD_STRINGS=mac/resources \
-    linux/engine/.build/debug/agent-board-engine --serve ${lang##*:} --demo --web linux/web &
+    engine/.build/debug/agent-board-engine --serve ${lang##*:} --demo --web web &
 done
-for p in 8445 8446; do node linux/tools/check-phone.mjs http://127.0.0.1:$p; done
+for p in 8445 8446; do node tools/check-phone.mjs http://127.0.0.1:$p; done
 ```
 
 Use other ports when 8445 is taken, and stop the two demo engines afterwards.

@@ -1,4 +1,4 @@
-// The PWA's pure parts, tested by lib.test.mjs (node --test linux/web).
+// The PWA's pure parts, tested by lib.test.mjs (node --test web).
 
 /** A string from the shared table (English keys) with `%@`, `%d`, `%1$@` and `%%` filled in. */
 export function format(template, args) {

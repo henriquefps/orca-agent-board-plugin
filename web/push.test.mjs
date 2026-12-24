@@ -1,4 +1,4 @@
-// The notifications' pure parts: push.js (the page) and push-sw.js (the service worker). node --test linux/web
+// The notifications' pure parts: push.js (the page) and push-sw.js (the service worker). node --test web
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

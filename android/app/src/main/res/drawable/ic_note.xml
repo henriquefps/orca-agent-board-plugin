@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The status bar's glyph: a silhouette, as linux/web/icons/badge-96.png. -->
+<!-- The status bar's glyph: a silhouette, as web/icons/badge-96.png. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="128" android:viewportHeight="128">
     <group android:pivotX="64" android:pivotY="64" android:scaleX="1.39" android:scaleY="1.39">
         <path android:fillColor="#fff" android:pathData="M41.645 41.986L41.645 34.181C41.645 30.202 44.871 26.976 48.85 26.976L79.15 26.976C83.129 26.976 86.355 30.202 86.355 34.181L86.355 41.986Z" />

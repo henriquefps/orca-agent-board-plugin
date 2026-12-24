@@ -1,5 +1,5 @@
 // Orca Agents on the phone. The engine (`agent-board-engine --serve`) computes the whole board; this page draws what
-// it sends over /ws and sends back what the person does (linux/docs/engine-protocol.md, docs/phone.md). It holds no
+// it sends over /ws and sends back what the person does (engine/docs/engine-protocol.md, docs/phone.md). It holds no
 // board rules. Floating tabs switch between the board, the Tasks (tasks.js), the Bots (bots.js) and the Inbox (inbox.js). Kept here, per device: the open tab,
 // the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).

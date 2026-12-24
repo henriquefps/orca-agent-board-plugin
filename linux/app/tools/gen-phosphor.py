@@ -29,6 +29,6 @@ def emit(path, body):
 
 
 emit(out, ".pragma library\n\nvar paths = " + json.dumps(paths, indent=1, sort_keys=True))
-web = os.path.join(root, "../../web/phosphor.js")
+web = os.path.join(root, "../../../web/phosphor.js")
 emit(web, "\nexport const paths = " + json.dumps(paths, indent=1, sort_keys=True))
 print(f"{len(paths)} icons -> {os.path.relpath(out)}, {os.path.relpath(web)}")

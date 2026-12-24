@@ -124,7 +124,7 @@ public enum EngineMain {
         let owner = (env["AGENT_BOARD_OWNER"] ?? "").trimmingCharacters(in: .whitespaces)
         guard !owner.isEmpty else { return fail("set AGENT_BOARD_OWNER to your Tailscale login (tailscale status --json, User)") }
         let webArg = args.firstIndex(of: "--web").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
-        guard let web = webArg ?? Site.webDirectory() else { return fail("the PWA's folder (linux/web) was not found; pass --web <dir>") }
+        guard let web = webArg ?? Site.webDirectory() else { return fail("the PWA's folder (web/) was not found; pass --web <dir>") }
         // Its own log: the Linux app's engine rotates engine.log.
         EngineLog.shared.open("\(paths.state)/agent-board/serve.log")
         let lang = StringsFile.language()

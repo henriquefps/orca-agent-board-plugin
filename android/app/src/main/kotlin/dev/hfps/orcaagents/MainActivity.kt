@@ -142,7 +142,7 @@ open class MainActivity : BridgeActivity() {
     companion object {
         const val HASH = "hash"
         private const val CHAT = "#chat="
-        /** The page takes what was shared (linux/web/share.js). */
+        /** The page takes what was shared (web/share.js). */
         const val SHARE = "#share"
         /** The app and the open bubble may both be in front. */
         private val front = CopyOnWriteArraySet<MainActivity>()

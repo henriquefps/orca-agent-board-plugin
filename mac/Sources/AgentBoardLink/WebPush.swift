@@ -10,7 +10,7 @@ import FoundationNetworking
 
 // Standard Web Push without a vendor SDK: VAPID (RFC 8292, an ES256 JWT) and the `aes128gcm` payload encryption
 // (RFC 8291 over RFC 8188). CryptoKit on the Mac, swift-crypto on Linux (the same API). The phone's board
-// (linux/engine, `Push.swift`) uses it; nothing here is Linux-only.
+// (`Push.swift`) uses it; nothing here is Linux-only.
 
 public enum Base64URL {
     public static func encode(_ d: Data) -> String {
@@ -149,7 +149,7 @@ public enum WebPushRequest {
 }
 
 /// The receiving side, as a browser and its push service see a push: a subscription's keys, the body's decryption
-/// and the VAPID check. For tests and the fake push endpoint (linux/engine `PushTests`).
+/// and the VAPID check. For tests and the fake push endpoint (the engine's `PushTests`).
 public struct PushReceiver: Sendable {
     public let key = P256.KeyAgreement.PrivateKey()
     public let auth = Data((0..<16).map { _ in UInt8.random(in: 0...255) })

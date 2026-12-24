@@ -702,7 +702,7 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
   the AI analysis moves into *Waiting on you* notifies a few seconds later, when its answer arrives. With the Inbox off,
   every notification is the card's own.
 - **Look:** the Orca Agents glyph in the status bar and the notification's small-icon circle
-  (`linux/web/icons/badge-96.png`, made by `linux/tools/make-badge.sh`), the app icon on the right.
+  (`web/icons/badge-96.png`, made by `tools/make-badge.sh`), the app icon on the right.
 - **Content:** the card's title; then the state, project and machine; then the question or last message, shortened.
 - **A tap** opens the app on `#chat=<card id>`, the card's chat (see The chat). No notification shows while the
   app is open on that chat.
@@ -873,10 +873,10 @@ browser's app keeps working without it. Android 12 or newer.
 
 ### How it works
 
-`agent-board-engine --serve <port>` (`linux/engine/Sources/EngineKit/Serve.swift`) is a second engine next to the
+`agent-board-engine --serve <port>` (`engine/Sources/EngineKit/Serve.swift`) is a second engine next to the
 Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
 
-- **HTTP on 127.0.0.1 only:** the PWA's files (`linux/web`, installed to `~/.local/share/agent-board/web`), bot
+- **HTTP on 127.0.0.1 only:** the PWA's files (`web/`, installed to `~/.local/share/agent-board/web`), bot
   pictures (`/avatars/<hash>.png` for uploads, `/mascots/<id>.webp`) and `/strings.json` (the shared strings table in the computer's language).
 - **Bot pictures:** Orca's `bots.list` gives a bot `avatar` (`mascot:<id>`, `upload:<version>`, an emoji or nothing), `avatarColor`
   (the mascot's tile) and `avatarOutfit` (read, not drawn). `BotInfo.boardAvatar` picks what to draw; a mascot goes out as its id,
@@ -890,14 +890,14 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
 
 - **The mascots' pictures** are Orca's (MIT, `mac/resources/mascots/ORCA-LICENSE.txt`), copied from its repository's `mobile/assets/bot-mascots/*.webp`
   and `src/shared/bot-mascots/*-rim.webp` and shipped with the apps. To refresh them, run this, make `MASCOT_IDS` (`Model.swift`) list the same ids, and
-  raise `CACHE` in `linux/web/sw.js`:
+  raise `CACHE` in `web/sw.js`:
 
   ```sh
   d=$(mktemp -d) && git -C ~/orca/projects/orca archive upstream/main LICENSE mobile/assets/bot-mascots src/shared/bot-mascots | tar x -C "$d"
   cp "$d"/mobile/assets/bot-mascots/*.webp "$d"/src/shared/bot-mascots/*-rim.webp mac/resources/mascots/
   cp "$d"/LICENSE mac/resources/mascots/ORCA-LICENSE.txt && rm -r "$d"
   ```
-- **WebSocket `/ws`:** the stdio protocol's messages (`linux/docs/engine-protocol.md`) and a subset of its intents:
+- **WebSocket `/ws`:** the stdio protocol's messages (`engine/docs/engine-protocol.md`) and a subset of its intents:
   the board's view and pills, profiles.set, replies, mark read, close merged, refresh, and the Inbox's (`inbox` lines,
   `inbox.*` intents; [inbox.md](inbox.md#the-phone)). Never pairing, settings, profile editing, renaming, opening on
   the computer or `quit`.
@@ -927,7 +927,7 @@ encrypts each message itself.
   finished, failed or none) between snapshots and gives one note per card that enters a kind. The first snapshot
   only sets the baseline, so starting the engine never notifies; a card missing from a read (a machine that did not
   answer) keeps its kind.
-- **Engine** (`linux/engine/Sources/EngineKit/Push.swift`): each snapshot goes to `PushCenter`, which sends each
+- **Engine** (`engine/Sources/EngineKit/Push.swift`): each snapshot goes to `PushCenter`, which sends each
   note to every subscription whose prefs want its kind: `TTL` 6 hours, `Urgency: high` for needs you, `Topic` per card.
   Sends run in their own tasks through `URLSession` (10 s per request, 20 s in all) and never hold the board's loop.
   A 404 or 410 from the push service drops that subscription.
@@ -955,11 +955,11 @@ encrypts each message itself.
 ### The Android app
 
 A Capacitor 9 shell (`android/`, Kotlin) whose WebView loads the pages from the computer (`server.url`, the address the
-first run asked for and checked at `/strings.json`). The pages find it through its plugin (`linux/web/shell.js`,
+first run asked for and checked at `/strings.json`). The pages find it through its plugin (`web/shell.js`,
 `window.Capacitor.Plugins.OrcaShell`); in a browser nothing changes. Links to other sites and to Orca mobile open
 outside, downloads go through Android's download manager, Back walks the page's history and then leaves the app.
 
-**From the engine to the phone** (`linux/engine/Sources/EngineKit/Android.swift`, `FCM.swift`)
+**From the engine to the phone** (`engine/Sources/EngineKit/Android.swift`, `FCM.swift`)
 
 - `PushCenter` gives `AndroidCenter` the notes it makes for Web Push, filtered by each phone's prefs in the same way.
 - Before it sends a *needs you* note, the engine reads the chat's newest page once (5 s at most; without an answer the
@@ -1011,7 +1011,7 @@ outside, downloads go through Android's download manager, Back walks the page's 
 - A bubble is `BubbleActivity`: the same pages in a task of its own for each chat. Removing its notification would close it, so
   while it is open a `clear` only takes the buttons away, and closing it removes the notification.
 
-**Sharing into a chat** (`ShareActivity.kt`, `Shares.kt`, `ShellWebView.kt`; `linux/web/share.js`, `chat.js` `addToDraft`)
+**Sharing into a chat** (`ShareActivity.kt`, `Shares.kt`, `ShellWebView.kt`; `web/share.js`, `chat.js` `addToDraft`)
 
 - `ShareActivity` takes `SEND` and `SEND_MULTIPLE`, copies the content to the app's own storage while the other app's
   permission to read it lasts (that activity's life), and opens the page at `#share`. It has a task of its own per share:
@@ -1182,7 +1182,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   under the host's chat-image rule, as Orca mobile reads them; two reads at a time, an image type from a fixed list
   (no SVG), `no-store`; 404 when the host refuses or lacks the method, 502 or 503 when it did not answer) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
   chat).
-- **Mentions** (`linux/engine/Sources/EngineKit/ChatMentions.swift`; the PWA's `mention*` functions in `lib.js`):
+- **Mentions** (`engine/Sources/EngineKit/ChatMentions.swift`; the PWA's `mention*` functions in `lib.js`):
   - `chat.mentions {key}` → `{agents: [{ref, name, agent, place, machine, at}], bots: [{id, name, purpose, avatar}],
     chats}`. The agents are the engine's own board snapshot: every machine it reads (OrcaLink or the CLI), each
     session with an Orca session id and a title, newest first, at most 300, the chat itself left out. They are the
@@ -1206,7 +1206,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   can't be read, still gets the row when the text starts with Orca's mail header (`──── From: … (address) (type)
   ────`, `Subject: …`, the body up to `[Reply: …]` or the rule): `parseMail()` reads it. Anything else stays your
   bubble.
-- **Files in the chat** (`linux/engine/Sources/EngineKit/ChatFiles.swift`, `mac/Sources/OrcaLink/FileLinks.swift`), the
+- **Files in the chat** (`engine/Sources/EngineKit/ChatFiles.swift`, `mac/Sources/OrcaLink/FileLinks.swift`), the
   way Orca mobile opens a path a chat cites, over the same paired channel (never SSH, never the engine reading a disk):
   - The browser finds the paths in a message (`filePaths()` in `lib.js`, the same scan `markdown()` uses to draw them:
     inline code and plain text, not fenced blocks or URLs) once the message is whole, and sends them in one
@@ -1239,7 +1239,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   own tags; links are http(s) or mailto. Its tests feed it `<script>`, `onerror=`, `javascript:` links and more, and
   check every tag and attribute in the output.
 - **Logs** say when a chat opens or closes and a failed call's error code; never message text.
-- **Background work** (`mac/Sources/OrcaLink/Subagents.swift`, `linux/engine/Sources/EngineKit/Subagents.swift`,
+- **Background work** (`mac/Sources/OrcaLink/Subagents.swift`, `engine/Sources/EngineKit/Subagents.swift`,
   `backgroundWork()` and `backgroundSummary()` in `lib.js`): two sources, as Orca's own composer tray and its phone's worker strip read them.
   - The chat's workers: `orchestration.sessionWorkers {session}` on the chat's host (`ChatWorker`: title, agent,
     the Dispatch's state and the agent's activity, `host` local or remote, the worktree, the worker's chat session,
@@ -1341,12 +1341,12 @@ Turn it off: `systemctl --user disable --now agent-board-serve` and `tailscale s
 ### Development
 
 ```sh
-cd linux/engine && swift build
+cd engine && swift build
 AGENT_BOARD_OWNER=me@example.com .build/debug/agent-board-engine --serve 8445 --demo   # invented data, nothing real
-node --test linux/web                                                                    # the PWA's pure parts
+node --test web/*.test.mjs                                                               # the PWA's pure parts
 ```
 
-- `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets and their grouped rows
+- `web/` needs no build: `index.html`, `app.js` (drawing, the connection, sheets and their grouped rows
   `row()`/`group()`, the `#chat=`, `#task=` and `#settings` routes), `settings.js` (the Settings list and screens),
   `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `tasks.js` (the Tasks tab and a task's page; `lib.js` `tasksView` decides the list), `bots.js` (the Bots tab), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
@@ -1355,7 +1355,7 @@ node --test linux/web                                                           
   (network first, the shell and the strings offline, also when `tailscale serve` answers 502), `manifest.webmanifest`, `icons/` (exported by
   `designer icons mac/resources/icon.designer.json`, with the app's icon), `phosphor.js` (generated by `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac
   app's Inter).
-- `linux/tools/check-phone.mjs` drives the served PWA in touch-emulated Chromium (Playwright): no horizontal overflow in
+- `tools/check-phone.mjs` drives the served PWA in touch-emulated Chromium (Playwright): no horizontal overflow in
   List, Projects and Runs at 360 and 390 px, light and dark, on the demo board and with worst-case rows added on top,
   the grouped sheets and Settings (no sideways scroll on the list and every screen, the group's colour differs from
   the body's, light and dark; the routes: a screen opens focused on its title, Back goes screen → list → board and
@@ -1386,14 +1386,14 @@ node --test linux/web                                                           
   or more, or 500px tall or less with no field in use, as the keyboard also makes a phone's window short), fits the
   labels (when they do not fit beside their icons at 12px they go under them, `html.tabs-stacked`) and measures `--tabs-cover`, which each list adds to its end; `lib.js` `navHiding` decides when the pill leaves.
   Something new at the bottom of a tab sits above `--tabs-cover` and follows `html.nav-hidden`.
-- `linux/tools/check-contrast.mjs` prints the WCAG contrast of the grouped surfaces' colours (`--group-back`, the
+- `tools/check-contrast.mjs` prints the WCAG contrast of the grouped surfaces' colours (`--group-back`, the
   sheet's body and Settings' page; `--group`; `--hairline`) and of the text on them, light and dark, from `style.css`;
   it fails when text is under AA.
 - `agentboard-link chat <host> create|send|cancel|approve|answer|option|upload|capture …` (`mac/`) drives one structured
   chat from a terminal the way the phone does, and `capture` prints its stream's frames whole: for a throwaway chat
   only, as it prints chat text.
 - **CI** (`.github/workflows/ci.yml`, every pull request and push to `main`): `swift build` and `swift test` in
-  `mac/` on macOS; on Linux (the `swift:6.4.3-noble` image) the strings check, `node --test linux/web/*.test.mjs`,
+  `mac/` on macOS; on Linux (the `swift:6.4.3-noble` image) the strings check, `node --test web/*.test.mjs`,
   `check-contrast.mjs`, the shared package's and the engine's tests, and `check-phone.mjs` in headless Chromium
   against two `--demo` engines (English and Portuguese); and the Android app's unit tests, lint and debug build. The Keychain and Secret Service tests are skipped there
   (`ORCALINK_SKIP_KEYCHAIN_TESTS=1`); they run on the developers' machines.

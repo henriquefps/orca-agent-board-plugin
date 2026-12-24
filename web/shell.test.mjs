@@ -1,4 +1,4 @@
-// The Android app's detection and its update offer: shell.js. node --test linux/web
+// The Android app's detection and its update offer: shell.js. node --test web
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkShell, isNewer, shell, shellApp, shellOf } from './shell.js'

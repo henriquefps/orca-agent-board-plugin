@@ -4,7 +4,7 @@ The phone's chat ([`phone.md`](phone.md)) imitates Orca mobile's chat over Orca'
 a mobile release or two a week (the version in `mobile/app.json`) and several desktop releases a day; the desktop runtime
 serves the protocol. A daily Orca automation on the Linux computer that serves the phone follows those releases:
 
-- **Precheck** (`linux/tools/orca-watch/precheck.sh`, cheap, no agent): fetches Orca's upstream in Orca's clone and
+- **Precheck** (`tools/orca-watch/precheck.sh`, cheap, no agent): fetches Orca's upstream in Orca's clone and
   exits 0 (run) when there is a newer mobile version, a commit under `mobile/` or a protocol commit since the last finished run, else 1 (skip).
 - **Run:** the Orca Watch bot on that computer starts a new chat, which makes a fresh worktree of this repository and
   follows the runbook below. Being a chat, each run opens in the phone's chat like any other.
@@ -14,16 +14,16 @@ The automation, on that computer:
 ```sh
 orca automations create --name "Orca watch: follow Orca mobile" --bot "Orca Watch" --agent claude \
   --trigger "FREQ=DAILY;BYHOUR=4;BYMINUTE=0" --timezone <IANA zone> \
-  --precheck ~/orca/projects/orca-agent-board-plugin/linux/tools/orca-watch/precheck.sh --precheck-timeout 120 \
+  --precheck ~/orca/projects/orca-agent-board-plugin/tools/orca-watch/precheck.sh --precheck-timeout 120 \
   --prompt "Unattended run: follow docs/orca-watch.md of ~/orca/projects/orca-agent-board-plugin, from step 0 to the end, without asking questions. Orca released something new since the last finished run (the precheck said so). Big features get a proposal only, never an implementation. When done, send the phone notice as the runbook says."
 ```
 
 ## The precheck
 
 ```sh
-linux/tools/orca-watch/precheck.sh            # fetch, compare, exit 0 = run, 1 = skip; one line says what is new
-linux/tools/orca-watch/precheck.sh --status   # the state and what is new (no fetch, changes nothing)
-linux/tools/orca-watch/precheck.sh --paths    # the protocol paths it watches
+tools/orca-watch/precheck.sh            # fetch, compare, exit 0 = run, 1 = skip; one line says what is new
+tools/orca-watch/precheck.sh --status   # the state and what is new (no fetch, changes nothing)
+tools/orca-watch/precheck.sh --paths    # the protocol paths it watches
 ```
 
 - **Orca's clone:** `$ORCA_CLONE` (default `~/orca/projects/orca`), remote `upstream` = Orca's public repository. The
@@ -68,13 +68,13 @@ Run every later step from `$W`. If `git pull --ff-only` refuses, go on from the 
 ### 1. Read what is new
 
 ```sh
-linux/tools/orca-watch/precheck.sh --status      # the state and what is new
+tools/orca-watch/precheck.sh --status      # the state and what is new
 O=~/orca/projects/orca                            # Orca's clone (read only: git log, git show, reading files)
 jq -r '.mobileVersion, .mobileCommit, .protocolCommit' ~/.local/state/agent-board/orca-watch.json
 NEW_COMMIT=$(git -C $O rev-parse upstream/main)
 NEW_VERSION=$(git -C $O show $NEW_COMMIT:mobile/app.json | jq -r .expo.version)
 git -C $O log --oneline <mobileCommit>..$NEW_COMMIT -- mobile/                              # the phone app
-git -C $O log --oneline <protocolCommit>..$NEW_COMMIT -- $(linux/tools/orca-watch/precheck.sh --paths)   # the protocol
+git -C $O log --oneline <protocolCommit>..$NEW_COMMIT -- $(tools/orca-watch/precheck.sh --paths)   # the protocol
 ```
 
 - Read [the backlog](orca-watch-backlog.md): its **next run** items are part of this run's work, next to what is new.
@@ -105,9 +105,9 @@ commands · 31m").
 
 **Allowed paths** (a run may change only these):
 
-- `linux/web/**`
-- the phone check: `linux/tools/check-phone.mjs` (add or adapt checks for what the run ships; never remove or weaken a check to make it pass)
-- the engine's chat: `linux/engine/Sources/EngineKit/Chat*.swift` and their tests (`linux/engine/Tests/EngineKitTests/Chat*.swift`)
+- `web/**`
+- the phone check: `tools/check-phone.mjs` (add or adapt checks for what the run ships; never remove or weaken a check to make it pass)
+- the engine's chat: `engine/Sources/EngineKit/Chat*.swift` and their tests (`engine/Tests/EngineKitTests/Chat*.swift`)
 - `mac/Sources/OrcaLink/AgentSession.swift`, its tests (`mac/Tests/OrcaLinkTests/AgentSessionTests.swift`) and fixtures (`mac/Tests/OrcaLinkTests/Fixtures/`)
 - `docs/phone.md`, `docs/orca-watch-backlog.md`, `docs/screenshots/phone-*`
 - the bots' mascots: `mac/resources/mascots/**` and `MASCOT_IDS` in `mac/Sources/AgentBoardCore/Model.swift`
@@ -117,8 +117,8 @@ Implement the backlog's **next run** items as well. A feature you leave for late
 with its Orca PR or commit and the capability it needs. Follow the repository's style; keep each change as small as the feature allows. Then test:
 
 1. **CI's checks, locally** (see `.github/workflows/ci.yml`): `python3 mac/scripts/gen-strings.py` (and commit what it
-   writes), `node --test linux/web/*.test.mjs`, `node linux/tools/check-contrast.mjs`, `cd mac && swift build && swift
-   test`, `cd linux/engine && swift build && swift test`, and `linux/tools/check-phone.mjs` against `--demo` engines in
+   writes), `node --test web/*.test.mjs`, `node tools/check-contrast.mjs`, `cd mac && swift build && swift
+   test`, `cd engine && swift build && swift test`, and `tools/check-phone.mjs` against `--demo` engines in
    English and Portuguese (its header has the command). Use `nice` and `-j 6` at most: this computer is in use.
 2. **Live, on a throwaway chat in a throwaway workspace** on this computer's Orca: create a workspace for the test
    (`orca worktree create --repo <this repository> --name orca-watch-probe --no-parent`), create a chat in it

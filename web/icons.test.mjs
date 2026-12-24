@@ -1,12 +1,12 @@
 // The generated icon files follow icons.txt, and every icon name the web and Qt apps spell out has a glyph (the Mac
-// app's names are enum cases: its compiler does that). CI also regenerates PhosphorIcons.swift. node --test linux/web
+// app's names are enum cases: its compiler does that). CI also regenerates PhosphorIcons.swift. node --test web
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { paths } from './phosphor.js'
 
-const file = (p) => new URL(`../../${p}`, import.meta.url)
+const file = (p) => new URL(`../${p}`, import.meta.url)
 const read = (p) => readFileSync(file(p), 'utf8')
 
 test('the three generated files hold exactly the icons in icons.txt', () => {
@@ -55,7 +55,7 @@ function used(dir, ext, { calls, tables }) {
 }
 
 for (const [app, dir, ext, how, some] of [
-  ['web', 'linux/web', '.js', WEB, ['arrow-elbow-down-left', 'hand-palm', 'kanban', 'signpost', 'git-merge']],
+  ['web', 'web', '.js', WEB, ['arrow-elbow-down-left', 'hand-palm', 'kanban', 'signpost', 'git-merge']],
   ['Qt', 'linux/app/qml', '.qml', QML, ['magnifying-glass', 'hand-palm', 'signpost', 'link-break', 'broom']],
 ]) test(`every icon name the ${app} app uses has a glyph`, () => {
   const names = used(dir, ext, how)

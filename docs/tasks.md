@@ -13,7 +13,7 @@ or by project, filters, and a page per task ([phone.md](phone.md#tasks)).
 |---|---|---|---|
 | ![](screenshots/phone-tasks-light.png) | ![](screenshots/phone-tasks-state-light.png) | ![](screenshots/phone-tasks-project-light.png) | ![](screenshots/phone-task-light.png) |
 
-Code, in `linux/engine/Sources/EngineKit/`: `Tasks.swift` (the ledger and everything that changes it), `TasksAI.swift` (what is
+Code, in `engine/Sources/EngineKit/`: `Tasks.swift` (the ledger and everything that changes it), `TasksAI.swift` (what is
 read and the model's call), `TasksSteps.swift` (what the engine reads in the words itself: sequences, what a release covers, what
 waits on the person), `TasksPrompt.swift` (which task a prompt is about), `TasksComment.swift` (the person's comments), `TasksShown.swift` (who has the ball, when the person
 last acted, the answers for old tasks),
@@ -274,7 +274,7 @@ events, and says what it changes and whether the agent has to be asked. A task's
 
 Agents have no access to the list. What it knows of a task goes to one in the message with which the person resumes it: the
 draft of **Resume in the chat**, or of a new chat of the project. The page builds it from the task it already has
-(`taskRecord`, `linux/web/lib.js`), with no model, and nothing is sent until the person sends the draft.
+(`taskRecord`, `web/lib.js`), with no model, and nothing is sent until the person sends the draft.
 
 - **What it says, in this order:** that it comes from the Tasks list, which is kept from outside and may be wrong or old, so the agent
   first tells whether it is right and what is really left, then goes on with this task only; the title and state; what the

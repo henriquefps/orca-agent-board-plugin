@@ -1,5 +1,5 @@
 // The service worker's notifications (loaded by sw.js with importScripts; push.js subscribes). A push from the
-// engine (linux/engine `Push.swift`) is `{title, body, id, kind, inbox?, chat?}`, `id` the card's id; an Inbox note
+// engine (`Push.swift`) is `{title, body, id, kind, inbox?, chat?}`, `id` the card's id; an Inbox note
 // carries its row (`inbox`) and whether the chat opens on the phone (`chat`): a tap opens the chat, else the Inbox tab.
 // The test push has no id. A notice (`agent-board-engine --push-notice`) is
 // `{title, body, kind: 'notice', url?}`: a tap opens `url` (https only).

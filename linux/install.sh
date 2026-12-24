@@ -12,6 +12,7 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
 prefix=${PREFIX:-$HOME/.local}
 jobs=${JOBS:-6}
 export PATH="$HOME/.local/bin:$PATH"
@@ -22,7 +23,7 @@ for tool in swift cmake; do
 done
 
 echo "==> engine (swift build -c release, static Swift runtime)"
-(cd "$here/engine" && nice swift build -c release --static-swift-stdlib -j "$jobs")
+(cd "$root/engine" && nice swift build -c release --static-swift-stdlib -j "$jobs")
 
 echo "==> app (cmake)"
 build="$here/app/build-release"
@@ -32,19 +33,19 @@ nice cmake --build "$build" -j "$jobs"
 
 echo "==> install into $prefix"
 cmake --install "$build" >/dev/null
-install -Dm755 "$here/engine/.build/release/agent-board-engine" "$prefix/libexec/agent-board/agent-board-engine"
+install -Dm755 "$root/engine/.build/release/agent-board-engine" "$prefix/libexec/agent-board/agent-board-engine"
 strip "$prefix/libexec/agent-board/agent-board-engine" 2>/dev/null || true
 install -Dm755 "$here/app/data/agent-board-serve.sh" "$prefix/libexec/agent-board/agent-board-serve.sh"
 
 # The board for the phone: its files and its user service (enabled by linux/phone-setup.sh, restarted here when on).
 rm -rf "$prefix/share/agent-board/web"
 mkdir -p "$prefix/share/agent-board"
-cp -RL "$here/web" "$prefix/share/agent-board/web"
+cp -RL "$root/web" "$prefix/share/agent-board/web"
 rm -f "$prefix/share/agent-board/web/"*.test.mjs
 # The Android app, for the computer to offer to phones, when android/scripts/build.sh made a signed one here.
-if [ -f "$here/../android/dist/app.json" ]; then
-    install -Dm644 "$here/../android/dist/orca-agents.apk" "$prefix/share/agent-board/android/orca-agents.apk"
-    install -Dm644 "$here/../android/dist/app.json" "$prefix/share/agent-board/android/app.json"
+if [ -f "$root/android/dist/app.json" ]; then
+    install -Dm644 "$root/android/dist/orca-agents.apk" "$prefix/share/agent-board/android/orca-agents.apk"
+    install -Dm644 "$root/android/dist/app.json" "$prefix/share/agent-board/android/app.json"
 fi
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 mkdir -p "$units"

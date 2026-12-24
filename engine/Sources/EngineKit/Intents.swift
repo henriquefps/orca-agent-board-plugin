@@ -2,7 +2,7 @@ import AgentBoardCore
 import AgentBoardLink
 import Foundation
 
-// The interface's intents (linux/docs/engine-protocol.md, "Intents"): one JSON line each, answered with a `reply`
+// The interface's intents (engine/docs/engine-protocol.md, "Intents"): one JSON line each, answered with a `reply`
 // when it carries an `id`.
 
 extension Engine {

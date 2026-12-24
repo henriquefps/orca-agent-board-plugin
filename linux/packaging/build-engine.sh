@@ -4,7 +4,7 @@
 # needs only glibc 2.38+, libsecret, GLib and zlib, which every Flatpak runtime and current distro has.
 set -eu
 mkdir -p /src && tar -xzf /in/agent-board-src.tar.gz -C /src --strip-components=1
-cd /src/linux/engine
+cd /src/engine
 swift build -c release --static-swift-stdlib -j "${JOBS:-6}"
 install -Dm755 .build/release/agent-board-engine /out/agent-board-engine
 strip /out/agent-board-engine
