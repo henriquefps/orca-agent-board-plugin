@@ -33,6 +33,8 @@ public struct InboxTurn: Codable, Equatable, Sendable {
     public var summary: String?
     /// The AI analysis says a plain "go ahead" answers it (the phone offers that button while it waits).
     public var goAhead: Bool?
+    /// A comment on a task opened the turn: a notification leaves its words out.
+    public var taskComment: Bool?
     /// It waits on the person: every state but finished, with or without AI (one rule decides the group).
     public var waiting: Bool { state != .finished }
 }
@@ -274,7 +276,7 @@ public final class Inbox {
                 var row = had ?? InboxRow(key: key, cardId: a.id, title: "", project: "", workspace: "", branch: "", machine: w.host,
                                           member: "", touchedAt: now, turns: [])
                 row.cardId = a.id
-                row.title = a.title ?? a.prompt.map { pushShorten($0, 80) } ?? L("(untitled)")
+                row.title = a.title ?? pushShorten(a.noteTitle, 80)
                 row.project = Self.project(w, snap)
                 row.workspace = w.name; row.branch = w.branch; row.member = profileMemberKey(w)
                 if answer(&row, a, now: now) { row.touchedAt = now }
@@ -317,7 +319,7 @@ public final class Inbox {
         let preview = inboxHash(text)
         if let top = row.turns.first, top.preview == preview, top.state == state { return nil }
         return InboxTurn(id: inboxHash(seen), text: text, at: a.updatedAt, state: state,
-                         onPrompt: isWaiting(a), prompt: a.prompt.map(inboxHash), preview: preview)
+                         onPrompt: isWaiting(a), prompt: a.prompt.map(inboxHash), preview: preview, taskComment: isTaskComment(a.prompt) ? true : nil)
     }
 
     /// Marks the turns a newer message of the person's answers: leaving a prompt answers it; else a new prompt that is
@@ -458,7 +460,7 @@ public final class Inbox {
         let what = turn.state == .blocked ? L("blocked: needs you") : L("needs you")
         var body = "\(what) · \(row.project) · \(row.machine)"
         let m = pushShorten(row.brief.flatMap { $0.at == turn.at && !$0.ask.isEmpty ? $0.ask : nil } ?? turn.text)
-        if !m.isEmpty { body += "\n" + m }
+        if !m.isEmpty, turn.taskComment != true { body += "\n" + m }
         return PushNote(cardId: row.cardId, kind: .needsYou, title: pushShorten(row.title, 80), body: body, group: group,
                         member: row.member, inbox: row.key, turn: turn.id, goAhead: turn.goAhead == true)
     }

@@ -138,7 +138,16 @@ public struct PushWatch: Equatable, Sendable {
     }
 }
 
-/// Title: the card's title. Body: what happened and where (machine), then the question or last message, shortened.
+/// The message the phone's engine sends for a comment on a task (docs/tasks.md): its first line names the comment.
+public func isTaskComment(_ s: String?) -> Bool { s?.range(of: #"^\[[^\]\n]{1,40} · tc-[0-9a-f]{8}\]"#, options: .regularExpression) != nil }
+
+extension BoardAgent {
+    /// The chat's name for a notification: never a comment on a task.
+    public var noteTitle: String { title ?? (isTaskComment(prompt) ? nil : prompt) ?? L("(untitled)") }
+}
+
+/// Title: the card's title. Body: what happened and where (machine), then the question or last message, shortened; in a
+/// turn opened by a comment on a task, without the words.
 public func pushNote(_ a: BoardAgent, _ w: BoardWorkspace, _ k: PushKind, _ snap: BoardSnapshot) -> PushNote {
     let what: String = switch k {
     case .needsYou: cardStatus(a, w).label
@@ -147,8 +156,8 @@ public func pushNote(_ a: BoardAgent, _ w: BoardWorkspace, _ k: PushKind, _ snap
     }
     let project = w.floating ? L("Floating workspace") : snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo
     var body = "\(what) · \(project) · \(w.host)"
-    if let m = (a.last ?? a.prompt).map { pushShorten($0) }, !m.isEmpty { body += "\n" + m }
-    return PushNote(cardId: a.id, kind: k, title: pushShorten(a.title ?? a.prompt ?? L("(untitled)"), 80), body: body,
+    if !isTaskComment(a.prompt), let m = (a.last ?? a.prompt).map { pushShorten($0) }, !m.isEmpty { body += "\n" + m }
+    return PushNote(cardId: a.id, kind: k, title: pushShorten(a.noteTitle, 80), body: body,
                     group: pushGroup(w), member: profileMemberKey(w))
 }
 

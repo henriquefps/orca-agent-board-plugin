@@ -45,6 +45,14 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 |---|---|---|---|
 | ![](screenshots/phone-task-light.png) | ![](screenshots/phone-task-dark.png) | ![](screenshots/phone-tasks-merge-light.png) | ![](screenshots/phone-tasks-merge-dark.png) |
 
+| Commenting (light) | (dark) | What became of it (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-task-comment-field-light.png) | ![](screenshots/phone-task-comment-field-dark.png) | ![](screenshots/phone-task-comment-outcomes-light.png) | ![](screenshots/phone-task-comment-outcomes-dark.png) |
+
+| The chat is closed (light) | (dark) |
+|---|---|
+| ![](screenshots/phone-task-comment-closed-light.png) | ![](screenshots/phone-task-comment-closed-dark.png) |
+
 | A task changes | 400 tasks |
 |---|---|
 | ![](screenshots/phone-tasks-live-light.png) | ![](screenshots/phone-tasks-long-recent.png) |
@@ -86,13 +94,19 @@ with that switch on every open phone. Its badge counts the tasks that ask you so
   expected of you and where it stands.
 - **Resume in the chat** (while it is not done) opens the chat it was asked in with a draft that names the task and asks to
   go back to it, after what the draft already held. You edit and send: nothing is sent by itself.
+- **A comment field** stays at the bottom, whatever the task's state. What you write there is about this task: it corrects the list
+  as your word, and when the list can't answer it, the computer asks the chat for you ([how](tasks.md#comments)). It shows in the
+  history with its outcome right under it: what changed, "Asked “chat”" with the question, or that nothing changed and why. While
+  the chat's answer is on its way the task shows In progress; the answer enters the history. **Retry** is there when the comment
+  was not read or not sent. When the task's chats are closed, **New chat in this project with the task's context** opens one with a
+  draft you edit and send (on a machine connected over OrcaLink). Words not sent yet stay in the field until the page reloads.
 - **Steps**, each with its proof; a tap marks or unmarks one.
 - **Chats:** each one's part (asked here, works on it, was asked about it), its machine, how it is doing now (working, waiting
   on you, idle) and since when its answer is awaited. A tap opens it, in Orca mobile when it has no chat here. A chat that is
   not on the board is its title alone.
 - **Links:** the pull requests and releases, with their state.
 - **History**, newest first: the words or the fact that changed something, whose, and what changed. A tap opens the chat at
-  that message, loading older pages up to it; a line with no message does not open.
+  that message, loading older pages up to it; a line with no message, as a comment, does not open.
 - **⋯:** Rename, **Merge with another task** (the suggested duplicate first, with **Keep apart**, then the same project's
   tasks, then the others: the one picked joins this one) and **This is not a task**. Merging and "not a task" can't be undone,
   so they ask first; a state, a step or a name is corrected the same way it was set. A suggested duplicate also shows on the

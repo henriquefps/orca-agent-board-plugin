@@ -15,7 +15,7 @@ or by project, filters, and a page per task ([phone.md](phone.md#tasks)).
 
 Code, in `linux/engine/Sources/EngineKit/`: `Tasks.swift` (the ledger and everything that changes it), `TasksAI.swift` (what is
 read and the model's call), `TasksSteps.swift` (what the engine reads in the words itself: sequences, what a release covers, what
-waits on the person), `TasksPrompt.swift` (which task a prompt is about), `TasksShown.swift` (who has the ball, when the person
+waits on the person), `TasksPrompt.swift` (which task a prompt is about), `TasksComment.swift` (the person's comments), `TasksShown.swift` (who has the ball, when the person
 last acted, the answers for old tasks),
 `TasksServe.swift` (the apps' lines and intents, the dry run), `TasksImport.swift` (a list from a
 file), `TasksDemo.swift` (invented data).
@@ -32,7 +32,7 @@ file), `TasksDemo.swift` (invented data).
 - **Chats** it lives in, each with its part: `asked` (the request was typed there), `works` (a worker or a handoff), `consulted`
   (asked something), and since when its answer is awaited (`waiting`).
 - **History:** every change with who or what caused it (`person`, `agent`, `mail` from another agent, `fact`, `app` for a
-  correction), the short quote or the fact, when, and the chat and item, so the app opens the chat there.
+  correction or a [comment](#comments)), the short quote or the fact, when, and the chat and item, so the app opens the chat there.
 - **Links:** the pull requests and releases that deliver it or one of its steps, with their state.
 - When it was asked and last touched, and **quiet**: open and not mentioned for 5 days.
 
@@ -43,10 +43,11 @@ showing it in progress is whether it would move without the person. `Tasks.shown
 ledger keeps the state the messages gave.
 
 A task shows **In progress**, whatever its ledger state but `done`, while a chat works on a turn whose prompt is about it
-([below](#when-a-prompt-is-sent)), unless the person set its state since. What it expected of them is not sent meanwhile.
+([below](#when-a-prompt-is-sent)), or while a chat owes the answer to a [comment](#comments) asked for in the last 24 hours,
+unless the person set its state since. What it expected of them is not sent meanwhile.
 Otherwise a task that is `doing` in the ledger shows, by the first of these that holds:
 
-1. **In progress** when the person set that by hand and the engine applied no change to it since. A turn of its chat that
+1. **In progress** when the person set that by hand (not by a comment, which says what is left, not that somebody is on it) and the engine applied no change to it since. A turn of its chat that
    changes nothing of the task leaves it so.
 2. **In progress** while another chat or a worker owes it an answer asked for in the last 24 hours. After that it is not
    coming by itself.
@@ -64,7 +65,7 @@ changes neither what a task shows nor where it is in any order. A task changes o
 - a change the engine applied to it from a turn it read (the model's change tied to a line, a step ticked);
 - a fact about it: its pull request merged, released, its checks started or ended;
 - an answer another chat or worker owes it: asked, received, or the 24 hours ran out;
-- the person's correction in the app.
+- the person's correction or comment in the app.
 
 ### When a prompt is sent
 
@@ -79,6 +80,8 @@ When a turn starts in a chat with open tasks (not done, not discarded), the engi
 - **The turn ends, the mark ends**, also when a background command goes on ([below](#how-a-turn-updates-the-ledger)): the task
   shows what the reading and the rules above give. An approval pauses the turn, and the mark comes back with it. A message sent
   into a running turn is asked about too, and adds its tasks to that turn's.
+- A message that carries a [comment](#comments) is not asked about: its task is known. Sent together with other words, only
+  those are.
 - An engine that starts during a turn asks again. A chat whose last turn is still being read is asked right after that.
 - A chat of a worker counts as any other when a task has it: its coordinator's mail is its prompt.
 
@@ -216,6 +219,39 @@ The same request typed in two chats makes two tasks. When their titles nearly ma
 They win. A state, step or title set by hand stays until evidence later than it, which the history shows next to the
 correction. A discarded task leaves the apps and is kept on disk only so that it does not come back.
 
+## Comments
+
+The person writes on a task (`tasks.comment`, up to 2,000 characters, in any state) and the engine answers there. The comment is
+kept in the history first; then one call of the Tasks model reads it with the task's title, state, steps, links and last 12
+events, and says what it changes and whether the agent has to be asked. A task's comments are read one at a time, in order.
+
+- **What it says counts as a correction**, dated when it was written: the state, what is expected of the person, the status, the
+  steps. Evidence older than it changes nothing after, and it changes nothing that later evidence already did.
+- **A chat is asked only when needed:** the comment asks what the ledger cannot answer, asks for news or for more work, or leaves
+  the state open. The one other chat at work on the task is asked; else, or with several at work, the one it was asked in. The
+  message goes as the phone's chat sends one, so a busy chat queues it.
+- **The engine writes the message** from a fixed frame, in the computer's language: that it comes from the Tasks list on its
+  owner's behalf, the task's title, the comment word for word, and the model's question, of which only one sentence ending in "?"
+  and up to 200 characters is taken (else a fixed question). It asks for the state in words, and tells the agent not to start
+  or resume work unless the comment asks for it. Its first and last lines carry the comment's id (`tc-` and 8 hex digits).
+- **The answer belongs to that task.** The id in the message ties the turn it opens: the agent's last words enter the history, and
+  the turn is read with that task alone, so it opens no task and moves no other (a pull request the turn merges still counts
+  for the task it is linked to). A chat the person never typed in is read for that turn only. When the host joins the message to
+  others, the turn is read as any other, and the answer still enters the history.
+- **What became of it** is on the comment (`outcome`):
+
+| `outcome` | |
+|---|---|
+| `reading`, `sending` | on its way; after a restart, `unread` or `unsent` |
+| `read` | applied, nobody asked; `why` when nothing changed |
+| `asked` | applied, and `chat` got `ask`; `waiting` since when, until its turn ends |
+| `closed` | applied; somebody had to be asked and no chat of the task is on the board. The task carries `newChat`, a workspace of its project where the phone can start one |
+| `unread` | the model did not read it: `why` is `key`, `limit` or `failed` |
+| `unsent` | the chat did not take the message (its machine is off, it refused): nothing of the comment is applied |
+
+  `tasks.retryComment` reads an `unread` one again, and sends an `unsent` one again as it was read, unless the chat already has it.
+- A notification about a chat whose last message is a comment says only the chat's title, what happened and where.
+
 ## Importing a list
 
 The expected way to start: one JSON file of tasks, written outside from the chats' transcripts, goes into the ledger as if the
@@ -309,6 +345,11 @@ chat's new turns wait until it ends.
   US$0.0006 a turn read live and US$0.002 for a chat from its history; Sonnet 5.6 US$0.012 and US$0.026, about 18 and 14 times
   as much. Both answer in 3 to 4 seconds.
 
+- **What a comment costs:** Haiku took US$0.0002 to 0.0004 and 1 to 4 seconds each (1,600 tokens in, 70 to 430 out) on five invented
+  ones on 2026-12-24 (`TasksCommentLiveTests`). A correction and "it is ready, I tested it" asked nobody; "where does it stand?",
+  "I think something changed here" and a request for more work asked the chat. The task waits on the owner's review, and
+  no question may speak to the agent as if it were the owner ("sua revisão"): the agent is "you", the owner is in the third person.
+
 ### Judged on
 
 `TasksLiveTests` (off unless `TASKS_LIVE=1`) runs a real model over an invented chat in Portuguese: a question, an offer never
@@ -326,7 +367,8 @@ new version" as a finished task of its own.
 
 ## What leaves the computer
 
-- **To Anthropic**, when a turn ends: the lines above, the chat's title and project, and its tasks.
+- **To Anthropic**, when a turn ends: the lines above, the chat's title and project, and its tasks; when the person comments on a
+  task: the comment, the project and that task with its links and last events.
 - **To TypeSafe**, when a turn starts or a message goes into a running one, in a chat with open tasks: the prompt (another agent's
   mail too; the middle of a long one cut out), the last 1,500 characters of the agent's message before it, and each open task's title
   with what it expects or, without that, its status (300 characters).
@@ -359,12 +401,13 @@ A task:
 | `expects`, `status` | "" when there is nothing to say |
 | `steps` | `[{title, done, proof?, at?}]` |
 | `chats` | `[{id, cardId, title, machine, project, role, waiting?, chat, mobile?, working, asking}]`, the one it was asked in first; `chat`: it opens with `chat.open {key: cardId}`; `asking`: it waits on the person (a question, an approval, a blocked turn) |
-| `history` | newest first: `[{at, by, what, state?, step?, text, chat?, item?}]`; `chat` is a `chats[].id`, `item` the message to open it at. `what`: `state`, `step`, `handoff`, `answered`, `merged`, `released`, `renamed`, `joined`, `imported`, `note`. An imported line has no `item` |
+| `history` | newest first: `[{at, by, what, state?, step?, text, chat?, item?}]`; `chat` is a `chats[].id`, `item` the message to open it at. `what`: `state`, `step`, `handoff`, `answered`, `merged`, `released`, `renamed`, `joined`, `imported`, `note`, `comment`, `reply` (the agent's answer to one). An imported line has no `item`. A `comment` has `comment: {ref, outcome, state?, expects, status, steps, ask, why, chat?, waiting?}` ([above](#comments)), with what it changed |
 | `links` | `[{kind: "pr"|"release", ref, url, state, step?}]`; `state`: `unknown`, `open`, `draft`, `merged`, `closed`, `pending`, `published`; `step` counts from 1 |
 | `askedAt`, `touchedAt`, `quiet` | |
 | `changedAt` | when the task last changed ([above](#who-has-the-ball)); the apps order by it |
 | `actedAt` | when the person last acted on it; absent when they never did |
 | `suggest` | another task that may be the same one |
+| `newChat` | the workspace for a new chat, when the last comment is `closed` |
 | `outside` | none of its chats is in the browser's profile |
 
 **Intents**, each answered with a `reply`:
@@ -374,6 +417,8 @@ A task:
 | `tasks.setOn {on}`, `tasks.setModel {model}` | |
 | `tasks.setState {task, state, expects?}` | |
 | `tasks.rename {task, title}` | |
+| `tasks.comment {task, text}` | answered once it is kept; its outcome comes with the task |
+| `tasks.retryComment {task, comment}` | `comment`: its `ref`, `unread` or `unsent` |
 | `tasks.setStep {task, step, done}` | `step` counts from 1 |
 | `tasks.merge {task, other}` | `other` joins `task` and is gone |
 | `tasks.keepApart {task}` | drops its `suggest` for good |
@@ -386,7 +431,8 @@ A task:
 
 `--demo` serves an invented ledger on the demo board's chats, in memory, and calls no model (a prompt is always about the task its chat was asked last): several projects, every state, a plan with steps, a task
 in three chats, one awaited, one whose chat stopped, a suggested merge, and old ones to go through. Corrections work; a history can be started and stopped, and
-changes nothing.
+changes nothing. A comment with "?" asks the chat, "done" and "later" change the state, "fail" is not read, and anything else changes nothing;
+"Holiday notice in the footer" (done) has its chat closed.
 
 ## The dry run
 

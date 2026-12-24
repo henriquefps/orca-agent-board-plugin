@@ -5,7 +5,7 @@
 // sheet from its pill (chat.js). Each correction is an intent, and shows when the engine sends the task back. The
 // phone keeps the last tasks (saved.js) to read without a connection, and what the person picked: the view, the filters
 // and what is folded.
-import { TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskEventWords, taskOld, taskShown, taskTwin, tasksView } from './lib.js'
+import { TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskContext, taskEventWords, taskOld, taskShown, taskTwin, tasksView } from './lib.js'
 import { keepTasks, loadTasks } from './saved.js'
 import { addToDraft, chatKey, draftHas, keepReading } from './chat.js'
 
@@ -14,10 +14,12 @@ const tasks = new Map()
 /** The board's profile's tasks: the tab's, its badge's and what can be merged. */
 const listed = () => [...tasks.values()].filter((x) => !x.outside)
 /** `on`: the computer's switch (null before the first line). `live`: the engine's own tasks came, not the saved ones. */
-const T = { on: null, live: false, savedAt: 0, query: '', searching: false, page: null, scroll: null, history: false, old: null,
+const T = { drafts: new Map(), sending: false, said: null, on: null, live: false, savedAt: 0, query: '', searching: false, page: null, scroll: null, history: false, old: null,
   // What changed a moment ago (id → its state before, and when), and a finger or a moving list, which a change waits for.
   changed: new Map(), marked: new Set(), touch: false, scrolledAt: 0, wait: null }
 const CHANGED_MS = 6000
+/** The longest comment the engine takes (Tasks.commentChars). */
+const COMMENT_MAX = 2000
 const $ = (sel, el = document) => el.querySelector(sel)
 
 /** What app.js lends: act, strings, icons, sheets, grouped rows, the chat's route and the tab store. */
@@ -123,7 +125,7 @@ function draw(live = false) {
 function drawRows(body, html, live, by) {
   if (body._html === html) return
   const same = live && body._by === by && !document.documentElement.classList.contains('in-task') && body.offsetParent
-  const place = () => new Map([...body.querySelectorAll('[data-task]')].map((el) => [el.dataset.task, { el, top: el.getBoundingClientRect().top, h: el.offsetHeight }]))
+  const place = () => new Map([...body.querySelectorAll('[data-task]')].map((el) => [el.dataset.task, { el, ...(({ top, height: h }) => ({ top, h }))(el.getBoundingClientRect()) }]))
   const before = same ? place() : null
   body._by = by
   set(body, html)
@@ -139,7 +141,8 @@ function drawRows(body, html, live, by) {
   let after = place()
   if (scrollY > 40) {
     const stay = [...before].find(([id, r]) => r.top + r.h > head && !T.changed.has(id) && after.has(id))
-    const by = stay ? Math.round(after.get(stay[0]).top - stay[1].top) : 0
+    // Not rounded: the row being read would creep with each redraw.
+    const by = stay ? after.get(stay[0]).top - stay[1].top : 0
     if (by) { scrollBy({ top: by, behavior: 'instant' }); after = place() }
   }
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches, seen = (r) => r.top + r.h > 0 && r.top < innerHeight
@@ -278,14 +281,19 @@ export function showTask(id) {
     v = document.createElement('section')
     v.id = 'task'
     v.innerHTML = `<div class="set-head"><button class="icon-btn" data-act="tk-back" aria-label="${esc(t('Back'))}">${icon('arrow-left')}</button><span class="grow"></span><button class="icon-btn" data-act="tk-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button></div>
-      <div class="set-scroll"><div class="set-body"></div></div>`
+      <div class="set-scroll"><div class="set-body"></div></div>
+      <form class="tk-say"><textarea rows="1" maxlength="${COMMENT_MAX}" placeholder="${esc(t('Comment on this task…'))}" aria-label="${esc(t('Comment on this task…'))}"></textarea><button class="btn primary" aria-label="${esc(t('Send'))}">${icon('paper-plane-right')}</button></form>`
     document.body.append(v)
+    $('.tk-say', v).addEventListener('submit', (e) => { e.preventDefault(); sendComment() })
+    $('.tk-say textarea', v).addEventListener('input', (e) => { T.drafts.set(T.page, e.target.value); fitComment() })
   }
   T.page = id
   T.history = false
   v.hidden = false
   document.documentElement.classList.add('in-task')
   renderTask()
+  $('.tk-say textarea', v).value = T.drafts.get(id) || ''
+  fitComment()
   $('.set-scroll', v).scrollTop = T.scroll?.id === id ? T.scroll.top : 0
   T.scroll = null
 }
@@ -300,12 +308,35 @@ export function hideTask(keep = false) {
   document.documentElement.classList.remove('in-task')
 }
 
+/** The field grows with its words, up to a third of the screen. */
+function fitComment() {
+  const f = $('#task .tk-say textarea')
+  f.style.height = 'auto'
+  f.style.height = `${Math.min(f.scrollHeight + 2, innerHeight / 3)}px`
+  $('#task .tk-say button').disabled = T.sending || !f.value.trim()
+}
+
+/** Sends the comment: it stays in the field until the computer has it, then shows on the history with what becomes of it. */
+async function sendComment() {
+  const id = T.page, text = $('#task .tk-say textarea').value.trim()
+  if (!text || T.sending) return
+  T.sending = true
+  fitComment()
+  const r = await ui.act('tasks.comment', { task: id, text })
+  T.sending = false
+  if (r.ok) T.drafts.delete(id)
+  if (T.page !== id) return
+  if (r.ok) $('#task .tk-say textarea').value = ''
+  fitComment()
+  if (r.ok) { T.said = text; renderTask() }
+}
+
 export function renderTask() {
   renderOld()
   if (!T.page) return
   const { t, esc, icon, group, S } = ui
   const v = $('#task'), x = tasks.get(T.page)
-  $('[data-act="tk-menu"]', v).hidden = !x
+  $('[data-act="tk-menu"]', v).hidden = $('.tk-say', v).hidden = !x
   if (!x) {
     return set($('.set-body', v), ui.offlineLine(T.live, T.savedAt) + `<div class="empty">${T.live || ui.offline() ? `${icon('list-checks')}<span>${esc(t('This task is no longer in the list.'))}</span>` : icon('circle-notch', 'spin')}</div>`)
   }
@@ -323,7 +354,11 @@ export function renderTask() {
     ${section(t('Steps · %d of %d', x.steps.filter((s) => s.done).length, x.steps.length), x.steps.map((s, i) => `<button class="opt has-icon tk-row" role="checkbox" aria-checked="${s.done}" data-act="tk-step" data-step="${i + 1}"><span class="lead">${icon(s.done ? 'check-circle' : 'circle', s.done ? 'c-passing' : 'c-done')}</span><span class="grow"><span class="label">${esc(s.title)}</span>${s.proof ? `<span class="sub">${esc(s.proof)}</span>` : ''}</span></button>`))}
     ${section(t('Chats · %d', x.chats.length), x.chats.map(chatRow))}
     ${section(t('Links'), x.links.map(linkRow))}
-    ${section(t('History'), [...events.map((e) => eventRow(e, chats, S.locale)), events.length < x.history.length ? `<button class="opt link" data-act="tk-more">${esc(t('Show %d more', x.history.length - events.length))}</button>` : ''])}`)
+    ${section(t('History'), [...events.map((e) => e.comment ? commentRow(e, chats, x, S.locale) : eventRow(e, chats, S.locale)), events.length < x.history.length ? `<button class="opt link" data-act="tk-more">${esc(t('Show %d more', x.history.length - events.length))}</button>` : ''])}`)
+  // The comment just sent is on the page: it and what becomes of it are what he waits to see.
+  if (T.said === null || x.history.find((h) => h.comment)?.text !== T.said) return
+  T.said = null
+  $('[data-comment]', v)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
 }
 
 /** A chat of the task: its part, where it runs and how it is doing now. One that left the board is its title alone. */
@@ -331,7 +366,7 @@ function chatRow(c) {
   const { t, esc, icon } = ui
   const opens = c.chat || !!c.mobile
   const now = !c.cardId ? t('not on the board') : c.asking ? t('waiting on you') : c.working ? t('working') : t('idle')
-  const sub = [t({ asked: 'asked here', works: 'works on it' }[c.role] || 'was asked about it'), c.machine, now, c.waiting ? t('no answer yet, asked %@ ago', inboxAge(t, c.waiting)) : '', !c.chat && c.mobile ? t('opens in Orca mobile') : ''].filter(Boolean).join(' · ')
+  const sub = [t({ asked: 'asked here', works: 'works on it' }[c.role] || 'was asked about it'), c.machine, now, !c.waiting ? '' : Date.now() - c.waiting < 60_000 ? t('asked just now') : t('no answer yet, asked %@ ago', inboxAge(t, c.waiting)), !c.chat && c.mobile ? t('opens in Orca mobile') : ''].filter(Boolean).join(' · ')
   const tag = opens ? 'button' : 'div'
   return `<${tag} class="opt has-icon tk-row"${opens ? ` data-act="tk-chat" data-chat="${esc(c.id)}"` : ''}><span class="lead ${c.asking ? 'c-waiting' : c.working ? 'c-working' : ''}">${icon(c.asking ? 'hand-palm' : c.working ? 'circle-notch' : 'chat-circle', c.working && !c.asking ? 'spin' : '')}</span>
     <span class="grow"><span class="label">${esc(c.title || t('Chat'))}</span><span class="sub">${esc(sub)}</span></span>${opens ? icon('caret-right', 'mark') : ''}</${tag}>`
@@ -344,7 +379,20 @@ function linkRow(l) {
     <span class="grow"><span class="label">${esc(l.ref)}</span><span class="sub">${esc([linkState(l), l.step ? t('step %d', l.step) : ''].filter(Boolean).join(' · '))}</span></span>${href ? icon('arrow-square-out', 'mark') : ''}</${href ? 'a' : 'div'}>`
 }
 
-const EVENT_ICON = { step: 'check', handoff: 'arrow-up-right', answered: 'arrow-bend-up-left', merged: 'git-merge', released: 'seal-check', renamed: 'pencil-simple', joined: 'flow-arrow', imported: 'download-simple', note: 'quotes' }
+const EVENT_ICON = { step: 'check', handoff: 'arrow-up-right', answered: 'arrow-bend-up-left', merged: 'git-merge', released: 'seal-check', renamed: 'pencil-simple', joined: 'flow-arrow', imported: 'download-simple', note: 'quotes', reply: 'arrow-bend-up-left' }
+
+const COMMENT_ICON = { reading: 'circle-notch', sending: 'circle-notch', read: 'check', asked: 'paper-plane-right', closed: 'warning-circle', unread: 'warning-circle', unsent: 'warning-circle' }
+/** The person's comment, and right under it what became of it: Retry, or a new chat when the task's are closed. */
+function commentRow(e, chats, x, locale) {
+  const { t, esc, icon } = ui, c = e.comment, o = taskCommentWords(e, t, chats.get(c.chat)?.title), bad = COMMENT_ICON[c.outcome] === 'warning-circle'
+  const newest = x.history.find((h) => h.comment) === e
+  const button = ['unread', 'unsent'].includes(c.outcome) ? `<button class="btn" data-act="tk-retry" data-comment-ref="${esc(c.ref)}">${esc(t('Retry'))}</button>`
+    : newest && x.newChat ? `<button class="btn" data-act="tk-new-chat" data-comment-ref="${esc(c.ref)}">${esc(t('New chat in this project with the task\'s context'))}</button>` : ''
+  return `<div class="opt has-icon tk-row tk-event tk-comment" data-comment="${esc(c.outcome)}"><span class="lead">${icon('chat-circle')}</span>
+    <span class="grow"><span class="label">${esc(e.text)}</span><span class="sub">${esc(t('You'))}</span>
+      <span class="tk-became ${bad ? 'c-waiting' : ''}" role="status">${icon(COMMENT_ICON[c.outcome], ['reading', 'sending'].includes(c.outcome) ? 'spin' : '')}<span>${o.map((l) => `<span>${esc(l)}</span>`).join('')}</span></span>${button}</span>
+    <span class="when">${esc(shortWhen(e.at, locale))}</span></div>`
+}
 /** A line of the history: the quote or the fact, who and what it changed, when; it opens the chat at its message. */
 function eventRow(e, chats, locale) {
   const { t, esc, icon } = ui
@@ -478,6 +526,14 @@ export async function tasksAct(act, d) {
     case 'tk-state': stateSheet(x); return true
     case 'tk-set': ui.closeSheet(); if (d.state !== x.state || x.stopped) await ui.act('tasks.setState', { task: x.id, state: d.state }); return true
     case 'tk-step': await ui.act('tasks.setStep', { task: x.id, step: +d.step, done: !x.steps[d.step - 1]?.done }); return true
+    case 'tk-retry': await ui.act('tasks.retryComment', { task: x.id, comment: d.commentRef }); return true
+    case 'tk-new-chat': {
+      const r = await ui.act('chat.create', { workspaceId: x.newChat })
+      if (!r.ok) return true
+      addToDraft(r.result.key, { text: taskContext(x, x.history.find((h) => h.comment?.ref === d.commentRef)?.text, t) })
+      ui.openChat(r.result.key, {})
+      return true
+    }
     case 'tk-rename': renameSheet(x); return true
     case 'tk-merge': mergeSheet(x); return true
     case 'tk-merge-pick': {

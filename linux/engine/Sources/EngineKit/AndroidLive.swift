@@ -64,7 +64,7 @@ struct AndroidLive: Equatable, Sendable {
         return out
     }
 
-    static func title(_ a: BoardAgent) -> String { a.title ?? a.prompt ?? L("(untitled)") }
+    static func title(_ a: BoardAgent) -> String { a.noteTitle }
 
     /// The `live` part of a message; empty: take the notification away.
     func fields(chat: (String) -> Bool) -> [String: Any] {

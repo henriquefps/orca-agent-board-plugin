@@ -1667,6 +1667,56 @@ for (const dark of [false, true]) {
   ok(!wire.some((x) => /^chat\.(send|steer|answer|approve|queue)|^reply\.send/.test(x)), `${tag}: nothing was sent (${[...new Set(wire)].join()})`)
   await ctx.close()
 }
+// A comment on a task: it shows on the history at once with its words, and under it what became of it: applied, a chat asked,
+// nothing to change, not read (Retry), and the task's chat closed (a new chat with a draft, nothing sent). The words
+// typed and not sent survive a change of the task and leaving its page.
+for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }].entries()) {
+  const { ctx, page } = await open(browser, look), tag = `task comment ${look.width}px ${look.dark ? 'dark' : 'light'}`
+  const shot = async (name) => { if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/phone-task-${name}-${look.width === 390 ? '' : `${look.width}-`}${look.dark ? 'dark' : 'light'}.png` }) } }
+  const field = '#task .tk-say textarea', newest = () => page.evaluate(() => { const r = document.querySelector('#task [data-comment]'); return r && { outcome: r.dataset.comment, text: r.querySelector('.label').textContent, became: r.querySelector('.tk-became').textContent, seen: r.getBoundingClientRect().bottom <= document.querySelector('.tk-say').getBoundingClientRect().top + 1 } })
+  const say = async (text, outcome) => {
+    await page.fill(field, text); await page.tap('#task .tk-say button')
+    await page.waitForFunction(([text, outcome]) => { const r = document.querySelector('#task [data-comment]'); return r?.dataset.comment === outcome && r.querySelector('.label').textContent === text }, [text, outcome], { timeout: 8000 }).catch(() => {})
+    await page.waitForTimeout(600)
+    const n = await newest()
+    ok(n?.outcome === outcome && n.text === text && n.became.length > 5 && n.seen && await page.inputValue(field) === '' && await fitsAll(page), `${tag}: "${text}": ${outcome}, on screen under his words (${JSON.stringify(n)})`)
+  }
+  // What the demo's model knows: a question, "fail" and "done" (TasksDemo.swift).
+  const [where, known, fails, done, up] = [
+    ['Where is it now?', 'The new endpoint is still missing', 'The test events still fail for me', 'I sent the test event, it is done', 'Is it still up?'],
+    ['Did you find which services use the old keys?', 'We still have to pick the vault', 'Two services fail with the new keys', 'One shared vault, and it is done', 'Did it show in every country?'],
+    ['Does it work with two brands at once?', 'I have not reviewed the PR yet', 'The filters fail on my phone', 'Reviewed and merged, it is done', 'When does it come down?'],
+  ][i]
+  await openTask(page, ['webhooks', 'keys', 'filters'][i])
+  await page.evaluate(() => { document.querySelector('#task .set-scroll').scrollTop = 0 })
+  if (i < 2) await shot('comment-field')
+  await say(where, 'asked')
+  ok(await page.evaluate(() => document.querySelector('#task .tk-state .c-working') !== null), `${tag}: the task shows in progress while the answer is awaited`)
+  await shot('comment-asked')
+  await say(known, 'read')
+  await say(fails, 'unread')
+  await shot('comment-outcomes')
+  await page.tap('#task [data-act="tk-retry"]'); await page.waitForTimeout(1500)
+  ok((await newest()).outcome === 'unread' && await page.evaluate(() => document.querySelectorAll('#task [data-comment]').length === 3), `${tag}: Retry tries the same comment again`)
+  await say(done, 'read')
+  ok(await page.evaluate(() => !document.querySelector('#task [data-act="tk-set"]')), `${tag}: the comment that says it is done finished the task`)
+  await shot('comment-done')
+  await page.fill(field, 'not sent yet'); await openTask(page, 'holiday')
+  ok(await page.inputValue(field) === '', `${tag}: another task has its own words`)
+  await openTask(page, ['webhooks', 'keys', 'filters'][i])
+  ok(await page.inputValue(field) === 'not sent yet', `${tag}: what was typed is there on the way back`)
+  await openTask(page, 'holiday')
+  await say(up, 'closed')
+  ok(await page.evaluate(() => /not on the board|fora do quadro/.test(document.querySelector('#task').textContent)), `${tag}: the closed chat says it is not on the board`)
+  await shot('comment-closed')
+  await page.tap('#task [data-act="tk-new-chat"]'); await page.waitForSelector('#chat-text')
+  const draft = await page.inputValue('#chat-text')
+  ok(draft.includes('Holiday notice in the footer') && draft.endsWith(up), `${tag}: a new chat opens with the task in its draft (${draft.length} characters)`)
+  if (i === 0) await shot('comment-new-chat')
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(await page.evaluate(() => !document.querySelector('#task').hidden), `${tag}: Back returns to the task`)
+  await ctx.close()
+}
 { // What the demo ledger does not have, put on the wire: worst-case tasks, a chat that left the board, an older page, no task.
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true }), page = await ctx.newPage(), tag = 'tasks, odd states'
   let mode = 'worst'

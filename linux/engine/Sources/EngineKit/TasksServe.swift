@@ -52,6 +52,8 @@ public struct TaskVM: Encodable, Equatable {
     var quiet: Bool
     /// Another task (its id) that may be the same one.
     var suggest: String?
+    /// Where a new chat of its project can start (a workspace), when a comment found its chats closed.
+    var newChat: String?
     /// None of its chats is in the browser's profile: a chat shows it, the Tasks tab does not.
     var outside = false
 }
@@ -66,13 +68,14 @@ extension Tasks {
                       steps: t.steps.map { TaskStepVM(title: $0.title, done: $0.done, proof: $0.proof, at: $0.at) },
                       chats: t.chats.map { c in
                           let found = c.cardId.isEmpty ? nil : findAgent(id: c.cardId, in: snap)
-                          return TaskChatVM(id: c.id, cardId: c.cardId, title: c.title, machine: c.machine, project: c.project, role: c.role.rawValue, waiting: c.waiting,
+                          return TaskChatVM(id: c.id, cardId: found == nil ? "" : c.cardId, title: c.title, machine: c.machine, project: c.project, role: c.role.rawValue,
+                                            waiting: c.waiting ?? t.history.last { $0.comment?.waiting != nil && $0.comment?.chat == c.id }?.comment?.waiting,
                                             chat: engine.phoneChat(found), mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, engine.inputs) }, working: found?.0.state == .working,
                                             asking: found.map { isWaiting($0.0) } ?? false)
                       }, history: history, links: t.links.map { TaskLinkVM(kind: $0.kind, ref: $0.ref, url: $0.url, state: $0.state, step: $0.step) },
                       askedAt: t.askedAt, touchedAt: t.touchedAt, changedAt: changedAt(t), actedAt: t.actedAt,
                       quiet: t.state != .done && clock() - max(t.touchedAt, t.promptAt ?? 0) >= Self.quietMs,
-                      suggest: t.suggest.flatMap { tasks[$0]?.discarded == false ? $0 : nil })
+                      suggest: t.suggest.flatMap { tasks[$0]?.discarded == false ? $0 : nil }, newChat: newChat(t))
     }
 
     /// The switch and what goes with it, sent also while it is off.
@@ -97,6 +100,8 @@ extension Tasks {
             guard let s = TaskState(rawValue: try Engine.str(m, "state")) else { throw IntentError.bad("Unknown state.") }
             try setState(try task(), s, expects: m["expects"]?.string)
         case "tasks.rename": try rename(try task(), try Engine.str(m, "title"))
+        case "tasks.comment": try comment(try task(), try Engine.str(m, "text"))
+        case "tasks.retryComment": try retryComment(try task(), try Engine.str(m, "comment"))
         case "tasks.setStep": try setStep(try task(), m["step"]?.int ?? 0, done: try Engine.flag(m, "done"))
         case "tasks.merge": try merge(try Engine.str(m, "other"), into: try task())
         case "tasks.keepApart": try keepApart(try task())

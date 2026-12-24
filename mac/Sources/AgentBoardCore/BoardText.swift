@@ -182,7 +182,7 @@ public func needsYouNote(_ fresh: [String], _ snap: BoardSnapshot) -> NeedsYouNo
     guard let first = fresh.first else { return nil }
     if fresh.count == 1, let (a, w) = findAgent(switcherKey: first, in: snap) {
         let project = w.floating ? L("Floating workspace") : snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo
-        return NeedsYouNote(title: a.title ?? a.prompt ?? L("(untitled)"),
+        return NeedsYouNote(title: a.noteTitle,
                             subtitle: (w.floating ? project : "\(project) / \(w.name)") + " · \(w.host)",
                             body: cardStatus(a, w).label, key: first)
     }

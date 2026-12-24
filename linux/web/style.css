@@ -963,3 +963,14 @@ html.in-old #top, html.in-old #board, html.in-old #pull, html.in-old #tasks, htm
 .tk-event .label { font-size: 0.875rem; }
 .tk-event .said { font-style: italic; }
 .tk-name input { font-family: inherit; }
+/* The comment field, docked under the page; a comment's outcome sits right under its words. */
+.tk-say { flex: none; display: flex; align-items: flex-end; gap: 8px; width: 100%; max-width: 640px; margin: 0 auto; padding: 8px 16px calc(env(safe-area-inset-bottom) + 10px); }
+.tk-say[hidden] { display: none; }
+.tk-say textarea { flex: 1; min-width: 0; min-height: 2.75rem; resize: none; border: 1px solid var(--input); border-radius: 12px; background: var(--group); padding: 9px 12px; font-size: 16px; line-height: 1.4; }
+.tk-say textarea:focus { border-color: var(--primary); }
+.tk-say .btn { flex: none; width: 2.75rem; height: 2.75rem; padding: 0; justify-content: center; border-radius: 12px; }
+.tk-comment .label { white-space: pre-wrap; }
+.tk-became { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: 0.8125rem; line-height: 1.4; }
+.tk-became > .i { flex: none; margin-top: 2px; }
+.tk-became > span { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.tk-comment .btn { margin-top: 8px; min-height: 2.75rem; height: auto; padding: 6px 12px; white-space: normal; text-align: left; }

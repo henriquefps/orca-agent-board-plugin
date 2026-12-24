@@ -87,7 +87,7 @@ function tasksGroups() {
   return group([row(t('Tasks'), { on: l.on && !none, act: 'tasks-on', disabled: none,
     sub: l.offByLimit ? t('Off: monthly limit of %@ reached', usd(l.limit)) : t('Keeps each task\'s state, steps and pull requests as your chats go on.') }),
   row(t('Today %@', money(l)), { to: 'ai-costs', sub: t(l.calls === 1 ? '%d call' : '%d calls', l.calls) })],
-  { note: none ? t('Missing on the computer: %@', l.missing.join(', ')) : t('Off, no chat is read and nothing is sent to a model. On, a turn that ends goes to Anthropic with its chat\'s tasks; when you or another agent sends a message to a chat with open tasks, that message, the end of the agent\'s last one and those tasks\' titles and status go to TypeSafe, to know which task it is about. Applies to every phone and browser; the monthly limit covers it and the Inbox.') }) +
+  { note: none ? t('Missing on the computer: %@', l.missing.join(', ')) : t('Off, no chat is read and nothing is sent to a model. On, a turn that ends goes to Anthropic with its chat\'s tasks, and a comment you write on a task with that task; when you or another agent sends a message to a chat with open tasks, that message, the end of the agent\'s last one and those tasks\' titles and status go to TypeSafe, to know which task it is about. Applies to every phone and browser; the monthly limit covers it and the Inbox.') }) +
     (l.on ? group(TASKS_MODELS.map(([id, name]) => row(name, { act: 'tasks-model', data: { model: id }, checked: l.model === id })),
       { title: t('Model'), note: t('Haiku 5.5 is enough for most chats; either Sonnet costs about 20× more.') }) + oldChats() : '')
 }

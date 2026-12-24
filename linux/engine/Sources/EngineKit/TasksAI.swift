@@ -46,6 +46,9 @@ public struct TaskLine: Equatable, Sendable {
     var task: String?
     /// A mail that closes what its sender was asked (every type but a worker's own question or note).
     var mailType: String?
+    /// The comment on a task this message carries (`TaskComment.ref`), and whether it went into a turn already running.
+    var comment: String?
+    var joined = false
     var mark = TaskMark()
 }
 
@@ -74,6 +77,9 @@ struct TaskPiece: Sendable {
     var before: TaskLine?
     var lines: [TaskLine]
     var end: TaskMark
+    /// The comment that opened this turn, and its task, which alone the turn is about.
+    var comment: String?
+    var task: String?
     var chars: Int { lines.reduce(before?.text.count ?? 0) { $0 + $1.text.count } }
 }
 
@@ -99,6 +105,8 @@ public struct TaskInput: Sendable {
     public var offers: [String]
     public var before: TaskLine?
     public var lines: [TaskLine]
+    /// The lines that are the person's comments on a task, already read into it.
+    public var commented: [String] = []
 }
 
 /// One proposed change to one task; several for the same task come in order.
@@ -140,7 +148,11 @@ public struct TaskAnswer: Sendable, InboxUsed {
     public init(changes: [TaskChange], offers: [String] = [], usage: InboxUsage? = nil) { self.changes = changes; self.offers = offers; self.usage = usage }
 }
 
-public protocol TaskReader: Sendable { func read(_ input: TaskInput, model: String) async throws -> TaskAnswer }
+public protocol TaskReader: Sendable {
+    func read(_ input: TaskInput, model: String) async throws -> TaskAnswer
+    /// The person's comment on one task (TasksComment.swift).
+    func comment(_ input: TaskCommentInput, model: String) async throws -> TaskCommentAnswer
+}
 
 // MARK: From a chat's items to pieces
 
@@ -164,9 +176,9 @@ enum TaskText {
 
     static let session = #"orca_session_id:([A-Za-z0-9_-]+)"#
 
-    /// The person's own words: not another agent's mail, a Dispatch's task or an automation's run.
+    /// The person's own words: not another agent's mail, a Dispatch's task, an automation's run or a comment sent from Tasks.
     static func typed(_ i: ChatItem) -> Bool {
-        i.kind == "message" && i.role == "user" && !i.sub && i.from == nil && !isAgentMail(i.text) && !(i.text ?? "").isEmpty
+        i.kind == "message" && i.role == "user" && !i.sub && i.from == nil && !isAgentMail(i.text) && !isTaskComment(i.text) && !(i.text ?? "").isEmpty
     }
 
     static func waitsForPerson(_ i: ChatItem) -> Bool { !i.sub && ["question", "approval"].contains(i.kind) && i.resolution == "pending" }
@@ -183,6 +195,12 @@ enum TaskText {
             }
             switch i.kind {
             case "message" where i.role == "user":
+                if i.from == nil, case let (refs, rest) = TaskCommentFrame.split(i.text ?? ""), !refs.isEmpty {
+                    let joined = i.turn != nil && items[..<n].contains { $0.turn == i.turn && $0.role != "user" }
+                    for r in refs { add(.person, i.text ?? "") { $0.comment = r; $0.joined = joined } }
+                    if !rest.isEmpty { add(.person, middle(rest, personChars)) }
+                    break
+                }
                 if typed(i) { add(.person, middle(i.text ?? "", personChars)); break }
                 guard let raw = i.text, !raw.isEmpty else { break }
                 let sender = i.from?.senders.first
@@ -271,17 +289,20 @@ enum TaskText {
             if turns.isEmpty || (opens && turns[turns.count - 1].contains { $0.who == .agent || $0.who == .fact }) { turns.append([]) }
             turns[turns.count - 1].append(l)
         }
-        var out: [TaskPiece] = [], cur: [TaskLine] = [], size = 0, last = before
+        var out: [TaskPiece] = [], cur: [TaskLine] = [], size = 0, last = before, comment: String?
         func close() {
             guard !cur.isEmpty else { return }
             for i in cur.indices { cur[i].id = "m\(i + 1)" }
-            out.append(TaskPiece(before: last, lines: cur, end: cur[cur.count - 1].mark))
+            out.append(TaskPiece(before: last, lines: cur, end: cur[cur.count - 1].mark, comment: comment))
             if var a = cur.last(where: { $0.who == .agent }) { a.id = "m0"; last = a }
             cur = []; size = 0
         }
         for t in turns {
             let n = t.reduce(0) { $0 + $1.text.count }
-            if size + n > max { close() }
+            // A turn that only a comment opened is a piece of its own.
+            let own = t.filter { $0.who == .person || $0.who == .mail }.count == 1 && !t[0].joined ? t[0].comment : nil
+            if size + n > max || own != nil || comment != nil { close() }
+            comment = own
             for l in t {
                 if size + l.text.count > max { close() }
                 cur.append(l); size += l.text.count
@@ -372,15 +393,18 @@ struct ClaudeTaskReader: TaskReader {
         "offers": ["type": "array", "items": ["type": "string"]],
     ])
 
+    static func json(_ v: Any) -> String { String(decoding: (try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self) }
+
+    static func brief(_ t: TaskBrief) -> [String: Any] {
+        var o: [String: Any] = ["id": t.id, "title": t.title, "state": t.state.rawValue, "status": t.status]
+        if !t.expects.isEmpty { o["expects"] = t.expects }
+        if !t.steps.isEmpty { o["steps"] = t.steps.enumerated().map { ["n": $0 + 1, "title": $1.title, "done": $1.done] as [String: Any] } }
+        if t.setByPerson { o["setByPerson"] = true }
+        return o
+    }
+
     static func body(_ i: TaskInput, model: String) -> [String: Any] {
-        func json(_ v: Any) -> String { String(decoding: (try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self) }
-        let tasks: [[String: Any]] = i.tasks.map { t in
-            var o: [String: Any] = ["id": t.id, "title": t.title, "state": t.state.rawValue, "status": t.status]
-            if !t.expects.isEmpty { o["expects"] = t.expects }
-            if !t.steps.isEmpty { o["steps"] = t.steps.enumerated().map { ["n": $0 + 1, "title": $1.title, "done": $1.done] as [String: Any] } }
-            if t.setByPerson { o["setByPerson"] = true }
-            return o
-        }
+        let tasks = i.tasks.map(brief)
         var parts = ["Project: \(i.project)\nConversation: \(i.chat)", "<tasks>\n\(json(tasks))\n</tasks>"]
         if !i.discarded.isEmpty { parts.append("<not_tasks>\nThe person said these are not tasks; never open them again:\n\(json(i.discarded))\n</not_tasks>") }
         if !i.offers.isEmpty { parts.append("<offers>\n\(json(i.offers))\n</offers>") }
@@ -389,6 +413,7 @@ struct ClaudeTaskReader: TaskReader {
             let about = l.task.map { " task=\"\($0)\"" } ?? "", from = l.from.isEmpty ? "" : " from=\"\(l.from)\""
             return "<\(l.who.rawValue) id=\"\(l.id)\"\(from)\(about)>\n\(l.text)\n</\(l.who.rawValue)>"
         }.joined(separator: "\n") + "\n</piece>")
+        if !i.commented.isEmpty { parts.append("The person wrote \(i.commented.joined(separator: ", ")) on the task itself, and the list already has what it says: never use it as evidence, answer what the lines after it show.") }
         parts.append("Write every title, step, status, expects and offer in the language the person writes in\(TaskSteps.language(i.lines).map { ": \($0)" } ?? "").")
         return ClaudeWriter.body(model: model, system: system, content: parts.joined(separator: "\n\n"), schema: schema, maxTokens: 8000)
     }

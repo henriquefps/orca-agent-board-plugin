@@ -4,11 +4,22 @@ import Foundation
 // `--demo`: an invented ledger on the demo board's chats, in memory: several projects, every state, a plan with steps, a
 // task in three chats, one that waits on another chat, a suggested merge, one whose chat stopped, and enough old ones to go through.
 
-/// The demo's reader: takes a moment and changes nothing, so a history can be started, followed and stopped.
+/// The demo's reader: takes a moment and changes nothing, so a history can be started, followed and stopped. Of a comment it
+/// knows a question ("?"), "done", "later" and "fail".
 struct DemoTaskReader: TaskReader {
     func read(_ i: TaskInput, model: String) async throws -> TaskAnswer {
         try await Task.sleep(nanoseconds: 700_000_000)
         return TaskAnswer(changes: [], offers: [])
+    }
+
+    func comment(_ i: TaskCommentInput, model: String) async throws -> TaskCommentAnswer {
+        try await Task.sleep(nanoseconds: 700_000_000)
+        func has(_ words: String) -> Bool { TaskSteps.has(#"\b(?:"# + words + #")\b"#, i.comment) }
+        if has("fail") { throw InboxAIError(description: "HTTP 503") }
+        if i.comment.contains("?") { return TaskCommentAnswer(ask: L("Where does this task stand now?")) }
+        if has("done|feita|pronta") { return TaskCommentAnswer(state: .done, status: i.comment) }
+        if has("later|depois") { return TaskCommentAnswer(state: .parked) }
+        return TaskCommentAnswer(why: "The list already said so.")
     }
 }
 
@@ -112,6 +123,13 @@ extension Tasks {
                 (90 * 60_000, "agent", "state", .done, nil, "Draft ready", 0),
             ]),
         ]
+        // Its chat was closed since.
+        var shut = task("holiday", "Holiday notice in the footer", chats: [("c-holiday", .asked, nil)], status: "Live since the last release.", [
+            (6 * d, "person", "state", .doing, nil, "put a notice with the holiday hours in the footer", 0),
+            (5 * d, "agent", "state", .done, nil, "The notice is in the footer", 0),
+        ])
+        if let home = out.first?.chats.first { shut.chats[0].title = "Holiday hours"; shut.chats[0].machine = home.machine; shut.chats[0].project = home.project; shut.chats[0].member = home.member }
+        out.append(shut)
         // Left behind: asked, answered once, and not mentioned since.
         let old: [(id: String, title: String, state: TaskState, chat: String, days: Int64, expects: String, status: String, asked: String, last: String)] = [
             ("receipts", "Email receipts with the tax split", .you, "c-pay", 11, "Say if the tax goes per line or only in the total.", "The template is ready but not sent to anyone.", "receipts need the tax too", "Per line or only the total?"),
