@@ -88,6 +88,14 @@ export function toastRelease({ axis, offset, velocity, size }) {
   return v >= SHEET_FLICK && o >= SHEET_MIN_FLICK ? 'dismiss' : 'snap'
 }
 
+/** Whether the floating tabs are hidden (hfps kit, "It hides while reading"): after `slop` px down the list, back after as
+ *  many up. `delta` is the scroll, positive down; `travel` the way since the last turn. At an end of the list they show. */
+export function navHiding({ hidden, travel }, delta, atEnd, slop = 16) {
+  if (atEnd) return { hidden: false, travel: 0 }
+  const way = Math.max(-slop, Math.min(slop, travel * delta < 0 ? delta : travel + delta))
+  return { hidden: way === slop || (way > -slop && hidden), travel: way }
+}
+
 /** The machines part of a project row: the name for one machine, a count for several, nothing for none. */
 export function machinesLabel(hosts, countText) {
   const h = hosts || []

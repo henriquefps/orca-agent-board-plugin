@@ -729,6 +729,7 @@
 "Home" = "Home";
 "This computer's Orca doesn't take a bot's chats from paired devices." = "This computer's Orca doesn't take a bot's chats from paired devices.";
 "Inbox" = "Inbox";
+"Inbox (tab)" = "Inbox (tab)";
 "Tabs" = "Tabs";
 "Waiting on you · %d" = "Waiting on you · %d";
 "Decisions · %d" = "Decisions · %d";

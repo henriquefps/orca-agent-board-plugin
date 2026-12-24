@@ -5,7 +5,8 @@
 @font-face { font-family: Inter; src: url(/fonts/Inter-SemiBold.ttf) format('truetype'); font-weight: 600; font-display: swap; }
 
 :root {
-  --tabs-h: 3.75rem;
+  /* What the floating tabs cover above the safe area (measured, app.js `placeTabs`), and the width of their rail. */
+  --tabs-cover: 0px; --rail: 0px;
   --bg: #f5f5f5; --card: #ffffff; --card-hover: #fafafa; --muted: #ebebeb; --accent: #e5e5e5;
   --fg: #0a0a0a; --muted-fg: #606060; --border: #e5e5e5; --input: #d4d4d4; --primary: #171717; --primary-fg: #fafafa;
   --working: #8a5300; --waiting: #b23a0a; --unread: #1d4ed8; --failed: #b91c1c; --merged: #8200da; --passing: #006045;
@@ -27,7 +28,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
-html { font-size: 16px; }
+html { font-size: 16px; scroll-padding-bottom: calc(env(safe-area-inset-bottom) + var(--tabs-cover)); }
 body {
   background: var(--bg); color: var(--fg); font: 400 0.875rem/1.35 Inter, system-ui, sans-serif;
   min-height: 100dvh; overscroll-behavior-y: contain; -webkit-tap-highlight-color: transparent;
@@ -90,7 +91,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .pill .i .line { stroke: currentColor; stroke-width: 27; }
 
 /* Board */
-#board { padding: 4px 14px calc(env(safe-area-inset-bottom) + var(--tabs-h) + 28px); display: grid; gap: 10px; max-width: 760px; margin: 0 auto; }
+#board { padding: 4px 14px calc(env(safe-area-inset-bottom) + var(--tabs-cover) + 28px); display: grid; gap: 10px; max-width: 760px; margin: 0 auto; }
 .status-line { display: flex; gap: 8px; align-items: center; color: var(--muted-fg); font-size: 0.75rem; flex-wrap: wrap; }
 .status-line .live { display: inline-flex; align-items: center; gap: 6px; }
 .banner { border-radius: 12px; padding: 10px 12px; border: 1px solid var(--border); background: var(--card); display: grid; gap: 8px; }
@@ -293,7 +294,7 @@ html.in-share body > :not(#share, #toast) { visibility: hidden; }
 }
 #toast.danger { background: var(--failed); color: #fff; }
 #pull {
-  position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: 50%; z-index: 6; width: 36px; height: 36px; margin-left: -18px;
+  position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: calc(50% + var(--rail) / 2); z-index: 6; width: 36px; height: 36px; margin-left: -18px;
   border-radius: 50%; background: var(--card); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center;
   color: var(--muted-fg); opacity: 0; transform: translateY(-48px); pointer-events: none; font-size: 1.1rem;
 }
@@ -647,27 +648,47 @@ pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparen
 .bubble .unsent .btn { margin-left: auto; }
 .queued .q.sending { opacity: .6; padding: 4px 12px; }
 
-/* The bottom bar (app.js renderTabs): Agents, Tasks and Inbox, over every tab, under the chat, a task's page and Settings. */
+/* The tabs (app.js renderTabs): Agents, Tasks and Inbox, over every tab, under the chat, a task's page and Settings. A
+   floating pill (hfps kit, "Main navigation"), and a rail at the start edge in a wide or short window (`html.rail`). */
 #tabs {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; display: flex; justify-content: center; background: var(--bg);
-  border-top: 1px solid var(--border); padding: 0 8px env(safe-area-inset-bottom);
+  position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 8; width: max-content; max-width: calc(100% - 16px);
+  margin: 0 auto; padding: 4px; display: flex; background: var(--tab-back); border: 1px solid var(--hairline); border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.16); transition: transform .2s ease-out; --tab-back: var(--card);
 }
-html.no-tabs { --tabs-h: 0px; }
 html.no-tabs #tabs { display: none; }
 #tabs button {
-  flex: 1; max-width: 240px; height: var(--tabs-h); display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 3px; color: var(--muted-fg); font-size: 0.75rem; font-weight: 500; position: relative;
+  min-width: 0; min-height: 48px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border-radius: 999px;
+  color: var(--muted-fg); font-weight: 500; --tab-tint: color-mix(in srgb, var(--primary) 14%, var(--tab-back));
 }
-#tabs .tab-ic { display: inline-flex; padding: 3px 18px; border-radius: 999px; font-size: 1.375rem; transition: background .15s; }
-#tabs button.on { color: var(--fg); }
-#tabs button.on .tab-ic { background: var(--muted); }
+#tabs button.on { color: var(--fg); background: var(--tab-tint); }
+#tabs .tab-mark { position: relative; flex: none; display: flex; }
+#tabs .tab-ic { display: flex; font-size: 24px; }
+#tabs .on .tab-ic { color: var(--primary); }
+#tabs button.on .tab-ic .i:first-child, #tabs button:not(.on) .tab-ic .i:last-child { display: none; }
+#tabs .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tab-text, 0.875rem); }
+/* Grows over its icon, never over the label. */
 #tabs .badge {
-  position: absolute; top: 5px; left: calc(50% + 8px); min-width: 1.25rem; height: 1.25rem; padding: 0 5px; border-radius: 999px;
-  background: var(--waiting); color: #fff; font-size: 0.75rem; font-weight: 600; display: inline-flex; align-items: center;
-  justify-content: center; font-variant-numeric: tabular-nums; border: 2px solid var(--bg); box-sizing: content-box;
+  position: absolute; top: -9px; right: -8px; min-width: 10px; height: 18px; padding: 0 4px; border-radius: 999px;
+  background: var(--waiting); color: #fff; font-size: 12px; line-height: 1; font-weight: 600; display: flex; align-items: center;
+  justify-content: center; font-variant-numeric: tabular-nums; border: 2px solid var(--tab-back); box-sizing: content-box;
 }
+#tabs .on .badge { border-color: var(--tab-tint); }
 .dark #tabs .badge { color: #0a0a0a; }
-#tabs .badge[hidden] { display: none; }
+@media (max-width: 359px) { #tabs button { padding: 0 9px; gap: 7px; } }
+html.nav-hidden:not(.rail) #tabs:not(:has(:focus-visible)) { transform: translateY(calc(100% + env(safe-area-inset-bottom) + 32px)); }
+@media (prefers-reduced-motion: reduce) { #tabs { transition: none; } }
+html.rail:not(.no-tabs) { --rail: calc(env(safe-area-inset-left) + 5.5rem); }
+html.rail body { padding-left: var(--rail); }
+html.rail #tabs {
+  right: auto; top: 0; bottom: 0; width: var(--rail); max-width: none; margin: 0; flex-direction: column; gap: 12px; overflow-y: auto; border: 0; border-radius: 0; box-shadow: none;
+  padding: calc(env(safe-area-inset-top) + 12px) 4px calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 4px); --tab-back: var(--bg);
+}
+html.rail.tab-tasks #tabs, html.rail.tab-inbox #tabs { --tab-back: var(--group-back); }
+html.rail #tabs button { flex: none; flex-direction: column; justify-content: center; gap: 4px; padding: 0; border-radius: 12px; background: none; }
+html.rail #tabs .tab-mark { padding: 4px 16px; border-radius: 999px; }
+html.rail #tabs .on .tab-mark { background: var(--tab-tint); }
+html.rail #tabs .tab-label { max-width: 100%; font-size: 0.75rem; }
+html.rail #tabs .badge { top: -5px; right: 6px; }
 
 /* The Inbox tab (inbox.js): its header like the board's, then groups of rows on the tinted page. */
 #inbox { display: none; }
@@ -675,7 +696,7 @@ html.tab-inbox #top, html.tab-inbox #board { display: none; }
 html.tab-inbox #inbox { display: block; }
 html.tab-inbox body { background: var(--group-back); }
 html.tab-inbox #ib-top { background: var(--group-back); }
-.ib-body { padding: 0 14px calc(env(safe-area-inset-bottom) + var(--tabs-h) + 28px); max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
+.ib-body { padding: 0 14px calc(env(safe-area-inset-bottom) + var(--tabs-cover) + 28px); max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); }
 .ib-body > .banner { margin-top: 10px; }
 .ib-body > section { display: grid; grid-template-columns: minmax(0, 1fr); }
 .ib-body .eyebrow { margin: 16px 15px 6px; }

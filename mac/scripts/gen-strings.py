@@ -507,9 +507,9 @@ PT.update({
 "This bot has no other chats.": "Este bot não tem outros chats.", "Home": "Início",
 "This computer's Orca doesn't take a bot's chats from paired devices.": "O Orca deste computador não aceita chats de bots vindos de dispositivos pareados.",
 })
-# The phone's Inbox (linux/web/inbox.js, app.js's bottom bar, settings.js; the engine's Inbox.swift and Serve.swift).
+# The phone's Inbox (linux/web/inbox.js, app.js's tabs, settings.js; the engine's Inbox.swift and Serve.swift).
 PT.update({
-"Inbox": "Caixa de entrada", "Tabs": "Abas",
+"Inbox": "Caixa de entrada", "Inbox (tab)": "Entrada", "Tabs": "Abas",
 "Waiting on you · %d": "Esperando por você · %d", "Decisions · %d": "Decisões · %d", "Plans · %d": "Planos · %d",
 "Finished · %d": "Terminados · %d", "Not answered · %d": "Sem resposta · %d", "Archived · %d": "Arquivados · %d",
 "Waiting on you": "Esperando por você", "For your information": "Para você saber", "Decisions": "Decisões", "Plans": "Planos",

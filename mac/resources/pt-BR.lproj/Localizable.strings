@@ -729,6 +729,7 @@
 "Home" = "Início";
 "This computer's Orca doesn't take a bot's chats from paired devices." = "O Orca deste computador não aceita chats de bots vindos de dispositivos pareados.";
 "Inbox" = "Caixa de entrada";
+"Inbox (tab)" = "Entrada";
 "Tabs" = "Abas";
 "Waiting on you · %d" = "Esperando por você · %d";
 "Decisions · %d" = "Decisões · %d";
