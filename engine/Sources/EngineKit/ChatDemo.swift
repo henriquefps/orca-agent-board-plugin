@@ -14,6 +14,8 @@ import OrcaLink
 /// transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
     public static let shared = DemoChat()
+    /// The board's second machine, for `@`: Release Watcher lives there, and the chat's machine is paired to it.
+    static let build = DemoChat()
     private let lock = NSLock()
     private var sent: [[String: Any]] = []
     private var sinks: [UUID: AsyncThrowingStream<ChatFrame, Error>.Continuation] = [:]
@@ -464,10 +466,15 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     public func chatCreate(worktree: String, agent: String) async throws -> String { UUID().uuidString.lowercased() }
     public func chatAgents() async throws -> [String] { ["claude"] }
 
-    // `@`: the demo board's two bots (their chats are the board's), and a few of the workspace's paths.
-    public func chatMentionBots() async throws -> [ChatMentionBot] {
-        [ChatMentionBot(id: "bot-researcher", name: "Researcher", purpose: "Looks things up and writes short, sourced summaries", avatar: "mascot:K2", avatarColor: "#c9b8e8"),
-         ChatMentionBot(id: "bot-release", name: "Release Watcher", purpose: "Follows releases and drafts their notes", avatar: "mascot:A1", avatarColor: "#1f2126")]
+    // `@`: the demo board's two bots, one on each machine (their chats are the board's), and a few of the workspace's paths.
+    public func chatMentionBots(timeout: TimeInterval) async throws -> [ChatMentionBot] {
+        self === Self.build
+            ? [ChatMentionBot(id: "bot-release", name: "Release Watcher", purpose: "Follows releases and drafts their notes", avatar: "mascot:A1", avatarColor: "#1f2126")]
+            : [ChatMentionBot(id: "bot-researcher", name: "Researcher", purpose: "Looks things up and writes short, sourced summaries", avatar: "mascot:K2", avatarColor: "#c9b8e8")]
+    }
+    public var chatPeer: ChatPeer { ChatPeer(serverKey: self === Self.build ? "demo-build" : "demo-local") }
+    public func chatPairedServers(timeout: TimeInterval) async throws -> [ChatPairedServer] {
+        self === Self.build ? [] : [ChatPairedServer(environmentId: "env-1", key: "demo-build", asks: true)]
     }
     public func chatMentionBotChats(botId: String, callerSessionId: String) async throws -> [ChatMentionChat] {
         let now = Self.now(), min: Int64 = 60_000

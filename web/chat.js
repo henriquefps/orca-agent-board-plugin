@@ -58,7 +58,7 @@ export function showChat(key, { at = null, back = false } = {}) {
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
         declines: new Map(), room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
-        picks: [], mentions: null, mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
+        picks: [], mentions: null, peerBots: [], mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
   if (reading?.key === key) {
     if (back) Object.assign(C, reading)
     reading = null
@@ -1200,7 +1200,7 @@ function quote() {
 }
 
 // MARK: @ mentions (docs/phone.md, "Mentions"). Typing `@` lists the owner's agent sessions (the board's, on every
-// machine), the chat's host's bots (and a bot's chats one level down) and the workspace's files and folders. A pick
+// machine), the bots of the chat's host (a bot's chats one level down) and of the computers paired with it, and the workspace's files. A pick
 // shows as a chip in the field (lib.js mentionPick: its label there, its text in the message); a file goes in as `@path`.
 
 const RECENT_MENTIONS = 'ab.mention-recent'
@@ -1249,12 +1249,24 @@ async function loadMentions() {
   if (C.mentionsLoading) return
   const c = C
   c.mentionsLoading = true
+  loadPeerBots(c)
   const r = await ui.send('chat.mentions', { key: c.key }, { quietly: true })
   c.mentionsLoading = false
   if (!r.ok) return
   c.mentions = r.result
   c.mentionsAt = Date.now()
   if (C === c) drawMention()
+}
+
+/** The bots of the computers paired with the chat's, which join the list when they arrive: it never waits on them. */
+async function loadPeerBots(c) {
+  const r = await ui.send('chat.mentionPeers', { key: c.key }, { quietly: true })
+  if (!r.ok) return
+  c.peerBots = r.result.bots || []
+  if (C !== c) return
+  const box = $('#chat .mention-menu'), top = box?.scrollTop
+  drawMention()
+  if (box) box.scrollTop = top
 }
 
 let filesTimer = 0
@@ -1289,13 +1301,13 @@ function drawMention() {
       : b.chats.length ? b.chats.map((c) => mentionRow(add({ kind: 'bot', id: b.id, name: b.name, chat: c }), icon(c.home ? 'house' : 'chat-circle'), c.home ? t('Home') : c.title || t('Chat'), c.at ? inboxAge(t, c.at) : '')).join('')
       : `<div class="mnote">${esc(t('This bot has no other chats.'))}</div>`
   } else if (m) {
-    const groups = mentionGroups(C.mentions, m.query, recentMentions(), C.fileHits.get(m.query) || [])
+    const groups = mentionGroups({ ...C.mentions, bots: [...(C.mentions?.bots || []), ...C.peerBots] }, m.query, recentMentions(), C.fileHits.get(m.query) || [])
     const title = { agent: t('Agents'), bot: t('Bots'), file: t('Files') }
     html = groups.map((g) => `<div class="eyebrow">${esc(title[g.kind])}</div>` + g.rows.map((r) => {
       const i = add(r)
       if (r.kind === 'agent') return mentionRow(i, agentMark(r.agent), r.name, [r.place, r.machine, r.at ? inboxAge(t, r.at) : ''].filter(Boolean).join(' · '))
-      if (r.kind === 'bot') return mentionRow(i, botMark(r.avatar), r.name, r.purpose ? t('For: %@', r.purpose) : '',
-        C.mentions?.chats ? `<button class="icon-btn" data-keep data-c="mention-chats" data-i="${i}" aria-label="${esc(t('Chats of %@', r.name))}">${icon('caret-right')}</button>` : '')
+      if (r.kind === 'bot') return mentionRow(i, botMark(r.avatar), r.name, [r.machine, r.purpose && t('For: %@', r.purpose)].filter(Boolean).join(' · '),
+        C.mentions?.chats && !r.address ? `<button class="icon-btn" data-keep data-c="mention-chats" data-i="${i}" aria-label="${esc(t('Chats of %@', r.name))}">${icon('caret-right')}</button>` : '')
       const folder = r.path.endsWith('/'), name = r.path.replace(/\/$/, '').split('/').pop(), dir = r.path.slice(0, r.path.length - name.length - (folder ? 1 : 0))
       return mentionRow(i, `<span class="amark">${icon(folder ? 'folder' : 'file-text')}</span>`, name + (folder ? '/' : ''), dir.replace(/\/$/, ''))
     }).join('')).join('')
@@ -1314,12 +1326,14 @@ function pickMention(row) {
   const pick = row.kind === 'file' ? null : mentionPick(row)
   const text = pick ? pick.label : fileRef(row.path)
   if (!pick && row.kind !== 'file') return
+  // In the text's order: two computers' bots may share a name, and each label takes the first pick that has it.
+  const before = mentionHits(ta.value, C.picks)
   const caret = ta.selectionEnd, rest = ta.value.slice(caret)
   ta.value = `${ta.value.slice(0, m.start)}${text}${rest.startsWith(' ') ? '' : ' '}${rest}`
   const to = m.start + text.length + 1
   ta.setSelectionRange(to, to)
   if (pick) {
-    C.picks.push(pick)
+    C.picks = [...before.filter((h) => h.start < m.start).map((h) => h.pick), pick, ...before.filter((h) => h.start >= m.start).map((h) => h.pick)]
     const key = row.kind === 'agent' ? `agent:${row.ref}` : `bot:${row.id}`
     try { localStorage.setItem(RECENT_MENTIONS, JSON.stringify(rememberMention(recentMentions(), key))) } catch {}
   }

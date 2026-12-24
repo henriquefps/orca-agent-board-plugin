@@ -1,5 +1,7 @@
+import AgentBoardCore
 import Foundation
 import NIOEmbedded
+import OrcaLink
 import Testing
 @testable import EngineKit
 
@@ -27,8 +29,8 @@ extension ChatTests {
         let at = agents.compactMap { $0["at"]?.int }
         #expect(at == at.sorted(by: >))
         let bots = m["bots"]?.array ?? []
-        #expect(bots.map { $0["name"]?.string } == ["Researcher", "Release Watcher"] && bots[0]["purpose"]?.string?.isEmpty == false)
-        #expect(bots[1]["avatar"]?["mascot"]?.string == "A1" && bots[1]["avatar"]?["rim"] == .bool(true) && m["chats"] == .bool(true))
+        #expect(bots.map { $0["name"]?.string } == ["Researcher"] && bots[0]["purpose"]?.string?.isEmpty == false)
+        #expect(bots[0]["avatar"]?["mascot"]?.string == "K2" && bots[0]["address"] == nil && m["chats"] == .bool(true))
 
         s.receive(id, #"{"id":"c","type":"chat.mentionChats","key":"\#(key)","botId":"bot-researcher"}"#)
         let chats = reply(try await lines(ch) { ls in self.reply(ls, "c") != nil }, "c")?["result"]?["chats"]?.array ?? []
@@ -39,6 +41,72 @@ extension ChatTests {
         #expect(paths == ["src/checkout/totals.ts"])
         s.closed(id)
     }
+
+    /// A host with one working bot and a paused one, its key and installation named after it, paired to `servers`.
+    private func bots(_ name: String, avatar: String, servers: String = "") -> FakePromptHost {
+        let h = FakePromptHost(FakePromptHost.page([]))
+        h.chatPeer = ChatPeer(serverKey: "key-\(name)", installationId: "inst-\(name)", machineName: "\(name)-machine")
+        h.answers = [
+            "bots.list": #"{"botsEnabled":true,"bots":[{"id":"b-\#(name)","name":"Bot of \#(name)","avatar":"\#(avatar)","paused":false},{"id":"p-\#(name)","name":"Paused","avatar":null,"paused":true}]}"#,
+            "bots.roster": #"{"bots":[{"id":"b-\#(name)","name":"Bot of \#(name)","agent":"claude","paused":false,"specialty":"Minds \#(name)","linked":[]}]}"#,
+            "pairedServerAsks.servers": #"{"servers":[\#(servers)]}"#]
+        return h
+    }
+    private func server(_ name: String, env: String, supported: String = "true") -> String {
+        #"{"environmentId":"\#(env)","serverName":"The \#(name)","serverKey":"key-\#(name)","platform":"linux","access":null,"supported":\#(supported)}"#
+    }
+
+    /// Asks as the phone does when `@` opens: the list, and the paired machines' bots; `listFirst`: the list came before them, though asked after.
+    private func at(_ own: FakePromptHost, _ peers: [(host: String, port: ChatPort)], machine: String = LOCAL_HOST) async throws -> (own: [WireValue], peers: [WireValue], listFirst: Bool) {
+        let (e, s) = await served()
+        e.chatPortOverride = own
+        e.chatPeersOverride = peers
+        let ch = EmbeddedChannel(), id = s.open(ch)
+        s.receive(id, #"{"type":"client.hello"}"#)
+        let w = try #require(e.inputs.snapshot.workspaces.first { w in w.host == machine && w.agents.contains { structuredSessionId($0) != nil } })
+        let key = try #require(w.agents.first { structuredSessionId($0) != nil }?.id)
+        s.receive(id, #"{"id":"1","type":"chat.open","key":"\#(key)"}"#)
+        _ = try await lines(ch) { ls in self.reply(ls, "1") != nil }
+        s.receive(id, #"{"id":"p","type":"chat.mentionPeers","key":"\#(key)"}"#)
+        s.receive(id, #"{"id":"m","type":"chat.mentions","key":"\#(key)"}"#)
+        var got: [WireValue] = []
+        for _ in 0..<4 where reply(got, "m") == nil || reply(got, "p") == nil { // each up to 5 s: a busy machine is slow
+            let before = got
+            got += try await lines(ch) { ls in self.reply(before + ls, "m") != nil && self.reply(before + ls, "p") != nil }
+        }
+        let order = got.compactMap { $0["type"]?.string == "reply" ? $0["id"]?.string : nil }
+        s.closed(id)
+        return (try #require(reply(got, "m")?["result"]?["bots"]?.array), try #require(reply(got, "p")?["result"]?["bots"]?.array), order.first == "m")
+    }
+
+    /// A chat on one machine is offered the bots of the two others: the server its machine is paired to, and a machine
+    /// that is paired to it. One that never answers drops out and holds nothing up; one nobody paired is not offered.
+    @Test func mentionsOfferTheBotsOfPairedMachines() async throws {
+        let desk = bots("desk", avatar: "mascot:K2", servers: server("studio", env: "env-studio") + "," + server("away", env: "env-away"))
+        let studio = bots("studio", avatar: "mascot:A1", servers: server("desk", env: "env-back"))
+        let laptop = bots("laptop", avatar: "\u{1F33F}", servers: server("desk", env: "env-desk"))
+        let away = bots("away", avatar: "mascot:B1"), stranger = bots("stranger", avatar: "mascot:B1")
+        away.silent = true
+        let r = try await at(desk, [("Studio", studio), ("Away", away), ("Laptop", laptop), ("Stranger", stranger)])
+        #expect(r.own.map { $0["id"]?.string } == ["b-desk"] && r.own[0]["machine"] == nil && r.listFirst)
+        #expect(r.peers.map { $0["address"]?.string } == ["bot:b-studio@env-studio", "bot:b-laptop@client:inst-laptop"])
+        #expect(r.peers.map { $0["machine"]?.string } == ["Studio", "Laptop"])
+        #expect(r.peers.map { $0["purpose"]?.string } == ["Minds studio", "Minds laptop"])
+        #expect(r.peers[0]["avatar"]?["mascot"]?.string == "A1" && r.peers[1]["avatar"]?["text"]?.string == "\u{1F33F}")
+
+        // From the other side the engine's own machine has the name the chat's machine knows it by, never "Local".
+        let back = try await at(studio, [(LOCAL_HOST, desk)], machine: "Build server")
+        #expect(back.peers.map { $0["address"]?.string } == ["bot:b-desk@env-back"] && back.peers[0]["machine"]?.string == "The desk")
+    }
+
+    /// An Orca without the pairing list, or one whose machine can't take asks, gives the chat's own bots alone.
+    @Test func mentionsOfAnOlderOrcaAreItsOwnBots() async throws {
+        let old = bots("old", avatar: "mascot:K2"), peer = bots("peer", avatar: "mascot:A1", servers: server("old", env: "env-old", supported: "false"))
+        old.answers["pairedServerAsks.servers"] = nil
+        let r = try await at(old, [("Peer", peer)])
+        #expect(r.own.map { $0["name"]?.string } == ["Bot of old"] && r.peers.isEmpty)
+    }
+
     /// The Android app's list to share into: every chat that takes messages, whatever the board shows, newest first.
     @Test func targetsListEveryChatThatTakesMessages() async throws {
         let (e, s) = await served()

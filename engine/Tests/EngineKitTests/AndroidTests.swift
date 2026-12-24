@@ -56,6 +56,19 @@ final class FakePromptHost: ChatPort, @unchecked Sendable {
         ChatPage(LinkJSON(["items": items, "working": working, "fence": 7, "epoch": epoch, "hasOlder": false]))
     }
     func supports(_ capability: String) -> Bool { true }
+    /// `@`: what this host answers, by method, as Orca's JSON; a method left out is one its Orca lacks. `silent`: it is
+    /// there and never answers.
+    var answers: [String: String] = [:], silent = false
+    var chatPeer = ChatPeer()
+    private func answer(_ method: String, _ timeout: TimeInterval) async throws -> LinkJSON {
+        if silent { try await Task.sleep(nanoseconds: UInt64(timeout * 1e9)); throw RPCError(code: "runtime_timeout", message: method) }
+        guard let a = answers[method] else { throw RPCError(code: "method_not_found", message: method) }
+        return LinkJSON(try JSONSerialization.jsonObject(with: Data(a.utf8)))
+    }
+    func chatMentionBots(timeout: TimeInterval) async throws -> [ChatMentionBot] {
+        ChatMentionBot.offered(list: try await answer("bots.list", timeout), roster: try? await answer("bots.roster", timeout))
+    }
+    func chatPairedServers(timeout: TimeInterval) async throws -> [ChatPairedServer] { ChatPairedServer.list(try await answer("pairedServerAsks.servers", timeout)) }
     func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { pageNow }
     func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite {
         writes.append("send \(fence ?? 0) \(text)"); return .accepted(LinkJSON([:]))
@@ -85,7 +98,6 @@ final class FakePromptHost: ChatPort, @unchecked Sendable {
     func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? { nil }
     func chatCreate(worktree: String, agent: String) async throws -> String { "" }
     func chatAgents() async throws -> [String] { [] }
-    func chatMentionBots() async throws -> [ChatMentionBot] { [] }
     func chatMentionBotChats(botId: String, callerSessionId: String) async throws -> [ChatMentionChat] { [] }
     func chatMentionFiles(worktree: String, query: String, limit: Int) async throws -> [String] { [] }
     func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution { DemoFiles.resolve(pathText) }

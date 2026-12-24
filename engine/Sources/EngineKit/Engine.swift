@@ -190,6 +190,8 @@ public final class Engine {
     weak var ledger: Tasks?
     /// Tests: every chat's host is this port.
     var chatPortOverride: ChatPort?
+    /// Tests, with `chatPortOverride`: the other machines.
+    var chatPeersOverride: [(host: String, port: ChatPort)] = []
 
     /// The `state` line now: `full` has every section; otherwise only those that changed (nil when none did).
     @discardableResult

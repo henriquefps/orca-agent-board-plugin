@@ -470,4 +470,9 @@ import Testing
         #expect(Self.item(["kind": "status", "presentation": "harness-switched", "text": "Switched"]).switched == nil)
         #expect(Self.item(["kind": "status", "text": "Note", "harnessSwitch": ["fromAgent": "claude", "toAgent": "codex"]]).switched == nil)
     }
+
+    /// How another host lists this one (`pairedServerAsks.servers`' `serverKey`): Node's sha256 of 32 zero bytes, base64url.
+    @Test func hostKeyFingerprintMatchesOrcas() {
+        #expect(ChatPeer.fingerprint([UInt8](repeating: 0, count: 32)) == "Zmh6rfhivXdsj8GLjp-OIAiXFIVu4jOzkCpZHQ1fKSU")
+    }
 }

@@ -1952,6 +1952,35 @@ for (const dark of [false, true]) {
   await ctx.close()
 }
 
+// `@` offers the bots of the computers paired with the chat's too: found by name, with their computer on the row and no
+// chats to pick, a chip in the field and in the sent message, and Orca's address for that computer in what is sent.
+for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }]) {
+  const { ctx, page } = await open(browser, { dark: false, ...look })
+  const m = `${look.width === 390 ? '' : `${look.width}-`}${look.dark ? 'dark' : 'light'}`, tag = `another computer's bot ${m}`
+  await openChat(page)
+  const row = page.locator('#chat .mention-menu .mrow').filter({ has: page.locator('.mn', { hasText: /^Release Watcher$/ }) })
+  await page.tap('#chat-text')
+  await page.keyboard.type('@')
+  await row.waitFor({ timeout: 5000 })
+  await page.evaluate(() => { const b = document.querySelector('#chat .mention-menu'); b.scrollTop = b.querySelectorAll('.eyebrow')[1].offsetTop - b.offsetTop })
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-mention-peers-${m}.png` })
+  await page.keyboard.type('release w')
+  await page.waitForFunction(() => document.querySelectorAll('#chat .mention-menu .mrow').length === 1, null, { timeout: 5000 })
+  ok((await row.locator('.ms').textContent()).startsWith('Build server · ') && await row.locator('[data-c="mention-chats"]').count() === 0, `${tag}: found by name, with its computer, without its chats`)
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${tag}: no sideways scroll`)
+  await row.locator('.mpick').tap()
+  await page.keyboard.type('what is in 2.4?')
+  ok(await page.evaluate(() => document.querySelector('#chat .ta-marks .mention')?.textContent) === '@Release Watcher', `${tag}: the pick is a chip in the field`)
+  await page.tap('#chat .cfield [data-c="copy-all"]'); await page.waitForTimeout(300)
+  const sent = await page.evaluate(() => navigator.clipboard.readText())
+  ok(sent === '[Bot: Release Watcher](bot:bot-release@env-1) what is in 2.4?', `${tag}: sent as Orca addresses it (${sent})`)
+  await page.tap('#chat .cfield [data-c="send"]')
+  await page.waitForFunction(() => [...document.querySelectorAll('#chat .rows .r-user')].at(-1)?.querySelector('.mention')?.textContent === '@Release Watcher', null, { timeout: 5000 }).catch(() => {})
+  ok(await page.evaluate(() => [...document.querySelectorAll('#chat .rows .r-user')].at(-1).textContent.includes('@Release Watcher what is in 2.4?')), `${tag}: the sent message shows its chip`)
+  if (shots) { await page.waitForTimeout(3000); await page.screenshot({ path: `${shots}/phone-chat-mention-peer-sent-${m}.png` }) } // after the Copied toast
+  await ctx.close()
+}
+
 // A sent message stays under the top of the view while its reply streams in below (chat.js pinSent): the turn is played by
 // the page's own socket, so nothing reaches the demo. Also the reply's end that waits for its words (a bare list mark), the
 // words' place when the turn ends, a prompt that takes the view, and a notice folded to its name.
