@@ -1760,8 +1760,11 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
   await taskView(page, 'recent')
   await openTask(page, 'worst')
   ok(await fitsAll(page), `${tag}: nor on the task's page`)
-  ok(await page.evaluate(() => { const v = document.querySelector('#task'); return /A chat that was closed/.test(v.textContent) && !v.querySelector('[data-chat="gone"]') && !v.querySelector('[data-act="tk-resume"]') && !v.querySelector('a[href^="javascript"]') && !!v.querySelector('[data-act="tk-more"]') }),
-    `${tag}: a chat that left the board is its title alone, with no Resume; a link that is not a web address does not open`)
+  ok(await page.evaluate(() => { const v = document.querySelector('#task'); return /A chat that was closed/.test(v.textContent) && !v.querySelector('[data-chat="gone"]') && !v.querySelector('a[href^="javascript"]') && !!v.querySelector('[data-act="tk-more"]') }),
+    `${tag}: a chat that left the board is its title alone; a link that is not a web address does not open`)
+  await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .row')
+  ok(await page.evaluate(() => decodeURIComponent(location.hash).endsWith('c-main-new') && document.querySelector('#chat-text').value.includes('tr-t-demo-worst]')), `${tag}: with the chat it was asked in closed, Resume goes to the one still on the board`)
+  await page.fill('#chat-text', ''); await page.goBack(); await page.waitForTimeout(300)
   await openTask(page, 'keys')
   await page.tap('#task [data-act="tk-at"][data-item="u1"]'); await page.waitForSelector('#chat [data-row="u1"]', { timeout: 8000 }); await page.waitForTimeout(600)
   const top = await page.evaluate(() => Math.round(document.querySelector('#chat [data-row="u1"]').getBoundingClientRect().top - document.querySelector('#chat .chat-scroll').getBoundingClientRect().top))

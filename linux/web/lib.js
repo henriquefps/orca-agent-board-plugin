@@ -1776,6 +1776,14 @@ export function taskCommentWords(e, t, chat) {
 /** A link's state, in words. */
 export const linkState = (l, t) => t({ open: 'open pull request', draft: 'draft', merged: 'merged', closed: 'closed', pending: 'not released yet', published: 'released' }[l.state] || 'unknown')
 
+/** The chat Resume goes to, of those that open here: the one other chat at work on `x` now, else the one that last moved it, else
+ *  one that worked on it, else the one it was asked in. undefined: none is on the board. */
+export function resumeChat(x) {
+  const here = x.chats.filter((c) => c.chat), works = here.filter((c) => c.role === 'works'), busy = works.filter((c) => c.waiting || c.working)
+  const moved = x.history.map((e) => here.find((c) => c.id === e.chat)).find(Boolean)
+  return busy.length === 1 ? busy[0] : moved ?? works.at(-1) ?? here[0]
+}
+
 /** The longest record: a screen or two on the phone, under 1,000 tokens for the agent. */
 export const RECORD_MAX = 3000
 /** The states as the person tells them to an agent. */
