@@ -47,6 +47,8 @@ public struct TaskLink: Codable, Equatable, Sendable {
     public var state: String
     /// The step it delivers, counting from 1.
     public var step: Int?
+    /// Its checks were running when GitHub was last asked.
+    var running: Bool?
 
     static let tag = #"^v?\d+\.\d+[\w.+-]*$"#
 
@@ -111,6 +113,10 @@ public struct LedgerTask: Codable, Equatable, Sendable {
     var imported: TaskImportMark?
     /// When the person last acted on it: their message moved or mentioned it, or they corrected it (TasksShown.swift).
     var actedAt: Int64?
+    /// When its checks last started or ended.
+    var factAt: Int64?
+    /// The newest line a change of the model was applied from.
+    var engineAt: Int64?
 }
 
 /// What the ledger knows of one chat, by session id.
@@ -196,11 +202,8 @@ public final class Tasks {
     /// Tasks joined into others: an answer on its way lands on the one that stayed, and an import does not bring them back.
     var joined: [String: String] = [:]
     var releasesAt: [String: Int64] = [:]
-    /// TasksShown.swift: the tasks answered while going through the old ones, as they were before and when that was; how each
-    /// task in progress last showed, with its chats on the board then; and when that last changed by itself.
+    /// TasksShown.swift: the tasks answered while going through the old ones, as they were before and when that was.
     var sorted: [String: (was: LedgerTask, at: Int64)] = [:]
-    var lastShown: [String: (shown: TaskShown, here: [String])] = [:]
-    var movedAt: [String: Int64] = [:]
     var retryDelay: () async -> Void = { try? await Task.sleep(nanoseconds: InboxAI.retryAfterNs) }
     var clock: () -> Int64 = { Engine.clock }
 
@@ -299,7 +302,6 @@ public final class Tasks {
         for t in tasks.values where t.state == .done && !t.discarded && now - t.touchedAt > Self.keepMs { drop(t.id); changed = true }
         if changed { saveChats() }
         pump()
-        track()
     }
 
     /// Where every structured chat is now (`seen` 0 while it works), and its title on the tasks it is part of.
@@ -335,7 +337,6 @@ public final class Tasks {
                 await self?.readTurn(sid)
                 self?.busy.remove(sid)
                 self?.pump()
-                self?.track()
                 self?.onChange()
             }
         }
@@ -627,8 +628,15 @@ public final class Tasks {
         guard on else { return }
         for t in tasks.values where !t.discarded && t.state != .done {
             for (i, l) in t.links.enumerated() where !l.final {
-                guard let s = l.pr.flatMap({ engine.inputs.prs.status($0) }), s.state.rawValue != l.state else { continue }
-                land(t.id, i, s.state.rawValue, at: s.mergedAt ?? clock())
+                guard let s = l.pr.flatMap({ engine.inputs.prs.status($0) }) else { continue }
+                // Checks that started or ended; a merge says so itself.
+                let running = s.ci == .pending
+                if running != (l.running ?? false), s.state.rawValue == "open" || s.state.rawValue == "draft" {
+                    tasks[t.id]?.links[i].running = running
+                    tasks[t.id]?.factAt = clock()
+                    save([t.id])
+                }
+                if s.state.rawValue != l.state { land(t.id, i, s.state.rawValue, at: s.mergedAt ?? clock()) }
             }
         }
     }
@@ -751,6 +759,7 @@ public final class Tasks {
             }
             if !t.chats.contains(where: { $0.id == sid }) { t.chats.append(chat(sid, .consulted)) }
             if let at = piece.asked(l) { t.act(at) }
+            t.engineAt = max(t.engineAt ?? l.at, l.at)
             tasks[id] = t
             if !touched.contains(id) { touched.append(id) }
         }

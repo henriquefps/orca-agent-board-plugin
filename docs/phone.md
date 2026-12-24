@@ -45,7 +45,7 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 |---|---|---|---|
 | ![](screenshots/phone-task-light.png) | ![](screenshots/phone-task-dark.png) | ![](screenshots/phone-tasks-merge-light.png) | ![](screenshots/phone-tasks-merge-dark.png) |
 
-| A chat starts working | 400 tasks |
+| A task changes | 400 tasks |
 |---|---|
 | ![](screenshots/phone-tasks-live-light.png) | ![](screenshots/phone-tasks-long-recent.png) |
 
@@ -54,8 +54,9 @@ computer keeps the list ([tasks.md](tasks.md)); it is off until you turn it on i
 with that switch on every open phone. Its badge counts the tasks that ask you something.
 
 - **Three views**, the last change first in all of them, which a line above the rows says:
-  - **Recent**, the one a phone opens on until you pick another: one flat list. A change of any kind (your message, an agent's
-    turn, a merge, a correction, a chat that starts or stops) moves a task to the top.
+  - **Recent**, the one a phone opens on until you pick another: one flat list. A task moves to the top when it changes: a turn
+    that says something of it, a fact of its pull request, an answer owed to it, your correction
+    ([what changes a task](tasks.md#who-has-the-ball)). A chat that starts or stops moves nothing.
   - **By state:** a section each for Waiting on you, In progress, To do, Parked and Done. Waiting on you has the tasks that ask
     you something, then those that **stopped, your move**: work left, nothing asked, nobody on it
     ([who has the ball](tasks.md#who-has-the-ball)). A tap on a heading folds it; To do, Parked and Done start folded.
