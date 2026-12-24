@@ -1368,15 +1368,17 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   }
   await ctx.close()
 }
-{ // With the page open: a chat that works changes nothing; a task changed on another phone moves, and nothing moves under a reader.
+{ // With the page open: a prompt about a task shows it in progress while its chat works; a task changed on another phone moves, and nothing moves under a reader.
   const { ctx, page } = await open(browser, { width: 390 }), second = await open(browser, { width: 360 }), other = second.page, tag = 'tasks, live'
   await openTasks(page); await openTasks(other)
   ok(await rowWord(page, 'flaky') === await page.evaluate(() => document.documentElement.lang.startsWith('pt') ? 'Parada, sua vez' : 'Stopped, your move') && (await rowIds(page))[0] !== 'flaky', `${tag}: a task whose chat stopped says it is the person's move`)
-  const stopped = await rowWord(page, 'flaky'), before = (await rowIds(page)).join()
+  const stopped = await rowWord(page, 'flaky')
   await page.evaluate(() => { window.sameDocument = true })
   await demoChat('c-flaky', true); await page.waitForTimeout(2000)
-  ok((await rowIds(page)).join() === before && await rowWord(page, 'flaky') === stopped, `${tag}: its chat works: the task says and stays the same`)
-  await demoChat('c-flaky', false)
+  const works = await page.evaluate(() => document.documentElement.lang.startsWith('pt') ? 'Em andamento' : 'In progress')
+  ok((await rowIds(page))[0] === 'flaky' && (await rowWord(page, 'flaky')).startsWith(works), `${tag}: its chat got a prompt about it: in progress and first (${await rowWord(page, 'flaky')})`)
+  await demoChat('c-flaky', false); await page.waitForTimeout(2000)
+  ok((await rowWord(page, 'flaky')).startsWith(stopped), `${tag}: its chat stopped: the person's move again (${await rowWord(page, 'flaky')})`)
   const setFlaky = async (state) => { await openTask(other, 'flaky'); await other.tap('#task [data-act="tk-state"]'); await other.waitForSelector('.sheet [data-act="tk-set"]'); await other.waitForTimeout(300); await other.tap(`.sheet [data-act="tk-set"][data-state="${state}"]`); await other.waitForTimeout(600) }
   await setFlaky('doing'); await page.waitForFunction(() => document.querySelector('#tk-body [data-task]').dataset.task === 't-demo-flaky', null, { timeout: 8000 }).catch(() => {})
   const doing = await rowWord(page, 'flaky')

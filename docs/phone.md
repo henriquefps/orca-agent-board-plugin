@@ -54,12 +54,12 @@ computer keeps the list ([tasks.md](tasks.md)); it is off until you turn it on i
 with that switch on every open phone. Its badge counts the tasks that ask you something.
 
 - **Three views**, the last change first in all of them, which a line above the rows says:
-  - **Recent**, the one a phone opens on until you pick another: one flat list. A task moves to the top when it changes: a turn
-    that says something of it, a fact of its pull request, an answer owed to it, your correction
-    ([what changes a task](tasks.md#who-has-the-ball)). A chat that starts or stops moves nothing.
+  - **Recent**, the one a phone opens on until you pick another: one flat list. A task moves to the top when it changes: a
+    message about it sent to one of its chats, a turn that says something of it, a fact of its pull request, an answer owed to it, your correction
+    ([what changes a task](tasks.md#who-has-the-ball)). A chat that starts or stops moves no other task.
   - **By state:** a section each for Waiting on you, In progress, To do, Parked and Done. Waiting on you has the tasks that ask
     you something, then those that **stopped, your move**: work left, nothing asked, nobody on it
-    ([who has the ball](tasks.md#who-has-the-ball)). A tap on a heading folds it; To do, Parked and Done start folded.
+    (In progress shows while an agent works on a message about the task: [who has the ball](tasks.md#who-has-the-ball)). A tap on a heading folds it; To do, Parked and Done start folded.
     Tasks with no change for 3 days fold under a line that counts them ("12 older").
   - **By project:** a group per project, the one you last acted in first, with its tasks by state in the header. A tap on the
     header folds it.
@@ -554,7 +554,8 @@ the current value and a chevron, opening its own screen at `#settings/<screen>`.
 | ![](screenshots/phone-inbox-settings-light.png) | ![](screenshots/phone-inbox-settings-dark.png) |
 
 - **Tasks** (`#settings/tasks`): the computer's switch for the list of what you asked your agents to do ([tasks.md](tasks.md)),
-  off by default, today's spend (it opens AI costs) and the model. **Old chats** starts the list from what the chats already
+  off by default, today's spend (it opens AI costs) and the model, with what goes to Anthropic and to TypeSafe
+  and when. **Old chats** starts the list from what the chats already
   said: pick the last 7, 30 or 90 days, **See how much there is** (chats, messages, estimated cost; no model is called), then
   **Start reading**, with its progress and **Stop reading**. What was read stays, and starting again goes on from there.
 
