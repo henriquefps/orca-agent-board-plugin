@@ -588,7 +588,13 @@ PT.update({
 "Nothing open.": "Nada em aberto.", "Tasks of this chat": "Tarefas deste chat", "%d done": "%d feitas", "%d dropped": "%d descontinuadas",
 "This task is no longer in the list.": "Esta tarefa não está mais na lista.",
 "Resume in the chat": "Retomar no chat", "Mark done": "Marcar feita",
-"Let's go back to the task “%@”. Where does it stand, and what is the next step?": "Vamos retomar a tarefa “%@”. Em que pé está e qual é o próximo passo?",
+"Let's go back to the task “%@”.": "Vamos retomar a tarefa “%@”.",
+"Let's go back to this task.": "Vamos retomar esta tarefa.", "Let's go on with this task in a new chat.": "Vamos continuar esta tarefa em um chat novo.",
+"Below is what my Tasks list has about it. The list is kept from outside the chats and may be wrong or old: first tell me whether it is right and what is really left. Then continue, and only with this task.":
+    "Abaixo está o que a minha lista de Tarefas tem sobre ela. A lista é mantida por fora dos chats e pode estar errada ou velha: primeiro me diga se está certa e o que falta de verdade. Depois continue, e só com esta tarefa.",
+"Task: %@": "Tarefa: %@", "State: %@": "Estado: %@", "What I asked:": "O que eu pedi:", "Steps, %d of %d done:": "Passos, %d de %d feitos:", "Links:": "Links:",
+"Last events:": "Últimos acontecimentos:", "Its chats, which may be closed:": "Os chats dela, que podem estar fechados:", "and %d more": "e mais %d",
+"Me": "Eu", "Stopped": "Parada", "Waiting on me": "Esperando por mim",
 "Steps · %d of %d": "Passos · %d de %d", "Chats · %d": "Chats · %d", "History": "Histórico", "Links": "Links",
 "asked here": "pedida aqui", "works on it": "trabalha nela", "was asked about it": "foi consultado",
 "waiting on you": "esperando por você", "idle": "parado", "not on the board": "fora do quadro", "asked just now": "acabou de ser perguntado", "no answer yet, asked %@ ago": "sem resposta, pergunta feita há %@", "opens in Orca mobile": "abre no Orca mobile",
@@ -615,7 +621,6 @@ PT.update({
 "Asked “%@”: %@": "Perguntou a “%@”: %@", "Not asked: the chat is closed. The question was: %@": "Não perguntou: o chat está fechado. A pergunta era: %@",
 "Nothing changed.": "Nada mudou.", "Nothing changed: %@": "Nada mudou: %@",
 "New chat in this project with the task's context": "Novo chat neste projeto com o contexto da tarefa",
-"Let's pick up the task “%@”, from a chat that is closed now.": "Vamos retomar a tarefa “%@”, de um chat que já foi fechado.",
 "A comment has at most %d characters.": "Um comentário tem no máximo %d caracteres.",
 "Sent from the Tasks list on its owner's behalf. Their comment on the task “%@”, word for word:":
     "Enviado pela lista de Tarefas em nome de quem é dono dela. O comentário na tarefa “%@”, palavra por palavra:",

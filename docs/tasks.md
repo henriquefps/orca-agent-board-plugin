@@ -40,7 +40,7 @@ file), `TasksDemo.swift` (invented data).
 ### Dropped
 
 The person gave the work up for good. It is an end, like `done`: out of every count of open work, never quiet or old, not asked
-about to Jev or GitHub, no home for a new request's steps, and deleted on the same clock.
+about to Jev or GitHub, and deleted on the same clock. A new request like one of its steps is a task of its own.
 
 - **Only the person drops a task:** by hand (the state, or an answer for an old task), in a comment, or in a chat, by a line of
   theirs that gives up a listed task. An agent that could not do it drops nothing, nor does the line that asked for it, and
@@ -96,7 +96,7 @@ When a turn starts in a chat with open tasks (not done, dropped or discarded), t
 - **The turn ends, the mark ends**, also when a background command goes on ([below](#how-a-turn-updates-the-ledger)): the task
   shows what the reading and the rules above give. An approval pauses the turn, and the mark comes back with it. A message sent
   into a running turn is asked about too, and adds its tasks to that turn's.
-- A message that carries a [comment](#comments) is not asked about: its task is known. Sent together with other words, only
+- A message that carries a [comment](#comments) or [a task's record](#resuming-a-task) is not asked about: its task is known. Sent together with other words, only
   those are.
 - An engine that starts during a turn asks again. A chat whose last turn is still being read is asked right after that.
 - A chat of a worker counts as any other when a task has it: its coordinator's mail is its prompt.
@@ -269,6 +269,25 @@ events, and says what it changes and whether the agent has to be asked. A task's
 
   `tasks.retryComment` reads an `unread` one again, and sends an `unsent` one again as it was read, unless the chat already has it.
 - A notification about a chat whose last message is a comment says only the chat's title, what happened and where.
+
+## Resuming a task
+
+Agents have no access to the list. What it knows of a task goes to one in the message with which the person resumes it: the
+draft of **Resume in the chat**, or of a new chat of the project. The page builds it from the task it already has
+(`taskRecord`, `linux/web/lib.js`), with no model, and nothing is sent until the person sends the draft.
+
+- **What it says, in this order:** that it comes from the Tasks list, which is kept from outside and may be wrong or old, so the agent
+  first tells whether it is right and what is really left, then goes on with this task only; the title and state; what the
+  person asked (the line that created the task, and their last ones that changed it or commented on it, each with its time);
+  the steps, with the proof of those done; the links with their state; where it stands and what is expected of the person; the last events.
+  In a new chat, also the task's chats, by title and machine, which may be closed. The words are those the history has: a quote, not the whole message.
+- **At most 3,000 characters** (`RECORD_MAX`, under 1,000 tokens), so a long task gives its first line, its last lines and events, the first steps
+  left and the last links, and says how many steps, links and chats are not there. A quote has up to 300 characters and is cut between words.
+- **Its turn is that task's.** The first and last lines carry the task's id (`tr-<id>`), so with no model's guess the task shows In progress
+  while the chat works, and the turn is read with that task alone, as [a comment's](#comments). The list reads the record as "Let's go back to the task", never
+  its old quotes. Words written before or after those two lines are read as any message, for every task of the chat; words changed
+  between them reach only the agent. Without the first line, it is a message as any other.
+- A chat that gets the record of a task it is not part of joins it as one that works on it.
 
 ## Importing a list
 

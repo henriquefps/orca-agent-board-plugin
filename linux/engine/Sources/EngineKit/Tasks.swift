@@ -206,7 +206,7 @@ public final class Tasks {
     /// When it was turned on: a chat that was quiet since before it keeps its past unread until the person asks.
     var onSince: Int64 = 0
     /// What the board last showed of each chat.
-    struct Place { var title: String, cardId: String, machine: String, project: String, member: String, repo: String?, seen: Int64, folders: [String] = [], working = false, waiting = false, prompt = "" }
+    struct Place { var title: String, cardId: String, machine: String, project: String, member: String, repo: String?, seen: Int64, folders: [String] = [], working = false, waiting = false, prompt = "", record = false }
     var places: [String: Place] = [:]
     var queue: [String] = []
     var busy: Set<String> = []
@@ -334,7 +334,7 @@ public final class Tasks {
                                     member: profileMemberKey(w), repo: w.project.hasPrefix("github.com/") ? String(w.project.dropFirst("github.com/".count)) : nil,
                                     seen: working ? 0 : a.turnEndedAt ?? a.updatedAt,
                                     folders: [w.path.split(separator: "/").last.map(String.init) ?? "", w.repo, w.name, Inbox.project(w, snap)],
-                                    working: working, waiting: isWaiting(a), prompt: inboxHash(a.prompt ?? ""))
+                                    working: working, waiting: isWaiting(a), prompt: inboxHash(a.prompt ?? ""), record: isTaskRecord(a.prompt))
             }
         }
         if !imports.isEmpty { matchImports() }
@@ -473,9 +473,14 @@ public final class Tasks {
         var piece = piece
         // Each comment as the ledger has it, without the words around it.
         for i in piece.lines.indices { if let c = piece.lines[i].comment, let f = find(c) { piece.lines[i].text = f.event.text + "\n\n" + f.comment.ask } }
-        if let c = piece.comment, find(c) != nil {
+        // A record's words are the ledger's own, old ones among them: only that the person went back to the task is new.
+        for i in piece.lines.indices { if let r = piece.lines[i].record, let id = resumed(r), let t = tasks[id] {
+            piece.lines[i].text = L("Let's go back to the task “%@”.", t.title)
+            resume(id, in: sid)
+        } }
+        if piece.comment.map({ find($0) != nil }) ?? piece.record.map({ tasks[joined[$0] ?? $0] != nil }) ?? false {
             // A task he said is not one takes nothing, and neither does any other.
-            guard let id = commented(c) else { return nil }
+            guard let id = piece.comment.flatMap(commented) ?? piece.record.flatMap(resumed) else { return nil }
             piece.task = id
         }
         settle(&piece, sid)
@@ -491,7 +496,7 @@ public final class Tasks {
                              steps: t.steps.map { ($0.title, $0.done) }, setByPerson: t.personAt != nil && t.personAt == t.stateAt)
         }
         var shown = piece.lines
-        for i in shown.indices { if let t = shown[i].task ?? shown[i].comment.flatMap(commented) { shown[i].task = labels.first { $0.value == t }?.key } }
+        for i in shown.indices { if let t = shown[i].task ?? its(shown[i]) { shown[i].task = labels.first { $0.value == t }?.key } }
         let input = TaskInput(project: places[sid]?.project ?? "", chat: places[sid]?.title ?? "", tasks: briefs,
                               discarded: tasks.values.filter { t in t.discarded && t.chats.contains { $0.id == sid } }.sorted { $0.askedAt < $1.askedAt }.suffix(30).map(\.title),
                               offers: chats[sid]?.offers ?? [], before: piece.before, lines: shown,
@@ -523,7 +528,7 @@ public final class Tasks {
         inbox.checkLimit()
     }
 
-    /// The tasks a piece may move: the commented one alone in a turn its comment opened, else the chat's.
+    /// The tasks a piece may move: one alone in a turn that its comment or its record opened, else the chat's.
     func listed(_ sid: String, _ piece: TaskPiece) -> [LedgerTask] { piece.task.map { [tasks[$0]].compactMap { $0 } } ?? listed(sid) }
 
     /// The chat's tasks as the model sees them: the open ones and the last finished, oldest first.

@@ -141,9 +141,12 @@ public struct PushWatch: Equatable, Sendable {
 /// The message the phone's engine sends for a comment on a task (docs/tasks.md): its first line names the comment.
 public func isTaskComment(_ s: String?) -> Bool { s?.range(of: #"^\[[^\]\n]{1,40} · tc-[0-9a-f]{8}\]"#, options: .regularExpression) != nil }
 
+/// The message that resumes a task carries its record from the Tasks list (docs/tasks.md): its first line names the task.
+public func isTaskRecord(_ s: String?) -> Bool { s?.range(of: #"^\[[^\]\n]{1,40} · tr-[A-Za-z0-9-]{1,60}\]"#, options: .regularExpression) != nil }
+
 extension BoardAgent {
-    /// The chat's name for a notification: never a comment on a task.
-    public var noteTitle: String { title ?? (isTaskComment(prompt) ? nil : prompt) ?? L("(untitled)") }
+    /// The chat's name for a notification: never a comment on a task, nor a task's record.
+    public var noteTitle: String { title ?? (isTaskComment(prompt) || isTaskRecord(prompt) ? nil : prompt) ?? L("(untitled)") }
 }
 
 /// Title: the card's title. Body: what happened and where (machine), then the question or last message, shortened; in a
@@ -156,7 +159,7 @@ public func pushNote(_ a: BoardAgent, _ w: BoardWorkspace, _ k: PushKind, _ snap
     }
     let project = w.floating ? L("Floating workspace") : snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo
     var body = "\(what) · \(project) · \(w.host)"
-    if !isTaskComment(a.prompt), let m = (a.last ?? a.prompt).map { pushShorten($0) }, !m.isEmpty { body += "\n" + m }
+    if !isTaskComment(a.prompt), let m = (a.last ?? (isTaskRecord(a.prompt) ? nil : a.prompt)).map { pushShorten($0) }, !m.isEmpty { body += "\n" + m }
     return PushNote(cardId: a.id, kind: k, title: pushShorten(a.noteTitle, 80), body: body,
                     group: pushGroup(w), member: profileMemberKey(w))
 }

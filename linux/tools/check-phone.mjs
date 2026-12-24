@@ -1517,10 +1517,13 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.tap('#task [data-act="tk-step"][data-step="2"]'); await page.waitForTimeout(600)
   ok(await page.evaluate(() => /2 (of|de) 4/.test(document.querySelector('#task').textContent)) && await other.evaluate(() => /2 (of|de) 4/.test(document.querySelector('[data-task="t-demo-checkout"]').textContent)), `${tag}: a marked step moves the progress`)
   // Resume: a draft in the chat it was asked in, once, and nothing sent. A chat's row opens that chat.
+  const kept = 'And the promo banner is live, thanks.'
+  await page.tap('#task [data-act="tk-chat"][data-chat="c-main-new"]'); await page.waitForSelector('#chat .row')
+  await page.fill('#chat-text', kept); await page.waitForTimeout(400); await page.goBack(); await page.waitForTimeout(400)
   for (let i = 0; i < 2; i++) {
     await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .row')
     const text = await page.evaluate(() => document.querySelector('#chat-text').value)
-    ok(text.split('Redesign the checkout in three steps').length === 2 && await page.evaluate(() => decodeURIComponent(location.hash).endsWith('c-main-new')), `${tag}: Resume opens the chat it was asked in with one draft (${text})`)
+    ok(text.startsWith(kept) && text.split('tr-t-demo-checkout]').length === 3 && ['Redesign the checkout in three steps', 'go ahead with the three steps', '[x] Split the page into cart, shipping and payment (PR #42)', '[ ] Payment step on the new provider', 'https://github.com/acme/web-shop/pull/42', 'Cart totals'].every((s) => text.includes(s)) && /may be wrong or old|pode estar errada ou velha/.test(text) && await page.evaluate(() => decodeURIComponent(location.hash).endsWith('c-main-new')), `${tag}: Resume adds the task's record, once, after what the draft held (${text.length} characters)`)
     await page.goBack(); await page.waitForTimeout(400)
   }
   ok(!wire.some((x) => /^chat\.(send|steer|answer|approve)|^reply\.send/.test(x)), `${tag}: Resume sends nothing (${[...new Set(wire)].join()})`)
@@ -1716,6 +1719,13 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
     ['Did you find which services use the old keys?', 'We still have to pick the vault', 'Two services fail with the new keys', 'One shared vault, and it is done', 'Did it show in every country?'],
     ['Does it work with two brands at once?', 'I have not reviewed the PR yet', 'The filters fail on my phone', 'Reviewed and merged, it is done', 'When does it come down?'],
   ][i]
+  // The record of a task with steps and links, as it lies in the chat's draft and in its editor.
+  await openTask(page, 'checkout'); await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .row')
+  await page.evaluate(() => { document.querySelector('#chat-text').scrollTop = 0 })
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${tag}: the record in the draft has no sideways scroll`)
+  await shot('record-chat')
+  if (shots) { await page.tap('#chat [data-c="expand"]'); await page.waitForTimeout(400); await page.evaluate(() => { document.querySelector('.editor textarea').scrollTop = 0 }); await shot('record-whole'); await page.goBack(); await page.waitForTimeout(400) }
+  await page.fill('#chat-text', ''); await page.goBack(); await page.waitForTimeout(300)
   await openTask(page, ['webhooks', 'keys', 'filters'][i])
   await page.evaluate(() => { document.querySelector('#task .set-scroll').scrollTop = 0 })
   if (i < 2) await shot('comment-field')
@@ -1740,8 +1750,8 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
   await shot('comment-closed')
   await page.tap('#task [data-act="tk-new-chat"]'); await page.waitForSelector('#chat-text')
   const draft = await page.inputValue('#chat-text')
-  ok(draft.includes('Holiday notice in the footer') && draft.endsWith(up), `${tag}: a new chat opens with the task in its draft (${draft.length} characters)`)
-  if (i === 0) await shot('comment-new-chat')
+  ok(draft.includes('Holiday notice in the footer') && draft.includes(up) && /Holiday hours · /.test(draft) && draft.endsWith('[tr-t-demo-holiday]'), `${tag}: a new chat opens with the task's record and its chats in the draft (${draft.length} characters)`)
+  await shot('record-new')
   await page.goBack(); await page.waitForTimeout(400)
   ok(await page.evaluate(() => !document.querySelector('#task').hidden), `${tag}: Back returns to the task`)
   await ctx.close()

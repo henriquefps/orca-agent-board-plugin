@@ -1505,7 +1505,7 @@ test('pastedFiles: an image, not the picture that comes with copied cells', () =
 })
 
 // MARK: Tasks
-import { applyTasks, chatTasks, mergeTargets, taskEventWords, taskOfHash, tasksView, taskTwin } from './lib.js'
+import { RECORD_MAX, applyTasks, chatTasks, cutWords, mergeTargets, taskEventWords, taskOfHash, taskRecord, tasksView, taskTwin } from './lib.js'
 
 const DAY = 86_400_000, NOW = 100 * DAY
 const aTask = (id, state, days, more = {}) => ({ id, title: `Task ${id}`, state, stopped: false, stateAt: NOW - days * DAY, touchedAt: NOW - days * DAY, changedAt: NOW - days * DAY, askedAt: 0, project: 'shop', expects: '', status: '', quiet: false, ...more })
@@ -1587,6 +1587,39 @@ test('a suggested duplicate shows on both tasks, and Keep apart goes to the one 
   assert.deepEqual([taskTwin(all, a), taskTwin(all, b)].map((x) => [x.task.id, x.on]), [['b', 'b'], ['a', 'b']])
   assert.equal(taskTwin([a, aTask('x', 'todo', 0, { suggest: 'gone' })], a), null)
   assert.deepEqual(mergeTargets(all, a).map((x) => x.id), ['b', 'c', 'e'])
+})
+
+// Caught: the agent gets a task's name and has to ask for the rest, or gets a wall of text; the engine can't tell whose record it is.
+test('taskRecord: what was asked, the steps with proof, the links and the last events, with the request to check first', () => {
+  const say = (k, ...a) => format(k, a), at = (d) => Date.UTC(2026, 11, d, 12)
+  const e = (d, by, what, text, more = {}) => ({ at: at(d), by, what, text, ...more })
+  const x = aTask('t1', 'parked', 1, { title: 'Partial refunds', status: 'Phase 1 is out.', expects: '',
+    steps: [{ title: 'Refund one line', done: true, proof: 'v2.3.0' }, { title: 'Refund the shipping', done: false }],
+    links: [{ ref: '#51', url: 'https://github.com/acme/pay/pull/51', state: 'merged', step: 1 }],
+    chats: [{ id: 'a', title: 'Refund flow', machine: 'Build server', chat: false }],
+    history: [e(9, 'app', 'comment', 'not before the keys', { comment: { ref: 'tc-1', outcome: 'read', state: 'parked' } }), e(8, 'agent', 'reply', 'Phase 1 shipped, two are left'), e(7, 'fact', 'merged', 'PR #51'), e(6, 'person', 'state', 'start with phase 1', { state: 'doing' })] })
+  const r = taskRecord(x, say), lines = r.split('\n')
+  assert.match(lines[0], /^\[Tasks · tr-t1\]$/)
+  assert.equal(lines.at(-1), '[tr-t1]')
+  assert.match(r, /may be wrong or old: first tell me whether it is right and what is really left\. Then continue, and only with this task\./)
+  assert.match(r, /Task: Partial refunds\nState: Parked/)
+  assert.match(r, /What I asked:\n- Dec 6, 2026.* · Me → In progress: “start with phase 1”\n- Dec 9, 2026.* · Me → Parked: “not before the keys”\n/)
+  assert.match(r, /Steps, 1 of 2 done:\n- \[x\] Refund one line \(v2\.3\.0\)\n- \[ \] Refund the shipping\n/)
+  assert.match(r, /- #51, merged, step 1: https:\/\/github\.com\/acme\/pay\/pull\/51\n/)
+  assert.match(r, /Last events:\n- Dec 7, 2026.*: PR #51 merged\n- Dec 8, 2026.* · Agent: “Phase 1 shipped, two are left”/)
+  assert.ok(!r.includes('Refund flow') && /Its chats, which may be closed:\n- Refund flow · Build server\n/.test(taskRecord(x, say, { fresh: true })))
+  const gone = taskRecord({ ...x, state: 'done', dropped: true, history: [e(10, 'app', 'comment', 'no more of this', { comment: { ref: 'tc-2', outcome: 'read', state: 'done', dropped: true } }), ...x.history] }, say)
+  assert.match(gone, /State: Dropped\n[\s\S]* · Me → Dropped: “no more of this”/, 'one given up is not told to the agent as done')
+  // The most a task can hold still fits, and says what it leaves out.
+  const words = 'refunds '.repeat(300), big = { ...x, title: words, status: words, expects: words, steps: Array.from({ length: 30 }, (_, i) => ({ title: words, done: i < 12, proof: words })),
+    links: Array.from({ length: 12 }, (_, i) => ({ ref: `#${i}`, url: `https://github.com/acme/pay/pull/${i}`, state: 'open', step: 1 })), chats: Array.from({ length: 9 }, () => ({ title: words, machine: words })),
+    history: Array.from({ length: 60 }, (_, i) => e(9, i % 2 ? 'person' : 'agent', 'state', words, { state: 'doing' })) }
+  for (const fresh of [false, true]) {
+    const long = taskRecord(big, say, { fresh })
+    assert.ok(long.length <= RECORD_MAX && /and \d+ more/.test(long) && long.endsWith('\n\n[tr-t1]') && !/refund…|refun…/.test(long), `${long.length}`)
+  }
+  assert.equal(cutWords('the shipping alone', 13), 'the shipping…')
+  assert.equal(cutWords('the shipping alo…', 300), 'the shipping…', 'a quote the list had cut in a word')
 })
 
 test('taskEventWords: a quote with who and what it changed, a fact, a correction by hand', () => {
