@@ -206,7 +206,7 @@ extension Tasks {
     /// worked on it. With several at work, the one that asked them has the whole. nil when none is on the board.
     func asks(_ t: LedgerTask) -> TaskChat? {
         let here = t.chats.compactMap { c in findAgent(id: c.cardId, in: engine.inputs.snapshot).map { (chat: c, agent: $0.0) } }.filter { canReply($0.agent) }
-        let works = here.filter { $0.chat.role == .works }, busy = works.filter { $0.chat.waiting != nil || $0.agent.state == .working }
+        let works = here.filter { $0.chat.role == .works }, busy = works.filter { $0.chat.waiting != nil || $0.agent.state == .working && $0.agent.turnEndedAt == nil }
         return (busy.count == 1 ? busy[0] : here.first { $0.chat.role == .asked } ?? busy.last ?? works.last ?? here.first)?.chat
     }
 

@@ -139,7 +139,7 @@ What the board area draws for the current view.
 {"key":"needsMe","label":"Needs you","count":3,"on":false,"slashed":false}
 ```
 
-`key` is one of `needsMe`, `running`, `unread`, `review` (Runs), `main`, `recent`, `hideChildren` (List), `hideIdle`. The interface picks the icon and colour from `key`. `recent` shows `text` ("7d"); its right-click menu lists `recentPeriods` and sends `board.setRecentDays`. `slashed`: draw the icon struck through.
+`key` is one of `needsMe`, `running`, `unread`, `review` (Runs), `main`, `recent`, `hideChildren` (List), `hideBotHomes`, `hideIdle`. The interface picks the icon and colour from `key`. `recent` shows `text` ("7d"); its right-click menu lists `recentPeriods` and sends `board.setRecentDays`. `slashed`: draw the icon struck through.
 
 **Items.** `items` is a list whose shape follows the view:
 
@@ -289,7 +289,7 @@ Every item has a `kind`.
 
 - A header click sends `board.setGroup` with `key`. `more` (absent when every chat shows) sends `board.toggleBot` with `expandKey`. `counts` is filled only while the bot is closed.
 
-**Avatar**: `{"kind":"image","path":"…png"}`, `{"kind":"emoji","text":"🦊"}` or `{"kind":"initial","text":"R","color":3}`. `color` (0–5) picks the initial circle's colour, in the Mac app's order: unread blue, merged purple, passing green, working, waiting, failed. The PNG files are written once per picture version and never change.
+**Avatar**: `{"kind":"image","path":"…png"}`, `{"kind":"emoji","text":"🦊"}` `{"kind":"mascot","mascot":"A1","tile":"#1f2126","rim":true,"text":"R","color":3}` or `{"kind":"initial","text":"R","color":3}`. A mascot is `mac/resources/mascots/<mascot>.webp` on the colour `tile`, over `<mascot>-rim.webp` when `rim`; `text` and `color` are its initial, for an app without the picture. `color` (0–5) picks the initial circle's colour, in the Mac app's order: unread blue, merged purple, passing green, working, waiting, failed. The PNG files are written once per picture version and never change.
 
 **`run`** (one orchestration Run)
 
@@ -404,6 +404,22 @@ Every machine the board reads, its health, and its OrcaLink pairing.
 ```
 
 A left click on the tray item opens the switcher on `first` (`switcher.query` with `""`, then select `first.key`), or the board when there is no `first`.
+
+#### `bots`
+
+`--serve` only: the phone's Bots tab. Every bot, whatever the browser's view is; the ones that need the person first, then by last activity.
+
+```json
+{
+  "groups": [{"key":"Local|f1","name":"Storefront helpers"}],
+  "bots": [{"id":"Local|folder:bot-price","name":"Price Checker","avatar":{…},"host":"Local","state":"needsYou","group":"Local|f1",
+            "line":"The two suppliers list different prices…","time":"42m","home":{"id":"Local|folder:bot-price|b1","chat":true,"mobile":{…}},
+            "ask":{"text":"The two suppliers list different prices…","time":"42m","more":1,"open":{"id":"Local|folder:bot-price|b2","chat":true,"mobile":{…}}}}]
+}
+```
+
+- `state`: `needsYou`, `working`, `paused` or `idle`. `group` and `groups`: Orca's own (`bots.list`'s `botSidebarFolders`).
+- `ask`: the latest chat that waits, and how many others do. `home` and `open` have `id`, `chat` and `mobile` as on a card. `stale`: its computer is away.
 
 #### `close`
 

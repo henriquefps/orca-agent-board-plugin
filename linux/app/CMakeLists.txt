@@ -50,6 +50,9 @@ qt_add_resources(agent-board icons
     PREFIX /icons
     BASE ${CMAKE_CURRENT_SOURCE_DIR}/../../mac/resources
     FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../mac/resources/glyph.svg ${CMAKE_CURRENT_SOURCE_DIR}/../../mac/resources/icon.svg)
+# The bots' mascots (WebP: Qt's image formats plugin reads them; without it a bot shows its initial).
+file(GLOB MASCOTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../mac/resources/mascots/*)
+qt_add_resources(agent-board mascots PREFIX / BASE ${CMAKE_CURRENT_SOURCE_DIR}/../../mac/resources FILES ${MASCOTS})
 
 install(TARGETS agent-board DESTINATION ${KDE_INSTALL_BINDIR})
 install(FILES data/dev.hfps.agent-board.desktop DESTINATION ${KDE_INSTALL_APPDIR})

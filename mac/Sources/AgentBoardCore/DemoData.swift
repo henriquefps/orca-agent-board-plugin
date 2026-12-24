@@ -162,7 +162,7 @@ public func demoHostData(now: Int64, third: Bool = false) -> [CliHostData] {
                                    homeSessionId: "b-res-home", png: DEMO_AVATAR_PNG)],
                     forks: ["c-checkout-copy": "c-main-new"]),
         CliHostData(host: hosts[1], ps: buildPs, repos: reposFromCli(host: "Build server", buildRepos),
-                    bots: [BotInfo(id: "bot-rel", name: "Release Watcher", folderWorkspaceId: "bot-release", avatar: "mascot:A1",
+                    bots: [BotInfo(id: "bot-rel", name: "Release Watcher", folderWorkspaceId: "bot-release", avatar: "mascot:A1", avatarColor: "#1f2126",
                                    homeSessionId: "b-rel-home")]),
     ]
     if third {

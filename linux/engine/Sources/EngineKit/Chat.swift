@@ -409,7 +409,7 @@ public final class ChatHub {
             return wire(try await port.chatRewind(sid, fence: fence, itemId: item, epoch: try Engine.str(m, "epoch"), restoreFiles: files ? m["restoreFiles"]?.bool : nil))
         case "chat.older":
             guard let c = m["cursor"], let epoch = c["epoch"]?.string, let seq = c["sequence"]?.int else { throw IntentError.bad("cursor is missing.") }
-            return wire(try await port.chatHistory(sid, before: ChatCursor(epoch: epoch, sequence: Int64(seq)), limit: 40))
+            return wire(withMascots(try await port.chatHistory(sid, before: ChatCursor(epoch: epoch, sequence: Int64(seq)), limit: 40)))
         case "chat.send":
             let r = try await send(o.target, key, m, fence: fence)
             // The suggestion answered the turn before; the host's next frame says the same.
@@ -450,7 +450,7 @@ public final class ChatHub {
                 Task { await Self.rememberPick(port, sid, agent: agent, key: optionKey, value: value) }
             }
             return try write(w)
-        case "chat.item": return wire(try await port.chatItem(sid, itemId: try Engine.str(m, "itemId")))
+        case "chat.item": return wire(withMascots([try await port.chatItem(sid, itemId: try Engine.str(m, "itemId"))])[0])
         case "chat.commands": return wire(try await port.chatCommands(sid))
         case "chat.options": return wire(try await port.chatOptions(sid))
         case "chat.mentions": return await mentions(o.target)
@@ -542,7 +542,7 @@ public final class ChatHub {
             if let fence = p.fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known = Set(p.items.map(\.id))
             open[client]?[key]?.epoch = p.epoch
-            var out = FrameOut(key: key, page: p, tasks: backgroundTasks(client, key, p.tasks), suggestion: sugg)
+            var out = FrameOut(key: key, page: withMascots(p), tasks: backgroundTasks(client, key, p.tasks), suggestion: sugg)
             out.compacting = o.compacting
             out.retry = RetryOut(o.retry)
             if o.limitSent { out.limit = LimitOut(o.limit) }
@@ -554,7 +554,7 @@ public final class ChatHub {
             if let fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known.formUnion(items.map(\.id))
             open[client]?[key]?.known.subtract(removed)
-            deliver(client, Wire.line(FrameOut(key: key, items: items, removed: removed.isEmpty ? nil : removed, whole: whole ? true : nil, epoch: whole ? open[client]?[key]?.epoch : nil, queued: queued,
+            deliver(client, Wire.line(FrameOut(key: key, items: withMascots(items), removed: removed.isEmpty ? nil : removed, whole: whole ? true : nil, epoch: whole ? open[client]?[key]?.epoch : nil, queued: queued,
                                                working: working, tasks: backgroundTasks(client, key, tasks), suggestion: sugg)))
             noteStarts(client, key, items)
             watchLimits(client, key, items)

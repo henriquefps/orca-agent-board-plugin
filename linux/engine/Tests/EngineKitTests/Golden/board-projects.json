@@ -846,8 +846,11 @@
         {
           "avatar" : {
             "color" : 0,
-            "kind" : "initial",
-            "text" : "R"
+            "kind" : "mascot",
+            "mascot" : "A1",
+            "rim" : true,
+            "text" : "R",
+            "tile" : "#1f2126"
           },
           "canMarkRead" : false,
           "cards" : [
@@ -1251,6 +1254,13 @@
         "on" : false,
         "slashed" : false,
         "text" : "7d"
+      },
+      {
+        "hint" : "Hide each bot's Home Chat. Its other chats and its workers stay.",
+        "key" : "hideBotHomes",
+        "label" : "Hide bot homes",
+        "on" : false,
+        "slashed" : true
       },
       {
         "key" : "hideIdle",

@@ -52,6 +52,8 @@ public func agentFromCli(wsId: String, _ a: JSON, index: Int = 0) -> BoardAgent 
     let kind: AgentKind = (paneKey?.hasPrefix("structured-agent-session") ?? false) ? .chat : .terminal
     let sessionId = a["orcaSessionId"].optString
     let address = a["address"].string
+    let updatedAt = a["updatedAt"].int != 0 ? a["updatedAt"].int : a["stateStartedAt"].int
+    let main = a["mainAgent"], held = a["state"].string == "working" && main["state"].string == "done"
     return BoardAgent(
         id: "\(wsId)|\(sessionId ?? paneKey ?? "#\(index)")",
         sessionId: sessionId, orcaSessionId: sessionId, paneKey: paneKey,
@@ -61,7 +63,7 @@ public func agentFromCli(wsId: String, _ a: JSON, index: Int = 0) -> BoardAgent 
         title: clip(a["conversationName"].string, 200) ?? clip(a["displayName"].string, 200) ?? clip(a["taskTitle"].string, 200),
         prompt: clip(a["prompt"].string, PROMPT_MAX), last: clip(a["lastAssistantMessage"].string, MSG_MAX),
         background: liveChildKinds(a["children"]),
-        updatedAt: a["updatedAt"].int != 0 ? a["updatedAt"].int : a["stateStartedAt"].int,
+        updatedAt: updatedAt, turnEndedAt: held ? (main["stateStartedAt"].int != 0 ? main["stateStartedAt"].int : updatedAt) : nil,
         unread: a["activity"]["unread"].isTrue)
 }
 
@@ -85,6 +87,8 @@ public struct CliHostData {
     public var staleSince: Int64?
     /// The host's bots (`bots.list` over OrcaLink): Home Chat and picture. Nil through the CLI, which does not say.
     public var bots: [BotInfo]?
+    /// The groups this host's Orca files bots in (its own and other computers').
+    public var botGroups: [BotGroup] = []
     /// Forked chats: session id → the session it was forked from (OrcaLink's chat status). Empty through the CLI.
     public var forks: [String: String] = [:]
     public init(host: CliHost, ps: JSON? = nil, repos: [RepoRow] = [], error: String? = nil, staleSince: Int64? = nil,
@@ -97,17 +101,23 @@ public struct CliHostData {
 // MARK: Bots
 
 /// One bot from `bots.list`: `{id, name, folderWorkspaceId, avatar, chatSessionId, …}`. `avatar` is
-/// `mascot:<id>`, `upload:<version>` (a picture read with `bots.avatar.read {botId}`), an emoji, or null;
+/// `mascot:<id>` (with its tile's `avatarColor` and its `avatarOutfit`, both optional), `upload:<version>` (a picture
+/// read with `bots.avatar.read {botId}`), an emoji, or null;
 /// `chatSessionId` is the bot's Home Chat (one per bot; a new home replaces it).
 public struct BotInfo: Equatable, Sendable {
     public var id: String
     public var name: String
     public var folderWorkspaceId: String
     public var avatar: String?
+    public var avatarColor: String?
+    public var avatarOutfit: String?
     public var homeSessionId: String?
     /// The uploaded picture's PNG, once read (`bots.avatar.read`).
     public var png: Data?
-    public init(id: String, name: String, folderWorkspaceId: String = "", avatar: String? = nil, homeSessionId: String? = nil, png: Data? = nil) {
+    public var paused = false
+    public init(id: String, name: String, folderWorkspaceId: String = "", avatar: String? = nil, avatarColor: String? = nil, avatarOutfit: String? = nil,
+                homeSessionId: String? = nil, png: Data? = nil) {
+        self.avatarColor = avatarColor; self.avatarOutfit = avatarOutfit
         self.id = id; self.name = name; self.folderWorkspaceId = folderWorkspaceId; self.avatar = avatar
         self.homeSessionId = homeSessionId; self.png = png
     }
@@ -117,11 +127,17 @@ public struct BotInfo: Equatable, Sendable {
         let v = String(a.dropFirst("upload:".count))
         return v.isEmpty ? nil : v
     }
-    /// What the board draws: the uploaded picture once read, the emoji, else the initial (mascots included: Orca
-    /// draws them in JavaScript and the board does not copy its artwork).
+    /// What the board draws: the uploaded picture once read, the mascot, the emoji, else the initial (also for a mascot
+    /// we have no picture of).
     public func boardAvatar(host: String) -> BotAvatar {
         if let v = uploadVersion, let png, !png.isEmpty { return .image(key: "\(host)|\(id)|\(v)", png: png) }
-        guard let a = avatar?.trimmingCharacters(in: .whitespaces), !a.isEmpty, !a.hasPrefix("mascot:"), !a.hasPrefix("upload:") else { return .initial }
+        guard let a = avatar?.trimmingCharacters(in: .whitespaces), !a.isEmpty, !a.hasPrefix("upload:") else { return .initial }
+        if a.hasPrefix("mascot:") {
+            let mascot = String(a.dropFirst("mascot:".count))
+            guard MASCOT_IDS.contains(mascot) else { return .initial }
+            let color = avatarColor.flatMap { $0.range(of: "^#[0-9a-f]{6}$", options: .regularExpression) == nil ? nil : $0 }
+            return .mascot(id: mascot, color: color ?? MASCOT_COLOR, outfit: avatarOutfit)
+        }
         return a.count <= 4 ? .emoji(a) : .initial
     }
 }
@@ -145,8 +161,45 @@ public func botsFromList(_ j: JSON) -> [BotInfo] {
     if j["botsEnabled"].raw as? Bool == false { return [] }
     return j["bots"].array.compactMap { b in
         guard let id = b["id"].optString, let name = b["name"].optString else { return nil }
-        return BotInfo(id: id, name: name, folderWorkspaceId: b["folderWorkspaceId"].string, avatar: b["avatar"].optString,
-                       homeSessionId: b["chatSessionId"].optString)
+        var info = BotInfo(id: id, name: name, folderWorkspaceId: b["folderWorkspaceId"].string, avatar: b["avatar"].optString,
+                           avatarColor: b["avatarColor"].optString, avatarOutfit: b["avatarOutfit"].optString, homeSessionId: b["chatSessionId"].optString)
+        info.paused = b["paused"].isTrue
+        return info
+    }
+}
+
+/// A group of bots as a person arranged them in one computer's Orca.
+public struct BotGroup: Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var botIds: [String]
+    public init(id: String, name: String, botIds: [String]) { self.id = id; self.name = name; self.botIds = botIds }
+}
+
+/// `bots.list`'s `botSidebarFolders`: `{folders: [{id, name, keys: ["<computer>/<bot id>"]}]}`. Each Orca names the
+/// other computers its own way, so only the bot's id, unique everywhere, is kept. None from an older Orca.
+public func botGroupsFromList(_ j: JSON) -> [BotGroup] {
+    j["botSidebarFolders"]["folders"].array.compactMap { f in
+        guard let id = f["id"].optString, let name = f["name"].optString else { return nil }
+        return BotGroup(id: id, name: name, botIds: f["keys"].array.compactMap { $0.string.split(separator: "/").last.map(String.init) })
+    }
+}
+
+/// Files each bot as Orca mobile does: in its own computer's group, else in the only other computer's that has it; two
+/// others that disagree leave it out.
+func fileBots(_ snap: inout BoardSnapshot, _ data: [CliHostData]) {
+    var own: [String: String] = [:], others: [String: Set<String>] = [:]
+    let hostOf = Dictionary(snap.workspaces.compactMap { w in w.botId.map { ($0, w.host) } }, uniquingKeysWith: { a, _ in a })
+    for d in data {
+        for g in d.botGroups {
+            let id = "\(d.host.label)|\(g.id)"
+            snap.botGroups.append(BotGroup(id: id, name: g.name, botIds: g.botIds))
+            for b in g.botIds { if hostOf[b] == d.host.label { own[b] = id } else { others[b, default: []].insert(id) } }
+        }
+    }
+    for i in snap.workspaces.indices {
+        guard let b = snap.workspaces[i].botId else { continue }
+        snap.workspaces[i].botGroup = own[b] ?? (others[b]?.count == 1 ? others[b]?.first : nil)
     }
 }
 
@@ -215,7 +268,10 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
                 prs: prs, lastAt: max(w["lastActivityAt"].int, agents.map(\.updatedAt).max() ?? 0), bot: bot,
                 workBot: bot == nil ? w["bot"].optString : nil, sshHost: h.sshHost, agents: agents,
                 staleSince: d.staleSince))
-            if let info { workspaces[workspaces.count - 1].avatar = info.boardAvatar(host: h.label); workspaces[workspaces.count - 1].botId = info.id }
+            if let info {
+                workspaces[workspaces.count - 1].avatar = info.boardAvatar(host: h.label); workspaces[workspaces.count - 1].botId = info.id
+                workspaces[workspaces.count - 1].botPaused = info.paused
+            }
             let p = w["parent"]
             if !p.isNull {
                 var envName = p["environment"]["name"].string
@@ -256,6 +312,7 @@ public func snapshotFromCli(_ data: [CliHostData], extra: [BoardWorkspace] = [])
     for r in repos where projectKeyOf(r) != folderKeyOf(r) { snap.movedKeys[folderKeyOf(r)] = projectKeyOf(r) }
     snap.workspaces = workspaces
     snap.errors = errors
+    fileBots(&snap, data)
     return snap
 }
 

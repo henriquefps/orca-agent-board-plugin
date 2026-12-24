@@ -102,6 +102,32 @@ import Testing
         #expect(w.model.inputs.count == read)
     }
 
+    /// Caught: a command the agent left running keeps its answer out of the task, which stays In progress; or it passes for work
+    /// on the task, and the next question goes to a worker that already finished.
+    @Test func anAnswerIsReadWhileABackgroundCommandGoesOn() async throws {
+        let w = await world()
+        w.model.comments["where is it?"] = TaskCommentAnswer(ask: "Where does it stand?")
+        w.model.rules.append(("Merged, only", { l, _ in [TaskChange(task: "=Export button", evidence: l, state: .you, expects: "Publish it.")] }))
+        await w.send("tasks.comment", ["task": w.id("Export button"), "text": "where is it?"])
+        w.prompts["b"] = w.host.sent[0].text
+        w.step("b", nil, DemoChat.text("user", w.host.sent[0].text))
+        w.working = ["b"]; w.background = ["b"]
+        await w.read()
+        #expect(w.task("Export button")?["state"]?.string == "doing" && history(w, "Export button").first == "app comment: where is it?")
+        w.step("b", "b-answer", DemoChat.text("assistant", "Merged, only the release is left."))
+        w.working = []
+        w.board["b"]?.at = w.now
+        await w.read()
+        #expect(w.task("Export button")?["state"]?.string == "you" && w.task("Export button")?["expects"]?.string == "Publish it.")
+        #expect(history(w, "Export button").first == "agent state: Merged, only the release is left.")
+        // The worker reports to chat a, its command still running: a has the task now.
+        w.turn("a", mail: TaskWorld.mail(from: "b", type: "status", id: "msg_r", "Export button merged"), "The worker merged it.")
+        await w.read()
+        w.now += 60_000
+        await w.send("tasks.comment", ["task": w.id("Export button"), "text": "where is it?"])
+        #expect(w.host.sent.map(\.sid) == ["b", "a"])
+    }
+
     /// Caught: what he wrote to the chat himself is swallowed with the comment when the host sends the two as one message.
     @Test func aMessageJoinedToTheCommentIsStillReadForTheOtherTasks() async throws {
         let w = await world()

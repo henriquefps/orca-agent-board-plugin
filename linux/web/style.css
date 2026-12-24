@@ -43,12 +43,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .hide, [hidden] { display: none !important; }
 
 /* Header */
-#top, #ib-top, #tk-top {
+#top, #ib-top, #tk-top, #bt-top {
   position: sticky; top: 0; z-index: 5; background: var(--bg);
   padding: calc(env(safe-area-inset-top) + 10px) 14px 8px; display: grid; gap: 10px;
   border-bottom: 1px solid transparent; transition: border-color .15s;
 }
-#top.scrolled, #ib-top.scrolled, #tk-top.scrolled { border-bottom-color: var(--border); }
+#top.scrolled, #ib-top.scrolled, #tk-top.scrolled, #bt-top.scrolled { border-bottom-color: var(--border); }
 .bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bar .grow { flex: 1; min-width: 0; }
 .ctl {
@@ -174,6 +174,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .gbody { display: grid; gap: 8px; }
 .ws { display: grid; gap: 6px; }
 .whead { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: var(--muted-fg); min-height: 2.25rem; padding: 0 2px; cursor: pointer; min-width: 0; }
+.whead .avatar { width: 28px; height: 28px; font-size: 1rem; }
 .whead .wtext { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 3px 0; }
 .whead .name { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .whead .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; font-size: 0.75rem; }
@@ -256,7 +257,7 @@ button.opt:active, label.opt:active { background: var(--muted); }
 
 /* Settings (settings.js): full-screen pages over the board; the list and each screen scroll on their own. */
 html.in-settings, html.in-settings body { overflow: hidden; }
-html.in-settings #top, html.in-settings #board, html.in-settings #pull, html.in-settings #inbox, html.in-settings #tabs { display: none; }
+html.in-settings #top, html.in-settings #board, html.in-settings #pull, html.in-settings #bots, html.in-settings #inbox, html.in-settings #tabs { display: none; }
 #settings { position: fixed; inset: 0; z-index: 9; background: var(--group-back); }
 #settings .pane { position: absolute; inset: 0; padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
 #settings .pane[hidden] { display: none; }
@@ -283,7 +284,7 @@ html.in-share body > :not(#share, #toast) { visibility: hidden; }
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .share-what .att { padding-right: 10px; }
 .share-what .note { margin: 0 2px; }
-#share input::-webkit-search-cancel-button { filter: grayscale(1); }
+#share input::-webkit-search-cancel-button, #bots input::-webkit-search-cancel-button { filter: grayscale(1); }
 #share .avatar { width: 1.25rem; height: 1.25rem; }
 
 /* Toast and pull to refresh */
@@ -306,7 +307,7 @@ html.in-share body > :not(#share, #toast) { visibility: hidden; }
 /* Notifications (push.js): a blocked permission reads as a warning. */
 /* The chat (chat.js): full screen over the board, the transcript scrolls between the header and the composer. */
 html.in-chat, html.in-chat body { overflow: hidden; }
-html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #inbox, html.in-chat #tabs { display: none; }
+html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #bots, html.in-chat #inbox, html.in-chat #tabs { display: none; }
 #chat {
   position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column;
   padding-top: env(safe-area-inset-top);
@@ -648,7 +649,7 @@ pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparen
 .bubble .unsent .btn { margin-left: auto; }
 .queued .q.sending { opacity: .6; padding: 4px 12px; }
 
-/* The tabs (app.js renderTabs): Agents, Tasks and Inbox, over every tab, under the chat, a task's page and Settings. A
+/* The tabs (app.js renderTabs): Agents, Tasks, Bots and Inbox, over every tab, under the chat, a task's page and Settings. A
    floating pill (hfps kit, "Main navigation"), and a rail at the start edge in a wide or short window (`html.rail`). */
 #tabs {
   position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 8; width: max-content; max-width: calc(100% - 16px);
@@ -677,13 +678,17 @@ html.no-tabs #tabs { display: none; }
 @media (max-width: 359px) { #tabs button { padding: 0 9px; gap: 7px; } }
 html.nav-hidden:not(.rail) #tabs:not(:has(:focus-visible)) { transform: translateY(calc(100% + env(safe-area-inset-bottom) + 32px)); }
 @media (prefers-reduced-motion: reduce) { #tabs { transition: none; } }
+/* Four labels that do not fit side by side go under their icons (`placeTabs`), all the same width. */
+html.tabs-stacked #tabs { width: calc(100% - 16px); border-radius: 24px; }
+html.tabs-stacked #tabs button { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 2px; padding: 5px 2px; border-radius: 20px; }
+html.tabs-stacked #tabs .tab-label { max-width: 100%; }
 html.rail:not(.no-tabs) { --rail: calc(env(safe-area-inset-left) + 5.5rem); }
 html.rail body { padding-left: var(--rail); }
 html.rail #tabs {
   right: auto; top: 0; bottom: 0; width: var(--rail); max-width: none; margin: 0; flex-direction: column; gap: 12px; overflow-y: auto; border: 0; border-radius: 0; box-shadow: none;
   padding: calc(env(safe-area-inset-top) + 12px) 4px calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 4px); --tab-back: var(--bg);
 }
-html.rail.tab-tasks #tabs, html.rail.tab-inbox #tabs { --tab-back: var(--group-back); }
+html.rail.tab-tasks #tabs, html.rail.tab-bots #tabs, html.rail.tab-inbox #tabs { --tab-back: var(--group-back); }
 html.rail #tabs button { flex: none; flex-direction: column; justify-content: center; gap: 4px; padding: 0; border-radius: 12px; background: none; }
 html.rail #tabs .tab-mark { padding: 4px 16px; border-radius: 999px; }
 html.rail #tabs .on .tab-mark { background: var(--tab-tint); }
@@ -807,7 +812,7 @@ html.tab-inbox #ib-top { background: var(--group-back); }
 html.tab-tasks #top, html.tab-tasks #board { display: none; }
 html.tab-tasks #tasks { display: block; }
 html.tab-tasks body, html.tab-tasks #tk-top { background: var(--group-back); }
-#tk-top h1 { margin: 0; font-size: 1.25rem; font-weight: 600; flex: none; }
+#tk-top h1, #bt-top h1 { margin: 0; font-size: 1.25rem; font-weight: 600; flex: none; }
 #tk-top .ctl { flex: 0 1 auto; }
 #tk-top .icon-btn { flex: none; }
 #tk-top .bar [aria-pressed="true"] { background: var(--muted); color: var(--fg); }
@@ -878,12 +883,46 @@ html.tab-tasks body, html.tab-tasks #tk-top { background: var(--group-back); }
 .tk-undo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-undo .btn { min-height: 2.75rem; color: var(--fg); }
 
+/* The Bots tab (bots.js): its header, then grouped rows; a group of Orca's is a card whose first row folds it. */
+#bots { display: none; }
+html.tab-bots #top, html.tab-bots #board { display: none; }
+html.tab-bots #bots { display: block; }
+html.tab-bots body, html.tab-bots #bt-top { background: var(--group-back); }
+#bt-body section > .eyebrow { margin: 16px 15px 6px; }
+#bt-body section > .eyebrow[hidden] + .list { margin-top: 12px; }
+.brow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 4rem; padding: 10px 14px; text-align: left; background: var(--group); }
+.brow:active { background: var(--muted); }
+.list > .brow + .brow::before { left: 66px; }
+.brow.in { padding-left: 26px; }
+.list > .brow + .brow.in::before { left: 78px; }
+.bpic { position: relative; flex: none; display: flex; width: 40px; height: 40px; }
+.bpic .avatar { width: 40px; height: 40px; font-size: 1.25rem; }
+.bpic span.avatar:not([class*="avatar-"]) { background: var(--muted); }
+.brow.asks .avatar { box-shadow: 0 0 0 2px var(--group), 0 0 0 4px var(--waiting); }
+.btile { align-items: center; justify-content: center; border-radius: 10px; background: var(--muted); color: var(--muted-fg); font-size: 1.25rem; }
+.bstate { position: absolute; right: -5px; bottom: -5px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--group); background: var(--muted); color: var(--muted-fg); display: flex; align-items: center; justify-content: center; font-size: 12px; }
+.bstate.s-needsYou { background: var(--waiting); color: #fff; } .bstate.s-working { background: var(--working); color: #fff; }
+.dark .bstate.s-needsYou, .dark .bstate.s-working { color: #0a0a0a; }
+.btext { flex: 1; min-width: 0; display: grid; gap: 2px; }
+#bots .search input { padding-right: 12px; }
+.b1 { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.bname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9375rem; font-weight: 500; }
+.brow.asks .bname, .bhead .bname { font-weight: 600; }
+.bhost { flex: 0 1 auto; min-width: 3rem; text-align: right; max-width: 45%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; color: var(--muted-fg); }
+.b2 { display: flex; align-items: baseline; gap: 10px; min-width: 0; font-size: 0.875rem; color: var(--muted-fg); }
+.bline { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brow.asks .bline { color: var(--fg); }
+.b2 .time, .bmore { flex: none; font: 0.75rem var(--mono); }
+.bmore { font-weight: 600; color: var(--waiting); }
+.brow.off .bname { color: var(--muted-fg); }
+.brow.off .avatar { filter: grayscale(1); opacity: .55; }
+
 /* A task's page (`#task=<id>`): full screen over the tab, as Settings; its words wrap, never cut. */
 html.in-task, html.in-task body { overflow: hidden; }
-html.in-task #top, html.in-task #board, html.in-task #pull, html.in-task #tasks, html.in-task #inbox, html.in-task #tabs,
+html.in-task #top, html.in-task #board, html.in-task #pull, html.in-task #tasks, html.in-task #bots, html.in-task #inbox, html.in-task #tabs,
 html.in-settings #tasks, html.in-chat #tasks { display: none; }
 html.in-old, html.in-old body { overflow: hidden; }
-html.in-old #top, html.in-old #board, html.in-old #pull, html.in-old #tasks, html.in-old #inbox, html.in-old #tabs { display: none; }
+html.in-old #top, html.in-old #board, html.in-old #pull, html.in-old #tasks, html.in-old #bots, html.in-old #inbox, html.in-old #tabs { display: none; }
 #task, #old { position: fixed; inset: 0; z-index: 9; background: var(--group-back); padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
 #task .grow { flex: 1; }
 .tk-title { margin: 0 2px 10px; font-size: 1.25rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }

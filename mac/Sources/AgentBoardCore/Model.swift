@@ -27,6 +27,8 @@ public struct BoardAgent: Identifiable, Equatable, Sendable {
     public var background: [String]
     /// Milliseconds since 1970.
     public var updatedAt: Int64
+    /// When its turn ended, while background work (a command, a subagent) keeps `state` working; else nil.
+    public var turnEndedAt: Int64?
     public var unread: Bool
     /// The Orca session this chat was forked from (`forkedFrom.sessionId` in OrcaLink's chat status). Nil when it
     /// is not a fork, or when the host is read through the CLI, which does not say.
@@ -37,11 +39,11 @@ public struct BoardAgent: Identifiable, Equatable, Sendable {
     public init(id: String, sessionId: String? = nil, orcaSessionId: String? = nil, paneKey: String? = nil, terminal: String? = nil,
                 kind: AgentKind = .chat, agent: String? = nil, state: AgentState = .done, outcome: String? = nil,
                 interrupted: Bool = false, title: String? = nil, prompt: String? = nil, last: String? = nil,
-                background: [String] = [], updatedAt: Int64 = 0, unread: Bool = false, forkedFrom: String? = nil, home: Bool = false) {
+                background: [String] = [], updatedAt: Int64 = 0, turnEndedAt: Int64? = nil, unread: Bool = false, forkedFrom: String? = nil, home: Bool = false) {
         self.id = id; self.sessionId = sessionId; self.orcaSessionId = orcaSessionId; self.paneKey = paneKey
         self.terminal = terminal; self.kind = kind; self.agent = agent; self.state = state; self.outcome = outcome
         self.interrupted = interrupted; self.title = title; self.prompt = prompt; self.last = last
-        self.background = background; self.updatedAt = updatedAt; self.unread = unread; self.forkedFrom = forkedFrom; self.home = home
+        self.background = background; self.updatedAt = updatedAt; self.turnEndedAt = turnEndedAt; self.unread = unread; self.forkedFrom = forkedFrom; self.home = home
     }
 }
 
@@ -82,6 +84,9 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
     public var avatar: BotAvatar = .initial
     /// A bot home's Orca bot id (`bots.list` over OrcaLink); nil for every other workspace and when the host does not say.
     public var botId: String?
+    /// The bot is paused in Orca, and the group Orca files it in (`BoardSnapshot.botGroups`).
+    public var botPaused = false
+    public var botGroup: String?
     /// How the Mac reaches this workspace's host over SSH (a paired server's endpoint host); nil for this Mac.
     public var sshHost: String?
     /// Newest first.
@@ -105,13 +110,31 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
     public var isBot: Bool { bot != nil }
 }
 
-/// How a bot's picture is drawn: the image Orca serves (`bots.avatar.read`), the emoji the person picked, or a
-/// circle with the bot's initial (also for Orca's mascots, which Orca draws in JavaScript and the board does not copy).
+/// How a bot's picture is drawn: the image Orca serves (`bots.avatar.read`), one of Orca's mascots, the emoji the
+/// person picked, or a circle with the bot's initial.
 public enum BotAvatar: Equatable, Sendable {
     /// PNG bytes, and a key that changes when the picture does (`<host>|<bot id>|<avatar version>`).
     case image(key: String, png: Data)
+    /// The picture `mac/resources/mascots/<id>.webp` on its tile `color` (`#rrggbb`), over `<id>-rim.webp` when
+    /// `isDarkTile(color)`; `outfit`: Orca's id of what it wears, which no app draws yet.
+    case mascot(id: String, color: String, outfit: String?)
     case emoji(String)
     case initial
+}
+
+/// The mascots whose pictures we ship (docs/phone.md, "Bot pictures"); any other id draws as the initial.
+public let MASCOT_IDS: Set<String> = ["A1", "B1", "D1", "E1", "F1", "G1", "H1", "H2", "I1", "J1", "K2", "L2", "M1", "N1", "O1", "P3", "Q1", "R3", "S2", "T1"]
+/// The tile of a mascot whose bot has no colour, as in Orca.
+public let MASCOT_COLOR = "#b3dbf4"
+
+/// Dark enough (relative luminance under 0.18, Orca's rule) that a mascot needs its light rim. `color`: `#rrggbb`.
+public func isDarkTile(_ color: String) -> Bool {
+    guard let v = Int(color.dropFirst(), radix: 16) else { return false }
+    let c = [v >> 16, v >> 8, v].map { x -> Double in
+        let s = Double(x & 255) / 255
+        return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.18
 }
 
 public struct BoardSnapshot: Equatable, Sendable {
@@ -129,6 +152,8 @@ public struct BoardSnapshot: Equatable, Sendable {
     public var notices: [String] = []
     /// One entry per host, in `hosts` order.
     public var health: [HostHealth] = []
+    /// Orca's groups of bots, by host in `hosts` order, then in Orca's order.
+    public var botGroups: [BotGroup] = []
     public init() {}
 }
 
@@ -237,7 +262,7 @@ public func cardEmphasis(_ f: Family, _ a: BoardAgent, _ w: BoardWorkspace) -> C
     childNeedsMe(f, a, w) ? .waiting : cardStatus(a, w).status
 }
 
-public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle, recent, review, main }
+public enum FilterKey: String, CaseIterable, Codable, Sendable { case needsMe, running, unread, hideChildren, hideIdle, recent, review, main, hideBotHomes }
 public enum ViewName: String, CaseIterable, Codable, Sendable { case list, projects, tree, runs
     public var title: String { switch self { case .list: L("List"); case .projects: L("Projects"); case .tree: L("Tree"); case .runs: L("Runs") } } }
 
@@ -250,15 +275,17 @@ public struct Filters: Equatable, Codable, Sendable {
     public var review = false
     /// "Main": only each project's primary workspace (Orca's `isMainWorktree`); bots and the floating workspace stay.
     public var main = false
+    /// "Hide bot homes": the bots' Home Chats are left out; their other chats stay.
+    public var hideBotHomes = false
     public init() {}
     public subscript(key: FilterKey) -> Bool {
-        get { switch key { case .needsMe: needsMe; case .running: running; case .unread: unread; case .hideChildren: hideChildren; case .hideIdle: hideIdle; case .recent: recent; case .review: review; case .main: main } }
+        get { switch key { case .needsMe: needsMe; case .running: running; case .unread: unread; case .hideChildren: hideChildren; case .hideIdle: hideIdle; case .recent: recent; case .review: review; case .main: main; case .hideBotHomes: hideBotHomes } }
         set { switch key { case .needsMe: needsMe = newValue; case .running: running = newValue; case .unread: unread = newValue
             case .hideChildren: hideChildren = newValue; case .hideIdle: hideIdle = newValue; case .recent: recent = newValue; case .review: review = newValue
-            case .main: main = newValue } }
+            case .main: main = newValue; case .hideBotHomes: hideBotHomes = newValue } }
     }
     // Filters saved by an older version lack the newer keys: each falls back to its default instead of dropping them all.
-    private enum CodingKeys: String, CodingKey { case needsMe, running, unread, hideChildren, hideIdle, recent, recentDays, review, main }
+    private enum CodingKeys: String, CodingKey { case needsMe, running, unread, hideChildren, hideIdle, recent, recentDays, review, main, hideBotHomes }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         needsMe = try c.decodeIfPresent(Bool.self, forKey: .needsMe) ?? false
@@ -270,6 +297,7 @@ public struct Filters: Equatable, Codable, Sendable {
         recentDays = recentPeriod(try c.decodeIfPresent(Int.self, forKey: .recentDays))
         review = try c.decodeIfPresent(Bool.self, forKey: .review) ?? false
         main = try c.decodeIfPresent(Bool.self, forKey: .main) ?? false
+        hideBotHomes = try c.decodeIfPresent(Bool.self, forKey: .hideBotHomes) ?? false
     }
 }
 
@@ -323,6 +351,9 @@ public func inScope(_ query: BoardQuery, _ f: Family, _ w: BoardWorkspace) -> Bo
     return passesRecent(query, f, w)
 }
 
+/// "Hide bot homes" leaves this chat out: a bot's Home Chat, also when it needs the person.
+func hiddenAsBotHome(_ query: BoardQuery, _ a: BoardAgent, _ w: BoardWorkspace) -> Bool { query.filters.hideBotHomes && w.isBot && a.home }
+
 public struct VisibleWorkspace: Identifiable, Equatable, Sendable {
     public var ws: BoardWorkspace
     /// Only the agents that pass the filters and search.
@@ -339,6 +370,7 @@ public func visibleWorkspaces(_ snap: BoardSnapshot, _ f: Family, _ query: Board
         if !inScope(query, f, w) { continue }
         let wsText = [snap.projects[w.project] ?? "", w.repo, w.name, w.branch].joined(separator: " ").lowercased()
         let agents = w.agents.filter { a in
+            if hiddenAsBotHome(query, a, w) { return false }
             for x in active where !x.test(f, a, w) { return false }
             if !q.isEmpty {
                 let text = [a.title, a.last, a.prompt].map { $0 ?? "" }.joined(separator: " ").lowercased()
@@ -358,7 +390,7 @@ public struct FilterCounts: Equatable, Sendable { public var needsMe = 0, runnin
 public func filterCounts(_ snap: BoardSnapshot, _ f: Family, _ query: BoardQuery) -> FilterCounts {
     var c = FilterCounts()
     for w in snap.workspaces where inScope(query, f, w) {
-        for a in w.agents {
+        for a in w.agents where !hiddenAsBotHome(query, a, w) {
             if AgentFilterKey.needsMe.test(f, a, w) { c.needsMe += 1 }
             if AgentFilterKey.running.test(f, a, w) { c.running += 1 }
             if AgentFilterKey.unread.test(f, a, w) { c.unread += 1 }

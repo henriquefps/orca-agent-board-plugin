@@ -12,7 +12,8 @@ Item {
     readonly property var look: ({
         needsMe: ["hand-palm", Theme.waiting], running: ["circle-notch", Theme.working], unread: ["bell-simple", Theme.unread],
         review: ["eye", Theme.unread], main: ["house", Theme.mutedForeground], recent: ["clock", Theme.mutedForeground],
-        hideChildren: ["git-branch", Theme.mutedForeground], hideIdle: ["moon", Theme.mutedForeground]
+        hideChildren: ["git-branch", Theme.mutedForeground], hideIdle: ["moon", Theme.mutedForeground],
+        hideBotHomes: ["robot", Theme.mutedForeground]
     })[pill.key] || ["circle-dashed", Theme.mutedForeground]
     implicitWidth: Math.max(Theme.s(Theme.controlHeight), row.implicitWidth + Theme.s(hasText ? 20 : 14))
     implicitHeight: Theme.s(Theme.controlHeight)

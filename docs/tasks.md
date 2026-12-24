@@ -77,8 +77,9 @@ When a turn starts in a chat with open tasks (not done, not discarded), the engi
   turn that another agent's mail opened, they did not. The ledger's state does not change: the turn's reading decides it at the end.
 - **Under the line, a failed call, no key, over the monthly limit or Tasks off:** nothing changes for any task. A prompt is asked
   about once, also when the call fails.
-- **The turn ends, the mark ends:** the task shows what the reading and the rules above give. An approval pauses the turn, and the
-  mark comes back with it. A message sent into a running turn is asked about too, and adds its tasks to that turn's.
+- **The turn ends, the mark ends**, also when a background command goes on ([below](#how-a-turn-updates-the-ledger)): the task
+  shows what the reading and the rules above give. An approval pauses the turn, and the mark comes back with it. A message sent
+  into a running turn is asked about too, and adds its tasks to that turn's.
 - A message that carries a [comment](#comments) is not asked about: its task is known. Sent together with other words, only
   those are.
 - An engine that starts during a turn asks again. A chat whose last turn is still being read is asked right after that.
@@ -113,6 +114,11 @@ model. A chat they never typed in is not read for tasks; it appears on its coord
 machine connected over OrcaLink can be read.
 
 ## How a turn updates the ledger
+
+A turn has ended when the main agent stopped, also while a background command or subagent it started still runs. Orca then keeps
+the chat's `state` at `working`, but its `mainAgent.state` is `done` since `mainAgent.stateStartedAt`; the board carries that time
+as `turnEndedAt`. A chat whose own page still says `working` is left for later. When the background work ends, only what is new
+since is read. For a floating workspace's chat Orca gives `state` alone (`agent show`), so its turns are read once that work ends.
 
 When the board shows that a chat ended a turn (or waits on a question), the engine reads the chat back to where it last
 stopped and turns what is new into numbered lines:

@@ -24,6 +24,9 @@ enum Demo {
                 if let title = titles[s.workspaces[i].agents[j].id] { s.workspaces[i].agents[j].title = title }
             }
         }
+        addBots(&s, now: now)
+        // The two bots as mascots, one on a light tile and one on a dark one (Core gives the Researcher an uploaded picture).
+        for i in s.workspaces.indices where s.workspaces[i].bot == "Researcher" { s.workspaces[i].avatar = .mascot(id: "K2", color: "#c9b8e8", outfit: nil) }
         let live = DemoChat.shared.liveStates, resting = DemoChat.shared.resting
         for i in s.workspaces.indices {
             for j in s.workspaces[i].agents.indices {
@@ -35,6 +38,36 @@ enum Demo {
         }
         s.at = now
         return s
+    }
+
+    /// More bots for the phone's Bots tab, besides Core's Researcher (works) and Release Watcher (waits, on Build server): a
+    /// group of three, one with two chats that wait, one paused, one idle.
+    private static func addBots(_ s: inout BoardSnapshot, now: Int64) {
+        let minute: Int64 = 60_000
+        func bot(_ slug: String, _ name: String, _ emoji: String, _ chats: [(title: String, state: AgentState, ago: Int64, last: String)]) -> BoardWorkspace {
+            let ws = "\(LOCAL_HOST)|folder:bot-\(slug)"
+            var w = BoardWorkspace(
+                id: ws, worktreeId: "folder:bot-\(slug)", selector: "folder:bot-\(slug)", project: BOTS_PROJECT, repo: BOTS_NAME, name: name,
+                path: "/home/dev/.orca/bots/\(slug)", lastAt: now - chats.map(\.ago).min()! * minute, bot: name,
+                agents: chats.enumerated().map { n, c in
+                    let id = "b-\(slug)-\(n)"
+                    return BoardAgent(id: "\(ws)|\(id)", sessionId: id, orcaSessionId: id, paneKey: "structured-agent-session-\(id):leaf-\(id)", agent: "claude",
+                                      state: c.state, title: n == 0 ? L("Home Chat") : c.title, last: c.last, updatedAt: now - c.ago * minute, home: n == 0)
+                }.sorted { $0.updatedAt > $1.updatedAt })
+            w.botId = "bot-\(slug)"
+            w.botGroup = "\(LOCAL_HOST)|storefront"
+            w.avatar = .emoji(emoji)
+            return w
+        }
+        let price = bot("price", "Price Checker", "🏷️", [
+            ("", .done, 300, "All 48 prices match the catalogue."),
+            ("Two suppliers disagree", .waiting, 42, "The two suppliers list different prices for the oak shelf. Which one should the shop show?"),
+            ("Raise the shipping threshold", .waiting, 130, "May I raise the free shipping threshold to 60 in the draft?")])
+        let reviews = bot("reviews", "Review Reader", "⭐", [("", .done, 95, "Nine new reviews today, eight of them good. The other one is about a late parcel.")])
+        var digest = bot("digest", "Morning Digest", "☕", [("", .done, 2 * 24 * 60, "Good morning. Three orders came in overnight and nothing is late.")])
+        digest.botPaused = true
+        s.workspaces += [price, reviews, digest]
+        s.botGroups = [BotGroup(id: "\(LOCAL_HOST)|storefront", name: "Storefront helpers", botIds: [price, reviews, digest].compactMap(\.botId))]
     }
 
     /// `POST /android/demo {session, phase}` (`--demo` only): a chat starts waiting (`permission`, `permission-long`, `question`) or works

@@ -148,6 +148,7 @@ struct FilterPills: View {
         case .recent: (.clock, Theme.mutedForeground)
         case .hideChildren: (.gitBranch, Theme.mutedForeground)
         case .hideIdle: (.moon, Theme.mutedForeground)
+        case .hideBotHomes: (.robot, Theme.mutedForeground)
         }
     }
 }
