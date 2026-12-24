@@ -79,9 +79,10 @@ enum TaskCommentFrame {
         return L("Where does this task stand now?")
     }
 
-    /// The ids of the comments in a message, and what else it says (the host joins queued messages into one).
+    /// The ids in a message, of the comments (`tc-`) and of the tasks whose record it carries (`tr-`, lib.js `taskRecord`),
+    /// and what else it says: the host joins queued messages into one, and the person writes around a record.
     static func split(_ s: String) -> (refs: [String], rest: String) {
-        guard s.contains("tc-"), let re = try? NSRegularExpression(pattern: #"(?:^|\n)\[[^\]\n]{1,40} · (tc-[0-9a-f]{8})\]\n(?:[\s\S]*?\n\[\1\](?=\n|$)|[\s\S]*$)"#) else { return ([], s) }
+        guard s.contains("tc-") || s.contains("tr-"), let re = try? NSRegularExpression(pattern: #"(?:^|\n)\[[^\]\n]{1,40} · (tc-[0-9a-f]{8}|tr-[A-Za-z0-9-]{1,60})\]\n(?:[\s\S]*?\n\[\1\](?=\n|$)|[\s\S]*$)"#) else { return ([], s) }
         let all = NSRange(s.startIndex..., in: s)
         let refs = re.matches(in: s, range: all).compactMap { Range($0.range(at: 1), in: s).map { String(s[$0]) } }
         return (refs, re.stringByReplacingMatches(in: s, range: all, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines))
@@ -128,6 +129,22 @@ extension Tasks {
 
     /// The task the comment is on, while it is one.
     func commented(_ ref: String) -> String? { find(ref).flatMap { tasks[$0.task]?.discarded == false ? $0.task : nil } }
+
+    // MARK: A task resumed
+
+    /// The task a record names, or the one it joined, while it is one.
+    func resumed(_ id: String) -> String? { tasks[joined[id] ?? id].flatMap { $0.discarded ? nil : $0.id } }
+
+    /// The task a line is on for certain: its comment's, or that of the record it carries.
+    func its(_ l: TaskLine) -> String? { l.comment.flatMap(commented) ?? l.record.flatMap(resumed) }
+
+    /// A chat that got the task's record works on it, also one that was never part of it.
+    func resume(_ id: String, in sid: String) {
+        guard var t = tasks[id], !t.chats.contains(where: { $0.id == sid }) else { return }
+        t.chats.append(chat(sid, .works))
+        tasks[id] = t
+        save([id])
+    }
 
     func set(_ ref: String, _ change: (inout TaskComment) -> Void) {
         guard let f = find(ref) else { return }

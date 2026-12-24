@@ -111,12 +111,12 @@ extension Tasks {
             // Waiting on a question or an approval, the turn goes on once answered.
             if p.waiting { turns[sid]?.board = nil } else { turns[sid] = nil }
         }
-        guard allowed, let judge else { return }
+        guard allowed else { return }
         for (sid, p) in places where p.working && turns[sid]?.board != p.prompt && !asking.contains(sid) && !busy.contains(sid)
-            && listed(sid).contains(where: { $0.state != .done }) {
+            && (p.record || judge != nil && listed(sid).contains(where: { $0.state != .done })) {
             asking.insert(sid)
             Task { @MainActor [weak self] in
-                let looked = await self?.ask(sid, judge) ?? false
+                let looked = await self?.ask(sid, self?.judge) ?? false
                 self?.asking.remove(sid)
                 // Another prompt may have come meanwhile. A chat that could not be read waits for the board's next snapshot.
                 if looked { self?.promptsChanged() }
@@ -126,7 +126,7 @@ extension Tasks {
     }
 
     /// Asks about a working chat's newest prompt, once whatever comes back. False when the chat can't be read yet.
-    func ask(_ sid: String, _ judge: PromptJudge) async -> Bool {
+    func ask(_ sid: String, _ judge: PromptJudge?) async -> Bool {
         guard let p = places[sid], let port = await engine.chatPort(host: p.machine), port.supports(ChatCapability.structured),
               let got = await Self.fetch(port, sid, after: nil), got.working else { return false }
         let prompt = await Self.prompt(port, sid, got)
@@ -138,9 +138,12 @@ extension Tasks {
         if turn.first.map({ Self.ended(got.items, since: $0) }) ?? true { turn.first = prompt.item; turn.tasks = [:] }
         turn.item = prompt.item
         turns[sid] = turn
-        // Only a comment on a task, whose task is known.
-        guard !prompt.text.isEmpty else { return true }
-        let open = listed(sid).filter { $0.state != .done }
+        // Tasks he resumed: their record names them, no model does.
+        let back = prompt.records.compactMap(resumed)
+        for id in back { resume(id, in: sid); tie(id, sid, prompt.at, prompt.personAt) }
+        // Only a comment or a record, whose task is known.
+        guard let judge, !prompt.text.isEmpty else { return true }
+        let open = listed(sid).filter { $0.state != .done && !back.contains($0.id) }
         guard !open.isEmpty, allowed else { return true }
         let input = PromptInput(prompt: prompt.text, before: prompt.before, tasks: open.map {
             .init(title: $0.title, expects: InboxAI.clip($0.expects, Self.promptStatusChars), status: InboxAI.clip($0.status, Self.promptStatusChars))
@@ -154,21 +157,25 @@ extension Tasks {
                           questions: JevPromptJudge.questions, input: answer.usage?.input, output: answer.usage?.output))
         // The turn ended, or Tasks went off, before the answer: the turn's reading says it all.
         guard on, turns[sid]?.item == prompt.item else { return true }
-        for id in tied.map({ joined[$0] ?? $0 }) {
-            guard var t = tasks[id], !t.discarded, t.state != .done else { continue }
-            turns[sid]?.tasks[id] = clock()
-            t.promptAt = max(t.promptAt ?? prompt.at, prompt.at)
-            if let at = prompt.personAt { t.act(at) }
-            tasks[id] = t
-            sorted[id] = nil
-            save([id])
-        }
+        for id in tied.map({ joined[$0] ?? $0 }) { tie(id, sid, prompt.at, prompt.personAt) }
         return true
     }
 
-    /// The prompt a working chat is on: its newest one, with those sent right before it (comments on tasks left out), and the agent's message they follow.
+    /// The turn `sid` works on is about task `id`.
+    func tie(_ id: String, _ sid: String, _ at: Int64, _ personAt: Int64?) {
+        guard var t = tasks[id], !t.discarded, t.state != .done else { return }
+        turns[sid]?.tasks[id] = clock()
+        t.promptAt = max(t.promptAt ?? at, at)
+        if let personAt { t.act(personAt) }
+        tasks[id] = t
+        sorted[id] = nil
+        save([id])
+    }
+
+    /// The prompt a working chat is on: its newest one, with those sent right before it (comments on tasks and records left out, the records' tasks
+    /// apart), and the agent's message they follow.
     /// nil when a turn finished since: nobody's prompt opened this one.
-    static func prompt(_ port: ChatPort, _ sid: String, _ got: Fetched) async -> (item: String, at: Int64, personAt: Int64?, text: String, before: String)? {
+    static func prompt(_ port: ChatPort, _ sid: String, _ got: Fetched) async -> (item: String, at: Int64, personAt: Int64?, text: String, before: String, records: [String])? {
         func newest(_ items: [ChatItem]) -> (run: ArraySlice<TaskLine>, before: TaskLine?)? {
             let lines = TaskText.lines(items, epoch: got.epoch, repo: nil)
             guard let n = lines.lastIndex(where: \.isPrompt) else { return nil }
@@ -181,8 +188,8 @@ extension Tasks {
               let (run, before) = newest(await whole(port, sid, Array(got.items[a...b]))) else { return nil }
         // A card's item is dated when it was shown, not when it was answered.
         func at(_ l: TaskLine) -> Int64 { got.items.first { $0.id == l.item }?.kind == "message" ? l.at : max(l.at, Engine.clock) }
-        return (last.item, at(last), run.last { $0.who == .person }.map(at), run.filter { $0.comment == nil }.map(\.text).joined(separator: "\n\n"),
-                String((before?.text ?? "").suffix(promptContextChars)))
+        return (last.item, at(last), run.last { $0.who == .person }.map(at), run.filter { $0.comment == nil && $0.record == nil }.map(\.text).joined(separator: "\n\n"),
+                String((before?.text ?? "").suffix(promptContextChars)), run.compactMap(\.record))
     }
 
     /// Whether the turn that item `id` opened or came into finished.
