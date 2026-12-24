@@ -894,6 +894,13 @@
         "slashed" : true
       },
       {
+        "hint" : "Hide each bot's Home Chat. Its other chats and its workers stay.",
+        "key" : "hideBotHomes",
+        "label" : "Hide bot homes",
+        "on" : false,
+        "slashed" : true
+      },
+      {
         "key" : "hideIdle",
         "label" : "Hide idle",
         "on" : true,
