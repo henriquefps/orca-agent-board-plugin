@@ -87,6 +87,39 @@ final class FakePromptJudge: PromptJudge, @unchecked Sendable {
         #expect(shows(w, "Footer link") == "you" && w.model.inputs.last?.lines.first?.text == "the help page")
     }
 
+    /// Caught: a command the agent left running holds its finished turns unread and their tasks In progress until it ends.
+    @Test func aTurnThatEndedIsReadWhileItsBackgroundCommandRuns() async throws {
+        let w = await world()
+        jev.about = ["Export button": 0.9]
+        await send(w, "go on with the button")
+        w.background = ["a"]
+        await end(w, "The CSV half is in.")
+        #expect(shows(w, "Export button") == "you, stopped" && w.task("Export button")?["status"]?.string == "Half of it.")
+        // The command ends later: the same lines are not read again.
+        let read = w.model.inputs.count
+        w.background = []
+        w.now += 60_000
+        w.board["a"]?.at = w.now
+        await w.read()
+        #expect(w.model.inputs.count == read)
+    }
+
+    /// Caught: with a command left running, the next turn is taken for a finished one: read halfway, its task out of In progress.
+    @Test func aRunningTurnIsNotReadEarlyBesideABackgroundCommand() async throws {
+        let w = await world()
+        w.background = ["a"]
+        await w.read()
+        let read = w.model.inputs.count
+        jev.about = ["Export button": 0.9]
+        await send(w, "go on with the button")
+        w.step("a", "t-end", DemoChat.text("assistant", "The CSV half is in."))
+        w.board["a"]?.at = w.now
+        await w.read()
+        #expect(shows(w, "Export button") == "doing" && w.model.inputs.count == read)
+        await end(w, "Done.")
+        #expect(shows(w, "Export button") == "you, stopped" && w.model.inputs.count == read + 1)
+    }
+
     /// Caught: another agent's mail counts as something the person did.
     @Test func mailMovesItsTaskButIsNotThePersonsAct() async throws {
         let w = await world()

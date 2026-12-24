@@ -314,17 +314,19 @@ public final class Tasks {
         pump()
     }
 
-    /// Where every structured chat is now (`seen` 0 while it works), and its title on the tasks it is part of.
+    /// Where every structured chat is now (`seen` 0 while its turn runs; background work alone does not count), and
+    /// its title on the tasks it is part of.
     func place(_ snap: BoardSnapshot) {
         places = [:]
         for w in snap.workspaces where w.staleSince == nil {
             for a in w.agents {
                 guard let sid = structuredSessionId(a) else { continue }
+                let working = a.state == .working && a.turnEndedAt == nil
                 places[sid] = Place(title: a.title ?? a.prompt.map { pushShorten($0, 80) } ?? "", cardId: a.id, machine: w.host, project: Inbox.project(w, snap),
                                     member: profileMemberKey(w), repo: w.project.hasPrefix("github.com/") ? String(w.project.dropFirst("github.com/".count)) : nil,
-                                    seen: a.state == .working ? 0 : a.updatedAt,
+                                    seen: working ? 0 : a.turnEndedAt ?? a.updatedAt,
                                     folders: [w.path.split(separator: "/").last.map(String.init) ?? "", w.repo, w.name, Inbox.project(w, snap)],
-                                    working: a.state == .working, waiting: isWaiting(a), prompt: inboxHash(a.prompt ?? ""))
+                                    working: working, waiting: isWaiting(a), prompt: inboxHash(a.prompt ?? ""))
             }
         }
         if !imports.isEmpty { matchImports() }

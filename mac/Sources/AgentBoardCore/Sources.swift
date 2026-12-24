@@ -52,6 +52,8 @@ public func agentFromCli(wsId: String, _ a: JSON, index: Int = 0) -> BoardAgent 
     let kind: AgentKind = (paneKey?.hasPrefix("structured-agent-session") ?? false) ? .chat : .terminal
     let sessionId = a["orcaSessionId"].optString
     let address = a["address"].string
+    let updatedAt = a["updatedAt"].int != 0 ? a["updatedAt"].int : a["stateStartedAt"].int
+    let main = a["mainAgent"], held = a["state"].string == "working" && main["state"].string == "done"
     return BoardAgent(
         id: "\(wsId)|\(sessionId ?? paneKey ?? "#\(index)")",
         sessionId: sessionId, orcaSessionId: sessionId, paneKey: paneKey,
@@ -61,7 +63,7 @@ public func agentFromCli(wsId: String, _ a: JSON, index: Int = 0) -> BoardAgent 
         title: clip(a["conversationName"].string, 200) ?? clip(a["displayName"].string, 200) ?? clip(a["taskTitle"].string, 200),
         prompt: clip(a["prompt"].string, PROMPT_MAX), last: clip(a["lastAssistantMessage"].string, MSG_MAX),
         background: liveChildKinds(a["children"]),
-        updatedAt: a["updatedAt"].int != 0 ? a["updatedAt"].int : a["stateStartedAt"].int,
+        updatedAt: updatedAt, turnEndedAt: held ? (main["stateStartedAt"].int != 0 ? main["stateStartedAt"].int : updatedAt) : nil,
         unread: a["activity"]["unread"].isTrue)
 }
 
