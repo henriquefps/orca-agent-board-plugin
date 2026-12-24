@@ -2,7 +2,7 @@ import AgentBoardCore
 import Foundation
 
 // `--demo`: an invented ledger on the demo board's chats, in memory: several projects, every state, a plan with steps, a
-// task in three chats, one that waits on another chat, a quiet one and a suggested merge.
+// task in three chats, one that waits on another chat, a suggested merge, one whose chat stopped, and enough old ones to go through.
 
 /// The demo's reader: takes a moment and changes nothing, so a history can be started, followed and stopped.
 struct DemoTaskReader: TaskReader {
@@ -112,6 +112,22 @@ extension Tasks {
                 (90 * 60_000, "agent", "state", .done, nil, "Draft ready", 0),
             ]),
         ]
+        // Left behind: asked, answered once, and not mentioned since.
+        let old: [(id: String, title: String, state: TaskState, chat: String, days: Int64, expects: String, status: String, asked: String, last: String)] = [
+            ("receipts", "Email receipts with the tax split", .you, "c-pay", 11, "Say if the tax goes per line or only in the total.", "The template is ready but not sent to anyone.", "receipts need the tax too", "Per line or only the total?"),
+            ("sizes", "Size guide on the product page", .you, "c-filters", 12, "Send the size table for shoes.", "Clothes are in; shoes wait on the table.", "add a size guide", "I need the table for shoes"),
+            ("dead-letter", "Alert when the dead-letter list grows", .you, "c-hooks", 15, "Pick the channel for the alert: e-mail or chat.", "The counter exists; nothing reads it yet.", "warn me when it grows", "Where should the alert go"),
+            ("cart-merge", "Keep the cart after signing in", .you, "c-cart", 18, "Try it on the preview and say if it can be merged.", "Works on the preview.", "the cart is lost on sign in, fix it", "Can you try it on the preview?"),
+            ("logs", "Shorter request logs", .you, "c-flaky", 21, "Say which fields may go.", "A list of the fields is in the chat.", "the logs are too long", "Which of these can go?"),
+            ("faq", "Move the FAQ to the help page", .todo, "b-res-faq", 9, "", "Not started.", "later move the FAQ", ""),
+            ("sitemap", "Sitemap for the new categories", .todo, "c-search", 16, "", "Not started.", "we also need a sitemap", ""),
+            ("gift", "Gift cards at checkout", .parked, "c-coupons", 25, "", "Only the database table exists.", "leave gift cards for next year", ""),
+        ]
+        for o in old {
+            var events: [E] = [(o.days * d, "person", "state", o.state == .you ? .doing : o.state, nil, o.asked, 0)]
+            if o.state == .you { events.append((o.days * d - h, "agent", "state", .you, nil, o.last, 0)) }
+            out.append(task(o.id, o.title, chats: [(o.chat, .asked, nil)], expects: o.expects, status: o.status, events))
+        }
         if let i = out.firstIndex(where: { $0.id == "t-demo-prices-table" }) { out[i].suggest = "t-demo-price" }
         return out
     }

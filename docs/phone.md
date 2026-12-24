@@ -29,28 +29,55 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 
 ### Tasks
 
+| Recent (light) | (dark) | Filtered (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-tasks-light.png) | ![](screenshots/phone-tasks-dark.png) | ![](screenshots/phone-tasks-filtered-light.png) | ![](screenshots/phone-tasks-filtered-dark.png) |
+
 | By state (light) | (dark) | By project (light) | (dark) |
 |---|---|---|---|
-| ![](screenshots/phone-tasks-light.png) | ![](screenshots/phone-tasks-dark.png) | ![](screenshots/phone-tasks-project-light.png) | ![](screenshots/phone-tasks-project-dark.png) |
+| ![](screenshots/phone-tasks-state-light.png) | ![](screenshots/phone-tasks-state-dark.png) | ![](screenshots/phone-tasks-project-light.png) | ![](screenshots/phone-tasks-project-dark.png) |
+
+| Picking projects (light) | (dark) | Old tasks (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-tasks-projects-light.png) | ![](screenshots/phone-tasks-projects-dark.png) | ![](screenshots/phone-tasks-old-light.png) | ![](screenshots/phone-tasks-old-dark.png) |
 
 | A task (light) | (dark) | Merge (light) | (dark) |
 |---|---|---|---|
 | ![](screenshots/phone-task-light.png) | ![](screenshots/phone-task-dark.png) | ![](screenshots/phone-tasks-merge-light.png) | ![](screenshots/phone-tasks-merge-dark.png) |
 
+| A chat starts working | 400 tasks |
+|---|---|
+| ![](screenshots/phone-tasks-live-light.png) | ![](screenshots/phone-tasks-long-recent.png) |
+
 What you asked your agents to do, across every chat you type in, one row per task however many chats it lives in. The
 computer keeps the list ([tasks.md](tasks.md)); it is off until you turn it on in Settings › Tasks, and the tab comes and goes
-with that switch on every open phone. Its badge counts the tasks that wait on you.
+with that switch on every open phone. Its badge counts the tasks that ask you something.
 
-- **By state:** a section each for Waiting on you (those gone quiet first), In progress, To do, Parked and Done, the last
-  touched first. A tap on a heading folds it; To do, Parked and Done start folded. Done shows the last 7 days.
-- **A row:** the task, what is expected of you or where it stands, its steps ("2 of 5 steps"), the project, in how many
-  chats it lives, its last three pull requests with their state, and "Quiet for 7 days" when nobody mentioned it for 5
-  days or more.
-- **Chips:** Open, or one state alone; a second tap on it goes back to Open. **By project** groups the open tasks (or the
-  picked state's) by project, the one last touched first.
+- **Three views**, the last change first in all of them, which a line above the rows says:
+  - **Recent**, the one a phone opens on until you pick another: one flat list. A change of any kind (your message, an agent's
+    turn, a merge, a correction, a chat that starts or stops) moves a task to the top.
+  - **By state:** a section each for Waiting on you, In progress, To do, Parked and Done. Waiting on you has the tasks that ask
+    you something, then those that **stopped, your move**: work left, nothing asked, nobody on it
+    ([who has the ball](tasks.md#who-has-the-ball)). A tap on a heading folds it; To do, Parked and Done start folded.
+    Tasks with no change for 3 days fold under a line that counts them ("12 older").
+  - **By project:** a group per project, the one you last acted in first, with its tasks by state in the header. A tap on the
+    header folds it.
+- **Live:** a task that changes slides to its new place, outlined for a moment, with the state it had next to the one it has.
+  Nothing moves under a finger or while the list scrolls. Scrolled down, the rows you are reading stay where they are and a
+  button ("2 changed") goes to the top.
+- **A row:** the task, what is expected of you or where it stands, its steps ("2 of 5 steps"), its state in words, the project,
+  in how many chats it lives, its last three pull requests with their state, how long ago it changed, and "Quiet for 7 days"
+  when nobody mentioned it for 5 days or more.
+- **Filters**, the same for the three views: **Projects** picks one or more; each state is a button that hides or shows it, with
+  how many tasks it has under the other filters. Done starts hidden, and shows the last 7 days. With a filter on, the page
+  says how many tasks show ("Filtered: 11 of 21 tasks") next to **Clear filters**.
+- **Older tasks, one at a time:** **Go through them**, on the "older" line, shows each with where it stands, its last words and
+  when, and four buttons: **Still matters** (it counts as changed now), **Park**, **Done** and **Not a task**. The next one comes
+  at once, **Undo** takes the last answer back, and you can stop at any point. **Open the task** goes to its page and Back returns.
 - **Header:** the profile picker (the board's: a task is in a profile when one of its chats is), the search (every word, in
-  the title, the project, what is expected and the status; it also reaches finished tasks older than 7 days) and Settings.
-- The phone remembers the grouping, the chip and the folded sections.
+  the title, the project, what is expected and the status; it also finds finished tasks, hidden or older than 7 days) and
+  Settings.
+- The phone remembers the view, the filters and what is folded.
 
 **A task's page** (`#task=<id>`; Back returns to the list, or to the page from a chat opened there):
 

@@ -1269,42 +1269,75 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   for (const c of [ctx, second.ctx, third.ctx]) await c.close()
 }
 
-// The Tasks tab and a task's page on the demo ledger, as a person would: the list by state and by project, a chip, the
-// search, no sideways scroll (360 and 390 px, light and dark, also with worst-case tasks); then the corrections, once: a
+// The Tasks tab and a task's page on the demo ledger, as a person would: Recent first, by state and by project, the filters
+// in the three, a fold, the search, no sideways scroll (360 and 390 px, light and dark, also with worst-case tasks); a chat
+// that starts and stops moving its task with the page open; the old ones one at a time; then the corrections, once: a
 // state, a step, a merge, "not a task", a rename; a chat opened from a task, at a message on an older page too; Resume's
-// draft, which nothing sends; the profile, an empty ledger, a chat that left the board; the saved tasks with the engine
-// stopped; and Settings › Tasks › Old chats. It changes the demo's ledger, so it needs a fresh engine.
+// draft, which nothing sends; the profile, an empty ledger, a chat that left the board; a long ledger; the saved tasks with
+// the engine stopped; and Settings › Tasks › Old chats. It changes the demo's ledger, so it needs a fresh engine.
 const openTasks = async (page) => { await page.tap('#tabs [data-tab="tasks"]'); await page.waitForSelector('#tk-body .card, #tk-body .empty') }
 const openTask = async (page, id) => { await page.evaluate((id) => { location.hash = `#task=t-demo-${id}` }, id); await page.waitForSelector('#task:not([hidden]) .tk-title'); await page.waitForTimeout(200) }
 const sections = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#tk-body section')].map((s) => [s.dataset.state ?? s.dataset.project, { n: +s.getAttribute('aria-label').split('· ').pop(), shut: s.querySelector('.ifold')?.getAttribute('aria-expanded') === 'false',
   ids: [...s.querySelectorAll('[data-task]')].map((r) => r.dataset.task.replace('t-demo-', '')) }])))
-const fitsAll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth && [...document.querySelectorAll('#task:not([hidden]) .set-scroll, .sheet, #settings:not([hidden]) .pane:not([hidden]) .set-scroll')].every((e) => e.scrollWidth <= e.clientWidth))
+const fitsAll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth && [...document.querySelectorAll('#task:not([hidden]) .set-scroll, #old:not([hidden]) .set-scroll, #old:not([hidden]) .tk-answers, .sheet, #settings:not([hidden]) .pane:not([hidden]) .set-scroll')].every((e) => e.scrollWidth <= e.clientWidth))
+const rowIds = (page) => page.evaluate(() => [...document.querySelectorAll('#tk-body [data-task]')].map((r) => r.dataset.task.replace('t-demo-', '')))
+const taskView = (page, by) => page.tap(`[data-act="tk-by"][data-by="${by}"]`)
+/** The state a row shows, in words. */
+const rowWord = (page, id) => page.evaluate((id) => [...document.querySelector(`#tk-body [data-task="t-demo-${id}"] .tk-word`).childNodes].pop().textContent.replace("→", "").trim(), id)
+/** A demo chat works, or its turn ends. */
+const demoChat = (session, working) => fetch(`${base}/android/demo`, { method: 'POST', headers: { origin: base }, body: JSON.stringify({ session, phase: working ? 'working' : 'message' }) })
 for (const dark of [false, true]) for (const width of [360, 390]) {
   const { ctx, page } = await open(browser, { width, dark })
   const tag = `tasks ${width}px ${dark ? 'dark' : 'light'}`, theme = dark ? 'dark' : 'light'
   const shot = async (name) => { if (shots && width === 390) { await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-${name}-${theme}.png` }) } }
   await openTasks(page)
-  let s = await sections(page)
-  ok(Object.keys(s).join() === 'you,doing,todo,parked,done' && !s.you.shut && !s.doing.shut && s.todo.shut && s.parked.shut && s.done.shut && s.you.ids[0] === 'webhooks',
-    `${tag}: a section per state in order, to do, parked and done folded (${JSON.stringify(s)})`)
-  ok(await page.evaluate(() => document.querySelector('#tabs [data-tab="tasks"] .badge').textContent) === String(s.you.n), `${tag}: the badge counts what waits on the person`)
-  ok(await fitsAll(page), `${tag}: the list has no sideways scroll`)
+  let ids = await rowIds(page)
+  ok(ids[0] === 'keys' && ids.indexOf('checkout') < ids.indexOf('filters') && ids.at(-1) === 'gift' && !ids.includes('coupons') && await page.evaluate(() => !document.querySelector('#tk-body section') && !!document.querySelector('#tk-body .tk-order')),
+    `${tag}: opens on Recent, one list with the last change first, which it says, finished tasks hidden (${ids.join()})`)
+  const asks = await page.evaluate(() => +document.querySelector('#tk-filters [data-kind="ask"]').textContent.split('· ').pop())
+  ok(await page.evaluate(() => document.querySelector('#tabs [data-tab="tasks"] .badge').textContent) === String(asks), `${tag}: the badge counts what asks the person something (${asks})`)
+  ok(await fitsAll(page) && !await page.evaluate(() => document.querySelector('#tk-filtered').textContent), `${tag}: the list has no sideways scroll, and no filter is told`)
   await shot('tasks')
-  await page.tap('#tk-body [data-act="tk-fold"][data-state="parked"]')
-  await page.tap('#tk-chips [data-chip="you"]')
+  // Two states hidden: in the three views, told with a way out, and kept after a reload.
+  for (const k of ['parked', 'todo']) await page.tap(`#tk-filters [data-kind="${k}"]`)
+  const without = async () => { const x = await rowIds(page); return x.length > 0 && !x.some((id) => ['search', 'refunds', 'gift', 'countdown', 'faq'].includes(id)) }
+  const three = []
+  for (const by of ['state', 'project', 'recent']) { await taskView(page, by); three.push(await without()) }
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#tk-body .card')
+  ok(three.every(Boolean) && await without() && await page.evaluate(() => !!document.querySelector('#tk-filtered [data-act="tk-clear"]')), `${tag}: hidden states are out of the three views, also after a reload, and the page says a filter is on`)
+  await page.evaluate(() => { document.querySelector('#tk-filters').scrollLeft = 999 })
+  await shot('tasks-filtered')
+  await page.evaluate(() => { document.querySelector('#tk-filters').scrollLeft = 0 })
+  await page.tap('#tk-filters [data-act="tk-projects"]'); await page.waitForSelector('.sheet .tk-pick'); await page.waitForTimeout(300)
+  await page.tap('.sheet [data-project="Payments API"]'); await page.tap('.sheet [data-project="Researcher"]')
+  ok(await fitsAll(page) && await page.evaluate(() => document.querySelectorAll('.sheet [data-project][aria-checked="true"]').length === 2), `${tag}: two projects picked at once`)
+  await shot('tasks-projects')
+  await page.goBack(); await page.waitForTimeout(300)
+  await taskView(page, 'project')
+  ok(Object.keys(await sections(page)).every((p) => ['Payments API', 'Researcher'].includes(p)), `${tag}: only the picked projects show`)
+  await page.tap('#tk-filtered [data-act="tk-clear"]')
+  let s = await sections(page)
+  ok(s.Storefront?.ids.includes('checkout') && s['Payments API']?.ids.includes('keys') && s.Storefront.ids.includes('search') && !JSON.stringify(s).includes('coupons') && await fitsAll(page), `${tag}: cleared, By project has every open task (${Object.keys(s).join()})`)
+  const first = Object.keys(s)[0]
+  await page.tap('#tk-body .tk-proj button'); await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#tk-body .tk-mini')
   s = await sections(page)
-  ok(Object.keys(s).join() === 'you' && s.you.ids.length === 3, `${tag}: a chip shows its state alone`)
-  await page.tap('#tk-chips [data-chip="you"]')
-  await page.tap('[data-act="tk-by"][data-by="project"]')
-  s = await sections(page)
-  ok(s.Storefront?.ids.includes('checkout') && s['Payments API']?.ids.includes('keys') && !JSON.stringify(s).includes('coupons') && await fitsAll(page), `${tag}: By project groups the open tasks (${Object.keys(s).join()})`)
+  ok(s[first].ids.length === 0 && Object.values(s).some((x) => x.ids.length) && await page.evaluate(() => document.querySelectorAll('#tk-body .tk-proj')[0].querySelectorAll('.tk-counts > span').length > 0), `${tag}: a project folds, says its tasks by state, and stays folded after a reload (${first})`)
   await shot('tasks-project')
-  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#tk-body .tk-mini')
-  ok(true, `${tag}: the tab and the grouping stay after a reload`)
-  await page.tap('[data-act="tk-by"][data-by="state"]')
-  ok(!(await sections(page)).parked.shut, `${tag}: an opened section stays open`)
+  await taskView(page, 'state')
+  s = await sections(page)
+  ok(Object.keys(s).join() === 'you,doing,todo,parked' && !s.you.shut && !s.doing.shut && s.todo.shut && s.parked.shut && s.you.ids[0] === 'keys' && s.you.ids.at(-1) === 'flaky' && await page.evaluate(() => !!document.querySelector('[data-state="you"] .tk-older ~ .tk-kind')),
+    `${tag}: a section per state, to do and parked folded; Waiting on you has the asks, their older line, then the stopped (${JSON.stringify(s)})`)
+  await page.evaluate(() => scrollTo(0, 0)); await shot('tasks-state')
+  await page.tap('#tk-body [data-act="tk-older"]')
+  ok((await sections(page)).you.ids.includes('webhooks') && await fitsAll(page), `${tag}: the older ones open in place`)
+  await page.tap('#tk-body [data-act="tk-older"]')
+  await page.tap('#tk-body [data-act="tk-old"]'); await page.waitForSelector('#old .tk-four')
+  ok(await fitsAll(page) && await page.evaluate(() => /^1 (of|de) 6$/.test(document.querySelector('#old h1').textContent) && !!document.querySelector('#old .tk-last')), `${tag}: the older line opens the first old task, with its last words`)
+  await shot('tasks-old')
+  await page.tap('#old [data-act="tk-back"]'); await page.waitForTimeout(300)
+  await taskView(page, 'recent')
   await page.tap('.bar [data-act="tk-search"]'); await page.fill('#tk-find input', 'coupon')
-  ok(await page.evaluate(() => document.querySelectorAll('#tk-body .card').length === 1), `${tag}: the search finds a finished task`)
+  ok((await rowIds(page)).join() === 'coupons', `${tag}: the search finds a finished task`)
   await page.fill('#tk-find input', 'zzz')
   ok(await page.evaluate(() => !!document.querySelector('#tk-body .empty')), `${tag}: a search without a match says so`)
   await page.tap('#tk-find [data-act="tk-search"]')
@@ -1324,13 +1357,62 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   }
   await ctx.close()
 }
+{ // A chat works and its turn ends, with the page open: its task shows it, goes up, and nothing moves under a reader.
+  const { ctx, page } = await open(browser, { width: 390 }), tag = 'tasks, live'
+  await openTasks(page)
+  ok(await rowWord(page, 'flaky') === await page.evaluate(() => document.documentElement.lang.startsWith('pt') ? 'Parada, sua vez' : 'Stopped, your move') && (await rowIds(page))[0] !== 'flaky', `${tag}: a task whose chat stopped says it is the person's move`)
+  const stopped = await rowWord(page, 'flaky')
+  await page.evaluate(() => { window.sameDocument = true })
+  await demoChat('c-flaky', true); await page.waitForFunction(() => document.querySelector('#tk-body [data-task]').dataset.task === 't-demo-flaky', null, { timeout: 8000 }).catch(() => {})
+  const doing = await rowWord(page, 'flaky')
+  ok((await rowIds(page))[0] === 'flaky' && doing !== stopped && await page.evaluate(() => !!document.querySelector('[data-task="t-demo-flaky"] .tk-word s')), `${tag}: the chat works: in progress, first on the list, with what it was (${doing})`)
+  if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/phone-tasks-live-light.png` }) }
+  // Scrolled down: the turn ends, the row being read stays where it is, and a button says something changed above.
+  await page.waitForTimeout(6500)
+  await page.evaluate(() => scrollTo(0, 700)); await page.waitForTimeout(500)
+  const at = () => page.evaluate(() => { const head = document.querySelector('#tk-top').getBoundingClientRect().bottom, el = [...document.querySelectorAll('#tk-body [data-task]')].find((r) => r.getBoundingClientRect().top > head); window.readRow ??= el.dataset.task; return Math.round(document.querySelector(`[data-task="${window.readRow}"]`).getBoundingClientRect().top) })
+  const was = await at()
+  await demoChat('c-flaky', false); await page.waitForSelector('#tk-news:not([hidden])', { timeout: 8000 }); await page.waitForTimeout(500)
+  ok(Math.abs(await at() - was) <= 1 && await rowWord(page, 'flaky') === stopped, `${tag}: the turn ends: stopped again, and the row being read stays (${was} → ${await at()})`)
+  await page.tap('#tk-news'); await page.waitForTimeout(900)
+  ok(await page.evaluate(() => scrollY < 5 && document.querySelector('#tk-news').hidden && window.sameDocument), `${tag}: the button goes to the top, all with no reload`)
+  await ctx.close()
+}
+{ // The old ones, one at a time: each of the four answers, Undo, and stopping halfway. Another page follows.
+  const { ctx, page } = await open(browser, { width: 390 }), second = await open(browser, { width: 360 }), other = second.page, tag = 'old tasks'
+  await openTasks(page); await openTasks(other)
+  await taskView(page, 'state'); await taskView(other, 'state')
+  for (const k of ['todo', 'parked']) await other.tap(`#tk-body [data-act="tk-fold"][data-key="${k}"]`)
+  await page.tap('#tk-body [data-act="tk-old"][data-kind="ask"]'); await page.waitForSelector('#old .tk-four')
+  const shown = () => page.evaluate(() => document.querySelector('#old [data-act="tk-answer"]').dataset.task.replace('t-demo-', ''))
+  const answer = async (a) => { const id = await shown(); await page.tap(`#old [data-answer="${a}"]`); await page.waitForFunction((id) => document.querySelector('#old [data-act="tk-answer"]')?.dataset.task !== `t-demo-${id}`, id, { timeout: 5000 }); return id }
+  const parked = await answer('park')
+  await page.tap('#old [data-act="tk-unsort"]'); await page.waitForFunction((id) => document.querySelector('#old [data-act="tk-answer"]').dataset.task === `t-demo-${id}`, parked, { timeout: 5000 })
+  ok(await page.evaluate(() => /^1 /.test(document.querySelector('#old h1').textContent)), `${tag}: Undo brings the last one back`)
+  await answer('park')
+  ok(await fitsAll(page), `${tag}: with the last answer told, the buttons fit`)
+  const kept = await answer('keep'), done = await answer('done'), gone = await answer('discard')
+  await page.tap('#old [data-act="tk-open"]'); await page.waitForSelector('#task:not([hidden]) .tk-title'); await page.tap('#task [data-act="tk-back"]'); await page.waitForSelector('#old:not([hidden]) .tk-four')
+  ok(await page.evaluate(() => /^5 (of|de) 6$/.test(document.querySelector('#old h1').textContent)), `${tag}: back from the task's page, it goes on from the same one`)
+  await page.tap('#old [data-act="tk-back"]'); await page.waitForTimeout(400)
+  for (const p of [page, other]) {
+    if (p === page) await p.tap('#tk-body [data-act="tk-fold"][data-key="parked"]')
+    await p.tap('#tk-filters [data-kind="done"]'); await p.tap('#tk-body [data-act="tk-fold"][data-key="done"]')
+    const s = await sections(p)
+    ok(s.parked.ids[0] === parked && s.you.ids[0] === kept && s.done.ids[0] === done && !JSON.stringify(s).includes(gone) && await p.evaluate(() => /^2 /.test(document.querySelector('.tk-older span').textContent)),
+      `${tag}: stopped halfway, what was done stays: parked, back on top, done, gone, two left${p === other ? ', on another phone too' : ''} (${[parked, kept, done, gone].join()})`)
+    await p.tap('#tk-filters [data-kind="done"]')
+  }
+  await ctx.close(); await second.ctx.close()
+}
 { // The corrections, once.
   const { ctx, page } = await open(browser, { width: 390 }), second = await open(browser, { width: 360 }), other = second.page, tag = 'task'
   const wire = []
   page.on('websocket', (w) => w.on('framesent', (f) => { try { wire.push(JSON.parse(f.payload).type) } catch { /* not ours */ } }))
   await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
   await openTasks(page); await openTasks(other)
-  await other.tap('#tk-body [data-act="tk-fold"][data-state="parked"]'); await other.tap('#tk-body [data-act="tk-fold"][data-state="todo"]')
+  for (const p of [page, other]) await taskView(p, 'state')
+  for (const k of ['todo', 'parked']) await other.tap(`#tk-body [data-act="tk-fold"][data-key="${k}"]`)
   await openTask(page, 'filters')
   await page.tap('#task [data-act="tk-state"]'); await page.waitForSelector('.sheet [data-act="tk-set"]'); await page.waitForTimeout(300)
   await page.tap('.sheet [data-act="tk-set"][data-state="parked"]'); await page.waitForTimeout(600)
@@ -1362,7 +1444,7 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.fill('#tk-name', 'Promo price, compared'); await page.keyboard.press('Enter'); await page.waitForTimeout(600)
   ok(await page.evaluate(() => document.querySelector('#task .tk-title').textContent === 'Promo price, compared' && document.querySelector('#sheet-layer').hidden), `${tag}: a new name shows at once`)
   await page.goto(`${base}/`); await page.waitForSelector('#tk-body .card')
-  await page.tap('#tk-body [data-act="tk-fold"][data-state="todo"]'); await page.tap('#tk-body [data-task="t-demo-countdown"]'); await page.waitForSelector('#task .tk-title')
+  await page.tap('#tk-body [data-act="tk-fold"][data-key="todo"]'); await page.tap('#tk-body [data-task="t-demo-countdown"]'); await page.waitForSelector('#task .tk-title')
   await page.tap('#task [data-act="tk-menu"]'); await page.waitForTimeout(300); await page.tap('.sheet [data-act="tk-discard"]'); await page.waitForTimeout(300)
   await page.tap('.sheet [data-act="tk-discard-yes"]'); await page.waitForTimeout(800)
   ok(await page.evaluate(() => !location.hash && document.querySelector('#task').hidden) && !JSON.stringify(await sections(other)).includes('countdown'), `${tag}: "not a task" asks, removes it and returns to the list`)
@@ -1395,6 +1477,7 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
     server.onMessage((m) => {
       const j = JSON.parse(m)
       if (j.type === 'tasks' && j.full && mode === 'empty') j.tasks = []
+      if (j.type === 'tasks' && j.full && mode === 'long') j.tasks = Array.from({ length: 400 }, (_, i) => { const x = j.tasks[i % j.tasks.length]; return { ...x, id: `t-long-${i}`, title: `${x.title} (${i + 1})`, project: `${x.project} ${i % 9}`, changedAt: x.changedAt - Math.floor(i / j.tasks.length) * 4e6 } })
       if (j.type === 'tasks' && j.full && mode === 'worst') {
         const x = j.tasks.find((y) => y.id === 't-demo-checkout'), c = x.chats[0]
         j.tasks.push({ ...x, id: 't-demo-worst', state: 'you', title: LONG, expects: LONG, status: LONG, project: LONG, quiet: true, steps: Array.from({ length: 12 }, (_, i) => ({ title: LONG, done: i < 5, proof: LONG })),
@@ -1414,7 +1497,8 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.goto(base, { waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
   await openTasks(page)
   ok(await fitsAll(page), `${tag}: worst-case rows have no sideways scroll`)
-  await page.tap('[data-act="tk-by"][data-by="project"]'); ok(await fitsAll(page), `${tag}: nor by project`)
+  for (const by of ['state', 'project']) { await taskView(page, by); ok(await fitsAll(page), `${tag}: nor by ${by}`) }
+  await taskView(page, 'recent')
   await openTask(page, 'worst')
   ok(await fitsAll(page), `${tag}: nor on the task's page`)
   ok(await page.evaluate(() => { const v = document.querySelector('#task'); return /A chat that was closed/.test(v.textContent) && !v.querySelector('[data-chat="gone"]') && !v.querySelector('[data-act="tk-resume"]') && !v.querySelector('a[href^="javascript"]') && !!v.querySelector('[data-act="tk-more"]') }),
@@ -1423,6 +1507,12 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.tap('#task [data-act="tk-at"][data-item="u1"]'); await page.waitForSelector('#chat [data-row="u1"]', { timeout: 8000 }); await page.waitForTimeout(600)
   const top = await page.evaluate(() => Math.round(document.querySelector('#chat [data-row="u1"]').getBoundingClientRect().top - document.querySelector('#chat .chat-scroll').getBoundingClientRect().top))
   ok(top >= 0 && top < 60, `${tag}: a line of the history opens the chat at its message, on an older page too (${top})`)
+  mode = 'long'
+  await page.goto(`${base}/?long`); await page.waitForFunction(() => document.querySelectorAll('#tk-body .card').length > 100)
+  const ms = await page.evaluate(async () => { const tap = (by) => document.querySelector(`[data-by="${by}"]`).click(), frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r))); tap('state'); await frame(); const t = performance.now(); tap('recent'); await frame(); return Math.round(performance.now() - t) })
+  const cards = await page.evaluate(() => document.querySelectorAll('#tk-body .card').length)
+  ok(cards > 200 && ms < 1000 && await fitsAll(page), `${tag}: a ledger of 400 tasks, ${cards} open, is drawn in ${ms} ms`)
+  if (shots) for (const by of ['recent', 'state', 'project']) { await taskView(page, by); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-tasks-long-${by}.png` }) }
   mode = 'empty'
   await page.goto(`${base}/?empty`); await page.waitForSelector('#tk-body .empty')
   await page.tap('#tk-body .empty [data-act="set-go"]'); await page.waitForSelector('#settings [data-do="plan"]')
