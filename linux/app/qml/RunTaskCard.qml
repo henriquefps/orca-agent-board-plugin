@@ -62,6 +62,7 @@ Rectangle {
                 text: t.item.time || ""
                 font.family: Theme.mono; font.pixelSize: Theme.fs(12); color: Theme.mutedForeground
             }
+            NoProfileMark { Layout.alignment: Qt.AlignTop; on: !!t.item.noProfile; memberKey: t.item.profileKey || "" }
         }
         ColumnLayout {
             Layout.fillWidth: true

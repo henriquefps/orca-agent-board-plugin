@@ -39,7 +39,7 @@ Item {
             RowLayout {
                 id: head
                 anchors.fill: parent
-                anchors.leftMargin: Theme.s(6); anchors.rightMargin: Theme.s(6)
+                anchors.leftMargin: Theme.s(6); anchors.rightMargin: Theme.s(6) + (mark.visible ? mark.width + Theme.s(6) : 0)
                 spacing: Theme.s(8)
                 readonly property color fg: area.containsMouse ? Theme.foreground : Theme.mutedForeground
                 Rectangle { visible: !!ws.item.unread; width: Theme.s(8); height: width; radius: width / 2; color: Theme.unread }
@@ -73,6 +73,11 @@ Item {
                 QQC2.ToolTip.visible: containsMouse
                 QQC2.ToolTip.text: ws.item.tooltip || ""
                 QQC2.ToolTip.delay: 800
+            }
+            NoProfileMark {
+                id: mark
+                anchors.right: parent.right; anchors.rightMargin: Theme.s(6); anchors.verticalCenter: parent.verticalCenter
+                on: !!ws.item.noProfile; memberKey: ws.item.profileKey || ""
             }
             QQC2.Menu {
                 id: menu

@@ -60,11 +60,11 @@ function worstCase(state) {
   const b = state.board
   if (!b?.items) return state
   const pr = (n) => ({ number: n, url: `https://example.com/pull/${n}`, state: 'open', ci: 'passing', review: 'approved' })
-  const card = (id) => ({ kind: 'card', id, status: 'unread', title: LONG, message: LONG, time: '12 d', projectLine: `${LONG} / ${LONG}`, host: LONG, prs: [1, 2, 3, 4, 5, 6].map(pr),
+  const card = (id) => ({ kind: 'card', id, noProfile: true, profileKey: 'x', status: 'unread', title: LONG, message: LONG, time: '12 d', projectLine: `${LONG} / ${LONG}`, host: LONG, prs: [1, 2, 3, 4, 5, 6].map(pr),
     parent: { before: 'child of ', label: LONG, after: '' }, mobile: { machine: 'M', worktreeId: 'w' } })
   const counts = [['waiting', 1234], ['failed', 12], ['working', 99], ['unread', 5], ['done', 9]].map(([status, count]) => ({ status, count, label: `${count} ${status} in a very long phrase that must not widen the row` }))
   const ws = { kind: 'workspace', id: 'w-worst', name: LONG, host: LONG, icon: 'branch', prs: [1, 2, 3, 4, 5, 6].map(pr), kanban: LONG, time: '12 d', cards: [card('c-worst')], mobile: { machine: 'M', worktreeId: 'w' } }
-  const group = { kind: 'group', key: 'worst', name: LONG, hosts: ['Machine one', 'Machine two', 'Machine three', LONG], open: false, counts, meta: '9999 ws · 12 d', children: [ws] }
+  const group = { kind: 'group', key: 'worst', noProfile: true, name: LONG, hosts: ['Machine one', 'Machine two', 'Machine three', LONG], open: false, counts, meta: '9999 ws · 12 d', children: [ws] }
   const open = { ...group, key: 'worst-open', open: true, hosts: [LONG] }
   const run = { kind: 'run', key: 'run-worst', title: LONG, open: true, counts, review: '99 to review', time: '12 d', tasks: [{ title: LONG, status: 'working', label: LONG, model: LONG, where: LONG, workspaceId: 'M|w', prs: [1, 2, 3, 4, 5, 6].map(pr), note: LONG }] }
   const items = b.items
@@ -283,6 +283,11 @@ if (shots) for (const dark of [false, true]) {
   await page.click('[data-act="profiles"]'); await page.waitForTimeout(400)
   await page.screenshot({ path: `${shots}/phone-profiles-${m}.png` })
   await page.goBack(); await page.waitForTimeout(300)
+  await page.click('.np'); await page.waitForTimeout(400)
+  await page.screenshot({ path: `${shots}/phone-file-in-profile-${m}.png` })
+  await page.goBack(); await page.waitForTimeout(300)
+  await page.evaluate(() => document.querySelector('.np').scrollIntoView({ block: 'center' })); await page.waitForTimeout(400)
+  await page.screenshot({ path: `${shots}/phone-no-profile-${m}.png` })
   await ctx.close()
   const c2 = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: m })
   await c2.addInitScript(pushOn)
@@ -375,6 +380,32 @@ for (const [name, frac, opts, closes] of [['60% slow drag', 0.6, {}, true], ['15
   ok(!!name && await page.evaluate((n) => document.querySelector('#sheet-layer').hidden && document.querySelector('#profile-name').textContent === n, name), `a tap on a row inside the sheet still clicks (picked ${name})`)
   await page.evaluate(() => { document.querySelector('[data-act="profiles"]').click() }); await page.waitForTimeout(200)
   await page.tap('.sheet [data-act="profile"]:nth-child(1)'); await page.waitForTimeout(400)
+  await ctx.close()
+}
+{ // In no profile: the mark on the Legacy importer and not on a filed project; No profile shows it; filing it from the
+  // sheet makes the mark go; taking it out again (from its ⋯) brings it back, as the demo was.
+  const { ctx, page } = await open(browser, { width: 320, dark: false })
+  const pill = '[data-act="pill"][data-key="hideIdle"]'
+  await view(page, 'projects')
+  if (await page.getAttribute(pill, 'aria-pressed') === 'true') { await page.click(pill); await page.waitForTimeout(400) }
+  const mark = (key) => page.locator(`#items .group > .ghead[data-key="github.com/acme/${key}"] .np`).count()
+  ok(await mark('legacy-importer') === 1 && await mark('web-shop') === 0, 'no profile: the mark is on the unfiled project and not on a filed one')
+  const pick = async (id) => { await page.click('[data-act="profiles"]'); await page.click(`.sheet [data-act="profile"][data-id="${id}"]`); await page.waitForTimeout(500) }
+  await pick('no-profile')
+  ok(await mark('legacy-importer') === 1 && await page.locator('#items .ghead[data-key="github.com/acme/web-shop"]').count() === 0, 'no profile: the picker shows only what is in none')
+  await page.click('.ghead[data-key="github.com/acme/legacy-importer"] .np'); await page.waitForTimeout(300)
+  const on = () => page.getAttribute('.sheet [data-id="demo-side"]', 'aria-checked')
+  const before = await on()
+  await page.click('.sheet [data-id="demo-side"]'); await page.waitForTimeout(500)
+  ok(before === 'false' && await on() === 'true' && await mark('legacy-importer') === 0, 'no profile: a switch in the sheet files the project and its mark goes')
+  await page.goBack(); await page.waitForTimeout(300)
+  await pick('')
+  await page.click('.card[data-id*="legacy-importer"] [data-act="card-menu"], .group:has(> .ghead[data-key="github.com/acme/legacy-importer"]) [data-act="card-menu"]')
+  await page.click('.sheet [data-act="file"]'); await page.waitForTimeout(300)
+  await page.click('.sheet [data-id="demo-side"]'); await page.waitForTimeout(500)
+  ok(await mark('legacy-importer') === 1, 'no profile: Profiles in the ⋯ takes it out again')
+  const o = await overflow(page)
+  ok(o.sw <= o.cw, `no profile 320px: scrollWidth ${o.sw} <= ${o.cw}`)
   await ctx.close()
 }
 // The chat's background work (the demo's "Checkout redesign" runs an in-session subagent, a shell command, a monitor and

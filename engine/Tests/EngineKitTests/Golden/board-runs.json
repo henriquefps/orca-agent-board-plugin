@@ -100,6 +100,7 @@
           "model" : "claude · opus-5-5",
           "muted" : false,
           "note" : "Recomputing totals with tax rounding per line item; 14 of 20 cases done.",
+          "profileKey" : "github.com/acme/web-shop",
           "prs" : [
             {
               "ci" : "pending",
@@ -128,6 +129,7 @@
           "model" : "claude · opus-5-5",
           "muted" : false,
           "note" : "Blocked: the sandbox payment provider needs a webhook secret I do not have.",
+          "profileKey" : "github.com/acme/web-shop",
           "prs" : [
             {
               "ci" : "none",
@@ -156,6 +158,7 @@
           "model" : "claude · sonnet-5-5",
           "muted" : false,
           "note" : "Brand and price filters are in, with tests; PR #61 is open for your review.",
+          "profileKey" : "github.com/acme/web-shop",
           "prs" : [
             {
               "ci" : "passing",
@@ -184,6 +187,7 @@
           "model" : "claude · opus-5-5",
           "muted" : false,
           "note" : "The retry helper still times out on the slow runner; I stopped after three attempts.",
+          "profileKey" : "github.com/acme/payments-api",
           "prs" : [
             {
               "ci" : "failing",
@@ -212,6 +216,7 @@
           "model" : "claude · sonnet-5-5",
           "muted" : true,
           "note" : "The banner ships behind the promo flag; both PRs are merged.",
+          "profileKey" : "github.com/acme/web-shop",
           "prs" : [
             {
               "ci" : "none",
@@ -307,6 +312,7 @@
           "model" : "claude · opus-5-5",
           "muted" : true,
           "note" : "Retries now back off exponentially; merged after review.",
+          "profileKey" : "github.com/acme/payments-api",
           "prs" : [
             {
               "ci" : "none",

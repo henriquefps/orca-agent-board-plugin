@@ -110,10 +110,11 @@ public struct BoardPrefs: Equatable, Sendable {
     /// Profiles (0.10.2), in their order, and the active one's id ("" is All). Deleting the active one picks All.
     public var profiles: [BoardProfile] = [] {
         didSet {
-            if activeProfile == NO_PROFILE && !profiles.isEmpty { return }
-            if !activeProfile.isEmpty && !profiles.contains(where: { $0.id == activeProfile }) { activeProfile = "" }
+            if !activeProfile.isEmpty && !hasProfile(activeProfile) { activeProfile = "" }
         }
     }
+    /// The id can be the active one: a saved profile's, or `NO_PROFILE` while there is one.
+    public func hasProfile(_ id: String) -> Bool { profiles.contains { $0.id == id } || id == NO_PROFILE && !profiles.isEmpty }
     /// `NO_PROFILE` lasts until the app quits: the next start shows All.
     public var activeProfile = ""
 

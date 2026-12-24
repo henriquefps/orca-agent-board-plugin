@@ -835,6 +835,20 @@ browser's app keeps working without it. Android 12 or newer.
   the search, and the pills (Needs you, Running, Unread, Main, Recent, Hide children, Hide bot homes, Hide idle). A long press on
   Recent picks its period. **Hide bot homes** (off until you turn it on) leaves out each bot's Home Chat and nothing else: its
   other chats and its workers stay. The Bots tab still has it, also when it needs you.
+- **In no profile:** while there is at least one profile, a small dashed folder marks a project or bot that is in none: on
+  its cards, on a project's and a bot's header and on a Run's tasks. A tap opens the profiles with a switch each; a switch files it
+  there at once, on every phone and in the Linux app, and the mark goes. **Profiles** in a card's or workspace's **⋯** opens the same
+  sheet, also to take it out. The profile picker ends with **No profile · N** while something is in none: it shows only
+  that, and lists at the end what the view, pills, search or machine hide (**Not shown in this view**), so all N can be filed
+  there. The Inbox, Tasks and **Only the current profile's projects** follow it like a profile.
+
+  | The mark (light) | (dark) | Filing (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-no-profile-light.png) | ![](screenshots/phone-no-profile-dark.png) | ![](screenshots/phone-file-in-profile-light.png) | ![](screenshots/phone-file-in-profile-dark.png) |
+
+  | 320 px, pt-BR | The picker | Filing |
+  |---|---|---|
+  | ![](screenshots/phone-no-profile-320-pt.png) | ![](screenshots/phone-profiles-320-pt.png) | ![](screenshots/phone-file-in-profile-320-pt.png) |
 - **Rows in Projects and Runs:** the name on one line (an ellipsis when long), under it small count tokens (icon and
   number, 99+ above that; a screen reader reads the full phrase) and one short meta line: the machine's
   name, or "3 machines" when a project spans several, then the workspace count and time. Nothing in the PWA scrolls
@@ -853,8 +867,8 @@ browser's app keeps working without it. Android 12 or newer.
   it snaps back. The backdrop tap, Escape and Android's back gesture close them as well.
 - **Cards:** as on the board: status, title, time, the last message, Orca's suggested reply (↳), project and
   workspace, the machine, pull requests with checks and review, the state, children, parent and fork lines.
-  A tap opens the chat (see The chat); **⋯** has Open chat, Open in Orca mobile, Reply…, Mark workspace as read
-  and Copy Orca session id. A workspace's **⋯** has New chat when its machine is connected over OrcaLink.
+  A tap opens the chat (see The chat); **⋯** has Open chat, Open in Orca mobile, Reply…, Mark workspace as read,
+  Profiles and Copy Orca session id. A workspace's **⋯** has New chat when its machine is connected over OrcaLink.
 - **Replies:** Reply opens the field inside the card, with Orca's suggestion (the ↳ line) filled in and selected when
   there is one; a tap on the ↳ line itself opens the chat like the rest of the card. Send sends it with `orca agent send` on the computer; the card then shows "Sent 14:32", or
   "Queued 14:32" while the chat is busy. A failed send keeps the text with the error. Nothing is sent without Send.
@@ -863,7 +877,8 @@ browser's app keeps working without it. Android 12 or newer.
 - **Live:** the board updates as agents change; pull down at the top to read every machine now. The connection
   closes 20 s after the app leaves the screen and comes back when it returns.
 - **Per phone:** the open tab, the Inbox's chip and the folded groups of bots, the view, pills, search, machine, profile and
-  open groups, the theme (System, Light, Dark) and the text size. Profiles, card elements and the machines come from the Linux board's settings; edit them there.
+  open groups, the theme (System, Light, Dark) and the text size. Profiles, card elements and the machines come from the Linux board's settings: the phone adds or removes one project or bot in a
+  profile; profiles are created, renamed and deleted there, and the rest is edited there.
 - **Notifications:** see above.
 - **Messages:** errors, and results the screen does not show (Copied, Saved), show for a few seconds under the header,
   never over the composer or a sheet's buttons. A swipe up or sideways dismisses one. Opening a chat says nothing.
@@ -898,8 +913,8 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
   cp "$d"/LICENSE mac/resources/mascots/ORCA-LICENSE.txt && rm -r "$d"
   ```
 - **WebSocket `/ws`:** the stdio protocol's messages (`engine/docs/engine-protocol.md`) and a subset of its intents:
-  the board's view and pills, profiles.set, replies, mark read, close merged, refresh, and the Inbox's (`inbox` lines,
-  `inbox.*` intents; [inbox.md](inbox.md#the-phone)). Never pairing, settings, profile editing, renaming, opening on
+  the board's view and pills, profiles.set, profiles.toggleMember, replies, mark read, close merged, refresh, and the Inbox's (`inbox` lines,
+  `inbox.*` intents; [inbox.md](inbox.md#the-phone)). Never pairing, settings, creating, renaming or deleting profiles, renaming, opening on
   the computer or `quit`.
 - **Each browser has its own view.** A browser starts with `client.hello` and its saved view; the engine computes
   the board for each browser and sends its view back as `client.view` after every change, which the browser keeps.
@@ -907,8 +922,9 @@ Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
 - **Cards carry `mobile`** (`machine`, `worktreeId`, `paneKey`, and `botId` for a bot's chats) in this mode, what
   Orca mobile's links need, and `chat: true` when the chat view can open them (a structured chat, its pane key
   `structured-agent-session-<session>:…`, on a machine connected over OrcaLink). Workspaces carry `newChat`.
-- **One writer of the settings:** this engine reads `~/.config/agent-board/settings.json` and never writes it (the
-  Linux app's engine does). It reads it again within a few seconds after the Linux app saves.
+- **The settings file:** this engine reads `~/.config/agent-board/settings.json` and writes only its profiles (a project or
+  bot filed from a phone, a folder that gained its Git remote); the rest is the Linux app's engine's. Each reads the file
+  again before it writes, and within a second after the other saved.
 - **The pairings** are the Linux board's, from the Secret Service; both engines hold their own OrcaLink connections
   with them at the same time. That is why the service starts with the Plasma session, where the keyring is
   unlocked.

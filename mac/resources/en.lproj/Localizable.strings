@@ -471,7 +471,8 @@
 "Offline: reconnecting…" = "Offline: reconnecting…";
 "Open in Orca mobile" = "Open in Orca mobile";
 "Orca mobile" = "Orca mobile";
-"Profiles are edited in Orca Agents on the computer." = "Profiles are edited in Orca Agents on the computer.";
+"Here you add a project or bot to a profile, or take it out: tap its dashed folder, or Profiles in its ⋯. To create, rename or delete a profile, use Orca Agents on the computer." = "Here you add a project or bot to a profile, or take it out: tap its dashed folder, or Profiles in its ⋯. To create, rename or delete a profile, use Orca Agents on the computer.";
+"To create, rename or delete a profile, use Orca Agents on the computer." = "To create, rename or delete a profile, use Orca Agents on the computer.";
 "Profiles, card elements and machines come from Orca Agents on the computer." = "Profiles, card elements and machines come from Orca Agents on the computer.";
 "Saved" = "Saved";
 "Set the Orca mobile id of %@ in Settings to open its workspaces." = "Set the Orca mobile id of %@ in Settings to open its workspaces.";

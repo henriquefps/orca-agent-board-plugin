@@ -364,7 +364,9 @@ PT.update({
 "Connecting…": "Conectando…", "Install app": "Instalar app", "Live": "Ao vivo", "Not connected": "Sem conexão",
 "Nothing to do here.": "Nada a fazer aqui.", "Offline: reconnecting…": "Offline: reconectando…",
 "Open in Orca mobile": "Abrir no Orca mobile", "Orca mobile": "Orca mobile",
-"Profiles are edited in Orca Agents on the computer.": "Os perfis são editados no Orca Agents do computador.",
+"Here you add a project or bot to a profile, or take it out: tap its dashed folder, or Profiles in its ⋯. To create, rename or delete a profile, use Orca Agents on the computer.":
+    "Aqui você coloca um projeto ou bot em um perfil, ou tira dele: toque na pasta tracejada, ou em Perfis no ⋯. Para criar, renomear ou apagar um perfil, use o Orca Agents do computador.",
+"To create, rename or delete a profile, use Orca Agents on the computer.": "Para criar, renomear ou apagar um perfil, use o Orca Agents do computador.",
 "Profiles, card elements and machines come from Orca Agents on the computer.": "Perfis, elementos do cartão e máquinas vêm do Orca Agents do computador.",
 "Saved": "Salvo", "Set the Orca mobile id of %@ in Settings to open its workspaces.": "Defina o id do Orca mobile de %@ em Ajustes para abrir os workspaces dela.",
 "%d machines": "%d máquinas", "Test": "Testar", "Text size": "Tamanho do texto", "That is not an Orca mobile id or link.": "Isso não é um id nem um link do Orca mobile.",
