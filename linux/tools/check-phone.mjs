@@ -1328,78 +1328,6 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   for (const c of [ctx, second.ctx, third.ctx]) await c.close()
 }
 
-// The Bots tab: who needs you first, what a row opens, the groups and their fold, the search; a bot that starts to wait
-// comes up by itself and the badge counts it; the list's Hide bot homes changes nothing here; no tab without a bot.
-const openBots = async (page) => { await page.tap('#tabs [data-tab="bots"]'); await page.waitForSelector('#bt-body .brow') }
-{
-  const { ctx, page } = await open(browser, { width: 390 })
-  const names = (sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => e.textContent.trim()), sel)
-  const asking = () => names('#bt-body .brow.asks .bname'), badge = () => page.evaluate(() => { const b = document.querySelector('#tabs [data-tab="bots"] .badge'); return b.hidden ? 0 : +b.textContent })
-  const live = (session, phase) => fetch(`${target.origin}/android/demo`, { method: 'POST', headers: { 'tailscale-user-login': owner, origin: `https://${target.host}` }, body: JSON.stringify({ session, phase }) })
-  const opened = async (selector) => {
-    await page.click(selector); await page.waitForSelector('#chat #chat-text', { timeout: 10000 })
-    const key = await page.evaluate(() => decodeURIComponent(location.hash)); await page.goBack(); await page.waitForSelector('#bt-body .brow', { state: 'visible' }); return key
-  }
-  await openBots(page)
-  const first = await asking()
-  ok(first.includes('Price Checker') && first.includes('Release Watcher') && await badge() === first.length, `bots: who needs you comes first and the badge counts them (${first})`)
-  ok(await page.evaluate(() => [...document.querySelectorAll('#bt-body .brow.asks')].find((r) => r.textContent.includes('Price Checker')).querySelector('.bmore').textContent) === '+1', 'bots: +1 for the other chat that waits')
-  ok(await opened('#bt-body .brow.asks[data-id$="bot-price"]') === '#chat=Local|folder:bot-price|b-price-1', 'bots: a tap under Need you opens the chat that waits')
-  ok(await opened('#bt-body .brow:not(.asks)[data-id$="bot-price"]') === '#chat=Local|folder:bot-price|b-price-0', 'bots: a tap under All bots opens its home chat')
-
-  const folded = () => page.evaluate(() => [document.querySelector('#bt-body .bhead').getAttribute('aria-expanded'), document.querySelectorAll('#bt-body .brow.in').length].join())
-  const was = await folded(); await page.click('#bt-body .bhead')
-  const shut = await folded(); await page.reload(); await page.waitForSelector('#bt-body .brow')
-  ok(was === 'true,3' && shut === 'false,0' && await folded() === shut, `bots: a group folds, and stays folded after a reload (${was} ${shut})`)
-  await page.fill('#bots input', 'storefront'); await page.waitForTimeout(100)
-  ok(await folded() === 'true,3' && (await names('#bt-body .brow:not(.asks) .bname')).length === 4, 'bots: the search finds a group by its name and opens it')
-  await page.fill('#bots input', 'parcel'); await page.waitForTimeout(100)
-  ok((await names('#bt-body .brow:not(.bhead) .bname')).join() === 'Review Reader', 'bots: the search reads what the rows show')
-  await page.fill('#bots input', ''); await page.click('#bt-body .bhead')
-
-  await live('b-reviews-0', 'permission')
-  await page.waitForFunction(() => [...document.querySelectorAll('#bt-body .brow.asks .bname')].some((e) => e.textContent === 'Review Reader'), null, { timeout: 8000 }).catch(() => {})
-  ok((await asking()).includes('Review Reader') && await badge() === first.length + 1, `bots: one that starts to wait comes up by itself, and the badge counts it (${await asking()}, ${await badge()})`)
-
-  // The list without the bots' home chats: this one is gone there, and still asks here.
-  await page.tap('#tabs [data-tab="agents"]')
-  const home = () => page.evaluate(() => [...document.querySelectorAll('#items .card')].map((c) => c.dataset.id).filter((id) => /b-reviews-0$|b-price-1$/.test(id)).sort().join())
-  await page.waitForFunction(() => document.querySelector('#items .card[data-id$="b-reviews-0"]'), null, { timeout: 8000 }).catch(() => {})
-  const both = await home()
-  await page.click('[data-act="pill"][data-key="hideBotHomes"]'); await page.waitForFunction(() => !document.querySelector('#items .card[data-id$="b-reviews-0"]'), null, { timeout: 8000 }).catch(() => {})
-  ok(both.split(',').length === 2 && (await home()).endsWith('b-price-1'), `hide bot homes: the home chat leaves the list, the bot's other chats stay (${await home()})`)
-  await openBots(page)
-  ok((await asking()).includes('Review Reader'), 'hide bot homes: a home chat that waits still shows in Bots')
-  await live('b-reviews-0', 'answered')
-  await page.waitForFunction((n) => document.querySelectorAll('#bt-body .brow.asks').length === n, first.length, { timeout: 8000 }).catch(() => {})
-  ok(await badge() === first.length, 'bots: answered, it leaves Need you and the badge')
-  await ctx.close()
-
-  const none = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }), bare = await none.newPage()
-  await bare.routeWebSocket(/\/ws$/, (ws) => {
-    const server = ws.connectToServer()
-    server.onMessage((m) => { const j = JSON.parse(m); if (j.bots) j.bots = { groups: [], bots: [] }; ws.send(JSON.stringify(j)) })
-    ws.onMessage((m) => server.send(m))
-  })
-  await bare.goto(base); await bare.waitForSelector('#items .card'); await bare.waitForTimeout(600)
-  ok(await bare.evaluate(() => document.querySelector('#tabs [data-tab="bots"]').hidden && !document.querySelector('#tabs [data-tab="inbox"]').hidden), 'bots: no tab without a bot')
-  await none.close()
-}
-// Four labels at every width, whole and never under 12 px; the rail when it is wide.
-for (const [width, dark] of [[320, false], [360, true], [390, false], [390, true], [800, false]]) {
-  const { ctx, page } = await open(browser, { width, dark })
-  await openBots(page); await page.waitForTimeout(300)
-  const at = await page.evaluate(() => ({ labels: [...document.querySelectorAll('#tabs .tab-label')].map((l) => [l.textContent, l.scrollWidth <= l.clientWidth, parseFloat(getComputedStyle(l).fontSize), l.getBoundingClientRect().width > 0]),
-    fits: (() => { const r = document.querySelector('#tabs').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth })(), over: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-    look: document.documentElement.className }))
-  ok(at.fits && at.over && at.labels.length === 4 && at.labels.every(([, whole, px, seen]) => whole && px >= 12 && seen), `bots ${width}px ${dark ? 'dark' : 'light'}: four whole labels, no sideways scroll (${at.labels.map((l) => `${l[0]} ${l[2]}px`)}; ${at.look})`)
-  if (shots) {
-    await page.screenshot({ path: `${shots}/phone-bots-${width}-${dark ? 'dark' : 'light'}.png` })
-    if (width === 390 && !dark) { await page.fill('#bots input', 'price'); await page.waitForTimeout(200); await page.screenshot({ path: `${shots}/phone-bots-search.png` }) }
-  }
-  await ctx.close()
-}
-
 // The Tasks tab and a task's page on the demo ledger, as a person would: Recent first, by state and by project, the filters
 // in the three, a fold, the search, no sideways scroll (360 and 390 px, light and dark, also with worst-case tasks); a chat
 // that works moving nothing, and a task changed elsewhere moving with the page open; the old ones one at a time; then the corrections, once: a
@@ -2138,6 +2066,79 @@ for (const dark of [false, true]) {
   await other.close({ runBeforeUnload: true }); await page.waitForTimeout(300)
   ok(await field() === 'Changed in the first' && await page.evaluate(() => localStorage.getItem('ab.chat-drafts').includes('Changed in the first')), `${tag}: a second view of the chat follows the draft`)
   ok(!sends(), `${tag}: nothing was ever sent (${[...new Set(wire)].join()})`)
+  await ctx.close()
+}
+
+// The Bots tab: who needs you first, what a row opens, the groups and their fold, the search; a bot that starts to wait
+// comes up by itself and the badge counts it; the list's Hide bot homes changes nothing here; no tab without a bot. Last: the bot it wakes
+// stays on top of the demo's list, where the other checks open the first card.
+const openBots = async (page) => { await page.tap('#tabs [data-tab="bots"]'); await page.waitForSelector('#bt-body .brow') }
+{
+  const { ctx, page } = await open(browser, { width: 390 })
+  const names = (sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => e.textContent.trim()), sel)
+  const asking = () => names('#bt-body .brow.asks .bname'), badge = () => page.evaluate(() => { const b = document.querySelector('#tabs [data-tab="bots"] .badge'); return b.hidden ? 0 : +b.textContent })
+  const live = (session, phase) => fetch(`${target.origin}/android/demo`, { method: 'POST', headers: { 'tailscale-user-login': owner, origin: `https://${target.host}` }, body: JSON.stringify({ session, phase }) })
+  const opened = async (selector) => {
+    await page.click(selector); await page.waitForSelector('#chat #chat-text', { timeout: 10000 })
+    const key = await page.evaluate(() => decodeURIComponent(location.hash)); await page.goBack(); await page.waitForSelector('#bt-body .brow', { state: 'visible' }); return key
+  }
+  await openBots(page)
+  const first = await asking()
+  ok(first.includes('Price Checker') && first.includes('Release Watcher') && await badge() === first.length, `bots: who needs you comes first and the badge counts them (${first})`)
+  ok(await page.evaluate(() => [...document.querySelectorAll('#bt-body .brow.asks')].find((r) => r.textContent.includes('Price Checker')).querySelector('.bmore').textContent) === '+1', 'bots: +1 for the other chat that waits')
+  ok(await opened('#bt-body .brow.asks[data-id$="bot-price"]') === '#chat=Local|folder:bot-price|b-price-1', 'bots: a tap under Need you opens the chat that waits')
+  ok(await opened('#bt-body .brow:not(.asks)[data-id$="bot-price"]') === '#chat=Local|folder:bot-price|b-price-0', 'bots: a tap under All bots opens its home chat')
+
+  const folded = () => page.evaluate(() => [document.querySelector('#bt-body .bhead').getAttribute('aria-expanded'), document.querySelectorAll('#bt-body .brow.in').length].join())
+  const was = await folded(); await page.click('#bt-body .bhead')
+  const shut = await folded(); await page.reload(); await page.waitForSelector('#bt-body .brow')
+  ok(was === 'true,3' && shut === 'false,0' && await folded() === shut, `bots: a group folds, and stays folded after a reload (${was} ${shut})`)
+  await page.fill('#bots input', 'storefront'); await page.waitForTimeout(100)
+  ok(await folded() === 'true,3' && (await names('#bt-body .brow:not(.asks) .bname')).length === 4, 'bots: the search finds a group by its name and opens it')
+  await page.fill('#bots input', 'parcel'); await page.waitForTimeout(100)
+  ok((await names('#bt-body .brow:not(.bhead) .bname')).join() === 'Review Reader', 'bots: the search reads what the rows show')
+  await page.fill('#bots input', ''); await page.click('#bt-body .bhead')
+
+  await live('b-reviews-0', 'permission')
+  await page.waitForFunction(() => [...document.querySelectorAll('#bt-body .brow.asks .bname')].some((e) => e.textContent === 'Review Reader'), null, { timeout: 8000 }).catch(() => {})
+  ok((await asking()).includes('Review Reader') && await badge() === first.length + 1, `bots: one that starts to wait comes up by itself, and the badge counts it (${await asking()}, ${await badge()})`)
+
+  // The list without the bots' home chats: this one is gone there, and still asks here.
+  await page.tap('#tabs [data-tab="agents"]')
+  const home = () => page.evaluate(() => [...document.querySelectorAll('#items .card')].map((c) => c.dataset.id).filter((id) => /b-reviews-0$|b-price-1$/.test(id)).sort().join())
+  await page.waitForFunction(() => document.querySelector('#items .card[data-id$="b-reviews-0"]'), null, { timeout: 8000 }).catch(() => {})
+  const both = await home()
+  await page.click('[data-act="pill"][data-key="hideBotHomes"]'); await page.waitForFunction(() => !document.querySelector('#items .card[data-id$="b-reviews-0"]'), null, { timeout: 8000 }).catch(() => {})
+  ok(both.split(',').length === 2 && (await home()).endsWith('b-price-1'), `hide bot homes: the home chat leaves the list, the bot's other chats stay (${await home()})`)
+  await openBots(page)
+  ok((await asking()).includes('Review Reader'), 'hide bot homes: a home chat that waits still shows in Bots')
+  await live('b-reviews-0', 'answered')
+  await page.waitForFunction((n) => document.querySelectorAll('#bt-body .brow.asks').length === n, first.length, { timeout: 8000 }).catch(() => {})
+  ok(await badge() === first.length, 'bots: answered, it leaves Need you and the badge')
+  await ctx.close()
+
+  const none = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }), bare = await none.newPage()
+  await bare.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((m) => { const j = JSON.parse(m); if (j.bots) j.bots = { groups: [], bots: [] }; ws.send(JSON.stringify(j)) })
+    ws.onMessage((m) => server.send(m))
+  })
+  await bare.goto(base); await bare.waitForSelector('#items .card'); await bare.waitForTimeout(600)
+  ok(await bare.evaluate(() => document.querySelector('#tabs [data-tab="bots"]').hidden && !document.querySelector('#tabs [data-tab="inbox"]').hidden), 'bots: no tab without a bot')
+  await none.close()
+}
+// Four labels at every width, whole and never under 12 px; the rail when it is wide.
+for (const [width, dark] of [[320, false], [360, true], [390, false], [390, true], [800, false]]) {
+  const { ctx, page } = await open(browser, { width, dark })
+  await openBots(page); await page.waitForTimeout(300)
+  const at = await page.evaluate(() => ({ labels: [...document.querySelectorAll('#tabs .tab-label')].map((l) => [l.textContent, l.scrollWidth <= l.clientWidth, parseFloat(getComputedStyle(l).fontSize), l.getBoundingClientRect().width > 0]),
+    fits: (() => { const r = document.querySelector('#tabs').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth })(), over: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    look: document.documentElement.className }))
+  ok(at.fits && at.over && at.labels.length === 4 && at.labels.every(([, whole, px, seen]) => whole && px >= 12 && seen), `bots ${width}px ${dark ? 'dark' : 'light'}: four whole labels, no sideways scroll (${at.labels.map((l) => `${l[0]} ${l[2]}px`)}; ${at.look})`)
+  if (shots) {
+    await page.screenshot({ path: `${shots}/phone-bots-${width}-${dark ? 'dark' : 'light'}.png` })
+    if (width === 390 && !dark) { await page.fill('#bots input', 'price'); await page.waitForTimeout(200); await page.screenshot({ path: `${shots}/phone-bots-search.png` }) }
+  }
   await ctx.close()
 }
 
