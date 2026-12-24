@@ -61,6 +61,8 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     }
     /// Whole chats, by session: journal items, oldest first, read in pages.
     var journals: [String: [[String: Any]]] = [:]
+    /// The sessions whose journal is on a turn.
+    var working: Set<String> = []
     func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage {
         guard let page = journalPage(sessionId, before: .max, limit: limit) else { throw RPCError(code: "not_found", message: "") }
         return page
@@ -68,7 +70,7 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     private func journalPage(_ sessionId: String, before: Int64, limit: Int) -> ChatPage? {
         guard let all = lock.withLock({ journals[sessionId] }) else { return nil }
         let past = all.filter { Int64($0["sequence"] as? Int ?? 0) < before }, items = Array(past.suffix(limit))
-        return ChatPage(LinkJSON(["items": items, "hasOlder": past.count > items.count, "working": false, "fence": 1, "epoch": "e1",
+        return ChatPage(LinkJSON(["items": items, "hasOlder": past.count > items.count, "working": lock.withLock { working.contains(sessionId) }, "fence": 1, "epoch": "e1",
                                   "window": ["oldest": ["epoch": "e1", "sequence": items.first?["sequence"] ?? 0]]]))
     }
     /// What the writes carried: each send's `continuing`, each approval's words; the automatic-continue changes asked.

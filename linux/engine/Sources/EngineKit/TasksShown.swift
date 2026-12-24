@@ -3,7 +3,8 @@ import Foundation
 
 // How the apps show the ledger (docs/tasks.md, "Who has the ball"): a task in progress by its messages shows so only while
 // somebody works on it. Computed when a task is sent; the ledger keeps the state the messages gave. Also when the person
-// last acted on a task, and their answers while going through the old ones. No model decides any of it.
+// last acted on a task, and their answers while going through the old ones. The one judgment of a model in it is which task a
+// prompt is about (TasksPrompt.swift).
 
 /// A task's state as it shows. `stopped`: it waits on the person because nobody works on it and nothing was asked.
 enum TaskShown: Equatable {
@@ -38,8 +39,10 @@ extension Tasks {
     /// An answer awaited for longer than this is not coming by itself.
     static let owedMs: Int64 = 86_400_000
 
-    /// The state `t` shows. The test for in progress: would it move without the person? What its chats do now is not asked.
+    /// The state `t` shows. The test for in progress: would it move without the person? That a chat of it works counts only
+    /// when the prompt it works on is about `t`.
     func shown(_ t: LedgerTask) -> TaskShown {
+        if working(on: t) { return .ledger(.doing) }
         guard t.state == .doing else { return .ledger(t.state) }
         // Set by hand, and the engine applied nothing to it since.
         if let hand = t.personAt, hand == t.stateAt, t.engineAt ?? .min <= hand,
@@ -49,12 +52,12 @@ extension Tasks {
         return .stopped
     }
 
-    /// When something last happened to `t`: a change from a turn, a fact of it, an answer owed to it (also the day running
+    /// When something last happened to `t`: a prompt about it, a change from a turn, a fact of it, an answer owed to it (also the day running
     /// out) or the person's correction. The apps order tasks by it.
     func changedAt(_ t: LedgerTask) -> Int64 {
         let now = clock()
         let over = t.state == .doing ? t.chats.compactMap { $0.waiting.map { $0 + Self.owedMs } }.filter { $0 <= now } : []
-        return (over + t.history.filter { $0.what != "imported" }.map(\.at) + [t.factAt ?? 0]).reduce(t.touchedAt, max)
+        return (over + t.history.filter { $0.what != "imported" }.map(\.at) + [t.factAt ?? 0, t.promptAt ?? 0]).reduce(t.touchedAt, max)
     }
 
     /// One answer while going through the old tasks.

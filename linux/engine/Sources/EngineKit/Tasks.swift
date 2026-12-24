@@ -113,6 +113,8 @@ public struct LedgerTask: Codable, Equatable, Sendable {
     var imported: TaskImportMark?
     /// When the person last acted on it: their message moved or mentioned it, or they corrected it (TasksShown.swift).
     var actedAt: Int64?
+    /// The last prompt Jev tied it to (TasksPrompt.swift).
+    var promptAt: Int64?
     /// When its checks last started or ended.
     var factAt: Int64?
     /// The newest line a change of the model was applied from.
@@ -180,6 +182,12 @@ public final class Tasks {
     /// The limit the person turned the ledger back on past, with its month.
     var limitOverride: String?
     public var reader: TaskReader?
+    /// Which task a prompt is about (TasksPrompt.swift); nil without its key.
+    var judge: PromptJudge?
+    var turns: [String: TaskTurn] = [:]
+    var asking: Set<String> = []
+    /// The prompts asked about whose turn was not read yet.
+    var awaited: Set<String> = []
     /// The costs and the monthly limit are the Inbox's: one budget for both.
     let inbox: Inbox
     unowned let engine: Engine
@@ -191,7 +199,7 @@ public final class Tasks {
     /// When it was turned on: a chat that was quiet since before it keeps its past unread until the person asks.
     var onSince: Int64 = 0
     /// What the board last showed of each chat.
-    struct Place { var title: String, cardId: String, machine: String, project: String, member: String, repo: String?, seen: Int64, folders: [String] = [] }
+    struct Place { var title: String, cardId: String, machine: String, project: String, member: String, repo: String?, seen: Int64, folders: [String] = [], working = false, waiting = false, prompt = "" }
     var places: [String: Place] = [:]
     var queue: [String] = []
     var busy: Set<String> = []
@@ -225,6 +233,7 @@ public final class Tasks {
             limitOverride = s["limitOverride"] as? String
             if let m = s["model"] as? String, Self.models.contains(m) { model = m }
         }
+        loadPrompts()
     }
 
     struct Kept: Codable { var chats: [String: TaskChatRecord]; var mail: [String: TaskMail]; var joined: [String: String]; var imports: [String: TaskImportChat] }
@@ -286,6 +295,7 @@ public final class Tasks {
     public func observe(_ snap: BoardSnapshot) {
         place(snap)
         takeImports()
+        promptsChanged()
         guard allowed else { return }
         var changed = false
         for (sid, p) in places where p.seen > 0 {
@@ -313,7 +323,8 @@ public final class Tasks {
                 places[sid] = Place(title: a.title ?? a.prompt.map { pushShorten($0, 80) } ?? "", cardId: a.id, machine: w.host, project: Inbox.project(w, snap),
                                     member: profileMemberKey(w), repo: w.project.hasPrefix("github.com/") ? String(w.project.dropFirst("github.com/".count)) : nil,
                                     seen: a.state == .working ? 0 : a.updatedAt,
-                                    folders: [w.path.split(separator: "/").last.map(String.init) ?? "", w.repo, w.name, Inbox.project(w, snap)])
+                                    folders: [w.path.split(separator: "/").last.map(String.init) ?? "", w.repo, w.name, Inbox.project(w, snap)],
+                                    working: a.state == .working, waiting: isWaiting(a), prompt: inboxHash(a.prompt ?? ""))
             }
         }
         if !imports.isEmpty { matchImports() }
@@ -337,13 +348,14 @@ public final class Tasks {
                 await self?.readTurn(sid)
                 self?.busy.remove(sid)
                 self?.pump()
+                self?.promptsChanged()
                 self?.onChange()
             }
         }
     }
 
     /// Nothing queued or running (tests).
-    var idle: Bool { queue.isEmpty && busy.isEmpty && history?.running != true }
+    var idle: Bool { queue.isEmpty && busy.isEmpty && asking.isEmpty && history?.running != true }
 
     /// What a chat did since it was last read.
     func readTurn(_ sid: String) async {
@@ -772,6 +784,7 @@ public final class Tasks {
         }
         for id in touched { suggest(id) }
         chats[sid, default: TaskChatRecord()].offers = a.offers
+        compare(piece, sid, about)
         if dropped > 0 { log("tasks: \(dropped) changes left out (no evidence in the turn)") }
         save(touched)
     }

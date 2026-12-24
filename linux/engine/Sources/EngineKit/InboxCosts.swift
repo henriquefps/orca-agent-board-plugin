@@ -31,6 +31,7 @@ public struct InboxUsage: Sendable, Equatable {
 
 /// USD per million tokens, by model. Checked 2026-12-16:
 /// - `jev-1.14.0`: https://docs.typesafe.ai/models ($0.042 input, output free).
+/// - `jev-1.16.0`, checked 2026-12-24: the same page, its standard price (half of it until 2026-12-31).
 /// - `claude-haiku-5-5`: https://platform.claude.com/docs/en/about-claude/pricing ($0.10 input, $0.50 output for
 ///   prompts up to 100K tokens, which the inbox's never reach; cache reads 0.1x input, 5-minute cache writes 1.25x).
 /// - `claude-sonnet-5-5`, checked 2026-12-19: https://platform.claude.com/docs/en/about-claude/pricing ($2 input, $10
@@ -40,6 +41,7 @@ public struct InboxUsage: Sendable, Equatable {
 public enum InboxPrices {
     static let table: [String: (input: Double, output: Double, cacheRead: Double, cacheWrite: Double)] = [
         "jev-1.14.0": (0.042, 0, 0, 0),
+        "jev-1.16.0": (0.042, 0, 0, 0),
         "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
         "claude-sonnet-5-5": (2, 10, 0.10, 2.50),
         "claude-sonnet-5-6": (2, 10, 0.10, 2.50),
@@ -103,16 +105,10 @@ public final class InboxCosts {
         records.append(r)
         let from = Self.monthStart(r.at, back: 1)
         if records.first.map({ $0.at < from }) == true { records.removeAll { $0.at < from } }
-        guard let dir, var line = try? JSONEncoder().encode(r) else { return }
-        line.append(UInt8(ascii: "\n"))
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        chmod(dir, 0o700)
+        guard let dir, let line = try? JSONEncoder().encode(r) else { return }
         let path = "\(dir)/\(Self.month(r.at)).jsonl"
         let isNew = !FileManager.default.fileExists(atPath: path)
-        let fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
-        guard fd >= 0 else { return }
-        _ = line.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
-        close(fd)
+        InboxStore(dir: dir).append(line, to: path)
         if isNew { prune(r.at) }
     }
 

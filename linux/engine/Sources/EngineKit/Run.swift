@@ -29,6 +29,7 @@ public enum EngineMain {
             return await serve(args: args, portArg: i + 1 < args.count ? args[i + 1] : "", opts: opts, paths: paths)
         }
         if args.contains("--tasks-import") { return await tasksImport(args: args, paths: paths) }
+        if args.contains("--tasks-prompts") { return await tasksPrompts(args: args, paths: paths) }
         if args.contains("--tasks-dry-run") {
             opts.poll = false
             let engine = await Engine(storage: storage, send: { _ in }, options: opts)
@@ -176,8 +177,9 @@ public enum EngineMain {
             let tasks = Tasks(engine: engine, inbox: inbox, dir: opts.demo ? nil : "\(paths.config)/agent-board/tasks",
                               tasks: opts.demo ? Tasks.demo(Demo.snapshot(now: Engine.clock, titles: [:]), now: Engine.clock) : [])
             tasks.onChange = { [unowned engine] in engine.changed() }
-            if opts.demo { tasks.reader = DemoTaskReader(); tasks.setOn(true) } else {
+            if opts.demo { tasks.reader = DemoTaskReader(); tasks.judge = DemoPromptJudge(); tasks.setOn(true) } else {
                 tasks.reader = env["ANTHROPIC_API_KEY"].flatMap { $0.isEmpty ? nil : ClaudeTaskReader(key: $0) }
+                tasks.judge = env["TYPESAFE_API_KEY"].flatMap { $0.isEmpty ? nil : JevPromptJudge(key: $0) }
                 log("tasks: \(tasks.on ? "on" : "off")")
             }
             s.tasks = tasks
@@ -191,7 +193,7 @@ public enum EngineMain {
             engine.onSnapshot = { [unowned s, unowned engine] snap in
                 let notes = opts.demo ? [] : inbox.observe(snap, now: Engine.clock).notes
                 push.observe(snap, profiles: engine.prefs.profiles, inbox: notes)
-                if opts.demo { tasks.place(snap) } else { tasks.observe(snap) }
+                if opts.demo { tasks.place(snap); tasks.promptsChanged() } else { tasks.observe(snap) }
                 s.chats.boardChanged()
             }
             engine.start()

@@ -60,7 +60,9 @@ extension Tasks {
     func vm(_ t: LedgerTask) -> TaskVM {
         let snap = engine.inputs.snapshot, show = shown(t)
         let history = t.history.enumerated().sorted { ($0.element.at, $0.offset) > ($1.element.at, $1.offset) }.map(\.element)
-        return TaskVM(id: t.id, title: t.title, state: show.state.rawValue, stopped: show == .stopped, stateAt: t.stateAt, expects: t.expects, status: t.status, project: t.chats.first?.project ?? "",
+        return TaskVM(id: t.id, title: t.title, state: show.state.rawValue, stopped: show == .stopped, stateAt: t.stateAt,
+                      // An agent works on it: what it asked is being acted on.
+                      expects: t.state == .you && show.state == .doing ? "" : t.expects, status: t.status, project: t.chats.first?.project ?? "",
                       steps: t.steps.map { TaskStepVM(title: $0.title, done: $0.done, proof: $0.proof, at: $0.at) },
                       chats: t.chats.map { c in
                           let found = c.cardId.isEmpty ? nil : findAgent(id: c.cardId, in: snap)
@@ -69,7 +71,7 @@ extension Tasks {
                                             asking: found.map { isWaiting($0.0) } ?? false)
                       }, history: history, links: t.links.map { TaskLinkVM(kind: $0.kind, ref: $0.ref, url: $0.url, state: $0.state, step: $0.step) },
                       askedAt: t.askedAt, touchedAt: t.touchedAt, changedAt: changedAt(t), actedAt: t.actedAt,
-                      quiet: t.state != .done && clock() - t.touchedAt >= Self.quietMs,
+                      quiet: t.state != .done && clock() - max(t.touchedAt, t.promptAt ?? 0) >= Self.quietMs,
                       suggest: t.suggest.flatMap { tasks[$0]?.discarded == false ? $0 : nil })
     }
 

@@ -135,6 +135,16 @@ public struct InboxStore: Sendable {
         chmod(tmp, 0o600)
         if rename(tmp, path) != 0 { unlink(tmp) }
     }
+
+    /// One more line of a JSON-lines file, mode 0600, in a 0700 folder.
+    func append(_ line: Data, to path: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        chmod(dir, 0o700)
+        let fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        guard fd >= 0 else { return }
+        _ = (line + Data("\n".utf8)).withUnsafeBytes { Foundation.write(fd, $0.baseAddress, $0.count) }
+        close(fd)
+    }
 }
 
 /// What one snapshot gave the notifications: a note per row that entered Waiting on you.
