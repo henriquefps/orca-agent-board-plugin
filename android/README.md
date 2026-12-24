@@ -74,7 +74,7 @@ to send it to Google for a scan; **More details › Install without scanning** s
 without credentials, for Firebase, handing the engine's real encrypted messages to the app over adb.
 
 ```sh
-(cd linux/engine && swift build)
+(cd engine && swift build)
 android/scripts/build.sh debug && adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 node android/scripts/demo.mjs                 # then type http://localhost:8450 in the app
 ```

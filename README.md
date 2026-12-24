@@ -30,7 +30,9 @@ runs on a paired server.
 ## In this repository
 
 - [`mac/`](mac/): the macOS app (SwiftUI, SwiftPM), its [changelog](mac/CHANGELOG.md) and screenshots.
-- [`linux/`](linux/): the Linux app, its engine and the phone's web app ([`linux/web`](linux/web)).
+- [`linux/`](linux/): the Linux app and its packaging.
+- [`engine/`](engine/): the engine behind the Linux app and the phone.
+- [`web/`](web/): the phone's web app.
 - [`android/`](android/): the Android app around the phone's web app.
 - [`plugin/`](plugin/): the plugin's code and docs. Its manifest, [`orca-plugin.json`](orca-plugin.json), stays at
   the root so Orca can install and update it from this repository.

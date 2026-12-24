@@ -2,7 +2,7 @@ import AgentBoardCore
 import AgentBoardLink
 import Foundation
 
-// The render-ready view models the engine sends (linux/docs/engine-protocol.md, "state"). Pure: everything comes
+// The render-ready view models the engine sends (engine/docs/engine-protocol.md, "state"). Pure: everything comes
 // from `BoardInputs`, every rule and every string from Core.
 
 /// Everything the view models are built from.

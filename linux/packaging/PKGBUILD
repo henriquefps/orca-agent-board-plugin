@@ -20,7 +20,7 @@ sha256sums=('SKIP')
 
 build() {
     cd "orca-agents-$pkgver"
-    (cd linux/engine && swift build -c release --static-swift-stdlib -j "$(nproc)" --scratch-path "$srcdir/engine-build")
+    (cd engine && swift build -c release --static-swift-stdlib -j "$(nproc)" --scratch-path "$srcdir/engine-build")
     cmake -S linux/app -B "$srcdir/app-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
           -DBUILD_TESTING=OFF
     cmake --build "$srcdir/app-build"

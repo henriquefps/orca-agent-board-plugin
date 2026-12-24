@@ -1,7 +1,7 @@
 import Foundation
 
 // Phone notifications (Web Push from the phone's board, docs/phone.md): which card changes notify, and their text.
-// Pure: the engine sends them (linux/engine `Push.swift`), the crypto is AgentBoardLink's `WebPush`.
+// Pure: the engine sends them (`Push.swift`), the crypto is AgentBoardLink's `WebPush`.
 
 /// What a card's state notifies as.
 public enum PushKind: String, Codable, CaseIterable, Sendable {

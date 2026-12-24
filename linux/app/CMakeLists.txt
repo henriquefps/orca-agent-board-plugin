@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(agent-board VERSION 0.12.0 LANGUAGES CXX)
 
-# Orca Agents for Plasma: Qt 6, QML and Kirigami on top of agent-board-engine (../engine).
+# Orca Agents for Plasma: Qt 6, QML and Kirigami on top of agent-board-engine (../../engine).
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)

@@ -48,7 +48,7 @@ if (!real) {
   await toApp('fid', 'demo-phone')
 }
 
-const engine = spawn(arg('--engine') || join(root, 'linux/engine/.build/debug/agent-board-engine'), ['--serve', String(ENGINE), '--demo', '--web', join(root, 'linux/web')], { env, stdio: 'inherit' })
+const engine = spawn(arg('--engine') || join(root, 'engine/.build/debug/agent-board-engine'), ['--serve', String(ENGINE), '--demo', '--web', join(root, 'web')], { env, stdio: 'inherit' })
 const stop = () => { engine.kill(); rmSync(tmp, { recursive: true, force: true }); process.exit() }
 engine.on('exit', stop)
 process.on('SIGINT', stop)

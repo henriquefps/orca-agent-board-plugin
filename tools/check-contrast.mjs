@@ -1,6 +1,6 @@
 // WCAG contrast of the phone PWA's grouped surfaces (sheets and Settings), light and dark, read from
-// linux/web/style.css: text on the colour behind the groups and on the group (AA: 4.5 for text), and how far the group
-// and its hairline stand from what they sit on. `node linux/tools/check-contrast.mjs` (exits 1 when text fails AA).
+// web/style.css: text on the colour behind the groups and on the group (AA: 4.5 for text), and how far the group
+// and its hairline stand from what they sit on. `node tools/check-contrast.mjs` (exits 1 when text fails AA).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

@@ -43,7 +43,7 @@ public Q_SLOTS:
     void qmlEngineAvailable(QQmlEngine *engine)
     {
         // The engine's golden List view (demo data) as one full state.
-        QFile f(QStringLiteral(QUICK_TEST_SOURCE_DIR "/../../engine/Tests/EngineKitTests/Golden/board-list.json"));
+        QFile f(QStringLiteral(QUICK_TEST_SOURCE_DIR "/../../../engine/Tests/EngineKitTests/Golden/board-list.json"));
         if (!f.open(QIODevice::ReadOnly))
             qFatal("no golden board");
         QJsonObject state{{QStringLiteral("type"), QStringLiteral("state")}, {QStringLiteral("full"), true}, {QStringLiteral("seq"), 1},

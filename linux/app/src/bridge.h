@@ -8,7 +8,7 @@
 
 class EngineProcess;
 
-// The engine's state as QML sees it (linux/docs/engine-protocol.md): the small sections as maps, the board's items
+// The engine's state as QML sees it (engine/docs/engine-protocol.md): the small sections as maps, the board's items
 // as keyed models updated in place, and the intents going back as JSON lines. No board rules live here.
 class Bridge : public QObject
 {

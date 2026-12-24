@@ -62,7 +62,7 @@ The whole inbox can be [turned off](#turning-the-inbox-off) in Settings; the res
 
 ## How it works
 
-The engine keeps the inbox (`linux/engine/Sources/EngineKit/Inbox.swift`), since it already follows every machine's
+The engine keeps the inbox (`engine/Sources/EngineKit/Inbox.swift`), since it already follows every machine's
 chats and is always on. Phones read it over the same connection as the board.
 
 ### Turn ends and their text
@@ -168,7 +168,7 @@ for rows stored before this rule.
 
 ### AI analysis
 
-`linux/engine/Sources/EngineKit/InboxAI.swift`. Three calls, each behind a protocol (`InboxClassifier` for Jev,
+`engine/Sources/EngineKit/InboxAI.swift`. Three calls, each behind a protocol (`InboxClassifier` for Jev,
 `InboxWriter` for the brief and the plan) so the tests use fakes; no test calls the real APIs (a live check,
 `InboxLiveTests`, runs only with `INBOX_LIVE=1`, on an invented conversation).
 
@@ -274,7 +274,7 @@ are any) opens the AI costs page ([Costs](#costs)); the [monthly limit](#costs) 
 ### Costs
 
 The person pays the calls with their own keys, so the engine records what each one costs
-(`linux/engine/Sources/EngineKit/InboxCosts.swift`) and the phone shows it (Settings › Inbox › AI costs,
+(`engine/Sources/EngineKit/InboxCosts.swift`) and the phone shows it (Settings › Inbox › AI costs,
 [phone.md](phone.md#settings)).
 
 - **What is recorded:** one record per call the API answered with usage, successful or not (an answer not in the

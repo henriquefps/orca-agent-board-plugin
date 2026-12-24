@@ -1,5 +1,5 @@
 // Notifications on the phone (docs/phone.md, "Notifications"): Settings › Notifications subscribes this browser with
-// Web Push and sends the subscription and what it wants to the engine (`/push/…`, linux/engine `Push.swift`), which
+// Web Push and sends the subscription and what it wants to the engine (`/push/…`, `Push.swift`), which
 // pushes a card's state change. The service worker shows it (`push-sw.js`); a tap opens `#chat=<card id>`.
 // Kept per phone: what to notify and from which chats (`ab.push`), with the profile the board shows; the engine
 // applies them (Core's `PushPrefs`). Inside the Android app (shell.js) the app has them instead: no subscription here,

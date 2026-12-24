@@ -385,7 +385,7 @@ import { readFileSync } from 'node:fs'
 import { agentMessage, agentRow, firstLine, parseMail, senderName } from './lib.js'
 
 // The mail texts a real host sent a throwaway chat (OrcaLink's fixture): what an older host, without `from`, sends.
-const captured = JSON.parse(readFileSync(new URL('../../mac/Tests/OrcaLinkTests/Fixtures/chat-agent-mail.json', import.meta.url)))
+const captured = JSON.parse(readFileSync(new URL('../mac/Tests/OrcaLinkTests/Fixtures/chat-agent-mail.json', import.meta.url)))
   .page.items.filter((i) => i.body.from).map((i) => i.body.blocks.map((b) => b.text).join(''))
 
 test('parseMail reads Orca\'s mail header', () => {

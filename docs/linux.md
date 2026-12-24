@@ -118,8 +118,8 @@ The board's rules live in Swift and are shared by both apps.
 **`mac/` (Mac app)**
 - SwiftUI and AppKit, on top of the shared targets.
 
-**`linux/` (Linux app)**
-- `agent-board-engine` (`linux/engine/`): a Swift process built from the shared targets. It reads Orca, keeps the board state, and speaks JSON lines over stdio (`linux/docs/engine-protocol.md`).
+**`engine/` and `linux/` (the engine, the Linux app)**
+- `agent-board-engine` (`engine/`): a Swift process built from the shared targets. It reads Orca, keeps the board state, and speaks JSON lines over stdio (`engine/docs/engine-protocol.md`).
 - `agent-board` (`linux/app/`): the interface in C++, Qt 6, QML and Kirigami. It starts the engine, draws what the engine sends and sends back what the person does. See "The Plasma app".
 
 **Feature parity:**
@@ -164,13 +164,13 @@ The toolchain is per user, with no sudo.
   Repeat after installing another toolchain version.
 - **System libraries:** `libsodium`, `libsecret` and `zlib` (Arch packages of the same names; Debian/Ubuntu `libsodium-dev`, `libsecret-1-dev`, `zlib1g-dev`), found with pkg-config.
 - **Build and test:** `cd mac && swift build -j 8 && swift test -j 8`. On Linux `Package.swift` builds `AgentBoardCore`, `OrcaLink`, `AgentBoardLink`, the `agentboard-link` probe and their tests; the app (`AgentBoard`, `AgentBoardAppTests`) is inside `#if os(macOS)`. Counts on 2026-12-13: Core 297, OrcaLink 37, AgentBoardLink 61.
-- **The engine:** `cd linux/engine && swift build -j 8 && swift test -j 8` (33 tests on 2026-12-14). It depends on `../../mac` as a path package and has its own `Package.resolved` with the same pins; building it leaves `mac/Package.resolved` alone. `UPDATE_GOLDEN=1 swift test` rewrites the golden view models in `Tests/EngineKitTests/Golden/`.
+- **The engine:** `cd engine && swift build -j 8 && swift test -j 8` (33 tests on 2026-12-14). It depends on `../mac` as a path package and has its own `Package.resolved` with the same pins; building it leaves `mac/Package.resolved` alone. `UPDATE_GOLDEN=1 swift test` rewrites the golden view models in `Tests/EngineKitTests/Golden/`.
 - **cmake and ECM** (for the Plasma app), per user:
   - cmake: the official Linux tarball (`cmake-<version>-linux-x86_64.tar.gz` from github.com/Kitware/CMake, checked against its `SHA-256.txt`) unpacked into `~/.local/opt/cmake-<version>`, with `cmake`, `ctest` and `cpack` linked into `~/.local/bin`. Installed: 4.5.1.
   - ECM (extra-cmake-modules): the release tarball from download.kde.org (`stable/frameworks/<x.y>/extra-cmake-modules-<version>.tar.xz`, the version of the installed KDE Frameworks, checked against its `.sha256`), built with `cmake -S <src> -B <build> -G Ninja -DCMAKE_INSTALL_PREFIX=$HOME/.local -DBUILD_TESTING=OFF -DBUILD_HTML_DOCS=OFF -DBUILD_MAN_DOCS=OFF -DBUILD_QTHELP_DOCS=OFF`, then `cmake --build` and `cmake --install`. Installed: 6.32.0 into `~/.local/share/ECM`.
   - Configure with `-DCMAKE_PREFIX_PATH=$HOME/.local` so cmake finds ECM.
 - **System packages for the app** (Arch names, all installed on `cachyos-fps`): `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-imageformats` (the bots' mascots are WebP), `kirigami`, `kirigami-addons`, `qqc2-desktop-style`, `kstatusnotifieritem`, `kglobalaccel`, `knotifications`, `kdbusaddons`, `layer-shell-qt`, `ninja`.
-- **The app:** `cd linux/app && cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/.local && cmake --build build && (cd build && ctest)`. A build from the source tree finds the engine in `linux/engine/.build/{release,debug}`, Inter in `mac/resources/Fonts` and the strings in `mac/resources`. Tests on 2026-12-13: `tst_bridge` 12, `tst_qml` 8 (QML tests run with `-platform offscreen`).
+- **The app:** `cd linux/app && cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/.local && cmake --build build && (cd build && ctest)`. A build from the source tree finds the engine in `engine/.build/{release,debug}`, Inter in `mac/resources/Fonts` and the strings in `mac/resources`. Tests on 2026-12-13: `tst_bridge` 12, `tst_qml` 8 (QML tests run with `-platform offscreen`).
 - **Secret Service tests** need the session bus. Over SSH: `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus swift test`.
 
 ## OrcaLink on Linux
@@ -186,9 +186,9 @@ Details in `mac/docs/orcalink.md` ("Linux"). In short:
 
 ## The engine
 
-`agent-board-engine` is the whole Linux board without a window. `linux/docs/engine-protocol.md` is its contract with the interface.
+`agent-board-engine` is the whole Linux board without a window. `engine/docs/engine-protocol.md` is its contract with the interface.
 
-- **Layout:** `linux/engine/Sources/EngineKit` (testable) and `Sources/agent-board-engine` (the executable).
+- **Layout:** `engine/Sources/EngineKit` (testable) and `Sources/agent-board-engine` (the executable).
   - `Engine`: the Mac app's `BoardStore` loop with Core's rules: the read cycle (`BoardRead.fetch`), the poll cadence, the OrcaLink debouncer, the Runs read, pull requests through `gh`, opening, rename, mark read, needs-you notifications, pairing.
   - `ViewModels`: the render-ready sections (`header`, `board`, `machines`, `profiles`, `settings`, `tray`, switcher results), pure.
   - `Intents`: the interface's intents and their structured replies.
@@ -266,7 +266,7 @@ linux/install.sh
 
 For the maintainer. One tag, `agent-board-v<version>`, carries the Mac DMG and the Linux files.
 
-1. **Version**, the same as the Mac app: `project(agent-board VERSION …)` in `linux/app/CMakeLists.txt`, `ENGINE_VERSION` in `linux/engine/Sources/EngineKit/Engine.swift`, `pkgver` in `linux/packaging/PKGBUILD`, and a `<release>` in `linux/app/data/dev.hfps.agent-board.metainfo.xml`.
+1. **Version**, the same as the Mac app: `project(agent-board VERSION …)` in `linux/app/CMakeLists.txt`, `ENGINE_VERSION` in `engine/Sources/EngineKit/Engine.swift`, `pkgver` in `linux/packaging/PKGBUILD`, and a `<release>` in `linux/app/data/dev.hfps.agent-board.metainfo.xml`.
 2. **Tag** the commit `agent-board-v<version>` and push the tag.
 3. **Build:** `linux/packaging/release.sh` (or `release.sh <ref>`; with no argument it builds the tag of the version in CMakeLists, or HEAD when that tag does not exist). Per user, no sudo; it needs git, Docker, Flatpak with the Flathub remote, and curl. Everything is built from the source tarball of that ref, and lands in `linux/dist/` (git-ignored):
    - `orca-agents-<version>.tar.gz`: `git archive` of the ref;
@@ -337,7 +337,7 @@ For the maintainer. One tag, `agent-board-v<version>`, carries the Mac DMG and t
 | `agent-board --switcher` | open the quick switcher |
 | `agent-board --settings [--screen connection]` | open Settings (on a screen) |
 | `agent-board --choose agent:<agent id>` | jump to a switcher row, as Enter does |
-| `agent-board --intent '<json>'` | send one engine intent (`linux/docs/engine-protocol.md`) to the running board |
+| `agent-board --intent '<json>'` | send one engine intent (`engine/docs/engine-protocol.md`) to the running board |
 | `agent-board --demo` | invented data, for screenshots: nothing real is read or changed |
 
 The options also work while a board runs: they go to it.
@@ -358,7 +358,7 @@ The Flatpak keeps its own copies under `~/.var/app/dev.hfps.agent-board/` (`conf
 ### The board for the phone
 
 The same computer can serve the board to a phone over Tailscale: `agent-board-engine --serve`, a user service next
-to the app, with the PWA in `linux/web`. `linux/install.sh` installs it; `linux/phone-setup.sh` turns it on. See
+to the app, with the PWA in `web/`. `linux/install.sh` installs it; `linux/phone-setup.sh` turns it on. See
 [`docs/phone.md`](phone.md).
 
 ### Uninstall

@@ -60,7 +60,7 @@ static QString enginePath()
         return installed;
 #ifdef AGENT_BOARD_SOURCE_DIR
     for (const char *b : {"release", "debug"}) {
-        const QString dev = QStringLiteral(AGENT_BOARD_SOURCE_DIR "/../engine/.build/%1/agent-board-engine").arg(QLatin1String(b));
+        const QString dev = QStringLiteral(AGENT_BOARD_SOURCE_DIR "/../../engine/.build/%1/agent-board-engine").arg(QLatin1String(b));
         if (QFileInfo::exists(dev))
             return dev;
     }

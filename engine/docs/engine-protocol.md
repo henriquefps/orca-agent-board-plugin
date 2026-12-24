@@ -40,7 +40,7 @@ The engine exits when stdin closes or on the `quit` intent.
 ## `--serve`: the board for a phone
 
 `--serve <port>` speaks this protocol over a WebSocket at `/ws` on `127.0.0.1:<port>`, next to the PWA's files
-(`--web`, `$AGENT_BOARD_WEB`, `<prefix>/share/agent-board/web` or the repo's `linux/web`). Setup and access:
+(`--web`, `$AGENT_BOARD_WEB`, `<prefix>/share/agent-board/web` or the repo's `web/`). Setup and access:
 [`docs/phone.md`](../../docs/phone.md).
 
 - **Access:** every request needs `Tailscale-User-Login` equal to `$AGENT_BOARD_OWNER` (set by `tailscale serve`);

@@ -28,7 +28,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** What the pages ask of the app (linux/web/shell.js): notifications, a new version, another computer. */
+/** What the pages ask of the app (web/shell.js): notifications, a new version, another computer. */
 @CapacitorPlugin(name = "OrcaShell", permissions = [Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS])])
 class ShellPlugin : Plugin() {
     private val work = Executors.newSingleThreadExecutor()
@@ -111,7 +111,7 @@ class ShellPlugin : Plugin() {
         call.resolve()
     }
 
-    // MARK: Sharing into a chat (linux/web/share.js)
+    // MARK: Sharing into a chat (web/share.js)
 
     /** What other apps shared and no draft has yet. The app's page takes it, never a bubble's. */
     @PluginMethod
