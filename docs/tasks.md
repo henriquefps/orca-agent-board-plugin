@@ -339,9 +339,10 @@ chat's new turns wait until it ends.
   US$0.0006 a turn read live and US$0.002 for a chat from its history; Sonnet 5.6 US$0.012 and US$0.026, about 18 and 14 times
   as much. Both answer in 3 to 4 seconds.
 
-- **What a comment costs:** Haiku took US$0.0002 to 0.0004 and 1 to 4 seconds each (1,450 tokens in, 90 to 550 out) on five invented
+- **What a comment costs:** Haiku took US$0.0002 to 0.0004 and 1 to 4 seconds each (1,600 tokens in, 70 to 430 out) on five invented
   ones on 2026-12-24 (`TasksCommentLiveTests`). A correction and "it is ready, I tested it" asked nobody; "where does it stand?",
-  "I think something changed here" and a request for more work asked the chat.
+  "I think something changed here" and a request for more work asked the chat. The task waits on the owner's review, and
+  no question may speak to the agent as if it were the owner ("sua revisão"): the agent is "you", the owner is in the third person.
 
 ### Judged on
 

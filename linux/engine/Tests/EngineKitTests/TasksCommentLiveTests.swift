@@ -3,7 +3,9 @@ import Testing
 @testable import EngineKit
 
 /// The live check of comments (docs/tasks.md): the real model on an invented task and five comments, each on a fresh ledger;
-/// prints what it changed, whether a chat was asked and what, and the cost. Off unless `TASKS_LIVE=1`; under a cent:
+/// prints what it changed, whether a chat was asked and what, and the cost. The task waits on the owner's review, so a question
+/// that takes the agent for the owner ("aguardando sua revisão", as Haiku once wrote) shows here: the agent is "you", the owner is
+/// spoken of in the third person. Off unless `TASKS_LIVE=1`; under a cent:
 /// `TASKS_LIVE=1 skv run anthropic -- swift test --filter TasksCommentLive`.
 @MainActor
 @Suite struct TasksCommentLiveTests {
@@ -32,6 +34,7 @@ import Testing
             let r = w.inbox.costs.records.last
             print("\(c.name): \(said?["outcome"]?.string ?? "none") · state \(t?["state"]?.string ?? "") · expects “\(t?["expects"]?.string ?? "")” · status “\(t?["status"]?.string ?? "")”",
                   "· asks “\(said?["ask"]?.string ?? "")” · why “\(said?["why"]?.string ?? "")” · \(r?.input ?? 0) in, \(r?.output ?? 0) out, US$\(String(format: "%.5f", r?.usd ?? 0))", separator: "\n  ")
+            #expect(!TaskSteps.has(#"\b(?:sua|seu) (?:revis|aprova|ok\b|aval|retorno|resposta|merge)|\bvoc[eê] (?:revis|aprov|j[aá] (?:revis|aprov))"#, said?["ask"]?.string ?? ""), "\(c.name): the question speaks to the owner")
             #expect(said?["outcome"]?.string == (c.asks ? "asked" : "read") && w.host.sent.count == (c.asks ? 1 : 0), "\(c.name)")
         }
     }

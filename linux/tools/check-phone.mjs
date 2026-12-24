@@ -1548,18 +1548,24 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
     const n = await newest()
     ok(n?.outcome === outcome && n.text === text && n.became.length > 5 && n.seen && await page.inputValue(field) === '' && await fitsAll(page), `${tag}: "${text}": ${outcome}, on screen under his words (${JSON.stringify(n)})`)
   }
+  // What the demo's model knows: a question, "fail" and "done" (TasksDemo.swift).
+  const [where, known, fails, done, up] = [
+    ['Where is it now?', 'The new endpoint is still missing', 'The test events still fail for me', 'I sent the test event, it is done', 'Is it still up?'],
+    ['Did you find which services use the old keys?', 'We still have to pick the vault', 'Two services fail with the new keys', 'One shared vault, and it is done', 'Did it show in every country?'],
+    ['Does it work with two brands at once?', 'I have not reviewed the PR yet', 'The filters fail on my phone', 'Reviewed and merged, it is done', 'When does it come down?'],
+  ][i]
   await openTask(page, ['webhooks', 'keys', 'filters'][i])
   await page.evaluate(() => { document.querySelector('#task .set-scroll').scrollTop = 0 })
   if (i < 2) await shot('comment-field')
-  await say(`Where is it now? (${i})`, 'asked')
+  await say(where, 'asked')
   ok(await page.evaluate(() => document.querySelector('#task .tk-state .c-working') !== null), `${tag}: the task shows in progress while the answer is awaited`)
   await shot('comment-asked')
-  await say(`The endpoint is not mine to add (${i})`, 'read')
-  await say(`Please fail (${i})`, 'unread')
+  await say(known, 'read')
+  await say(fails, 'unread')
   await shot('comment-outcomes')
   await page.tap('#task [data-act="tk-retry"]'); await page.waitForTimeout(1500)
   ok((await newest()).outcome === 'unread' && await page.evaluate(() => document.querySelectorAll('#task [data-comment]').length === 3), `${tag}: Retry tries the same comment again`)
-  await say(`It is done (${i})`, 'read')
+  await say(done, 'read')
   ok(await page.evaluate(() => !document.querySelector('#task [data-act="tk-set"]')), `${tag}: the comment that says it is done finished the task`)
   await shot('comment-done')
   await page.fill(field, 'not sent yet'); await openTask(page, 'holiday')
@@ -1567,12 +1573,12 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
   await openTask(page, ['webhooks', 'keys', 'filters'][i])
   ok(await page.inputValue(field) === 'not sent yet', `${tag}: what was typed is there on the way back`)
   await openTask(page, 'holiday')
-  await say(`Is it still up? (${i})`, 'closed')
+  await say(up, 'closed')
   ok(await page.evaluate(() => /not on the board|fora do quadro/.test(document.querySelector('#task').textContent)), `${tag}: the closed chat says it is not on the board`)
   await shot('comment-closed')
   await page.tap('#task [data-act="tk-new-chat"]'); await page.waitForSelector('#chat-text')
   const draft = await page.inputValue('#chat-text')
-  ok(draft.includes('Holiday notice in the footer') && draft.endsWith(`Is it still up? (${i})`), `${tag}: a new chat opens with the task in its draft (${draft.length} characters)`)
+  ok(draft.includes('Holiday notice in the footer') && draft.endsWith(up), `${tag}: a new chat opens with the task in its draft (${draft.length} characters)`)
   if (i === 0) await shot('comment-new-chat')
   await page.goBack(); await page.waitForTimeout(400)
   ok(await page.evaluate(() => !document.querySelector('#task').hidden), `${tag}: Back returns to the task`)
