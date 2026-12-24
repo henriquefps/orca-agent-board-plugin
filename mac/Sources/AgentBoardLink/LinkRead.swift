@@ -70,16 +70,16 @@ public enum LinkRead {
         return CliHostData(host: target.host, ps: JSON(obj), repos: reposFromCli(host: target.host.label, JSON(reposJ.raw)))
     }
 
-    /// The host's bots (`bots.list`): Home Chat session and picture reference. Nil when the host does not answer
+    /// The host's bots (`bots.list`): Home Chat session and picture reference, and the groups its Orca files bots in. Nil when the host does not answer
     /// it (an older host, or a refusal): the board then reads bot homes the CLI's way.
-    public static func bots(_ c: OrcaLinkConnection, timeout: TimeInterval = 5) async -> [BotInfo]? {
+    public static func bots(_ c: OrcaLinkConnection, timeout: TimeInterval = 5) async -> (bots: [BotInfo], groups: [BotGroup])? {
         guard let j = try? await c.call(LinkMethod.botsList, timeout: timeout) else { return nil }
         if let sink = HostLink.debugSink {
             let first = j["bots"].array.first?.object.keys.sorted() ?? []
             sink("bots.list: \(j["bots"].array.count) bots, fields \(first)")
         }
         if let r = botsRecordSink { r(BotsFrame.redacted(j.raw)) }
-        return botsFromList(JSON(j.raw))
+        return (botsFromList(JSON(j.raw)), botGroupsFromList(JSON(j.raw)))
     }
 
     /// Optional sink for `bots.list` answers, redacted (`BotsFrame.redacted`), for recording fixtures. Debug only.

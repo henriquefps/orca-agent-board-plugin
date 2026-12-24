@@ -87,3 +87,4 @@ circle
 kanban-fill
 list-checks-fill
 tray-fill
+robot-fill

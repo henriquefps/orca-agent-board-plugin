@@ -224,8 +224,10 @@ public final class Engine {
         let header = ViewModels.header(inputs), board = ViewModels.board(inputs), machines = ViewModels.machines(inputs)
         let profiles = ViewModels.profiles(inputs), settings = ViewModels.settings(inputs), tray = ViewModels.tray(inputs)
         let close = ViewModels.close(inputs)
-        let now: [String: Data] = ["header": data(header), "board": data(board), "machines": data(machines),
+        let bots = inputs.mobileLinks ? ViewModels.bots(inputs) : nil
+        var now: [String: Data] = ["header": data(header), "board": data(board), "machines": data(machines),
                                    "profiles": data(profiles), "settings": data(settings), "tray": data(tray), "close": data(close)]
+        if let bots { now["bots"] = data(bots) }
         let changedKeys = Set(now.keys.filter { full || last[$0] != now[$0] })
         if changedKeys.isEmpty { return nil }
         last = now
@@ -235,7 +237,7 @@ public final class Engine {
             header: changedKeys.contains("header") ? header : nil, board: changedKeys.contains("board") ? board : nil,
             machines: changedKeys.contains("machines") ? machines : nil, profiles: changedKeys.contains("profiles") ? profiles : nil,
             settings: changedKeys.contains("settings") ? settings : nil, tray: changedKeys.contains("tray") ? tray : nil,
-            close: changedKeys.contains("close") ? close : nil)
+            close: changedKeys.contains("close") ? close : nil, bots: changedKeys.contains("bots") ? bots : nil)
         return Wire.line(msg)
     }
 

@@ -10,9 +10,9 @@ import Testing
         let c = FilterCounts()
         let list = boardPills(view: .list, filters: f, counts: c, runs: RunsFilterCounts(), staleNote: "stale")
         #expect(list.status.map(\.key) == [.needsMe, .running, .unread])
-        #expect(list.scope.map(\.key) == [.main, .recent, .hideChildren, .hideIdle])
+        #expect(list.scope.map(\.key) == [.main, .recent, .hideChildren, .hideBotHomes, .hideIdle])
         #expect(list.status[0].detail == "stale" && list.scope[0].on && list.scope[2].slashed)
-        #expect(boardPills(view: .projects, filters: f, counts: c, runs: RunsFilterCounts(), staleNote: nil).scope.map(\.key) == [.main, .recent, .hideIdle])
+        #expect(boardPills(view: .projects, filters: f, counts: c, runs: RunsFilterCounts(), staleNote: nil).scope.map(\.key) == [.main, .recent, .hideBotHomes, .hideIdle])
         var rc = RunsFilterCounts(); rc.review = 2
         let runs = boardPills(view: .runs, filters: f, counts: c, runs: rc, staleNote: "stale")
         #expect(runs.status.map(\.key) == [.needsMe, .running, .review] && runs.status[2].count == 2 && runs.status[0].detail == nil)
@@ -28,7 +28,7 @@ import Testing
         let counts = filterCounts(s, fam, q)
         let row = boardPills(view: .list, filters: Filters(), counts: counts, runs: RunsFilterCounts(), staleNote: nil)
         #expect(row.status.map(\.count) == [counts.needsMe, counts.running, counts.unread])
-        #expect(row.all.count == 7)
+        #expect(row.all.count == 8)
     }
 
     @Test func countRowAndUpdated() {

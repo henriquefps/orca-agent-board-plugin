@@ -1,6 +1,6 @@
 // Orca Agents on the phone. The engine (`agent-board-engine --serve`) computes the whole board; this page draws what
 // it sends over /ws and sends back what the person does (linux/docs/engine-protocol.md, docs/phone.md). It holds no
-// board rules. Floating tabs switch between the board, the Tasks (tasks.js) and the Inbox (inbox.js). Kept here, per device: the open tab,
+// board rules. Floating tabs switch between the board, the Tasks (tasks.js), the Bots (bots.js) and the Inbox (inbox.js). Kept here, per device: the open tab,
 // the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).
 import { paths } from './phosphor.js'
@@ -13,12 +13,13 @@ import { chatAct, chatInboxCard, chatTasksPill, chatKey, chatLine, chatReconnect
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
+import { botsAct, botsWaiting, hasBots, initBots, renderBots } from './bots.js'
 import { inboxAct, inboxLine, inboxOn, inboxWaiting, initInbox, renderInbox } from './inbox.js'
 import { hideOld, hideTask, initTasks, ledgerLine, redrawChatTasks, renderTask, renderTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksWaiting } from './tasks.js'
 
-const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
+const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close', 'bots']
 /** What the board draws from, as the phone saves it. */
-const KEPT = ['header', 'board', 'machines', 'profiles']
+const KEPT = ['header', 'board', 'machines', 'profiles', 'bots']
 /** What is on screen. `saved`: the time of the saved board shown until the engine's first loaded board. */
 const S = { locale: 'en', saved: null }
 /** The engine's latest sections, held back while the saved board shows and the live one has not loaded yet. */
@@ -46,6 +47,7 @@ const STATUS_ICON = { waiting: 'hand-palm', failed: 'warning-circle', working: '
 const PILL_LOOK = {
   needsMe: ['hand-palm', 'c-waiting'], running: ['circle-notch', 'c-working'], unread: ['bell-simple', 'c-unread'], review: ['eye', 'c-unread'],
   main: ['house', 'c-done'], recent: ['clock', 'c-done'], hideChildren: ['git-branch', 'c-done'], hideIdle: ['moon', 'c-done'],
+  hideBotHomes: ['robot', 'c-done'],
 }
 const AVATAR_TINT = ['unread', 'merged', 'passing', 'working', 'waiting', 'failed']
 /** Views that fit a phone (Tree's indentation does not). */
@@ -231,7 +233,7 @@ function onLine(text) {
       if (S.saved && !L.board?.loaded) { renderStatus(); break }
       S.saved = null
       for (const k of SECTIONS) if (L[k] !== undefined) S[k] = L[k]
-      if (S.board?.loaded) keep()
+      if (S.board?.loaded) { followTab('bots', hasBots()); keep() }
       schedule()
       break
     case 'reply': quiet.delete(m.id); pending.get(m.id)?.(m); pending.delete(m.id); break
@@ -280,6 +282,7 @@ function render() {
   renderTabs()
   if (tab() === 'inbox') renderInbox()
   if (tab() === 'tasks') renderTasks()
+  if (tab() === 'bots') renderBots()
   syncCloseSheet()
   if (sheet?.refresh) sheet.refresh()
   refreshSettings()
@@ -388,6 +391,7 @@ function renderStatus() {
 function renderLive() {
   renderStatus()
   if (tab() === 'tasks') renderTasks()
+  if (tab() === 'bots') renderBots()
   renderTask()
 }
 
@@ -429,11 +433,11 @@ function renderTop() {
     : b.empty ? `<div class="empty"><span>${esc(b.empty.text)}</span>${b.empty.kind === 'profile' ? `<button class="btn" data-act="profile" data-id="">${esc(t('Show all'))}</button>` : ''}</div>` : ''
 }
 
-// MARK: The tabs, a floating pill or a rail: Agents (the board), Tasks and Inbox, kept per phone, each tab where it was scrolled. Tasks and the
-// Inbox have their switch in Settings, the computer's (`tasksOn` and `inboxOff` keep them for the next start); with both
-// off there are none and only the board.
+// MARK: The tabs, a floating pill or a rail: Agents (the board), Tasks, Bots and Inbox, kept per phone, each tab where it was scrolled.
+// Tasks and the Inbox have their switch in Settings, the computer's; Bots shows while a computer has a bot (`tasksOn`,
+// `botsOn` and `inboxOff` keep them for the next start); with none of them there are no tabs and only the board.
 
-const shownTabs = () => ['agents', ...(store.get('tasksOn', false) ? ['tasks'] : []), ...(store.get('inboxOff', false) ? [] : ['inbox'])]
+const shownTabs = () => ['agents', ...(store.get('tasksOn', false) ? ['tasks'] : []), ...(store.get('botsOn', false) ? ['bots'] : []), ...(store.get('inboxOff', false) ? [] : ['inbox'])]
 const tab = () => { const name = store.get('tab', 'agents'); return shownTabs().includes(name) ? name : 'agents' }
 const tabScroll = {}
 function setTab(name) {
@@ -445,16 +449,17 @@ function setTab(name) {
   showTabs()
   if (tab() === 'inbox') renderInbox()
   if (tab() === 'tasks') renderTasks()
+  if (tab() === 'bots') renderBots()
   if (!covered()) requestAnimationFrame(() => scrollTo(0, tabScroll[name] || 0))
 }
 
-const tabClass = () => { for (const name of ['tasks', 'inbox']) document.documentElement.classList.toggle(`tab-${name}`, tab() === name) }
+const tabClass = () => { for (const name of ['tasks', 'bots', 'inbox']) document.documentElement.classList.toggle(`tab-${name}`, tab() === name) }
 
-/** An `inbox` or `tasks` line: that tab's switch, turned here or on another phone. */
+/** An `inbox` or `tasks` line: that tab's switch, turned here or on another phone. A `state` line: some bot, or none. */
 function followTab(name, on) {
   if (!on && store.get('tab', 'agents') === name) setTab('agents')
   if (on === shownTabs().includes(name)) return
-  if (name === 'inbox') store.set('inboxOff', !on); else store.set('tasksOn', on)
+  if (name === 'inbox') store.set('inboxOff', !on); else store.set(`${name}On`, on)
   setTab(store.get('tab', 'agents')) // `#inbox` opened before this line came
 }
 
@@ -465,7 +470,7 @@ function renderTabs() {
     bar._built = true
     // The pill has room for a short word: pt-BR's "Caixa de entrada" is "Entrada" here (the name read aloud stays whole).
     bar.innerHTML = [['agents', icon('kanban') + icon('kanban-fill'), t('Agents')], ['tasks', icon('list-checks') + icon('list-checks-fill'), t('Tasks')],
-      ['inbox', icon('tray') + icon('tray-fill'), t('Inbox (tab)').replace(' (tab)', '')]].map(([id, ics, label]) =>
+      ['bots', icon('robot') + icon('robot-fill'), t('Bots')], ['inbox', icon('tray') + icon('tray-fill'), t('Inbox (tab)').replace(' (tab)', '')]].map(([id, ics, label]) =>
       `<button data-act="tab" data-tab="${id}"><span class="tab-mark"><span class="tab-ic">${ics}</span>${id === 'agents' ? '' : '<span class="badge" hidden></span>'}</span><span class="tab-label">${esc(label)}</span></button>`).join('')
     bar.setAttribute('aria-label', t('Tabs'))
     new ResizeObserver(placeTabs).observe(bar) // the font arriving, the text size, a tab on or off, back from a chat
@@ -476,7 +481,7 @@ function renderTabs() {
     b.classList.toggle('on', on)
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current')
   }
-  for (const [id, label, n] of [['tasks', t('Tasks'), tasksWaiting()], ['inbox', t('Inbox'), inboxWaiting()]]) {
+  for (const [id, label, n] of [['tasks', t('Tasks'), tasksWaiting()], ['bots', t('Bots'), botsWaiting()], ['inbox', t('Inbox'), inboxWaiting()]]) {
     const b = $(`[data-tab="${id}"]`, bar), badge = $('.badge', b)
     badge.hidden = !n
     badge.textContent = shortCount(n)
@@ -485,23 +490,27 @@ function renderTabs() {
   placeTabs()
 }
 
-/** The rail or the pill; the pill's labels at the one size that fits the width (never under 12px), and what it covers. */
+/** The rail or the pill; the pill's labels at the one size that fits the width (never under 12px), under their icons when
+ *  they do not fit beside them; and what it covers. */
 function placeTabs() {
   const root = document.documentElement, bar = $('#tabs')
   // The keyboard makes a phone's window short too: while a field has it, the pill stays.
   const typing = document.activeElement?.matches('input, textarea')
   const rail = innerWidth >= 600 || (innerHeight <= 500 && !typing)
   root.classList.toggle('rail', rail)
+  root.classList.remove('tabs-stacked')
   if (rail || root.classList.contains('no-tabs')) return root.style.setProperty('--tabs-cover', '0px')
   if (!bar.offsetHeight) return // under a chat or Settings
   bar.style.removeProperty('--tab-text')
   bar.style.maxWidth = 'none'
-  const over = bar.getBoundingClientRect().width - (root.clientWidth - 16)
+  const tooWide = () => bar.getBoundingClientRect().width - (root.clientWidth - 16)
+  const over = tooWide()
   if (over > 0) {
     const labels = [...bar.querySelectorAll('button:not([hidden]) .tab-label')]
     const width = labels.reduce((sum, l) => sum + l.getBoundingClientRect().width, 0)
     const size = parseFloat(getComputedStyle(labels[0]).fontSize)
     bar.style.setProperty('--tab-text', `${Math.max(Math.min(size, 12), Math.floor(size * (width - over - labels.length) / width * 10) / 10)}px`)
+    root.classList.toggle('tabs-stacked', tooWide() > 0)
   }
   bar.style.maxWidth = ''
   root.style.setProperty('--tabs-cover', `${bar.offsetHeight + 8}px`)
@@ -949,6 +958,7 @@ document.addEventListener('click', async (e) => {
   if (d.act.startsWith('chat-') && await chatAct(d.act, d)) return
   if (d.act.startsWith('ib-') && await inboxAct(d.act, d, t0)) return
   if (d.act.startsWith('tk-') && await tasksAct(d.act, d)) return
+  if (d.act.startsWith('bt-') && botsAct(d.act, d)) return
   switch (d.act) {
     case 'tab': return d.tab === tab() ? scrollTo({ top: 0, behavior: 'smooth' }) : setTab(d.tab)
     case 'inbox-on': return act('inbox.setOn', { on: t0.getAttribute('aria-checked') !== 'true' })
@@ -1072,7 +1082,7 @@ addEventListener('touchend', () => {
   p.style.opacity = '0'
   p.style.transform = 'translateY(-48px)'
 })
-addEventListener('scroll', () => { for (const h of [$('#top'), $('#ib-top'), $('#tk-top')]) h?.classList.toggle('scrolled', scrollY > 4) }, { passive: true })
+addEventListener('scroll', () => { for (const h of [$('#top'), $('#ib-top'), $('#tk-top'), $('#bt-top')]) h?.classList.toggle('scrolled', scrollY > 4) }, { passive: true })
 
 // Installing: Chrome's prompt, kept for Settings › Install app.
 let installEvent = null
@@ -1100,6 +1110,7 @@ async function start() {
   initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
   initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: lostBanner })
   initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, currentSheet: () => sheet, whenSettled, openOrca, openChat, banner: lostBanner, offlineLine, offline: () => down || live === 'offline' })
+  initBots({ S, t, esc, icon, store, sync, avatar: avatarHtml, openCard, banner: lostBanner, offlineLine })
   initShare({ send, t, esc, icon, toast, store, row, group, goChat, avatar: avatarHtml, statusIcon: (s) => icon(STATUS_ICON[s] || 'check-circle', s === 'working' ? 'spin' : ''),
     connected: () => ws?.readyState === 1, atShare: () => location.hash === SHARE_HASH, leaveShare: () => history.back(),
     openShare: () => { if (location.hash !== SHARE_HASH) history.pushState(null, '', SHARE_HASH) } })

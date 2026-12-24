@@ -1104,3 +1104,14 @@
 "How many agents work and wait on you, also in the status bar." = "How many agents work and wait on you, also in the status bar.";
 "Bubbles" = "Bubbles";
 "Let a conversation open over any app. Android asks which ones." = "Let a conversation open over any app. Android asks which ones.";
+"Need you · %d" = "Need you · %d";
+"All bots" = "All bots";
+"Search bots" = "Search bots";
+"%d bot" = "%d bot";
+"%d bots" = "%d bots";
+"No bot matches." = "No bot matches.";
+"No bots." = "No bots.";
+"Paused" = "Paused";
+"Idle" = "Idle";
+"Hide bot homes" = "Hide bot homes";
+"Hide each bot's Home Chat. Its other chats and its workers stay." = "Hide each bot's Home Chat. Its other chats and its workers stay.";
