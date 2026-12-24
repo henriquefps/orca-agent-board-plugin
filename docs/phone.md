@@ -45,6 +45,10 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 |---|---|---|---|
 | ![](screenshots/phone-task-light.png) | ![](screenshots/phone-task-dark.png) | ![](screenshots/phone-tasks-merge-light.png) | ![](screenshots/phone-tasks-merge-dark.png) |
 
+| A chat starts working | 400 tasks |
+|---|---|
+| ![](screenshots/phone-tasks-live-light.png) | ![](screenshots/phone-tasks-long-recent.png) |
+
 What you asked your agents to do, across every chat you type in, one row per task however many chats it lives in. The
 computer keeps the list ([tasks.md](tasks.md)); it is off until you turn it on in Settings › Tasks, and the tab comes and goes
 with that switch on every open phone. Its badge counts the tasks that ask you something.
