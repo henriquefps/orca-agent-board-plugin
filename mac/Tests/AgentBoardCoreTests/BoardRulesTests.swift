@@ -147,13 +147,13 @@ import Testing
         let png = Data([0x89, 0x50, 0x4e, 0x47])
         #expect(BotInfo(id: "a", name: "A", avatar: "upload:7", png: png).boardAvatar(host: "Local") == .image(key: "Local|a|7", png: png))
         #expect(BotInfo(id: "a", name: "A", avatar: "upload:7").boardAvatar(host: "Local") == .initial, "not read yet")
-        #expect(BotInfo(id: "a", name: "A", avatar: "mascot:B1").boardAvatar(host: "Local") == .initial, "Orca's mascots are not copied")
+        #expect(BotInfo(id: "a", name: "A", avatar: "mascot:B1").boardAvatar(host: "Local") == .mascot(id: "B1", color: MASCOT_COLOR, outfit: nil))
         #expect(BotInfo(id: "a", name: "A", avatar: "🦊").boardAvatar(host: "Local") == .emoji("🦊"))
         #expect(BotInfo(id: "a", name: "A", avatar: nil).boardAvatar(host: "Local") == .initial)
         #expect(BotInfo(id: "a", name: "A", avatar: "upload:").uploadVersion == nil)
         let res = s.workspaces.first { $0.bot == "Researcher" }!
         #expect(res.avatar == .image(key: "Local|bot-res|3", png: DEMO_AVATAR_PNG))
-        #expect(s.workspaces.first { $0.bot == "Release Watcher" }!.avatar == .initial)
+        #expect(s.workspaces.first { $0.bot == "Release Watcher" }!.avatar == .mascot(id: "A1", color: "#1f2126", outfit: nil))
     }
 
     @Test func initialCircleColourIsStable() {

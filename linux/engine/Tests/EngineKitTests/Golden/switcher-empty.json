@@ -49,8 +49,11 @@
       "agentId" : "Build server|folder:bot-release|b-rel-notes",
       "avatar" : {
         "color" : 0,
-        "kind" : "initial",
-        "text" : "R"
+        "kind" : "mascot",
+        "mascot" : "A1",
+        "rim" : true,
+        "text" : "R",
+        "tile" : "#1f2126"
       },
       "detail" : "Bots / Release Watcher",
       "host" : "Build server",
@@ -103,8 +106,11 @@
       "agentId" : "Build server|folder:bot-release|bot-group-member-demo",
       "avatar" : {
         "color" : 0,
-        "kind" : "initial",
-        "text" : "R"
+        "kind" : "mascot",
+        "mascot" : "A1",
+        "rim" : true,
+        "text" : "R",
+        "tile" : "#1f2126"
       },
       "detail" : "Bots / Release Watcher",
       "host" : "Build server",
@@ -293,8 +299,11 @@
       "agentId" : "Build server|folder:bot-release|b-rel-home",
       "avatar" : {
         "color" : 0,
-        "kind" : "initial",
-        "text" : "R"
+        "kind" : "mascot",
+        "mascot" : "A1",
+        "rim" : true,
+        "text" : "R",
+        "tile" : "#1f2126"
       },
       "detail" : "Bots / Release Watcher",
       "host" : "Build server",
