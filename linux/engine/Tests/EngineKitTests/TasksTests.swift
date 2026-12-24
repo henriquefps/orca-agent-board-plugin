@@ -572,47 +572,78 @@ final class TaskWorld {
         #expect(w.inbox.models.brief == "claude-haiku-5-5", "the Inbox keeps its own")
     }
 
-    /// Who has the ball: what the messages call in progress shows so only while somebody works.
-    @Test func inProgressOnlyWhileSomebodyWorks() async throws {
+    /// A chat with two tasks: that it works, waits or ends a turn says nothing about them. Only what a turn changed moves.
+    @Test func aTaskChangesOnlyWithWhatTheEngineReadAboutIt() async throws {
         let w = await TaskWorld()
+        w.model.rules = [
+            ("Add the export button", { l, _ in [TaskChange(task: "new", evidence: l, title: "Export button", state: .doing)] }),
+            ("and the footer link", { l, _ in [TaskChange(task: "new", evidence: l, title: "Footer link", state: .doing)] }),
+            ("The CSV half is in", { l, _ in [TaskChange(task: "=Export button", evidence: l, status: "Half of it.")] }),
+        ]
         await w.read()
-        await Self.asked(w)
-        func shows() -> String { "\(w.task("Export button")?["state"]?.string ?? "none")\(w.task("Export button")?["stopped"] == .bool(true) ? ", stopped" : "")" }
-        func changed() -> Int { w.task("Export button")?["changedAt"]?.int ?? 0 }
-        #expect(shows() == "you, stopped", "the turn ended with work left and no question")
-        // He writes and the chat works: in progress, and a change of the task. The turn ends: his move again.
-        let before = changed()
+        w.turn("a", "Add the export button", "On it.")
+        w.turn("a", "and the footer link", "Next.")
+        await w.read()
+        func shows(_ title: String) -> [String] { ["state", "stopped", "changedAt"].map { "\(w.task(title)?[$0].map { "\($0)" } ?? "none")" } }
+        let export = shows("Export button"), footer = shows("Footer link")
         w.now += 60_000
         w.working = ["a"]
         await w.read()
-        #expect(shows() == "doing" && changed() > before)
+        #expect(shows("Export button") == export && shows("Footer link") == footer, "it works")
         w.working = []
+        w.waiting = ["a"]
+        w.board["a"]?.at += 1
+        await w.read()
+        #expect(shows("Export button") == export && shows("Footer link") == footer, "it waits on a question nobody read a task into")
+        w.waiting = []
         w.turn("a", "go on", "The CSV half is in.")
         await w.read()
-        #expect(shows() == "you, stopped")
-        // By hand it stays in progress, until the chat ends another turn.
+        #expect(shows("Export button")[2] != export[2] && shows("Footer link") == footer)
+    }
+
+    /// Who has the ball: what the messages call in progress shows so by hand, with an answer owed or with checks running.
+    @Test func inProgressByHandAnOwedAnswerOrRunningChecks() async throws {
+        let w = await TaskWorld()
+        w.model.rules = [
+            ("Half of it", { l, _ in [TaskChange(task: "=Export button", evidence: l, status: "Half of it.")] }),
+            ("hand the tests over", { l, i in [TaskChange(task: "=Export button", evidence: l, handoffs: i.lines.filter { $0.handoff != nil }.map(\.id))] }),
+            ("Opened #12", { l, _ in [TaskChange(task: "=Export button", evidence: l, links: [.init(ref: "#12")])] }),
+        ]
+        let kept = w.model.rules
+        await w.read()
+        await Self.asked(w)
+        w.model.rules += kept
+        func shows() -> String { "\(w.task("Export button")?["state"]?.string ?? "none")\(w.task("Export button")?["stopped"] == .bool(true) ? ", stopped" : "")" }
+        func changed() -> Int { w.task("Export button")?["changedAt"]?.int ?? 0 }
+        /// The engine reads the board again, with no new turn.
+        func again() async { w.board["a"]?.at += 1; await w.read() }
+        #expect(shows() == "you, stopped", "the turn ended with work left and no question")
+        // By hand it stays in progress through a turn that changes nothing of it, until one does.
         w.now += 60_000
         await w.send("tasks.setState", ["task": w.id("Export button"), "state": "doing"])
+        w.turn("a", "what is for lunch?", "No idea.")
         await w.read()
         #expect(shows() == "doing")
         w.turn("a", "and now?", "Half of it.")
         await w.read()
         #expect(shows() == "you, stopped")
-        // The chat waits on an approval: it asks him.
-        w.waiting = ["a"]
-        w.board["a"]?.at += 1
-        await w.read()
-        #expect(shows() == "you")
-        w.waiting = []
-        // A worker owes its report; a day later nobody expects it to come by itself.
-        w.model.rules = [("hand the tests over", { l, i in [TaskChange(task: "=Export button", evidence: l, handoffs: i.lines.filter { $0.handoff != nil }.map(\.id))] })]
+        // A worker owes its report; a day later nobody expects it to come by itself, and that is a change.
         w.turn("a", "hand the tests over", steps: [(#"orca orchestration send --to orca_session_id:b --type question --subject "Tests" --body "Write them""#, #"{"ok":true,"result":{"message":{"id":"msg_7"}}}"#)], "Asked the other chat.")
         await w.read()
-        #expect(shows() == "doing" && w.task("Export button")?["chats"]?.array?.last?["waiting"]?.int != nil)
+        let asked = try #require(w.task("Export button")?["chats"]?.array?.last?["waiting"]?.int)
+        #expect(shows() == "doing")
         w.now += Tasks.owedMs
-        w.board["a"]?.at += 1
+        await again()
+        #expect(shows() == "you, stopped" && changed() == asked + Int(Tasks.owedMs))
+        // Its pull request's checks start and end: each is a change.
+        w.turn("a", "open it", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/12\n")], "Opened #12.")
         await w.read()
-        #expect(shows() == "you, stopped")
+        for (ci, shown) in [(PrStatus.CI.pending, "doing"), (.success, "you, stopped")] {
+            w.now += 60_000
+            w.engine.inputs.prs.store(owner: "acme", name: "shop", asked: [12], answer: [12: PrStatus(number: 12, state: .open, ci: ci)], at: w.now)
+            await again()
+            #expect(shows() == shown && changed() == Int(w.now))
+        }
         #expect(w.tasks.tasks.values.first?.state == .doing, "the ledger keeps what the messages said")
     }
 

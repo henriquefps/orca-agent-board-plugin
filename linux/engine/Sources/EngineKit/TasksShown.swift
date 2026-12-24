@@ -38,33 +38,23 @@ extension Tasks {
     /// An answer awaited for longer than this is not coming by itself.
     static let owedMs: Int64 = 86_400_000
 
-    /// The state `t` shows. The test for in progress: would it move without the person?
+    /// The state `t` shows. The test for in progress: would it move without the person? What its chats do now is not asked.
     func shown(_ t: LedgerTask) -> TaskShown {
         guard t.state == .doing else { return .ledger(t.state) }
-        // A chat that was only asked something, and answered, works on its own things.
-        let chats = t.chats.filter { $0.role != .consulted || $0.waiting != nil }
-        let agents = chats.compactMap { $0.cardId.isEmpty ? nil : findAgent(id: $0.cardId, in: engine.inputs.snapshot)?.0 }
-        // A turn that just ended still counts until it is read: what it said may finish the task, or ask.
-        if agents.contains(where: { $0.state == .working }) || history?.running != true && chats.contains(where: { queue.contains($0.id) || busy.contains($0.id) }) { return .ledger(.doing) }
-        // Set by hand, and nothing happened since.
-        if let hand = t.personAt, hand == t.stateAt, !agents.contains(where: { $0.updatedAt > hand }),
+        // Set by hand, and the engine applied nothing to it since.
+        if let hand = t.personAt, hand == t.stateAt, t.engineAt ?? .min <= hand,
            !t.history.contains(where: { $0.at > hand && $0.by != "app" && $0.by != "import" }) { return .ledger(.doing) }
-        if agents.contains(where: isWaiting) { return .ledger(.you) }
-        if chats.contains(where: { $0.waiting.map { clock() - $0 < Self.owedMs } ?? false }) { return .ledger(.doing) }
+        if t.chats.contains(where: { $0.waiting.map { clock() - $0 < Self.owedMs } ?? false }) { return .ledger(.doing) }
         if t.links.contains(where: { !$0.final && $0.pr.flatMap { engine.inputs.prs.status($0) }?.ci == .pending }) { return .ledger(.doing) }
         return .stopped
     }
 
-    /// Notes when a task starts or stops being worked on, which is a change of it as any other. A chat that comes to the
-    /// board or leaves it (a machine that connects) is not.
-    func track() {
-        var now: [String: (shown: TaskShown, here: [String])] = [:]
-        for t in tasks.values where t.state == .doing && !t.discarded {
-            let n = (shown: shown(t), here: t.chats.map(\.id).filter { places[$0] != nil })
-            if let was = lastShown[t.id], was.here == n.here, was.shown != n.shown { movedAt[t.id] = clock() }
-            now[t.id] = n
-        }
-        lastShown = now
+    /// When something last happened to `t`: a change from a turn, a fact of it, an answer owed to it (also the day running
+    /// out) or the person's correction. The apps order tasks by it.
+    func changedAt(_ t: LedgerTask) -> Int64 {
+        let now = clock()
+        let over = t.state == .doing ? t.chats.compactMap { $0.waiting.map { $0 + Self.owedMs } }.filter { $0 <= now } : []
+        return (over + t.history.filter { $0.what != "imported" }.map(\.at) + [t.factAt ?? 0]).reduce(t.touchedAt, max)
     }
 
     /// One answer while going through the old tasks.
