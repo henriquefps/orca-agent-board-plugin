@@ -62,7 +62,7 @@ final class RecordingTransport: PushTransport, @unchecked Sendable {
 
 @MainActor
 @Suite(.serialized) struct PushTests {
-    func tempFile() -> String { NSTemporaryDirectory() + "agent-board-push-test-\(UUID().uuidString).json" }
+    func tempFile() -> String { tempDir() + "/push.json" }
 
     func snapshot() -> BoardSnapshot {
         var s = BoardSnapshot()
