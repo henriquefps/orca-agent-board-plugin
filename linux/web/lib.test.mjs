@@ -1487,40 +1487,67 @@ test('pastedFiles: an image, not the picture that comes with copied cells', () =
 import { applyTasks, mergeTargets, taskEventWords, taskOfHash, tasksView, taskTwin } from './lib.js'
 
 const DAY = 86_400_000, NOW = 100 * DAY
-const aTask = (id, state, days, more = {}) => ({ id, title: `Task ${id}`, state, stateAt: NOW - days * DAY, touchedAt: NOW - days * DAY, project: 'shop', expects: '', status: '', quiet: false, ...more })
+const aTask = (id, state, days, more = {}) => ({ id, title: `Task ${id}`, state, stopped: false, stateAt: NOW - days * DAY, touchedAt: NOW - days * DAY, changedAt: NOW - days * DAY, askedAt: 0, project: 'shop', expects: '', status: '', quiet: false, ...more })
 const LEDGER = [aTask('d-old', 'done', 9), aTask('d', 'done', 2), aTask('p', 'parked', 8, { quiet: true, project: 'api' }), aTask('t', 'todo', 1), aTask('w', 'doing', 0.1),
-  aTask('y1', 'you', 1), aTask('y2', 'you', 0.5, { project: 'api', expects: 'Revisão do botão' }), aTask('yq', 'you', 7, { quiet: true })]
-const seen = (v) => v.groups.map((g) => `${g.state ?? g.project}${g.shut ? '(shut)' : ''}: ${g.rows.map((x) => x.id).join(' ')}`)
+  aTask('s', 'you', 0.2, { stopped: true }), aTask('y1', 'you', 1), aTask('y2', 'you', 0.5, { project: 'api', expects: 'Revisão do botão' }), aTask('yq', 'you', 7, { quiet: true }), aTask('sq', 'you', 6, { stopped: true })]
+const ids = (rows) => rows.map((x) => x.id).join(' ')
+const view = (o) => tasksView(LEDGER, { now: NOW, ...o })
+const byState = (v) => v.groups.map((g) => `${g.state}${g.shut ? '(shut)' : ''} ${g.count}: ${g.parts.map((p) => `${p.kind} [${ids(p.rows)}] older${p.open ? '(open)' : ''} [${ids(p.older)}]`).join(', ')}`)
 
-test('tasksView: what waits on the person first, quiet ones on top; to do, parked and done folded; done only the last days', () => {
-  const v = tasksView(LEDGER, { now: NOW })
-  assert.deepEqual(seen(v), ['you: yq y2 y1', 'doing: w', 'todo(shut): t', 'parked(shut): p', 'done(shut): d'])
-  assert.deepEqual(v.chips.map((c) => `${c.key} ${c.count}`), ['open 6', 'you 3', 'doing 1', 'todo 1', 'parked 1', 'done 1'])
-  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, folds: { you: true, parked: false } })).slice(0, 4), ['you(shut): yq y2 y1', 'doing: w', 'todo(shut): t', 'parked: p'])
+test('Recent: one list, the last change first, finished tasks hidden; a change moves a task up', () => {
+  assert.equal(ids(view().rows), 'w s y2 t y1 sq yq p')
+  // The same at every opening, whatever order the tasks came in.
+  assert.equal(ids(tasksView([...LEDGER].reverse(), { now: NOW }).rows), ids(view().rows))
+  const m = applyTasks(new Map(), { full: true, tasks: LEDGER })
+  applyTasks(m, { tasks: [{ ...m.get('yq'), state: 'doing', changedAt: NOW }], removed: [] })
+  assert.equal(ids(tasksView(m.values(), { now: NOW }).rows), 'yq w s y2 t y1 sq p')
 })
 
-test('tasksView: a chip shows its state alone, open, and gives way when the state empties; the badge does not follow it', () => {
-  const v = tasksView(LEDGER, { now: NOW, chip: 'parked' })
-  assert.deepEqual([seen(v), v.waiting], [['parked: p'], 3])
-  assert.equal(tasksView(LEDGER.filter((x) => x.id !== 'p'), { now: NOW, chip: 'parked' }).chip, 'open')
+test('Tasks by state: the asks before the stopped, each newest first with the older ones apart and counted', () => {
+  assert.deepEqual(byState(view({ view: 'state' })), ['you 5: ask [y2 y1] older [yq], stopped [s] older [sq]', 'doing 1: doing [w] older []', 'todo(shut) 1: todo [t] older []', 'parked(shut) 1: parked [] older [p]'])
+  assert.deepEqual(byState(view({ view: 'state', folds: { you: true, parked: false, 'older:parked': true } })).filter((x) => /^(you|parked)/.test(x)),
+    ['you(shut) 5: ask [y2 y1] older [yq], stopped [s] older [sq]', 'parked 1: parked [] older(open) [p]'])
+  // "Still matters" is a change: the task leaves the older ones and leads.
+  const kept = LEDGER.map((x) => (x.id === 'yq' ? { ...x, changedAt: NOW } : x))
+  assert.match(byState(tasksView(kept, { view: 'state', now: NOW }))[0], /^you 5: ask \[yq y2 y1\] older \[\],/)
 })
 
-test('tasksView by project: the open tasks, the project last touched first, the states in order within it', () => {
-  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, byProject: true })), ['shop: yq y1 w t', 'api: y2 p'])
-  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, byProject: true, chip: 'done' })), ['shop: d'])
+test('Tasks: the badge counts the asks alone, whatever is hidden', () => {
+  assert.equal(view().waiting, 3)
+  assert.equal(view({ hidden: ['ask'], projects: ['api'] }).waiting, 3)
 })
 
-test('tasksView: a search ignores case and accents and reaches old finished tasks', () => {
-  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, query: 'revisao BOTAO' })), ['you: y2'])
-  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, query: 'd-old' })), ['done: d-old'])
-  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, query: 'd-old', byProject: true })), ['shop: d-old'])
+test('Tasks filters: several states and projects at once, in the three views, each count under the other filters', () => {
+  const f = { hidden: ['done', 'stopped', 'parked'] }
+  assert.equal(ids(view(f).rows), 'w y2 t y1 yq')
+  assert.deepEqual(view({ ...f, view: 'state' }).groups.map((g) => `${g.state} ${g.count}`), ['you 3', 'doing 1', 'todo 1'])
+  assert.deepEqual(view({ ...f, view: 'project' }).groups.map((g) => `${g.project} ${ids(g.rows)}`), ['api y2', 'shop w t y1 yq'])
+  const v = view({ hidden: ['done', 'parked'], projects: ['api'] })
+  assert.equal(ids(v.rows), 'y2')
+  assert.deepEqual(v.states.map((s) => `${s.kind} ${s.count}${s.on ? '' : ' off'}`), ['ask 1', 'stopped 0', 'doing 0', 'todo 0', 'parked 1 off', 'done 0 off'])
+  assert.deepEqual(v.projects.map((p) => `${p.project} ${p.count}${p.on ? ' on' : ''}`), ['shop 6', 'api 1 on'])
+  assert.deepEqual([v.shown, v.total, v.filtered, view().filtered], [1, 9, true, false])
+  assert.equal(ids(view({ projects: ['api', 'shop'] }).rows), ids(view().rows))
+  assert.deepEqual(view({ projects: ['gone'] }).projects.at(-1), { project: 'gone', count: 0, on: true }, 'a picked project with no task left can be unpicked')
+})
+
+test('Tasks by project: the project he last acted in first, counted by state, folded one by one', () => {
+  const acted = LEDGER.map((x) => (x.id === 'p' ? { ...x, actedAt: NOW - DAY } : x.id === 'w' ? { ...x, actedAt: NOW - 2 * DAY } : x))
+  const v = tasksView(acted, { now: NOW, view: 'project', folds: { 'project:shop': true } })
+  assert.deepEqual(v.groups.map((g) => `${g.project}${g.shut ? '(shut)' : ''} ${ids(g.rows)}`), ['api y2 p', 'shop(shut) w s t y1 sq yq'])
+  assert.deepEqual(v.groups[1].counts, [{ kind: 'ask', count: 2 }, { kind: 'stopped', count: 2 }, { kind: 'doing', count: 1 }, { kind: 'todo', count: 1 }])
+})
+
+test('tasksView: a search ignores case and accents, folds nothing and reaches finished tasks, old and hidden', () => {
+  assert.equal(ids(view({ query: 'revisao BOTAO' }).rows), 'y2')
+  assert.equal(ids(view({ query: 'd-old' }).rows), 'd-old')
+  assert.deepEqual(byState(view({ query: 'yq', view: 'state' })), ['you 1: ask [yq] older []'])
 })
 
 test('applyTasks: another profile drops what is not in it; a full line starts over', () => {
   const m = applyTasks(new Map(), { full: true, tasks: LEDGER })
   applyTasks(m, { full: false, tasks: [aTask('t', 'done', 0)], removed: LEDGER.filter((x) => x.project === 'api').map((x) => x.id) })
-  const v = tasksView(m.values(), { now: NOW })
-  assert.deepEqual([v.waiting, v.chips.map((c) => c.key).join()], [2, 'open,you,doing,done'])
+  assert.equal(ids(tasksView(m.values(), { now: NOW, hidden: [] }).rows), 't w s y1 d sq yq')
   assert.equal(applyTasks(m, { full: true, tasks: [] }).size, 0)
 })
 

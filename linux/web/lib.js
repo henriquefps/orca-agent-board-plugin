@@ -1588,14 +1588,31 @@ export function inboxAge(t, at, now = Date.now()) {
 
 // MARK: Tasks (tasks.js; docs/tasks.md, docs/phone.md "Tasks")
 
-/** The states in the list's order: what waits on the person first. */
+/** The ledger's states, in the order a state is picked by hand. */
 export const TASK_STATES = ['you', 'doing', 'todo', 'parked', 'done']
+/** The states a row shows and the filter hides, in the list's order: `you` is two, `ask` (it asks the person something)
+ *  and `stopped` (nobody works on it: the person's move). */
+export const TASK_KINDS_SHOWN = ['ask', 'stopped', 'doing', 'todo', 'parked', 'done']
+export const taskShown = (x) => (x.state === 'you' ? (x.stopped ? 'stopped' : 'ask') : x.state)
 /** Finished tasks stay in the list this long; a search finds the older ones too. */
 export const TASKS_DONE_DAYS = 7
+/** Without a change for this long, a task folds under its section's "older" line. */
+export const TASKS_OLD_DAYS = 3
+/** What a phone hides until the person picks. */
+export const TASKS_HIDDEN = ['done']
 const FOLDED = ['todo', 'parked', 'done']
+
+/** The last change of any kind (an engine from before `changedAt`: when it was last mentioned). */
+export const taskChanged = (x) => x.changedAt ?? x.touchedAt
+/** Newest change first; the id breaks a tie, so the order is the same every time. */
+const byChange = (a, b) => taskChanged(b) - taskChanged(a) || (a.id < b.id ? -1 : 1)
+/** Left behind: nobody works on it and nothing changed for `TASKS_OLD_DAYS`. */
+export const taskOld = (x, now = Date.now()) => x.state !== 'done' && x.state !== 'doing' && now - taskChanged(x) >= TASKS_OLD_DAYS * 86_400_000
 
 /** `#task=<id>` → the task's id, else null. */
 export const taskOfHash = (hash) => { try { return String(hash || '').startsWith('#task=') ? decodeURIComponent(hash.slice(6)) || null : null } catch { return null } }
+/** `#old=<kind>` → which old tasks to go through (`ask`, `stopped`, `todo`, `parked`), else null. */
+export const oldOfHash = (hash) => { const k = String(hash || '').startsWith('#old=') ? hash.slice(5) : ''; return TASK_KINDS_SHOWN.includes(k) ? k : null }
 
 /** The tasks after a `tasks` line: `full` replaces them all, else `tasks` replace theirs and `removed` go. */
 export function applyTasks(tasks, m) {
@@ -1605,38 +1622,57 @@ export function applyTasks(tasks, m) {
   return tasks
 }
 
-/** What the Tasks tab shows of the engine's tasks (already the board's profile's).
- *  - `chips`: `open` and each state with a task, with its count (`on` the picked one). A picked state left without a
- *    task gives way to `open`.
- *  - `groups`: by state, a section each (`fold`: it can fold, `shut`: it is; `folds` is what the person chose per
- *    state); `byProject`, the open tasks (or the picked state's) under each project, the last touched first.
- *  - Within a section the last touched comes first; in Waiting on you those gone quiet lead.
- *  - `query`: every word in the title, the project, what is expected or the status, in any state, nothing folded.
- *  - `waiting`: the tab's badge, whatever is picked or searched. */
-export function tasksView(tasks, { chip = null, byProject = false, query = '', folds = {}, now = Date.now() } = {}) {
+/** What the Tasks tab shows of the engine's tasks (already the board's profile's), the last change first everywhere.
+ *  - `view`: `recent`, one flat list (`rows`); `state`, a section per state; `project`, a group per project, the one the
+ *    person last acted in first.
+ *  - Filters, the same in the three: `hidden` (the states left out, of `TASK_KINDS_SHOWN`), `projects` (only these; none:
+ *    all) and `query` (every word in the title, the project, what is expected or the status; it also finds finished
+ *    tasks, hidden or older than `TASKS_DONE_DAYS`).
+ *  - `states` and `projects`: each choice with its count under the other filters. `filtered`: a filter is set (not the
+ *    search). `shown` of `total` tasks.
+ *  - `groups`: by state, `{state, count, parts, fold, shut}`: a part per kind (Waiting on you has two, the asks first),
+ *    `{kind, count, rows, older, open}`, `older` folded unless `open`; by project, `{project, count, counts, rows, shut}`.
+ *    `folds` is what the person folded or opened: a state, `older:<kind>`, `project:<name>`. A search folds nothing.
+ *  - `waiting`: the tab's badge, the asks alone, whatever is filtered. */
+export function tasksView(tasks, { view = 'recent', hidden = TASKS_HIDDEN, projects = [], query = '', folds = {}, now = Date.now() } = {}) {
   const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-  const words = plain(query).split(/\s+/).filter(Boolean)
-  const all = [...tasks].sort((a, b) => b.touchedAt - a.touchedAt)
-  const found = words.length ? all.filter((x) => { const s = plain([x.title, x.project, x.expects, x.status].join(' ')); return words.every((w) => s.includes(w)) })
+  const words = plain(query).split(/\s+/).filter(Boolean), search = words.length > 0
+  const all = [...tasks].sort(byChange)
+  const found = search ? all.filter((x) => { const s = plain([x.title, x.project, x.expects, x.status].join(' ')); return words.every((w) => s.includes(w)) })
     : all.filter((x) => x.state !== 'done' || now - x.stateAt < TASKS_DONE_DAYS * 86_400_000)
-  const of = Object.fromEntries(TASK_STATES.map((s) => [s, found.filter((x) => x.state === s)]))
-  of.you.sort((a, b) => b.quiet - a.quiet)
-  const on = of[chip]?.length ? chip : 'open'
-  const chips = [{ key: 'open', count: found.length - of.done.length, on: on === 'open' },
-    ...TASK_STATES.filter((s) => of[s].length).map((s) => ({ key: s, count: of[s].length, on: s === on }))]
-  let groups
-  if (byProject) {
-    // A search looks in every state; else finished tasks show under their own chip.
-    const rows = on !== 'open' ? of[on] : TASK_STATES.flatMap((s) => (s === 'done' && !words.length ? [] : of[s]))
+  const off = new Set(search ? hidden.filter((k) => k !== 'done') : hidden), only = new Set(projects)
+  const inState = (x) => !off.has(taskShown(x)), inProject = (x) => !only.size || only.has(x.project)
+  const tally = (rows, key) => rows.reduce((m, x) => m.set(key(x), (m.get(key(x)) || 0) + 1), new Map())
+  const perKind = tally(found.filter(inProject), taskShown), perProject = tally(found.filter(inState), (x) => x.project)
+  const rows = found.filter((x) => inState(x) && inProject(x))
+  let groups = []
+  if (view === 'state') {
+    groups = TASK_STATES.map((state) => {
+      const parts = TASK_KINDS_SHOWN.map((kind) => ({ kind, all: rows.filter((x) => x.state === state && taskShown(x) === kind) })).filter((p) => p.all.length)
+        .map(({ kind, all }) => {
+          const old = (x) => !search && taskOld(x, now)
+          return { kind, count: all.length, rows: all.filter((x) => !old(x)), older: all.filter(old), open: !!folds[`older:${kind}`] }
+        })
+      return { state, count: parts.reduce((n, p) => n + p.count, 0), parts, fold: !search, shut: !search && (folds[state] ?? FOLDED.includes(state)) }
+    }).filter((g) => g.count)
+  } else if (view === 'project') {
     const by = new Map()
-    for (const x of rows) by.set(x.project, [...(by.get(x.project) || []), x])
-    const last = (g) => Math.max(...g.rows.map((x) => x.touchedAt))
-    groups = [...by].map(([project, rows]) => ({ project, rows })).sort((a, b) => last(b) - last(a))
-  } else {
-    const fold = on === 'open' && !words.length
-    groups = TASK_STATES.filter((s) => of[s].length && (on === 'open' || s === on)).map((s) => ({ state: s, rows: of[s], fold, shut: fold && (folds[s] ?? FOLDED.includes(s)) }))
+    for (const x of rows) by.has(x.project) ? by.get(x.project).push(x) : by.set(x.project, [x])
+    const last = new Map([...by].map(([p, r]) => [p, Math.max(...r.map((x) => x.actedAt ?? x.askedAt ?? 0))]))
+    groups = [...by].map(([project, rows]) => {
+      const n = tally(rows, taskShown)
+      return { project, count: rows.length, counts: TASK_KINDS_SHOWN.filter((k) => n.has(k)).map((kind) => ({ kind, count: n.get(kind) })), rows, shut: !search && !!folds[`project:${project}`] }
+    }).sort((a, b) => last.get(b.project) - last.get(a.project) || (a.project < b.project ? -1 : 1))
   }
-  return { chips, groups, chip: on, waiting: all.filter((x) => x.state === 'you').length }
+  return {
+    rows, groups, total: found.length, shown: rows.length,
+    states: TASK_KINDS_SHOWN.map((kind) => ({ kind, count: perKind.get(kind) || 0, on: !off.has(kind) })),
+    // A picked project stays on the list with nothing in it, so it can be unpicked.
+    projects: [...new Set([...found.map((x) => x.project), ...projects])].sort((a, b) => (perProject.get(b) || 0) - (perProject.get(a) || 0) || (a < b ? -1 : 1))
+      .map((project) => ({ project, count: perProject.get(project) || 0, on: only.has(project) })),
+    filtered: only.size > 0 || TASK_KINDS_SHOWN.some((k) => hidden.includes(k) !== TASKS_HIDDEN.includes(k)),
+    waiting: all.filter((x) => taskShown(x) === 'ask').length,
+  }
 }
 
 /** The task that may be the same as `x`: the engine marks the newer of the two. `{task, on}`: the other one, and the id
@@ -1654,8 +1690,8 @@ export function mergeTargets(tasks, x) {
   return [...tasks].filter((o) => o.id !== x.id).sort((a, b) => rank(a) - rank(b) || b.touchedAt - a.touchedAt)
 }
 
-/** Each state's name, as one task's state. */
-export const TASK_STATE_NAME = { you: 'Waiting on you', doing: 'In progress', todo: 'To do', parked: 'Parked', done: 'All done' }
+/** Each state's name, as one task's state; the two kinds of Waiting on you apart. */
+export const TASK_STATE_NAME = { ask: 'Asks you something', stopped: 'Stopped, your move', you: 'Waiting on you', doing: 'In progress', todo: 'To do', parked: 'Parked', done: 'All done' }
 const TASK_MOVED = { you: 'Moved to Waiting on you', doing: 'Moved to In progress', todo: 'Moved to To do', parked: 'Moved to Parked', done: 'Moved to Done' }
 
 /** One history line in words: `main` (the quote, or the fact) and `sub` (who, and what it changed). */

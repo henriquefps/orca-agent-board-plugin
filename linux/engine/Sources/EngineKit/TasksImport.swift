@@ -159,6 +159,7 @@ extension Tasks {
             }
             for i in t.history.indices { t.history[i].chat = t.history[i].chat.map { ids[$0] ?? $0 } }
             t.history.append(TaskEvent(at: clock(), by: "import", what: "imported"))
+            t.fillActed()
             tasks[t.id] = t
             touched.append(t.id)
         }

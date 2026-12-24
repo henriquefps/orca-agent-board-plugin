@@ -4,7 +4,7 @@
 // the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).
 import { paths } from './phosphor.js'
-import { cardIds, format, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, taskOfHash } from './lib.js'
+import { cardIds, format, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
@@ -14,7 +14,7 @@ import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './save
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
 import { inboxAct, inboxLine, inboxOn, inboxWaiting, initInbox, renderInbox } from './inbox.js'
-import { hideTask, initTasks, ledgerLine, renderTask, renderTasks, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksWaiting } from './tasks.js'
+import { hideOld, hideTask, initTasks, ledgerLine, renderTask, renderTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksWaiting } from './tasks.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close']
 /** What the board draws from, as the phone saves it. */
@@ -92,8 +92,8 @@ const SHARE_HASH = '#share'
 
 let boardScroll = 0, firstRoute = true
 /** A chat, a task or Settings is over the tab. */
-const covered = () => !!chatKey() || !!taskOpen() || settingsOpen()
-/** Shows what the URL names: a chat, a task (`#task=<id>`), Settings (`#settings`, `#settings/<screen>`), the Inbox tab, or
+const covered = () => !!chatKey() || !!taskOpen() || !!oldOpen() || settingsOpen()
+/** Shows what the URL names: a chat, a task (`#task=<id>`), the old tasks one at a time (`#old=<kind>`), Settings (`#settings`, `#settings/<screen>`), the Inbox tab, or
  *  the tab at the scroll it had. */
 function route() {
   if (location.hash === SHARE_HASH) {
@@ -107,7 +107,7 @@ function route() {
   }
   const set = settingsOfHash(location.hash)
   const key = chatOfHash(location.hash)
-  const task = taskOfHash(location.hash)
+  const task = taskOfHash(location.hash), old = oldOfHash(location.hash)
   const was = covered()
   const first = firstRoute
   firstRoute = false
@@ -115,20 +115,22 @@ function route() {
     if (set.screen && !isScreen(set.screen)) { history.replaceState(history.state, '', SET_HASH); return route() }
     if (!was) boardScroll = scrollY
     if (chatKey()) hideChat()
-    hideTask(true)
+    hideTask(true); hideOld(true)
     showSettings(set.screen, { focus: !first })
     applyTheme()
     return
   }
   if (settingsOpen()) { hideSettings(); applyTheme() }
-  if (!was && (key || task)) boardScroll = scrollY
+  if (!was && (key || task || old)) boardScroll = scrollY
   if (!task) hideTask(!!key)
+  if (!old) hideOld(!!(key || task))
   if (key && chatKey() !== key) {
     const intent = chatIntent?.key === key ? chatIntent : {}
     chatIntent = null
     showChat(key, intent)
   } else if (!key && chatKey()) hideChat()
   if (task && taskOpen() !== task) showTask(task)
+  if (old && oldOpen() !== old) showOld(old)
   if (was && !covered()) requestAnimationFrame(() => scrollTo(0, boardScroll))
 }
 
@@ -742,15 +744,15 @@ function closeSheet(fromBack = false) {
 // MARK: Grouped rows (every sheet and the settings screens; the hfps kit's settings pattern)
 
 /** One row of a grouped list. What it gets decides its kind: `on` a switch (the whole row toggles); `checked`
- *  (true or false) one choice of a group, the selected one checked; `to` a settings screen (value, chevron);
+ *  (true or false) one choice of a group, the selected one checked (`many`: several can be); `to` a settings screen (value, chevron);
  *  otherwise an action (leading icon, no mark), red with `danger`, in the link colour with `link`. `lead` is HTML
  *  in the icon's place (a status dot); a row with neither `act`, `to` nor `on` only shows (label, value). */
-function row(label, { sub, act: a, data = {}, icon: ic, lead, checked, on, value, valueKey, to, danger, link, disabled } = {}) {
+function row(label, { sub, act: a, data = {}, icon: ic, lead, checked, many, on, value, valueKey, to, danger, link, disabled } = {}) {
   const attrs = Object.entries(data).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')
   const sw = on !== undefined, choice = checked !== undefined
   const tag = a || to || sw ? 'button' : 'div'
   const cls = ['opt', ic || lead ? 'has-icon' : '', danger ? 'danger' : '', link ? 'link' : ''].filter(Boolean).join(' ')
-  const role = sw ? ` role="switch" aria-checked="${!!on}"` : choice ? ` role="menuitemradio" aria-checked="${!!checked}"` : ''
+  const role = sw ? ` role="switch" aria-checked="${!!on}"` : choice ? ` role="menuitem${many ? 'checkbox' : 'radio'}" aria-checked="${!!checked}"` : ''
   const val = value != null || valueKey ? `<span class="val"${valueKey ? ` data-value="${valueKey}"` : ''}>${esc(value ?? '')}</span>` : ''
   const trail = sw ? '<span class="switch" aria-hidden="true"></span>' : choice ? (checked ? icon('check', 'check') : '<span class="check"></span>')
     : to ? val + icon('caret-right', 'mark') : val
@@ -862,7 +864,7 @@ function toast(text, tone = 'info', seconds = 3) {
   if (!toastSwipe) { toastSwipe = true; initToastSwipe(tEl, { onDismiss: () => { clearTimeout(toastTimer); hide() }, onHold: () => clearTimeout(toastTimer), onResume: () => wait() }) }
   tEl.textContent = text
   tEl.className = tone === 'danger' ? 'danger' : ''
-  const head = document.querySelector('#share:not([hidden]) .set-head') || document.querySelector('#chat:not([hidden]) .chat-head') || document.querySelector('#task:not([hidden]) .set-head') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-head') || $('#top')
+  const head = document.querySelector('#share:not([hidden]) .set-head') || document.querySelector('#chat:not([hidden]) .chat-head') || document.querySelector('#task:not([hidden]) .set-head, #old:not([hidden]) .set-head') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-head') || $('#top')
   tEl.style.top = `${Math.max(0, head?.getBoundingClientRect().bottom ?? 0) + 8}px`
   tEl.hidden = false
   wait()

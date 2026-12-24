@@ -30,7 +30,9 @@ public struct TaskLinkVM: Encodable, Equatable { var kind: String; var ref: Stri
 public struct TaskVM: Encodable, Equatable {
     var id: String
     var title: String
+    /// As it shows (`Tasks.shown`): in progress only while somebody works. `stopped`: `you`, because nobody does.
     var state: String
+    var stopped: Bool
     var stateAt: Int64
     var expects: String
     var status: String
@@ -42,6 +44,10 @@ public struct TaskVM: Encodable, Equatable {
     var links: [TaskLinkVM]
     var askedAt: Int64
     var touchedAt: Int64
+    /// The last change of any kind: `touchedAt`, or when a chat starting or stopping changed its state.
+    var changedAt: Int64
+    /// When the person last acted on it.
+    var actedAt: Int64?
     /// Open, and nobody mentioned it for `Tasks.quietMs`.
     var quiet: Bool
     /// Another task (its id) that may be the same one.
@@ -50,9 +56,9 @@ public struct TaskVM: Encodable, Equatable {
 
 extension Tasks {
     func vm(_ t: LedgerTask) -> TaskVM {
-        let snap = engine.inputs.snapshot
+        let snap = engine.inputs.snapshot, show = shown(t)
         let history = t.history.enumerated().sorted { ($0.element.at, $0.offset) > ($1.element.at, $1.offset) }.map(\.element)
-        return TaskVM(id: t.id, title: t.title, state: t.state.rawValue, stateAt: t.stateAt, expects: t.expects, status: t.status, project: t.chats.first?.project ?? "",
+        return TaskVM(id: t.id, title: t.title, state: show.state.rawValue, stopped: show == .stopped, stateAt: t.stateAt, expects: t.expects, status: t.status, project: t.chats.first?.project ?? "",
                       steps: t.steps.map { TaskStepVM(title: $0.title, done: $0.done, proof: $0.proof, at: $0.at) },
                       chats: t.chats.map { c in
                           let found = c.cardId.isEmpty ? nil : findAgent(id: c.cardId, in: snap)
@@ -60,7 +66,8 @@ extension Tasks {
                                             chat: engine.phoneChat(found), mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, engine.inputs) }, working: found?.0.state == .working,
                                             asking: found.map { isWaiting($0.0) } ?? false)
                       }, history: history, links: t.links.map { TaskLinkVM(kind: $0.kind, ref: $0.ref, url: $0.url, state: $0.state, step: $0.step) },
-                      askedAt: t.askedAt, touchedAt: t.touchedAt, quiet: t.state != .done && clock() - t.touchedAt >= Self.quietMs,
+                      askedAt: t.askedAt, touchedAt: t.touchedAt, changedAt: max(t.touchedAt, movedAt[t.id] ?? 0), actedAt: t.actedAt,
+                      quiet: t.state != .done && clock() - t.touchedAt >= Self.quietMs,
                       suggest: t.suggest.flatMap { tasks[$0]?.discarded == false ? $0 : nil })
     }
 
@@ -90,6 +97,10 @@ extension Tasks {
         case "tasks.merge": try merge(try Engine.str(m, "other"), into: try task())
         case "tasks.keepApart": try keepApart(try task())
         case "tasks.discard": try discard(try task())
+        case "tasks.sort":
+            guard let a = TaskSortAnswer(rawValue: try Engine.str(m, "answer")) else { throw IntentError.bad("Unknown answer.") }
+            try sort(try task(), a)
+        case "tasks.unsort": try unsort(try task())
         case "tasks.planHistory":
             let plan = await planHistory(chat: m["chat"]?.string, days: m["days"]?.int)
             return .object(["chats": wire(plan), "messages": .int(Int64(plan.reduce(0) { $0 + $1.messages })), "pieces": .int(Int64(plan.reduce(0) { $0 + $1.pieces })),

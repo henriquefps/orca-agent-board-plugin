@@ -50,6 +50,9 @@ final class TaskWorld {
     let psText: PsText
     /// Each chat's title and time, as the board shows it.
     var board: [String: (title: String, at: Int64)] = [:] { didSet { psText.text = ps() } }
+    /// The chats that work now, and those that wait on an approval.
+    var working: Set<String> = [] { didSet { psText.text = ps() } }
+    var waiting: Set<String> = [] { didSet { psText.text = ps() } }
     var browser = 0, now = NOW, asks = 0
     var list: [String: WireValue] = [:], settings: WireValue = .null, replies: [String: WireValue] = [:]
 
@@ -111,7 +114,7 @@ final class TaskWorld {
     /// What `orca worktree ps` says of the board now.
     func ps() -> String {
         let agents: [[String: Any]] = board.map { sid, c in
-            ["paneKey": "structured-agent-session-\(sid):leaf", "orcaSessionId": sid, "agentType": "claude", "state": "done", "conversationName": c.title, "updatedAt": c.at, "children": []]
+            ["paneKey": "structured-agent-session-\(sid):leaf", "orcaSessionId": sid, "agentType": "claude", "state": working.contains(sid) ? "working" : waiting.contains(sid) ? "waiting" : "done", "conversationName": c.title, "updatedAt": c.at, "children": []]
         }
         let w: [String: Any] = ["worktreeId": "r1::/src/shop", "repoId": "r1", "repo": "shop", "path": "/src/shop", "branch": "refs/heads/main", "displayName": "main", "isMainWorktree": true, "agents": agents]
         return String(decoding: try! JSONSerialization.data(withJSONObject: ["worktrees": [w]]), as: UTF8.self)
@@ -149,10 +152,12 @@ final class TaskWorld {
 
     func task(_ title: String) -> WireValue? { list.values.first { $0["title"]?.string == title } }
     func id(_ title: String) -> String { task(title)?["id"]?.string ?? "" }
-    func state(_ title: String) -> String? { task(title)?["state"]?.string }
+    /// The ledger's state: `stopped` is one in progress that nobody works on now.
+    func state(_ title: String) -> String? { task(title).flatMap(Self.state) }
+    static func state(_ t: WireValue) -> String? { t["stopped"] == .bool(true) ? "doing" : t["state"]?.string }
     /// Title, state and steps of every task.
     var summary: [String] {
-        list.values.map { t in "\(t["title"]!.string!): \(t["state"]!.string!) " + (t["steps"]?.array ?? []).map { $0["done"] == .bool(true) ? "x" : "-" }.joined() }.sorted()
+        list.values.map { t in "\(t["title"]!.string!): \(Self.state(t)!) " + (t["steps"]?.array ?? []).map { $0["done"] == .bool(true) ? "x" : "-" }.joined() }.sorted()
     }
 
     /// Orca's mail as a chat gets it, with the ids it carries.
@@ -191,7 +196,7 @@ final class TaskWorld {
         w.turn("a", "Sim", "Started.")
         await w.read()
         let t = try #require(w.task("Cache the images"))
-        #expect(t["state"]?.string == "doing" && t["project"]?.string == "Shop")
+        #expect(TaskWorld.state(t) == "doing" && t["project"]?.string == "Shop")
         // Its history opens the chat at the "Sim", in his words; the call read that turn and the message before it alone.
         let e = try #require(t["history"]?.array?.first)
         #expect(e["text"]?.string == "Sim" && e["by"]?.string == "person" && e["chat"]?.string == "a" && e["item"]?.string == "a-4")
@@ -497,6 +502,90 @@ final class TaskWorld {
         #expect((body["output_config"] as? [String: Any])?["effort"] as? String == "low")
         w.inbox.setModel(part: "brief", model: "claude-sonnet-5-6")
         #expect(w.inbox.models.brief == "claude-haiku-5-5", "the Inbox keeps its own")
+    }
+
+    /// Who has the ball: what the messages call in progress shows so only while somebody works.
+    @Test func inProgressOnlyWhileSomebodyWorks() async throws {
+        let w = await TaskWorld()
+        await w.read()
+        await Self.asked(w)
+        func shows() -> String { "\(w.task("Export button")?["state"]?.string ?? "none")\(w.task("Export button")?["stopped"] == .bool(true) ? ", stopped" : "")" }
+        func changed() -> Int { w.task("Export button")?["changedAt"]?.int ?? 0 }
+        #expect(shows() == "you, stopped", "the turn ended with work left and no question")
+        // He writes and the chat works: in progress, and a change of the task. The turn ends: his move again.
+        let before = changed()
+        w.now += 60_000
+        w.working = ["a"]
+        await w.read()
+        #expect(shows() == "doing" && changed() > before)
+        w.working = []
+        w.turn("a", "go on", "The CSV half is in.")
+        await w.read()
+        #expect(shows() == "you, stopped")
+        // By hand it stays in progress, until the chat ends another turn.
+        w.now += 60_000
+        await w.send("tasks.setState", ["task": w.id("Export button"), "state": "doing"])
+        await w.read()
+        #expect(shows() == "doing")
+        w.turn("a", "and now?", "Half of it.")
+        await w.read()
+        #expect(shows() == "you, stopped")
+        // The chat waits on an approval: it asks him.
+        w.waiting = ["a"]
+        w.board["a"]?.at += 1
+        await w.read()
+        #expect(shows() == "you")
+        w.waiting = []
+        // A worker owes its report; a day later nobody expects it to come by itself.
+        w.model.rules = [("hand the tests over", { l, i in [TaskChange(task: "=Export button", evidence: l, handoffs: i.lines.filter { $0.handoff != nil }.map(\.id))] })]
+        w.turn("a", "hand the tests over", steps: [(#"orca orchestration send --to orca_session_id:b --type question --subject "Tests" --body "Write them""#, #"{"ok":true,"result":{"message":{"id":"msg_7"}}}"#)], "Asked the other chat.")
+        await w.read()
+        #expect(shows() == "doing" && w.task("Export button")?["chats"]?.array?.last?["waiting"]?.int != nil)
+        w.now += Tasks.owedMs
+        w.board["a"]?.at += 1
+        await w.read()
+        #expect(shows() == "you, stopped")
+        #expect(w.tasks.tasks.values.first?.state == .doing, "the ledger keeps what the messages said")
+    }
+
+    /// Going through the old ones: each answer does what it says, and the last one can be taken back.
+    @Test func anOldTaskGetsOneAnswer() async throws {
+        let w = await TaskWorld()
+        await w.read()
+        await Self.asked(w)
+        let id = w.id("Export button"), was = w.list[id]
+        for (answer, state) in [("keep", "you"), ("park", "parked"), ("done", "done"), ("discard", nil)] as [(String, String?)] {
+            w.now += 60_000
+            #expect(await w.send("tasks.sort", ["task": id, "answer": answer])?["ok"] == .bool(true))
+            #expect(w.list[id]?["state"]?.string == state)
+            if state != nil { #expect(w.list[id]?["changedAt"]?.int == Int(w.now)) }
+            #expect(await w.send("tasks.unsort", ["task": id])?["ok"] == .bool(true))
+            #expect(w.list[id] == was)
+        }
+        // Something happened since: it is not taken back.
+        await w.send("tasks.sort", ["task": id, "answer": "park"])
+        w.now += 60_000
+        await w.send("tasks.rename", ["task": id, "title": "Orders export"])
+        #expect(await w.send("tasks.unsort", ["task": id])?["ok"] == .bool(false))
+        #expect(w.state("Orders export") == "parked")
+    }
+
+    /// The projects' order follows him: his message counts from when he wrote it, an agent's turn that mail opened does not.
+    @Test func whenHeLastActedIsHisOwn() async throws {
+        let w = await TaskWorld()
+        await w.read()
+        await Self.asked(w)
+        func acted() -> Int? { w.task("Export button")?["actedAt"]?.int }
+        let asked = acted()
+        #expect(asked == w.task("Export button")?["askedAt"]?.int)
+        w.model.rules = [("half", { l, _ in [TaskChange(task: "=Export button", evidence: l, status: "Half in.")] })]
+        w.turn("a", mail: TaskWorld.mail(from: "b", type: "status", "News"), "It is half in.")
+        await w.read()
+        #expect(acted() == asked)
+        w.turn("a", "And now?", "Still half in.")
+        let wrote = w.now - 60_000
+        await w.read()
+        #expect(acted() == Int(wrote))
     }
 
     @Test func aDiscardedTaskStaysAway() async throws {
