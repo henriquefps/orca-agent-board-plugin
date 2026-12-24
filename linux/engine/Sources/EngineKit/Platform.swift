@@ -35,15 +35,22 @@ public final class FilePrefsStorage: PrefsStorage, @unchecked Sendable {
     public let path: String
     private let lock = NSLock()
     private var values: [String: WireValue]
-    /// Changes stay in memory and the file is never written (`--serve`: the Linux app's engine is its only writer).
-    public let readOnly: Bool
+    /// The keys written to the file, nil for all; a change to another key stays in memory (`--serve` writes the
+    /// profiles only: each phone's view is its own, and the other settings are the Linux app's).
+    let writes: Set<String>?
 
-    public init(path: String, readOnly: Bool = false) {
+    public init(path: String, writes: Set<String>? = nil) {
         self.path = path
-        self.readOnly = readOnly
-        let data = FileManager.default.contents(atPath: path) ?? Data()
-        values = WireValue.parse(data)?.object ?? [:]
+        self.writes = writes
+        values = Self.read(path) ?? [:]
     }
+
+    private static func read(_ path: String) -> [String: WireValue]? {
+        FileManager.default.contents(atPath: path).flatMap { WireValue.parse($0)?.object }
+    }
+
+    /// The key as the file has it now, which another engine may have written.
+    public func saved(_ key: String) -> Data? { Self.read(path)?[key]?.encoded() }
 
     private func get(_ key: String) -> WireValue? { lock.withLock { values[key] } }
 
@@ -65,10 +72,14 @@ public final class FilePrefsStorage: PrefsStorage, @unchecked Sendable {
     }
 
     public func set(_ key: String, _ value: PrefValue?) {
+        let written = writes?.contains(key) ?? true
         lock.withLock {
+            // Over what the file has now, so a key the other engine wrote stays.
+            // shortcut: no lock between the read and the rename; add flock if two engines ever write at the same moment.
+            if written, let now = Self.read(path) { values = now }
             if let value { values[key] = Self.wire(value) } else { values[key] = nil }
         }
-        if !readOnly { save() }
+        if written { save() }
     }
 
     static func wire(_ v: PrefValue) -> WireValue {

@@ -124,6 +124,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .card .title .i { color: var(--muted-fg); margin-right: 4px; font-size: 0.875rem; }
 .card .time { font: 0.75rem var(--mono); color: var(--muted-fg); margin-top: 3px; }
 .card .more { margin: -6px -8px -6px 0; }
+.np { flex: none; font-size: 1rem; }
+.card .np, .run .task .np { margin: -6px -10px -6px -8px; }
 .card .ind { padding-left: 28px; }
 .card .msg { color: var(--muted-fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .card .sugg { color: var(--muted-fg); font-style: italic; display: flex; gap: 6px; min-height: 1.75rem; align-items: center; }
@@ -209,7 +211,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 /* Grouped rows: a card of rows with a hairline border and inset dividers; eyebrows and notes sit outside it. */
 .list { background: var(--group); border: 1px solid var(--hairline); border-radius: 12px; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
 .eyebrow + .list { margin-top: 0; }
-.sheet .eyebrow, .set-body .eyebrow { margin: 20px 15px 6px; }
+.sheet .eyebrow, .set-body .eyebrow, #empty .eyebrow { margin: 20px 15px 6px; }
 .list > * { position: relative; }
 .list > * + *::before { content: ''; position: absolute; top: 0; right: 0; left: 15px; border-top: 1px solid var(--hairline); pointer-events: none; }
 .list > * + .has-icon::before { left: 47px; }

@@ -37,7 +37,7 @@ Item {
             RowLayout {
                 id: head
                 anchors.fill: parent
-                anchors.leftMargin: Theme.s(4); anchors.rightMargin: Theme.s(4)
+                anchors.leftMargin: Theme.s(4); anchors.rightMargin: Theme.s(4) + (mark.visible ? mark.width + Theme.s(6) : 0)
                 spacing: Theme.s(8)
                 readonly property bool roomy: g.width > Theme.s(430)
                 readonly property bool tight: g.width < Theme.s(330)
@@ -78,6 +78,11 @@ Item {
                     if (e.button === Qt.RightButton) { if (!g.item.isBots && (Board.profiles.list || []).length > 0) menu.popup() }
                     else g.activate()
                 }
+            }
+            NoProfileMark {
+                id: mark
+                anchors.right: parent.right; anchors.rightMargin: Theme.s(4); anchors.verticalCenter: parent.verticalCenter
+                on: !!g.item.noProfile; memberKey: g.item.key || ""
             }
             ProfilesMenu { id: menu; memberKey: g.item.key || "" }
         }

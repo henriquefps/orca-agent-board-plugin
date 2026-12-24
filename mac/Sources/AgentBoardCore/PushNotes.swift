@@ -71,7 +71,7 @@ public struct PushPrefs: Codable, Equatable, Sendable {
     /// Whether this phone gets `n`: its group's choice, then the profile when "Only the current profile's projects"
     /// is on (`profiles` are the board's; an unknown or empty profile is All).
     public func wants(_ n: PushNote, profiles: [BoardProfile]) -> Bool {
-        if onlyProfile, let scope = profileScope(profiles, active: profile), !scope.contains(n.member) { return false }
+        if onlyProfile, let holds = profileFilter(profiles, active: profile), !holds(n.member) { return false }
         switch n.group {
         case .topLevel: return topLevel && wants(n.kind)
         case .bot: return bots && wants(n.kind)

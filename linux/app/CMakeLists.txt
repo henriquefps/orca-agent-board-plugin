@@ -29,7 +29,7 @@ set(QML_FILES
     qml/Pill.qml qml/PeriodMenu.qml qml/QuietButton.qml qml/HoverLabel.qml qml/Toast.qml qml/ZoomBadge.qml qml/Banner.qml qml/Tip.qml
     qml/Header.qml qml/SearchField.qml qml/SegmentedControl.qml qml/ProfilePicker.qml qml/MachinesChip.qml
     qml/ElementsPanel.qml qml/Pills.qml
-    qml/BoardView.qml qml/Card.qml qml/CardMenu.qml qml/ProfilesMenu.qml qml/WorkspaceBlock.qml qml/GroupSection.qml
+    qml/BoardView.qml qml/Card.qml qml/CardMenu.qml qml/ProfilesMenu.qml qml/NoProfileMark.qml qml/WorkspaceBlock.qml qml/GroupSection.qml
     qml/BotBlock.qml qml/RunSection.qml qml/RunTaskCard.qml
     qml/Switcher.qml qml/SettingsWindow.qml qml/ReplyBox.qml qml/CloseMergedDialog.qml)
 set_source_files_properties(qml/Theme.qml qml/Ui.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)

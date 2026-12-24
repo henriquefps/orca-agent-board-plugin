@@ -213,6 +213,37 @@ QQC2.ScrollView {
                     text: S.t("Edit profiles…")
                     onClicked: Ui.editProfiles()
                 }
+                QQC2.Button {
+                    visible: view.b.empty && view.b.empty.kind === "filed"
+                    Layout.alignment: Qt.AlignHCenter
+                    text: S.t("Back to All")
+                    onClicked: Board.send("profiles.set", {profile: ""})
+                }
+            }
+            // Under "No profile": what this view does not show, so everything the picker counts can be filed.
+            Text {
+                visible: (view.b.unshown || []).length > 0
+                Layout.leftMargin: Theme.s(6); Layout.topMargin: Theme.s(8)
+                text: S.t("Not shown in this view").toUpperCase()
+                font.family: Theme.family; font.pixelSize: Theme.fs(12); font.weight: Font.Medium; font.letterSpacing: 0.96
+                color: Theme.mutedForeground
+            }
+            Repeater {
+                model: view.b.unshown || []
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Theme.s(6); Layout.rightMargin: Theme.s(6)
+                    spacing: Theme.s(8)
+                    PIcon { name: modelData.kind === "bot" ? "robot" : "folder"; size: 14 }
+                    Text {
+                        Layout.fillWidth: true
+                        text: modelData.name
+                        elide: Text.ElideRight
+                        font.family: Theme.family; font.pixelSize: Theme.fs(13); font.weight: Font.Medium; color: Theme.foreground
+                    }
+                    NoProfileMark { on: true; memberKey: modelData.key }
+                }
             }
         }
         Item { implicitHeight: Theme.s(24) }

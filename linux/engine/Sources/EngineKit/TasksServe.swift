@@ -155,11 +155,11 @@ extension Server {
     /// another profile opens too (a notification, a worker's row) and shows its tasks.
     func pushTasks(_ c: Client, full: Bool) {
         guard let tasks else { return }
-        let scope = profileScope(engine.prefs.profiles, active: engine.prefs.activeProfile)
+        let holds = profileFilter(engine.prefs.profiles, active: engine.prefs.activeProfile)
         var now: [String: Data] = [:], vms: [String: TaskVM] = [:]
         for t in tasks.tasks.values where tasks.on && !t.discarded {
             var vm = tasks.vm(t)
-            vm.outside = scope.map { s in !t.chats.contains { s.contains($0.member) } } ?? false
+            vm.outside = holds.map { h in !t.chats.contains { h($0.member) } } ?? false
             guard let d = try? Wire.encoder.encode(vm) else { continue }
             now[t.id] = d; vms[t.id] = vm
         }

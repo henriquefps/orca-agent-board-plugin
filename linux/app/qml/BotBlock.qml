@@ -37,7 +37,7 @@ Item {
             RowLayout {
                 id: head
                 anchors.fill: parent
-                anchors.leftMargin: Theme.s(6); anchors.rightMargin: Theme.s(6)
+                anchors.leftMargin: Theme.s(6); anchors.rightMargin: Theme.s(6) + (mark.visible ? mark.width + Theme.s(6) : 0)
                 spacing: Theme.s(8)
                 PIcon { name: b.open ? "caret-down" : "caret-right"; size: 12 }
                 Avatar { avatar: b.item.avatar || ({}); size: 24 }
@@ -70,6 +70,11 @@ Item {
                 QQC2.ToolTip.visible: containsMouse
                 QQC2.ToolTip.text: b.item.tooltip || ""
                 QQC2.ToolTip.delay: 800
+            }
+            NoProfileMark {
+                id: mark
+                anchors.right: parent.right; anchors.rightMargin: Theme.s(6); anchors.verticalCenter: parent.verticalCenter
+                on: !!b.item.noProfile; memberKey: b.item.profileKey || ""
             }
             QQC2.Menu {
                 id: menu
