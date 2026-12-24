@@ -42,25 +42,28 @@ showing it in progress is whether it would move without the person. `Tasks.shown
 ledger keeps the state the messages gave, and no model is asked. A task that is `doing` in the ledger shows, by the first of
 these that holds:
 
-1. **In progress** while one of its chats works, or its last turn is still being read. A chat that was only `consulted` counts
-   while its answer is awaited, not after.
-2. **In progress** when the person set that by hand and none of its chats ended a turn since.
-3. **Waiting on you, asks you something** when one of its chats waits on a question or an approval, or is blocked.
-4. **In progress** while another chat or a worker owes it an answer asked for in the last 24 hours. After that it is not
+1. **In progress** when the person set that by hand and the engine applied no change to it since. A turn of its chat that
+   changes nothing of the task leaves it so.
+2. **In progress** while another chat or a worker owes it an answer asked for in the last 24 hours. After that it is not
    coming by itself.
-5. **In progress** while an open pull request of it runs its checks.
-6. Else **Waiting on you, stopped, your move**.
+3. **In progress** while an open pull request of it runs its checks.
+4. Else **Waiting on you, stopped, your move**.
 
-Every other state shows as the ledger has it; a ledger `you` asks something. GitHub does not say whose job a merge is, so an
-open pull request whose checks ended counts as the person's move, unless a chat still owes something.
+Every other state shows as the ledger has it; a ledger `you` asks something. When a chat stops on a question, the reading of
+the turn sets `you` on the task the question is about. GitHub does not say whose job a merge is, so an open pull request whose
+checks ended counts as the person's move, unless a chat still owes something.
 
-When a chat starting or stopping changes what a task shows, that is a change of the task (`changedAt`), as a turn, a merge or a
-correction is. These changes are kept in memory: after a restart the order falls back to when each task was last mentioned. A
-chat that appears on the board or leaves it is not a change.
+What a chat is doing (working, stopped, waiting on a question, a turn not read yet) says nothing about any one of its tasks: it
+changes neither what a task shows nor where it is in any order. A task changes only with:
+
+- a change the engine applied to it from a turn it read (the model's change tied to a line, a step ticked);
+- a fact about it: its pull request merged, released, its checks started or ended;
+- an answer another chat or worker owes it: asked, received, or the 24 hours ran out;
+- the person's correction in the app.
 
 ## The order
 
-The last change of any kind comes first, everywhere. By project, the first project is the one the person last acted in
+The task changed last (`changedAt`, by the list above) comes first, everywhere. By project, the first project is the one the person last acted in
 (`actedAt`): their message moved or mentioned a task, or they corrected it in the app. A message counts from when it was written,
 also when the agent's answer is what moved the task; a turn that another agent's mail opened does not count.
 
@@ -313,7 +316,7 @@ A task:
 | `history` | newest first: `[{at, by, what, state?, step?, text, chat?, item?}]`; `chat` is a `chats[].id`, `item` the message to open it at. `what`: `state`, `step`, `handoff`, `answered`, `merged`, `released`, `renamed`, `joined`, `imported`, `note`. An imported line has no `item` |
 | `links` | `[{kind: "pr"|"release", ref, url, state, step?}]`; `state`: `unknown`, `open`, `draft`, `merged`, `closed`, `pending`, `published`; `step` counts from 1 |
 | `askedAt`, `touchedAt`, `quiet` | |
-| `changedAt` | the last change of any kind: `touchedAt`, or later when a chat started or stopped |
+| `changedAt` | when the task last changed ([above](#who-has-the-ball)); the apps order by it |
 | `actedAt` | when the person last acted on it; absent when they never did |
 | `suggest` | another task that may be the same one |
 
