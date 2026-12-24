@@ -169,7 +169,7 @@ The toolchain is per user, with no sudo.
   - cmake: the official Linux tarball (`cmake-<version>-linux-x86_64.tar.gz` from github.com/Kitware/CMake, checked against its `SHA-256.txt`) unpacked into `~/.local/opt/cmake-<version>`, with `cmake`, `ctest` and `cpack` linked into `~/.local/bin`. Installed: 4.5.1.
   - ECM (extra-cmake-modules): the release tarball from download.kde.org (`stable/frameworks/<x.y>/extra-cmake-modules-<version>.tar.xz`, the version of the installed KDE Frameworks, checked against its `.sha256`), built with `cmake -S <src> -B <build> -G Ninja -DCMAKE_INSTALL_PREFIX=$HOME/.local -DBUILD_TESTING=OFF -DBUILD_HTML_DOCS=OFF -DBUILD_MAN_DOCS=OFF -DBUILD_QTHELP_DOCS=OFF`, then `cmake --build` and `cmake --install`. Installed: 6.32.0 into `~/.local/share/ECM`.
   - Configure with `-DCMAKE_PREFIX_PATH=$HOME/.local` so cmake finds ECM.
-- **System packages for the app** (Arch names, all installed on `cachyos-fps`): `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-imageformats` (the bots' mascots are WebP), `kirigami`, `kirigami-addons`, `qqc2-desktop-style`, `kstatusnotifieritem`, `kglobalaccel`, `knotifications`, `kdbusaddons`, `layer-shell-qt`, `ninja`.
+- **System packages for the app** (Arch names, all installed on the development computer): `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-imageformats` (the bots' mascots are WebP), `kirigami`, `kirigami-addons`, `qqc2-desktop-style`, `kstatusnotifieritem`, `kglobalaccel`, `knotifications`, `kdbusaddons`, `layer-shell-qt`, `ninja`.
 - **The app:** `cd linux/app && cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$HOME/.local && cmake --build build && (cd build && ctest)`. A build from the source tree finds the engine in `engine/.build/{release,debug}`, Inter in `mac/resources/Fonts` and the strings in `mac/resources`. Tests on 2026-12-13: `tst_bridge` 12, `tst_qml` 8 (QML tests run with `-platform offscreen`).
 - **Secret Service tests** need the session bus. Over SSH: `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus swift test`.
 
@@ -179,10 +179,10 @@ Details in `mac/docs/orcalink.md` ("Linux"). In short:
 
 - **Transport:** SwiftNIO's WebSocket client behind OrcaLink's `SocketTransport`. Foundation's `URLSessionWebSocketTask` reported Orca's close code 4001 as 1003 and failed pings, so it was not used.
 - **libsodium:** the system library through a `systemLibrary` target (`CSodium`); swift-crypto replaces CryptoKit and zlib replaces Compression.
-- **Secret Service:** pairings live in whatever serves `org.freedesktop.secrets` (gnome-keyring or KWallet; gnome-keyring on `cachyos-fps`). Items: schema and `service` attribute `dev.hfps.agent-board.link`, `account` = `board:local` or `board:<environment id>`, label `Orca Agents link: <account>`. No session bus means a clear error, never a file.
+- **Secret Service:** pairings live in whatever serves `org.freedesktop.secrets` (gnome-keyring or KWallet; gnome-keyring on the development computer). Items: schema and `service` attribute `dev.hfps.agent-board.link`, `account` = `board:local` or `board:<environment id>`, label `Orca Agents link: <account>`. No session bus means a clear error, never a file.
 - **Orca paths:** the CLI is `~/.config/orca/linux-orca-cli-shim/orca` (then `/usr/local/bin/orca`), the runtime metadata `~/.config/orca/orca-runtime.json` (`$XDG_CONFIG_HOME` respected), resolved at run time by `OrcaCLI`.
 - **Inside a Flatpak** (`/.flatpak-info`), `HostSpawn` (`AgentBoardCore`, Linux only) runs every child process on the host with `flatpak-spawn --host`: the Orca CLI, `ssh`, `gh`, `/bin/sh` for the uncommitted check, `sqlite3`. It also checks the host for the CLI and `gh`, and reads Orca's folder from the host's config folder (`$HOST_XDG_CONFIG_HOME`, else `~/.config`), not the sandbox's.
-- **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`), `board:025c285d-a9a2-4115-9af2-c62498f82212` (the Mac Mini, over Tailscale), `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` (Winboat, over Tailscale) and `board:efcffb6e-527d-49b4-b8c1-56d6be127523` (the MacBook Air), see "Machines on `cachyos-fps`". Orca lists the devices as `Runtime <date>`; the name cannot be set from the client.
+- **Paired from this machine (kept for the Linux app):** `board:local` (this machine's Orca, `ws://127.0.0.1:6768`), `board:<environment id>` (the Mac Mini, over Tailscale), `board:<environment id>` (Winboat, over Tailscale) and `board:<environment id>` (the MacBook Air), see "Machines on the development computer". Orca lists the devices as `Runtime <date>`; the name cannot be set from the client.
 
 ## The engine
 
@@ -207,19 +207,19 @@ Details in `mac/docs/orcalink.md` ("Linux"). In short:
 - **Logs:** stderr and `$XDG_STATE_HOME/agent-board/engine.log` (rotated at 2 MB). Never tokens, access links or pairing codes.
 - **Smoke check:** `agent-board-engine --once [--view projects]` prints one full `state` line from the real machines and a summary on stderr.
 
-### Machines on `cachyos-fps`
+### Machines on the development computer
 
 The Linux board shows the same machines as the Mac board, each from the other side:
 
-| Mac board (on the Mac Mini) | Linux board (on `cachyos-fps`) | OrcaLink account here |
+| Mac board (on the Mac Mini) | Linux board (on the development computer) | OrcaLink account here |
 |---|---|---|
-| Local (the Mac Mini) | Mac Mini | `board:025c285d-a9a2-4115-9af2-c62498f82212` |
+| Local (the Mac Mini) | Mac Mini | `board:<environment id>` |
 | CachyOS | Local | `board:local` |
-| Winboat | Winboat | `board:b403ad49-58b7-4fe6-bb32-2b7fb0b46fa1` |
-| (not paired on the Mac board) | MacBook Air | `board:efcffb6e-527d-49b4-b8c1-56d6be127523` |
+| Winboat | Winboat | `board:<environment id>` |
+| (not paired on the Mac board) | MacBook Air | `board:<environment id>` |
 
 - **Winboat** was not in this machine's `orca environment list`. The engine's `machines.add` added it on 2026-12-13: `orca pair --address <its Tailscale address>` over SSH as `<user>@<its Tailscale address>` (this machine's `~/.ssh/id_ed25519.pub` is in Winboat's `C:\ProgramData\ssh\administrators_authorized_keys`), `orca environment add --name Winboat`, then the OrcaLink pairing (device `410964e1`).
-- **MacBook Air** was added the same way on 2026-12-13: `machines.add` with name `MacBook Air` and an SSH login to its Tailscale address (environment `efcffb6e-527d-49b4-b8c1-56d6be127523`, OrcaLink account `board:efcffb6e-527d-49b4-b8c1-56d6be127523`, device `637c4356`). Its `/usr/local/bin/orca` is a root-only symlink this login cannot follow; pairing over SSH tries the app bundle first and skips a CLI that does not answer `--version` (`PairingRunner.remoteCandidates`).
+- **MacBook Air** was added the same way on 2026-12-13: `machines.add` with name `MacBook Air` and an SSH login to its Tailscale address (its own environment, OrcaLink account `board:<environment id>`). Its `/usr/local/bin/orca` is a root-only symlink this login cannot follow; pairing over SSH tries the app bundle first and skips a CLI that does not answer `--version` (`PairingRunner.remoteCandidates`).
 - **`Mac` (`ws://127.0.0.1:42559`)** is not a machine. It is an orcad runtime (headless Orca 0.1.0) that this machine's Orca deployed over SSH to the Mac Mini for SSH workspaces (`orcadDeployment`, SSH target `Mac`, the Mac Mini over Tailscale), listening on the Mac Mini's `127.0.0.1:6768` and reached through an SSH tunnel on local port 42559. Its runtime (`95c79e12…`) is separate from the Mac Mini's Orca app (`d2e58fbe…`) and holds two idle workspaces (`tortola-ventures`, `writting-assistant`) with no agents. Core leaves environments with `orcadDeployment` out of the board (`isOrcadDeployment`); the engine lists them under `machines.hidden`. The environment itself is untouched.
 
 ### Parity with the Mac board

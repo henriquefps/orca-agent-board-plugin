@@ -596,7 +596,7 @@ Pair and add run one at a time per machine (`busy` otherwise) and can take up to
 
 ## Size
 
-Measured with `--once` on `cachyos-fps` on 2026-12-13 (four machines' worth of Orca: 127 workspaces, 108 agents; Projects view):
+Measured with `--once` on the development computer on 2026-12-13 (four machines' worth of Orca: 127 workspaces, 108 agents; Projects view):
 
 | View | Full `state` | `board` section |
 |---|---|---|
