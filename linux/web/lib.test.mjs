@@ -1482,3 +1482,68 @@ test('pastedFiles: an image, not the picture that comes with copied cells', () =
   assert.deepEqual(pastedFiles([], 'text'), [])
   assert.deepEqual(pastedFiles(undefined, undefined), [])
 })
+
+// MARK: Tasks
+import { applyTasks, mergeTargets, taskEventWords, taskOfHash, tasksView, taskTwin } from './lib.js'
+
+const DAY = 86_400_000, NOW = 100 * DAY
+const aTask = (id, state, days, more = {}) => ({ id, title: `Task ${id}`, state, stateAt: NOW - days * DAY, touchedAt: NOW - days * DAY, project: 'shop', expects: '', status: '', quiet: false, ...more })
+const LEDGER = [aTask('d-old', 'done', 9), aTask('d', 'done', 2), aTask('p', 'parked', 8, { quiet: true, project: 'api' }), aTask('t', 'todo', 1), aTask('w', 'doing', 0.1),
+  aTask('y1', 'you', 1), aTask('y2', 'you', 0.5, { project: 'api', expects: 'Revisão do botão' }), aTask('yq', 'you', 7, { quiet: true })]
+const seen = (v) => v.groups.map((g) => `${g.state ?? g.project}${g.shut ? '(shut)' : ''}: ${g.rows.map((x) => x.id).join(' ')}`)
+
+test('tasksView: what waits on the person first, quiet ones on top; to do, parked and done folded; done only the last days', () => {
+  const v = tasksView(LEDGER, { now: NOW })
+  assert.deepEqual(seen(v), ['you: yq y2 y1', 'doing: w', 'todo(shut): t', 'parked(shut): p', 'done(shut): d'])
+  assert.deepEqual(v.chips.map((c) => `${c.key} ${c.count}`), ['open 6', 'you 3', 'doing 1', 'todo 1', 'parked 1', 'done 1'])
+  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, folds: { you: true, parked: false } })).slice(0, 4), ['you(shut): yq y2 y1', 'doing: w', 'todo(shut): t', 'parked: p'])
+})
+
+test('tasksView: a chip shows its state alone, open, and gives way when the state empties; the badge does not follow it', () => {
+  const v = tasksView(LEDGER, { now: NOW, chip: 'parked' })
+  assert.deepEqual([seen(v), v.waiting], [['parked: p'], 3])
+  assert.equal(tasksView(LEDGER.filter((x) => x.id !== 'p'), { now: NOW, chip: 'parked' }).chip, 'open')
+})
+
+test('tasksView by project: the open tasks, the project last touched first, the states in order within it', () => {
+  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, byProject: true })), ['shop: yq y1 w t', 'api: y2 p'])
+  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, byProject: true, chip: 'done' })), ['shop: d'])
+})
+
+test('tasksView: a search ignores case and accents and reaches old finished tasks', () => {
+  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, query: 'revisao BOTAO' })), ['you: y2'])
+  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, query: 'd-old' })), ['done: d-old'])
+  assert.deepEqual(seen(tasksView(LEDGER, { now: NOW, query: 'd-old', byProject: true })), ['shop: d-old'])
+})
+
+test('applyTasks: another profile drops what is not in it; a full line starts over', () => {
+  const m = applyTasks(new Map(), { full: true, tasks: LEDGER })
+  applyTasks(m, { full: false, tasks: [aTask('t', 'done', 0)], removed: LEDGER.filter((x) => x.project === 'api').map((x) => x.id) })
+  const v = tasksView(m.values(), { now: NOW })
+  assert.deepEqual([v.waiting, v.chips.map((c) => c.key).join()], [2, 'open,you,doing,done'])
+  assert.equal(applyTasks(m, { full: true, tasks: [] }).size, 0)
+})
+
+test('a suggested duplicate shows on both tasks, and Keep apart goes to the one that carries it', () => {
+  const a = aTask('a', 'doing', 1), b = aTask('b', 'todo', 0, { suggest: 'a' }), all = [a, b, aTask('c', 'done', 0), aTask('e', 'todo', 3, { project: 'api' })]
+  assert.deepEqual([taskTwin(all, a), taskTwin(all, b)].map((x) => [x.task.id, x.on]), [['b', 'b'], ['a', 'b']])
+  assert.equal(taskTwin([a, aTask('x', 'todo', 0, { suggest: 'gone' })], a), null)
+  assert.deepEqual(mergeTargets(all, a).map((x) => x.id), ['b', 'c', 'e'])
+})
+
+test('taskEventWords: a quote with who and what it changed, a fact, a correction by hand', () => {
+  const w = (e) => { const { main, sub } = taskEventWords(e, (k, ...a) => format(k, a)); return `${main} | ${sub}` }
+  assert.equal(w({ by: 'person', what: 'state', state: 'parked', text: 'not now' }), '“not now” | You · Moved to Parked')
+  assert.equal(w({ by: 'fact', what: 'merged', text: 'PR #20' }), 'PR #20 merged | ')
+  assert.equal(w({ by: 'fact', what: 'step', step: 'Phase 1', text: 'PR #20' }), 'PR #20 | Step done: Phase 1')
+  assert.equal(w({ by: 'app', what: 'state', state: 'done', text: '' }), 'Moved to Done | You, by hand')
+  assert.equal(w({ by: 'app', what: 'step', state: 'todo', step: 'Phase 1', text: '' }), 'Step reopened: Phase 1 | You, by hand')
+  assert.equal(w({ by: 'import', what: 'imported', text: '' }), 'Added from a list | Imported')
+})
+
+test('taskOfHash', () => {
+  assert.equal(taskOfHash('#task=t%2F1'), 't/1')
+  assert.equal(taskOfHash('#task='), null)
+  assert.equal(taskOfHash('#task=%E0%A4%A'), null)
+  assert.equal(taskOfHash('#chat=x'), null)
+})

@@ -21,6 +21,8 @@ public struct TaskChatVM: Encodable, Equatable {
     var chat: Bool
     var mobile: MobileVM?
     var working: Bool
+    /// It waits on the person: a question, an approval, a blocked turn.
+    var asking: Bool
 }
 
 public struct TaskLinkVM: Encodable, Equatable { var kind: String; var ref: String; var url: String; var state: String; var step: Int? }
@@ -55,7 +57,8 @@ extension Tasks {
                       chats: t.chats.map { c in
                           let found = c.cardId.isEmpty ? nil : findAgent(id: c.cardId, in: snap)
                           return TaskChatVM(id: c.id, cardId: c.cardId, title: c.title, machine: c.machine, project: c.project, role: c.role.rawValue, waiting: c.waiting,
-                                            chat: engine.phoneChat(found), mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, engine.inputs) }, working: found?.0.state == .working)
+                                            chat: engine.phoneChat(found), mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, engine.inputs) }, working: found?.0.state == .working,
+                                            asking: found.map { isWaiting($0.0) } ?? false)
                       }, history: history, links: t.links.map { TaskLinkVM(kind: $0.kind, ref: $0.ref, url: $0.url, state: $0.state, step: $0.step) },
                       askedAt: t.askedAt, touchedAt: t.touchedAt, quiet: t.state != .done && clock() - t.touchedAt >= Self.quietMs,
                       suggest: t.suggest.flatMap { tasks[$0]?.discarded == false ? $0 : nil })

@@ -1,4 +1,4 @@
-// What the phone keeps between launches (docs/phone.md, "Kept on this phone"): the last board the engine sent and
+// What the phone keeps between launches (docs/phone.md, "Kept on this phone"): the last board and tasks the engine sent and
 // the newest page of the 20 most recently opened chats, as text, in IndexedDB (`agent-board`). The chat drafts live in
 // localStorage (chat.js); clearSaved() removes them too. lib.js decides what is kept and what is dropped. Every call
 // fails quietly: without IndexedDB (a private window) the app works as before, it just keeps nothing.
@@ -60,6 +60,12 @@ export function flushBoard() {
   run('board', 'readwrite', (s) => s.put(value, 'last'))
 }
 
+// MARK: The tasks (tasks.js), next to the board
+
+/** The last tasks saved (`{ tasks, savedAt }`), or null. */
+export const loadTasks = () => run('board', 'readonly', (s) => s.get('tasks'))
+export const keepTasks = (tasks) => run('board', 'readwrite', (s) => s.put({ tasks, savedAt: Date.now() }, 'tasks'))
+
 // MARK: The chats
 
 /** `key`'s saved chat (`{ key, openedAt, savedAt, header, items, oldest, hasOlder, minSeq }`), or null. */
@@ -84,7 +90,7 @@ export const dropChat = (key) => run('chats', 'readwrite', (s) => s.delete(key))
 
 // MARK: Clearing
 
-/** Removes the saved board, the chats and the drafts. Settings and push are not touched. */
+/** Removes the saved board, the tasks, the chats and the drafts. Settings and push are not touched. */
 export async function clearSaved() {
   clearTimeout(boardTimer)
   boardTimer = 0

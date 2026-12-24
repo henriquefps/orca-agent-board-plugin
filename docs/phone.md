@@ -3,8 +3,8 @@
 The board on an Android phone, as an installed web app (PWA). A Linux computer that runs Orca Agents' engine
 serves it over Tailscale; it shows every machine the Linux board reads. Tapping a card opens its chat in the app
 itself (Orca's structured chats) or in Orca mobile (agents in a terminal). Replies, Orca's suggested replies and
-closing merged worktrees work from the cards, as on the Mac and Linux apps. A bottom bar has two tabs: **Agents**,
-the board, and **Inbox**, what waits on you across every conversation on main.
+closing merged worktrees work from the cards, as on the Mac and Linux apps. A bottom bar has up to three tabs: **Agents**,
+the board; **Tasks**, what you asked your agents to do; and **Inbox**, what waits on you across every conversation on main.
 
 | List (light) | Projects (dark) | Inbox (light) | A chat (light) |
 |---|---|---|---|
@@ -27,22 +27,68 @@ releases: [`orca-watch.md`](orca-watch.md).
 
 Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidden".
 
+### Tasks
+
+| By state (light) | (dark) | By project (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-tasks-light.png) | ![](screenshots/phone-tasks-dark.png) | ![](screenshots/phone-tasks-project-light.png) | ![](screenshots/phone-tasks-project-dark.png) |
+
+| A task (light) | (dark) | Merge (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-task-light.png) | ![](screenshots/phone-task-dark.png) | ![](screenshots/phone-tasks-merge-light.png) | ![](screenshots/phone-tasks-merge-dark.png) |
+
+What you asked your agents to do, across every chat you type in, one row per task however many chats it lives in. The
+computer keeps the list ([tasks.md](tasks.md)); it is off until you turn it on in Settings › Tasks, and the tab comes and goes
+with that switch on every open phone. Its badge counts the tasks that wait on you.
+
+- **By state:** a section each for Waiting on you (those gone quiet first), In progress, To do, Parked and Done, the last
+  touched first. A tap on a heading folds it; To do, Parked and Done start folded. Done shows the last 7 days.
+- **A row:** the task, what is expected of you or where it stands, its steps ("2 of 5 steps"), the project, in how many
+  chats it lives, its last three pull requests with their state, and "Quiet for 7 days" when nobody mentioned it for 5
+  days or more.
+- **Chips:** Open, or one state alone; a second tap on it goes back to Open. **By project** groups the open tasks (or the
+  picked state's) by project, the one last touched first.
+- **Header:** the profile picker (the board's: a task is in a profile when one of its chats is), the search (every word, in
+  the title, the project, what is expected and the status; it also reaches finished tasks older than 7 days) and Settings.
+- The phone remembers the grouping, the chip and the folded sections.
+
+**A task's page** (`#task=<id>`; Back returns to the list, or to the page from a chat opened there):
+
+- **Its state:** a tap on the pill picks another; **Mark done** is one tap. Next to it the project; under it what is
+  expected of you and where it stands.
+- **Resume in the chat** (while it is not done) opens the chat it was asked in with a draft that names the task and asks to
+  go back to it, after what the draft already held. You edit and send: nothing is sent by itself.
+- **Steps**, each with its proof; a tap marks or unmarks one.
+- **Chats:** each one's part (asked here, works on it, was asked about it), its machine, how it is doing now (working, waiting
+  on you, idle) and since when its answer is awaited. A tap opens it, in Orca mobile when it has no chat here. A chat that is
+  not on the board is its title alone.
+- **Links:** the pull requests and releases, with their state.
+- **History**, newest first: the words or the fact that changed something, whose, and what changed. A tap opens the chat at
+  that message, loading older pages up to it; a line with no message does not open.
+- **⋯:** Rename, **Merge with another task** (the suggested duplicate first, with **Keep apart**, then the same project's
+  tasks, then the others: the one picked joins this one) and **This is not a task**. Merging and "not a task" can't be undone,
+  so they ask first; a state, a step or a name is corrected the same way it was set. A suggested duplicate also shows on the
+  page of both tasks.
+
+Corrections show on every phone at once and win over what the engine reads ([tasks.md](tasks.md#the-persons-corrections)). The
+last list stays on the phone and reads offline.
+
 ### The Inbox
 
 | The Inbox (light) | (dark) | The AI card in the chat (light) | (dark) |
 |---|---|---|---|
 | ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-card-light.png) | ![](screenshots/phone-inbox-card-dark.png) |
 
-The bottom bar's second tab (design and the engine's side: [inbox.md](inbox.md)). The bar sits at the bottom of the
-screen, over both tabs, with an icon and a label each; the Inbox's badge counts the rows waiting on you. The open tab
+The bottom bar's last tab (design and the engine's side: [inbox.md](inbox.md)). The bar sits at the bottom of the
+screen, over every tab, with an icon and a label each; the Inbox's badge counts the rows waiting on you. The open tab
 is kept on this phone, and each tab comes back where it was scrolled; a tap on the open tab scrolls it to the top. A
 chat and Settings cover the whole screen, without the bar.
 
-Settings › Inbox turns the Inbox off for every phone and browser of the computer: the bar, the tab and the card in the chat
-go, the board takes the whole screen, and a link or an older notification to the Inbox lands on the board. The rest of this
+Settings › Inbox turns the Inbox off for every phone and browser of the computer: the tab and the card in the chat
+go (and the bar, with Tasks off too: the board takes the whole screen), and a link or an older notification to the Inbox lands on the board. The rest of this
 section is the Inbox on.
 
-| The board with the Inbox off (light) | (dark) | Settings › Inbox, off (light) | (dark) |
+| The board with the Inbox and Tasks off (light) | (dark) | Settings › Inbox, off (light) | (dark) |
 |---|---|---|---|
 | ![](screenshots/phone-inbox-off-light.png) | ![](screenshots/phone-inbox-off-dark.png) | ![](screenshots/phone-inbox-off-settings-light.png) | ![](screenshots/phone-inbox-off-settings-dark.png) |
 
@@ -416,6 +462,7 @@ The app opens at once and reads without a connection, from what it keeps in the 
   no Tailscale), it stays with **Offline · saved 5 min ago**, and anything that needs the computer (a pill, a reply,
   Close merged, Send) says "This needs a connection to the computer." The app's own files come from the service
   worker's copy.
+- **The last tasks**, saved as the engine sends them: the list and each task's page read offline, with the same line.
 - **The recent chats:** the newest page of each of the 20 most recently opened chats (what the chat shows first,
   with its cursor to older messages) and what arrived after it, saved as the chat streams (at most every 3 s) and
   when it closes. Reopening one shows it at once and fills in what arrived since: the engine joins its first page to
@@ -428,7 +475,7 @@ The app opens at once and reads without a connection, from what it keeps in the 
 - **Dropped:** a chat not opened for 30 days, a chat whose card is no longer on the board (checked when the board
   shows every card: List or Projects, no pill, search, machine or profile), and the oldest beyond 20.
 - **The drafts** (see The chat).
-- **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the chats, the
+- **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the tasks, the chats, the
   drafts and what was shared and is not in a draft yet from this phone. Settings, the Orca mobile ids and notifications stay.
 
 ### Open chats in Orca mobile: one id per machine
@@ -475,7 +522,9 @@ the current value and a chevron, opening its own screen at `#settings/<screen>`.
 | ![](screenshots/phone-inbox-settings-light.png) | ![](screenshots/phone-inbox-settings-dark.png) |
 
 - **Tasks** (`#settings/tasks`): the computer's switch for the list of what you asked your agents to do ([tasks.md](tasks.md)),
-  off by default, today's spend (it opens AI costs) and the model.
+  off by default, today's spend (it opens AI costs) and the model. **Old chats** starts the list from what the chats already
+  said: pick the last 7, 30 or 90 days, **See how much there is** (chats, messages, estimated cost; no model is called), then
+  **Start reading**, with its progress and **Stop reading**. What was read stays, and starting again goes on from there.
 
 | Settings › Tasks (light) | (dark) |
 |---|---|
@@ -1159,10 +1208,10 @@ node --test linux/web                                                           
 ```
 
 - `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets and their grouped rows
-  `row()`/`group()`, the `#chat=` and `#settings` routes), `settings.js` (the Settings list and screens),
-  `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
+  `row()`/`group()`, the `#chat=`, `#task=` and `#settings` routes), `settings.js` (the Settings list and screens),
+  `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `tasks.js` (the Tasks tab and a task's page; `lib.js` `tasksView` decides the list), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
-  to close, reusable for any bottom sheet), `saved.js` (the last board and the recent chats in IndexedDB
+  to close, reusable for any bottom sheet), `saved.js` (the last board, the tasks and the recent chats in IndexedDB
   `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `share.js` (what other apps share into the Android app), `style.css`, `sw.js`
   (network first, the shell and the strings offline, also when `tailscale serve` answers 502), `manifest.webmanifest`, `icons/` (exported by
   `designer icons mac/resources/icon.designer.json`, with the app's icon), `phosphor.js` (generated by `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac
@@ -1185,7 +1234,10 @@ node --test linux/web                                                           
   under Waiting on you, the tab kept after a reload, no detail screen route, a row's tap opening the chat at the
   message and Back to the Inbox, a row with no chat opening in place, the plan's groups with No pending ask folded and
   opening, a row's brief, effort chip and reason, the AI card at the end of the chat with its whole brief, Go ahead
-  answering the row and the card going, Archive and Unarchive, Settings › Inbox's AI switch and models, the whole Inbox off and on with another open page following), and Edit and
+  answering the row and the card going, Archive and Unarchive, Settings › Inbox's AI switch and models, the whole Inbox and Tasks off and on with another open page following), the
+  Tasks (the demo ledger by state and by project, a chip, the search; a state, a step, a merge, a new name and "not a task"
+  showing on a second phone; Resume's draft with nothing sent; a chat opened at a message on an older page; the plan, start and stop of
+  Old chats; worst-case, empty and offline lists), and Edit and
   resend (no pencil without the capability, a refusal in words, a rewind that a second phone and a reload show too).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
