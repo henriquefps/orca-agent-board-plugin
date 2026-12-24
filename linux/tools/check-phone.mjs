@@ -13,7 +13,7 @@
 // opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
 // Inbox's AI switch, models and AI costs, and the whole Inbox and Tasks off and on, followed by another page; with a shots dir, the Inbox's, the
-// chat card's and AI costs' screenshots), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
+// chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots, four labels on a 320 px phone), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
 // that fails, nothing sent), and a sent message held at the top while its reply streams, with folded notices. Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
@@ -1126,7 +1126,7 @@ engineDown = false
 for (const dark of [false, true]) for (const width of [360, 390]) {
   const { ctx, page } = await open(browser, { width, dark })
   const tag = `inbox ${width}px ${dark ? 'dark' : 'light'}`
-  ok(await page.evaluate(() => { const b = document.querySelector('#tabs'), r = b.getBoundingClientRect(); return !!b && Math.round(r.bottom) === innerHeight - 8 && Math.abs(r.left + r.right - innerWidth) <= 1 && b.querySelectorAll('button:not([hidden])').length === 3 }), `${tag}: the tabs float centred above the bottom, three of them`)
+  ok(await page.evaluate(() => { const b = document.querySelector('#tabs'), r = b.getBoundingClientRect(); return !!b && Math.round(r.bottom) === innerHeight - 8 && Math.abs(r.left + r.right - innerWidth) <= 1 && b.querySelectorAll('button:not([hidden])').length === 4 }), `${tag}: the tabs float centred above the bottom, four of them`)
   await page.tap('#tabs [data-tab="inbox"]'); await page.waitForTimeout(500)
   const list = await page.evaluate(() => ({
     shown: getComputedStyle(document.querySelector('#inbox')).display !== 'none' && getComputedStyle(document.querySelector('#board')).display === 'none',
@@ -1263,12 +1263,11 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await ctx.close()
 }
 
-// Settings › Inbox off (the computer's switch): the bottom bar, the chat's card and `#inbox` go, on this page and on
+// Settings › Inbox off (the computer's switch): its tab, the chat's card and `#inbox` go, on this page and on
 // another one that is open, with no reload; the cost history stays; on again, all of it is back.
 {
   const { ctx, page } = await open(browser, { width: 390 })
   const second = await open(browser, { width: 360 }), other = second.page
-  const bar = (p) => p.evaluate(() => getComputedStyle(document.querySelector('#tabs')).display !== 'none')
   const onInbox = (p) => p.evaluate(() => getComputedStyle(document.querySelector('#inbox')).display !== 'none')
   const onBoard = (p) => p.evaluate(() => !location.hash && getComputedStyle(document.querySelector('#board')).display !== 'none' && !!document.querySelector('#items .card'))
   // The other page sits on the Inbox tab; a third one in a chat that shows the AI card.
@@ -1277,32 +1276,32 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await chat.tap('#tabs [data-tab="inbox"]'); await chat.waitForTimeout(400)
   await chat.evaluate(() => [...document.querySelectorAll('#ib-body .irow')].find((r) => r.querySelector('.ititle').textContent === 'Webhook retries').querySelector('.ititle').click())
   await chat.waitForSelector('#chat .ib-card:not([hidden]) .ibc', { timeout: 10000 })
-  // Tasks off first: its tab goes from the other page at once, and the Inbox is the only tab next to Agents.
+  // Tasks off first: its tab goes from the other page at once, with Agents, Bots and Inbox left.
   const tabs = (p) => p.evaluate(() => [...document.querySelectorAll('#tabs button:not([hidden])')].map((b) => b.dataset.tab).join())
   const tasksOn = () => page.evaluate(() => document.querySelector('#settings [data-act="tasks-on"]').getAttribute('aria-checked'))
   const flipTasks = async () => { await page.goto(`${base}/#settings/tasks`); await page.waitForSelector('#settings [data-act="tasks-on"]'); await page.click('#settings [data-act="tasks-on"]'); await page.waitForTimeout(800) }
-  ok(await tabs(other) === 'agents,tasks,inbox', 'tasks: the demo has it on, with its tab')
+  ok(await tabs(other) === 'agents,tasks,bots,inbox', 'tasks: the demo has it on, with its tab')
   await flipTasks()
   ok(await tasksOn() === 'false' && !await page.evaluate(() => document.querySelector('#settings [data-act="tasks-model"], #settings [data-act="tasks-history"]')), 'tasks: off, only its switch is offered')
-  ok(await tabs(other) === 'agents,inbox' && await onInbox(other), 'tasks off: its tab goes from another page, with no reload')
+  ok(await tabs(other) === 'agents,bots,inbox' && await onInbox(other), 'tasks off: its tab goes from another page, with no reload')
   await page.goto(`${base}/#settings/inbox`); await page.waitForSelector('#settings [data-act="inbox-ai"]')
   const flip = async () => { await page.click('#settings [data-act="inbox-on"]'); await page.waitForTimeout(800) }
   ok(await page.evaluate(() => document.querySelector('#settings [data-act="inbox-on"]').getAttribute('aria-checked')) === 'true', 'inbox off: the switch is on by default')
   await flip()
   ok(await page.evaluate(() => document.querySelector('#settings [data-act="inbox-on"]').getAttribute('aria-checked') === 'false'
     && !document.querySelector('#settings [data-act="inbox-ai"], #settings [data-act="inbox-model"], #settings [data-act="inbox-branches"]')), 'inbox off: only its switch and the cost history are offered')
-  ok(!await bar(other) && !await onInbox(other) && await onBoard(other), 'inbox off: another page on the Inbox tab lands on the board, no bar, no reload')
+  ok(await tabs(other) === 'agents,bots' && !await onInbox(other) && await onBoard(other), 'inbox off: another page on the Inbox tab lands on the board, its tab gone, no reload')
   ok(await chat.evaluate(() => document.querySelector('#chat .ib-card').hidden && !document.querySelector('#chat').hidden), 'inbox off: an open chat stays, without the card')
   await page.click('#settings [data-screen="ai-costs"]'); await page.waitForSelector('#settings .cbars')
   ok(!await page.evaluate(() => document.querySelector('#costs-limit')), 'inbox and tasks off: AI costs shows the history, no monthly limit')
-  // Tasks on with the Inbox off: the bar comes back with Agents and Tasks, on the other page too; then off again.
+  // Tasks on with the Inbox off: its tab comes back, on the other page too; then off again.
   await flipTasks()
-  ok(await tasksOn() === 'true' && await bar(other) && await tabs(other) === 'agents,tasks', 'tasks on, inbox off: the bar has Agents and Tasks, with no reload')
+  ok(await tasksOn() === 'true' && await tabs(other) === 'agents,tasks,bots', 'tasks on, inbox off: its tab is back, with no reload')
   await other.tap('#tabs [data-tab="tasks"]'); await other.waitForSelector('#tk-body .card')
   await page.click('#settings [data-screen="ai-costs"]'); await page.waitForSelector('#settings .cbars')
   ok(await page.evaluate(() => !!document.querySelector('#costs-limit')), 'inbox off, Tasks on: AI costs keeps the monthly limit')
   await flipTasks()
-  ok(!await bar(other) && await onBoard(other), 'tasks off: another page on the Tasks tab lands on the board, no bar')
+  ok(await tabs(other) === 'agents,bots' && await onBoard(other), 'tasks off: another page on the Tasks tab lands on the board')
   await page.goto(`${base}/#settings/inbox`); await page.waitForSelector('#settings [data-act="inbox-on"]')
   if (shots) for (const m of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: m }); await page.waitForTimeout(400)
@@ -1312,21 +1311,93 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   }
   await other.evaluate(() => { location.hash = '#inbox' }); await other.waitForTimeout(400)
   ok(!await onInbox(other) && await onBoard(other), 'inbox off: #inbox (an old notification) lands on the board')
-  // A phone that never heard of the switch, opened by an old notification; and a reload, which shows no bar from the start.
+  // A phone that never heard of the switch, opened by an old notification; and a reload, which shows no Inbox tab from the start.
   const fresh = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }), old = await fresh.newPage()
   await old.goto(`${base}/#inbox`); await old.waitForSelector('#items .card'); await old.waitForTimeout(600)
-  ok(!await bar(old) && !await onInbox(old) && await onBoard(old), 'inbox off: a phone opened at #inbox lands on the board')
+  ok(await tabs(old) === 'agents,bots' && !await onInbox(old) && await onBoard(old), 'inbox off: a phone opened at #inbox lands on the board')
   await fresh.close()
   await other.reload(); await other.waitForSelector('#items .card')
-  ok(!await bar(other), 'inbox off: no bar after a reload')
+  ok(await tabs(other) === 'agents,bots', 'inbox off: no Inbox tab after a reload')
   await flip()
-  ok(await bar(other) && await onBoard(other) && await other.evaluate(() => +document.querySelector('#tabs [data-tab="inbox"] .badge').textContent > 0), 'inbox on again: the bar and its badge are back on the other page, still on the board')
+  ok(await tabs(other) === 'agents,bots,inbox' && await onBoard(other) && await other.evaluate(() => +document.querySelector('#tabs [data-tab="inbox"] .badge').textContent > 0), 'inbox on again: its tab and its badge are back on the other page, still on the board')
   ok(await chat.evaluate(() => !document.querySelector('#chat .ib-card').hidden), 'inbox on again: the chat\'s card is back')
   ok(await page.evaluate(() => document.querySelector('#settings [data-act="inbox-ai"]')?.getAttribute('aria-checked') === 'true'), 'inbox on again: AI analysis has the value it had')
   await other.tap('#tabs [data-tab="inbox"]'); await other.waitForTimeout(400)
   ok(await other.evaluate(() => document.querySelectorAll('#ib-body .irow').length > 3), 'inbox on again: its rows are back')
   await flipTasks()
   for (const c of [ctx, second.ctx, third.ctx]) await c.close()
+}
+
+// The Bots tab: who needs you first, what a row opens, the groups and their fold, the search; a bot that starts to wait
+// comes up by itself and the badge counts it; the list's Hide bot homes changes nothing here; no tab without a bot.
+const openBots = async (page) => { await page.tap('#tabs [data-tab="bots"]'); await page.waitForSelector('#bt-body .brow') }
+{
+  const { ctx, page } = await open(browser, { width: 390 })
+  const names = (sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => e.textContent.trim()), sel)
+  const asking = () => names('#bt-body .brow.asks .bname'), badge = () => page.evaluate(() => { const b = document.querySelector('#tabs [data-tab="bots"] .badge'); return b.hidden ? 0 : +b.textContent })
+  const live = (session, phase) => fetch(`${target.origin}/android/demo`, { method: 'POST', headers: { 'tailscale-user-login': owner, origin: `https://${target.host}` }, body: JSON.stringify({ session, phase }) })
+  const opened = async (selector) => {
+    await page.click(selector); await page.waitForSelector('#chat #chat-text', { timeout: 10000 })
+    const key = await page.evaluate(() => decodeURIComponent(location.hash)); await page.goBack(); await page.waitForSelector('#bt-body .brow', { state: 'visible' }); return key
+  }
+  await openBots(page)
+  const first = await asking()
+  ok(first.includes('Price Checker') && first.includes('Release Watcher') && await badge() === first.length, `bots: who needs you comes first and the badge counts them (${first})`)
+  ok(await page.evaluate(() => [...document.querySelectorAll('#bt-body .brow.asks')].find((r) => r.textContent.includes('Price Checker')).querySelector('.bmore').textContent) === '+1', 'bots: +1 for the other chat that waits')
+  ok(await opened('#bt-body .brow.asks[data-id$="bot-price"]') === '#chat=Local|folder:bot-price|b-price-1', 'bots: a tap under Need you opens the chat that waits')
+  ok(await opened('#bt-body .brow:not(.asks)[data-id$="bot-price"]') === '#chat=Local|folder:bot-price|b-price-0', 'bots: a tap under All bots opens its home chat')
+
+  const folded = () => page.evaluate(() => [document.querySelector('#bt-body .bhead').getAttribute('aria-expanded'), document.querySelectorAll('#bt-body .brow.in').length].join())
+  const was = await folded(); await page.click('#bt-body .bhead')
+  const shut = await folded(); await page.reload(); await page.waitForSelector('#bt-body .brow')
+  ok(was === 'true,3' && shut === 'false,0' && await folded() === shut, `bots: a group folds, and stays folded after a reload (${was} ${shut})`)
+  await page.fill('#bots input', 'storefront'); await page.waitForTimeout(100)
+  ok(await folded() === 'true,3' && (await names('#bt-body .brow:not(.asks) .bname')).length === 4, 'bots: the search finds a group by its name and opens it')
+  await page.fill('#bots input', 'parcel'); await page.waitForTimeout(100)
+  ok((await names('#bt-body .brow:not(.bhead) .bname')).join() === 'Review Reader', 'bots: the search reads what the rows show')
+  await page.fill('#bots input', ''); await page.click('#bt-body .bhead')
+
+  await live('b-reviews-0', 'permission')
+  await page.waitForFunction(() => [...document.querySelectorAll('#bt-body .brow.asks .bname')].some((e) => e.textContent === 'Review Reader'), null, { timeout: 8000 }).catch(() => {})
+  ok((await asking()).includes('Review Reader') && await badge() === first.length + 1, `bots: one that starts to wait comes up by itself, and the badge counts it (${await asking()}, ${await badge()})`)
+
+  // The list without the bots' home chats: this one is gone there, and still asks here.
+  await page.tap('#tabs [data-tab="agents"]')
+  const home = () => page.evaluate(() => [...document.querySelectorAll('#items .card')].map((c) => c.dataset.id).filter((id) => /b-reviews-0$|b-price-1$/.test(id)).sort().join())
+  await page.waitForFunction(() => document.querySelector('#items .card[data-id$="b-reviews-0"]'), null, { timeout: 8000 }).catch(() => {})
+  const both = await home()
+  await page.click('[data-act="pill"][data-key="hideBotHomes"]'); await page.waitForFunction(() => !document.querySelector('#items .card[data-id$="b-reviews-0"]'), null, { timeout: 8000 }).catch(() => {})
+  ok(both.split(',').length === 2 && (await home()).endsWith('b-price-1'), `hide bot homes: the home chat leaves the list, the bot's other chats stay (${await home()})`)
+  await openBots(page)
+  ok((await asking()).includes('Review Reader'), 'hide bot homes: a home chat that waits still shows in Bots')
+  await live('b-reviews-0', 'answered')
+  await page.waitForFunction((n) => document.querySelectorAll('#bt-body .brow.asks').length === n, first.length, { timeout: 8000 }).catch(() => {})
+  ok(await badge() === first.length, 'bots: answered, it leaves Need you and the badge')
+  await ctx.close()
+
+  const none = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }), bare = await none.newPage()
+  await bare.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((m) => { const j = JSON.parse(m); if (j.bots) j.bots = { groups: [], bots: [] }; ws.send(JSON.stringify(j)) })
+    ws.onMessage((m) => server.send(m))
+  })
+  await bare.goto(base); await bare.waitForSelector('#items .card'); await bare.waitForTimeout(600)
+  ok(await bare.evaluate(() => document.querySelector('#tabs [data-tab="bots"]').hidden && !document.querySelector('#tabs [data-tab="inbox"]').hidden), 'bots: no tab without a bot')
+  await none.close()
+}
+// Four labels at every width, whole and never under 12 px; the rail when it is wide.
+for (const [width, dark] of [[320, false], [360, true], [390, false], [390, true], [800, false]]) {
+  const { ctx, page } = await open(browser, { width, dark })
+  await openBots(page); await page.waitForTimeout(300)
+  const at = await page.evaluate(() => ({ labels: [...document.querySelectorAll('#tabs .tab-label')].map((l) => [l.textContent, l.scrollWidth <= l.clientWidth, parseFloat(getComputedStyle(l).fontSize), l.getBoundingClientRect().width > 0]),
+    fits: (() => { const r = document.querySelector('#tabs').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth })(), over: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    look: document.documentElement.className }))
+  ok(at.fits && at.over && at.labels.length === 4 && at.labels.every(([, whole, px, seen]) => whole && px >= 12 && seen), `bots ${width}px ${dark ? 'dark' : 'light'}: four whole labels, no sideways scroll (${at.labels.map((l) => `${l[0]} ${l[2]}px`)}; ${at.look})`)
+  if (shots) {
+    await page.screenshot({ path: `${shots}/phone-bots-${width}-${dark ? 'dark' : 'light'}.png` })
+    if (width === 390 && !dark) { await page.fill('#bots input', 'price'); await page.waitForTimeout(200); await page.screenshot({ path: `${shots}/phone-bots-search.png` }) }
+  }
+  await ctx.close()
 }
 
 // The Tasks tab and a task's page on the demo ledger, as a person would: Recent first, by state and by project, the filters

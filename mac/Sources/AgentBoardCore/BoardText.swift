@@ -61,6 +61,8 @@ public func boardPills(view: ViewName, filters f: Filters, counts: FilterCounts,
                               hint: L("Hide workspaces whose parent is in the same project. A child of another project's workspace, or of a bot, stays with its “child of” line."),
                               slashed: true))
     }
+    scope.append(PillSpec(key: .hideBotHomes, label: L("Hide bot homes"), on: f.hideBotHomes,
+                          hint: L("Hide each bot's Home Chat. Its other chats and its workers stay."), slashed: true))
     scope.append(PillSpec(key: .hideIdle, label: L("Hide idle"), on: f.hideIdle))
     return PillRow(status: [
         PillSpec(key: .needsMe, label: L("Needs you"), count: counts.needsMe, on: f.needsMe, detail: staleNote),

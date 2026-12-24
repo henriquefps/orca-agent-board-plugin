@@ -139,7 +139,7 @@ What the board area draws for the current view.
 {"key":"needsMe","label":"Needs you","count":3,"on":false,"slashed":false}
 ```
 
-`key` is one of `needsMe`, `running`, `unread`, `review` (Runs), `main`, `recent`, `hideChildren` (List), `hideIdle`. The interface picks the icon and colour from `key`. `recent` shows `text` ("7d"); its right-click menu lists `recentPeriods` and sends `board.setRecentDays`. `slashed`: draw the icon struck through.
+`key` is one of `needsMe`, `running`, `unread`, `review` (Runs), `main`, `recent`, `hideChildren` (List), `hideBotHomes`, `hideIdle`. The interface picks the icon and colour from `key`. `recent` shows `text` ("7d"); its right-click menu lists `recentPeriods` and sends `board.setRecentDays`. `slashed`: draw the icon struck through.
 
 **Items.** `items` is a list whose shape follows the view:
 
@@ -404,6 +404,22 @@ Every machine the board reads, its health, and its OrcaLink pairing.
 ```
 
 A left click on the tray item opens the switcher on `first` (`switcher.query` with `""`, then select `first.key`), or the board when there is no `first`.
+
+#### `bots`
+
+`--serve` only: the phone's Bots tab. Every bot, whatever the browser's view is; the ones that need the person first, then by last activity.
+
+```json
+{
+  "groups": [{"key":"Local|f1","name":"Storefront helpers"}],
+  "bots": [{"id":"Local|folder:bot-price","name":"Price Checker","avatar":{…},"host":"Local","state":"needsYou","group":"Local|f1",
+            "line":"The two suppliers list different prices…","time":"42m","home":{"id":"Local|folder:bot-price|b1","chat":true,"mobile":{…}},
+            "ask":{"text":"The two suppliers list different prices…","time":"42m","more":1,"open":{"id":"Local|folder:bot-price|b2","chat":true,"mobile":{…}}}}]
+}
+```
+
+- `state`: `needsYou`, `working`, `paused` or `idle`. `group` and `groups`: Orca's own (`bots.list`'s `botSidebarFolders`).
+- `ask`: the latest chat that waits, and how many others do. `home` and `open` have `id`, `chat` and `mobile` as on a card. `stale`: its computer is away.
 
 #### `close`
 

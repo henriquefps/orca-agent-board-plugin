@@ -68,6 +68,8 @@ public struct StateMessage: Encodable {
     public var settings: SettingsVM?
     public var tray: TrayVM?
     public var close: CloseVM?
+    /// `--serve` only: the phone's Bots tab.
+    public var bots: BotsVM?
 }
 
 public struct ViewTitle: Encodable, Equatable { public var id: String; public var title: String }

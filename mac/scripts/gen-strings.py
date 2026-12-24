@@ -737,6 +737,13 @@ PT.update({
 "Bubbles": "Balões",
 "Let a conversation open over any app. Android asks which ones.": "Deixe uma conversa abrir sobre qualquer app. O Android pergunta quais.",
 })
+# The phone's Bots tab (linux/web/bots.js) and the pill that hides the bots' Home Chats.
+PT.update({
+"Need you · %d": "Precisam de você · %d", "All bots": "Todos os bots", "Search bots": "Buscar bots", "%d bot": "%d bot", "%d bots": "%d bots",
+"No bot matches.": "Nenhum bot corresponde.", "No bots.": "Nenhum bot.", "Paused": "Pausado", "Idle": "Inativo",
+"Hide bot homes": "Ocultar chat principal dos bots",
+"Hide each bot's Home Chat. Its other chats and its workers stay.": "Oculta o chat principal de cada bot. Os outros chats e os workers dele continuam.",
+})
 used = set()
 # The Linux engine reads the same strings (linux/engine).
 for f in glob.glob("Sources/**/*.swift", recursive=True) + glob.glob("../linux/engine/Sources/**/*.swift", recursive=True):
