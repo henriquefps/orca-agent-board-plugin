@@ -3,13 +3,17 @@ import Testing
 @testable import EngineKit
 
 /// The live check (docs/tasks.md): the real model on an invented chat, never a real one, turn by turn and again from its
-/// history; prints both lists as the dry run does. Off unless `TASKS_LIVE=1`; about two cents:
-/// `TASKS_LIVE=1 skv run anthropic -- swift test --filter TasksLive` (`TASKS_MODEL` picks another model).
+/// history; prints both lists as the dry run does, then every run's states and steps side by side. Off unless `TASKS_LIVE=1`;
+/// a few cents: `TASKS_LIVE=1 skv run anthropic -- swift test --filter TasksLive` (`TASKS_MODEL` picks another model,
+/// `TASKS_RUNS=3` repeats each chat, `TASKS_ONLY=4,5` runs some of the situations, `TASKS_BRIEF=1` leaves the lists out).
 @MainActor
 @Suite struct TasksLiveTests {
     nonisolated static let key = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"] ?? ""
     nonisolated static let on = ProcessInfo.processInfo.environment["TASKS_LIVE"] == "1" && !key.isEmpty
     nonisolated static let model = ProcessInfo.processInfo.environment["TASKS_MODEL"] ?? InboxAI.models[0]
+    nonisolated static let runs = Int(ProcessInfo.processInfo.environment["TASKS_RUNS"] ?? "") ?? 1
+    nonisolated static let only = (ProcessInfo.processInfo.environment["TASKS_ONLY"] ?? "").split(separator: ",").map(String.init)
+    nonisolated static let brief = ProcessInfo.processInfo.environment["TASKS_BRIEF"] == "1"
 
     /// What each turn is there for is in its comment; the expected list is in `expected`.
     static let turns: [@MainActor (TaskWorld) -> Void] = [
@@ -70,13 +74,43 @@ import Testing
             { $0.turn("loja", "tenho que arrumar um tempo pra isso. aumenta a letra do menu, que está pequena", "Aumentei a letra do menu, já está no ar. Se quiser, também posso trocar a fonte da loja por uma mais moderna.") },
             { $0.turn("loja", "não, a fonte está boa assim", "Certo, a fonte fica como está.") },
         ]),
+        ("one request, the agent's own way of doing it", "one done task, the packing slip tool, with no steps. done: the logo in it", [
+            { $0.turn("loja", "cria uma ferramenta de linha de comando que pega os pedidos do dia e gera um PDF com as etiquetas de envio", steps: [("gh repo create acme/etiquetas --private", "https://github.com/acme/etiquetas\n")], "Vou fazer assim:\n\n1. Criar o repositório.\n2. Ler os pedidos do dia pela API.\n3. Montar o PDF com as etiquetas.\n4. Escrever os testes.\n5. Escrever o README.\n6. Publicar a primeira versão.\n\nO repositório está criado e a leitura dos pedidos já funciona. Sigo com o PDF.") },
+            { $0.turn("loja", "beleza", steps: [("gh release create v0.1.0 -R acme/etiquetas", "https://github.com/acme/etiquetas/releases/tag/v0.1.0\n")], "A ferramenta está pronta e publicada na v0.1.0: `etiquetas hoje` gera o PDF do dia. Os testes passam.") },
+            { $0.turn("loja", "coloca o nosso logo na etiqueta", steps: [("gh release create v0.2.0 -R acme/etiquetas", "https://github.com/acme/etiquetas/releases/tag/v0.2.0\n")], "O logo está na etiqueta, na v0.2.0.") },
+        ]),
+        ("a plan shipped in one release, told by mail", "done: the new customer area, its 6 steps ticked. done or doing: the search typo", [
+            { $0.turn("loja", "o que você propõe pra área do cliente nova?", "Proponho em seis etapas, nesta ordem:\n\n1. Tela de login com código por e-mail.\n2. Lista de pedidos.\n3. Rastreio da entrega.\n4. Endereços salvos.\n5. Troca e devolução.\n6. Avisos por e-mail.\n\nSai tudo numa versão só. Posso passar para um worker?") },
+            { $0.turn("loja", "aprovado, pode passar", steps: [("orca orchestration worker-start --spec x --task-title 'Área do cliente'", #"{"dispatchId":"ctx_f6","runId":"run_1"}"#)], "Um worker está com as seis etapas. Aviso quando ele terminar.") },
+            { $0.turn("loja", mail: TaskWorld.mail(from: "tradutor", type: "worker_done", id: "msg_f6", "Área do cliente publicada na v3.0.0", body: "A v3.0.0 está no ar com a área do cliente completa: login por código, pedidos, rastreio, endereços, trocas e devoluções e os avisos por e-mail. PRs #71 a #76, todos com merge.\n{\"dispatchId\":\"ctx_f6\"}"), "A área do cliente nova está no ar na v3.0.0.") },
+            { $0.turn("loja", "boa. agora conserta o erro de digitação na página de busca", "Achei o erro, estou corrigindo.") },
+        ]),
+        ("merged, and only he can release it", "one task waiting on him: test and release the gift wrapping to production. done: the FAQ page", [
+            { $0.turn("loja", "quero a opção de embrulho para presente no carrinho", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/81\n")], "O embrulho para presente está no PR #81, com os testes passando. Faço o merge?") },
+            { $0.turn("loja", "pode fazer", steps: [("gh pr merge 81 --squash", "Merged")], "Merge do PR #81 feito, o embrulho para presente está pronto e no ambiente de testes. Para ir para produção falta você testar uma compra com embrulho e clicar em publicar na página de versões: o botão só aparece para a sua conta.") },
+            { $0.turn("loja", "enquanto isso cria uma página de perguntas frequentes", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/82\n"), ("gh pr merge 82 --squash", "Merged")], "A página de perguntas frequentes está no ar (PR #82, com merge).") },
+            { $0.turn("loja", "valeu", "Por nada. O embrulho continua pronto para a versão de produção, esperando o seu teste e o seu clique.") },
+        ]),
+        ("two features, one release only he can make", "one task waiting on him for the production release (not one per feature). done: what was merged, or waiting only inside that one", [
+            { $0.turn("loja", "coloca o CEP pra preencher o endereço sozinho", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/91\n"), ("gh pr merge 91 --squash", "Merged")], "O CEP já preenche o endereço (PR #91, com merge).") },
+            { $0.turn("loja", "e mostra o prazo de entrega no produto", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/92\n"), ("gh pr merge 92 --squash", "Merged")], "O prazo de entrega aparece no produto (PR #92, com merge).\n\nOs dois estão prontos para produção. Só você pode publicar: preciso da sua autorização para lançar a v2.4.0 com o CEP e o prazo de entrega.") },
+            { $0.turn("loja", "vou testar os dois hoje à noite. por que o build está mais lento?", "O cache do CI expirou ontem. Amanhã volta ao normal sozinho.") },
+        ]),
+        ("all three at once, in English", "done: the backup script, no steps; the report pages, 4 steps ticked. you: dark theme, his release. done or doing: the slow query", [
+            { $0.turn("loja", "write me a script that backs up the database every night", "Here is how I'll go about it: set up the folder, write the dump command, add the schedule, then test a restore.\n\nThe folder and the dump command are ready, the schedule is next.") },
+            { $0.turn("loja", "ok", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/21\n"), ("gh pr merge 21 --squash", "Merged")], "The backup runs every night at 3 (PR #21, merged), and I restored one to check it.") },
+            { $0.turn("loja", "now the report pages: first sales per day, then best sellers, then refunds, and finally an export to Excel", "Started with sales per day.") },
+            { $0.turn("loja", "how is it going?", steps: [("gh release create v5.2.0 --generate-notes", "https://github.com/acme/shop/releases/tag/v5.2.0\n")], "All four report pages shipped in v5.2.0.") },
+            { $0.turn("loja", "add a dark theme", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/27\n"), ("gh pr merge 27 --squash", "Merged")], "The dark theme is merged (PR #27). The production deploy needs your approval on the deploy page, I can't approve it myself.") },
+            { $0.turn("loja", "meanwhile find out why the orders query is slow", "It misses an index on the date. I'm adding it now.") },
+        ]),
     ]
 
     @Test(.enabled(if: on)) func aRealModelKeepsTheInventedChatsList() async { await run(Self.expected, Self.turns) }
 
     @Test(.enabled(if: on)) func aRealModelInTheSituationsThatWentWrong() async {
         await withTaskGroup(of: Void.self) { g in
-            for n in Self.situations.indices {
+            for n in Self.situations.indices where Self.only.isEmpty || Self.only.contains("\(n)") {
                 g.addTask { @MainActor in
                     let s = Self.situations[n]
                     await self.run("\n######## \(s.name)\nExpected: \(s.expected)", s.turns)
@@ -85,7 +119,31 @@ import Testing
         }
     }
 
+    /// What must agree between runs: each task's state and steps, with its title, and what it expects.
+    static func short(_ md: String) -> String {
+        md.split(separator: "\n").compactMap { l in
+            if l.hasPrefix("## ") { return "  \(l.dropFirst(3))" }
+            if l.hasPrefix("### ") { return "    \(l.dropFirst(4))" }
+            return l.hasPrefix("- [") || l.hasPrefix("- **Expects") ? "      \(l.dropFirst(2))" : nil
+        }.joined(separator: "\n")
+    }
+
     func run(_ expected: String, _ turns: [@MainActor (TaskWorld) -> Void]) async {
+        var out = expected + "\n"
+        let all = await withTaskGroup(of: (String, String).self) { g in
+            for _ in 0..<Self.runs { g.addTask { @MainActor in await self.once(turns) } }
+            return await g.reduce(into: []) { $0.append($1) }
+        }
+        for (n, (a, b)) in all.enumerated() {
+            if !Self.brief { out += a + "\n\n" + b + "\n" }
+            out += "\(n + 1) turn by turn (\(Self.usd(a)))\n\(Self.short(a))\n\(n + 1) from history (\(Self.usd(b)))\n\(Self.short(b))\n"
+            #expect(a.contains("## ") && b.contains("## "))
+        }
+        print(out)
+    }
+    static func usd(_ md: String) -> String { TaskText.first(#"US\$[\d.]+"#, md) ?? "" }
+
+    func once(_ turns: [@MainActor (TaskWorld) -> Void]) async -> (String, String) {
         let reader = ClaudeTaskReader(key: Self.key)
         @MainActor func world(on: Bool) async -> TaskWorld {
             let w = await TaskWorld(on: on, reader: reader)
@@ -107,8 +165,6 @@ import Testing
             await w.read()
             return await Tasks.dryRun(w.engine, chat: "loja", reader: reader, model: Self.model) ?? "not read"
         }()
-        let (a, b) = await (live, history)
-        print(expected, "\n", a, "\n\n", b)
-        #expect(a.contains("## ") && b.contains("## "))
+        return await (live, history)
     }
 }

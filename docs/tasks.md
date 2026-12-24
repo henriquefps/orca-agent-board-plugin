@@ -14,7 +14,8 @@ default** (Settings › Tasks). The phone app shows and corrects it: a list by s
 | ![](screenshots/phone-tasks-light.png) | ![](screenshots/phone-tasks-project-light.png) | ![](screenshots/phone-task-light.png) |
 
 Code, in `linux/engine/Sources/EngineKit/`: `Tasks.swift` (the ledger and everything that changes it), `TasksAI.swift` (what is
-read and the model's call), `TasksServe.swift` (the apps' lines and intents, the dry run), `TasksImport.swift` (a list from a
+read and the model's call), `TasksSteps.swift` (what the engine reads in the words itself: sequences, what a release covers, what
+waits on the person), `TasksServe.swift` (the apps' lines and intents, the dry run), `TasksImport.swift` (a list from a
 file), `TasksDemo.swift` (invented data).
 
 ## A task
@@ -23,8 +24,9 @@ file), `TasksDemo.swift` (invented data).
   person; `expects` says for what), `parked` (the person put it off, or left it unfinished for another request), `done`. Later
   proof finishes a task in any state, parked too: a merge, a release that carries it, the other chat's result, the person's word.
 - **Status:** one line on where it stands.
-- **Steps**, for a plan given as a sequence: each done or not, with its proof (a quote, `PR #20`, `v1.2.0`). A plan the person
+- **Steps**, only for work given as a sequence: each done or not, with its proof (a quote, `PR #20`, `v1.2.0`). A plan the person
   asked for is one task named for the work, with its phases as steps; "start with phase 1" starts it, and parking it keeps them.
+  How an agent goes about one request is not steps ([below](#steps)).
 - **Chats** it lives in, each with its part: `asked` (the request was typed there), `works` (a worker or a handoff), `consulted`
   (asked something), and since when its answer is awaited (`waiting`).
 - **History:** every change with who or what caused it (`person`, `agent`, `mail` from another agent, `fact`, `app` for a
@@ -65,7 +67,9 @@ Then:
    - an entry that only writes a plan down (`plan`) leaves every phase to do and waits on the person, and a task without steps
      takes the title that comes with them, unless the person renamed it;
    - evidence older than the state it would change, or than the person's correction, changes nothing;
-   - an agent's word does not finish a task that has a step left or a pull request GitHub shows open;
+   - an agent's word does not finish a task that has a step left or a pull request GitHub shows open, unless it reports a merge
+     or a release that covers the steps;
+   - work called done that still needs something only the person can do waits on them ([below](#what-waits-on-the-person));
    - a quote that is not in the line is replaced by the line's own start, and a link not written in the turn is dropped;
    - a title the person discarded, or one like it, is not opened again in that chat;
    - a request for something else is not a "not now": a change that parks a task on the same words that ask for another is
@@ -74,6 +78,37 @@ Then:
      task, with the same exceptions.
 4. The place read is saved after each piece, so a restart, a failed call or the switch goes on from there. A failed call is
    tried once more after 30 s, then with the next turn; an answer that can't be read twice leaves that piece out.
+
+### Steps
+
+The model proposes them; the engine decides, so that the same messages give the same steps and ticks.
+
+- **Which tasks have them.** New steps are kept when the person's own words put them in order ("first… then…", a numbered list,
+  phases), or when they are in a message of the agent that does and the person asked for that plan or accepted it. Any others are
+  left out, and the task has none. Of a numbered list they are its own items, all of them, also when the model gave fewer or none;
+  an answer that picks some ("only 1 and 3") keeps the model's.
+- **What a merge or a release covers.** A line of an agent, a mail or a step that says something is merged or out is read against
+  the open plans: the steps it names, by their words or their numbers ("phases 1 to 3"), are done with it as proof, and all of
+  them when it says so ("all the steps", "the new checkout, complete"). What the same line says is still to come stays open, a
+  phase only listed is not done, and the message that writes a plan down does none of it.
+- **The model's ticks.** One is refused while the step's pull request is open, when the line only says the step is still to come,
+  or when it names other steps and not that one.
+- **The whole task.** With its last step covered, a task is done, also when a later request had parked it. Called done by the model
+  on a line that reports a release (or a merge that names most of what is left), or by the person, it is done and the steps left
+  are ticked with that proof, unless the line leaves something for later or names one phase only. A release awaited for the whole
+  task does the same when GitHub shows it.
+
+The words it looks for are Portuguese and English. In another language, only a numbered list the person writes or accepts gives
+steps, and the ticks are the model's.
+
+### What waits on the person
+
+Work that is merged and still needs the person (their test, their authorization, a release only they can make) stays one task
+waiting on them, with what is expected, whatever they ask for next; their word, or the release, finishes it. So a task called done
+that comes with something expected of the person waits on them, and so does one finished in a turn whose answer says in plain words
+that only they can do what is left ("falta você testar", "needs your approval") and names that work. When one release carries
+several finished tasks, only the last asked waits, with that release; the others are done. A new task that waits for what a listed
+one already waits for is that one.
 
 ### Facts
 
@@ -201,10 +236,15 @@ chat's new turns wait until it ends.
 `TasksLiveTests` (off unless `TASKS_LIVE=1`) runs a real model over an invented chat in Portuguese: a question, an offer never
 taken, a proposal and "sim", a three-step plan diverted after the first, two requests in one message, a "not now", a worker that
 reports and a chat that never answers. Haiku and Sonnet both end with the right tasks and no invented one. Haiku left the
-diverted plan in progress, so the engine parks it itself. Four shorter chats cover work delivered or handed off before another
-request, a plan in phases stopped after the first, one deliverable under two names, and something the person postponed; Haiku
-and Sonnet 5.6 end with the right tasks and states, turn by turn and from history (2026-12-24). Haiku also splits small tasks into needless steps, now and then marks a
-step done from a sentence that only asks about it, and quotes less exactly than Sonnet; a few of its titles come out in English. Sonnet 5.6 did none of that in the same runs.
+diverted plan in progress, so the engine parks it itself. Nine shorter chats cover what went wrong on real ones: work delivered or handed off before another request, a plan in phases
+stopped after the first, one deliverable under two names, something the person postponed, one request with the agent's own list of
+how to do it, a plan shipped in one release and told by mail, a merge only the person can release, two of them in one release, and
+the last three kinds together in English.
+
+Haiku, three runs of each chat turn by turn and three from history (2026-12-24): the states, which tasks have steps and which are
+ticked were the same and right in 58 of 60. In the other two it left out one request altogether; those two chats, repeated eight
+times each way, were right in all 32. It quotes less exactly than Sonnet, and reading a history it sometimes lists "publish the
+new version" as a finished task of its own.
 
 ## What leaves the computer
 

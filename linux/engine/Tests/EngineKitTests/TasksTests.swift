@@ -376,6 +376,74 @@ final class TaskWorld {
         #expect(w.task("Change the payments")?["steps"]?.array?.first?["proof"]?.string == "PR #21")
     }
 
+    /// How the agent goes about one request is no plan of his: the model's steps are left out, and the release ends the task.
+    @Test func howTheAgentDoesOneRequestIsNotSteps() async throws {
+        let w = await TaskWorld()
+        w.model.rules = [
+            ("Build a tool that prints", { l, _ in [TaskChange(task: "new", evidence: l, title: "Label printing tool", state: .doing,
+                                                               steps: [.init(title: "Create the repository"), .init(title: "Read the orders"), .init(title: "Write the tests")])] }),
+            ("go on", { l, _ in [TaskChange(task: "=Label printing tool", evidence: l, steps: [.init(title: "Create the repository"), .init(title: "Read the orders"), .init(title: "Write the tests")])] }),
+            ("v0.1.0 is out", { l, _ in [TaskChange(task: "=Label printing tool", evidence: l, state: .done, steps: [.init(n: 1, done: true)])] }),
+        ]
+        await w.read()
+        w.turn("a", "Build a tool that prints the day's labels", "My way:\n1. Create the repository.\n2. Read the orders.\n3. Write the tests.\n\nThe repository is there.")
+        await w.read()
+        #expect(w.summary == ["Label printing tool: doing "])
+        w.turn("a", "go on", "v0.1.0 is out, it prints the labels.")
+        await w.read()
+        #expect(w.summary == ["Label printing tool: done "])
+    }
+
+    /// The model ticks half of a plan that shipped whole, and parks it on his next request; a release of one phase ends only it.
+    @Test func aReleaseTicksWhatItCarriesWhateverTheModelTicked() async throws {
+        let w = await TaskWorld()
+        w.model.rules = [
+            ("Approved", { l, _ in [TaskChange(task: "new", evidence: l, title: "Customer area", state: .doing, steps: ["Login", "Orders", "Tracking", "Returns"].map { .init(title: $0) })] }),
+            ("Customer area is out", { l, _ in [TaskChange(task: "=Customer area", evidence: l, steps: [.init(n: 1, done: true), .init(n: 3, done: true)])] }),
+            ("fix the search", { l, _ in [TaskChange(task: "new", evidence: l, quote: "fix the search", title: "Search", state: .doing)] }),
+            ("Yes, both phases", { l, _ in [TaskChange(task: "new", evidence: l, title: "Refunds", state: .doing, steps: [.init(title: "Order lines"), .init(title: "Shipping costs")])] }),
+            ("out with phase 1", { l, _ in [TaskChange(task: "=Refunds", evidence: l, state: .done)] }),
+        ]
+        await w.read()
+        w.turn("a", "What do you propose for the customer area?", "In this order:\n1. Login with a code.\n2. List of orders.\n3. Tracking.\n4. Returns.\nShall I?")
+        w.turn("a", "Approved", "A worker has it.")
+        await w.read()
+        w.turn("a", mail: TaskWorld.mail(from: "worker", type: "status", "Customer area is out", body: "v3.0.0 is live with the login, the orders, tracking and returns."), "It is live.")
+        w.turn("a", "Now fix the search", "On it.")
+        await w.read()
+        #expect(w.summary == ["Customer area: done xxxx", "Search: doing "])
+        #expect(w.task("Customer area")?["steps"]?.array?.allSatisfy { $0["proof"]?.string == "v3.0.0" } == true)
+        w.turn("b", "How would you do the refunds?", "Phase 1: order lines. Phase 2: shipping costs. Shall I start?")
+        w.turn("b", "Yes, both phases", "v3.1.0 is out with phase 1.\nPhase 2: shipping costs.")
+        await w.read()
+        #expect(w.summary.contains("Refunds: doing x-"), "the model called it done: \(w.summary)")
+    }
+
+    /// Merged, and only he can release it: the model calls both features done, and the ask stays, once, until he does it.
+    @Test func whatOnlyHeCanDoOutlivesTheMerge() async throws {
+        let w = await TaskWorld()
+        w.model.rules = [
+            ("Add gift wrapping", { l, _ in [TaskChange(task: "new", evidence: l, title: "Gift wrapping", state: .doing)] }),
+            ("Gift wrapping is merged", { l, _ in [TaskChange(task: "=Gift wrapping", evidence: l, state: .done, status: "Ready for the production release.", links: [.init(ref: "#81")])] }),
+            ("add the delivery date", { l, _ in [TaskChange(task: "new", evidence: l, title: "Delivery date", state: .doing)] }),
+            ("The delivery date is merged", { l, _ in ["=Gift wrapping", "=Delivery date"].map { TaskChange(task: $0, evidence: l, state: .done, expects: "Authorize the release of v2.4.0.", links: [.init(ref: "#82")]) } }),
+            ("I released it", { l, _ in [TaskChange(task: "=Delivery date", evidence: l, state: .done)] }),
+        ]
+        await w.read()
+        w.turn("a", "Add gift wrapping", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/81\n"), ("gh pr merge 81 --squash", "Merged")],
+               "Gift wrapping is merged (#81). It goes to production once released, and only you can press that button.")
+        await w.read()
+        #expect(w.summary == ["Gift wrapping: you "])
+        #expect(w.task("Gift wrapping")?["expects"]?.string == "It goes to production once released, and only you can press that button")
+        w.turn("a", "add the delivery date", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/82\n"), ("gh pr merge 82 --squash", "Merged")],
+               "The delivery date is merged (#82). v2.4.0 carries both and needs your authorization.")
+        await w.read()
+        #expect(w.summary == ["Delivery date: you ", "Gift wrapping: done "])
+        w.turn("a", "I released it", "Good.")
+        await w.read()
+        #expect(w.summary == ["Delivery date: done ", "Gift wrapping: done "])
+    }
+
     /// The model opens a second task for one step of the plan: it stays one task, waiting once.
     @Test func aStepOfAnOpenTaskIsNotASecondTask() async throws {
         let w = await TaskWorld()
@@ -386,7 +454,7 @@ final class TaskWorld {
             ("get the migrations ready", { l, _ in [TaskChange(task: "new", evidence: l, title: "Run the migrations", state: .you, expects: "Say whether to run them and publish.")] }),
         ]
         await w.read()
-        w.turn("a", "Build the sales page", "It is ready. Shall I publish?")
+        w.turn("a", "Build the sales page: first the page, then run the database migrations, then publish", "The page is ready. Shall I publish?")
         await w.read()
         w.turn("a", "get the migrations ready", "They are. I only need your word.")
         await w.read()
@@ -411,12 +479,12 @@ final class TaskWorld {
             ("Add the export button", { l, _ in [TaskChange(task: "new", evidence: l, title: "Export button", state: .doing)] }),
             // An agent that says "done" while its pull request is open does not finish it.
             ("All done, see #12", { l, _ in [TaskChange(task: "=Export button", evidence: l, state: .done, links: [.init(ref: "#12")])] }),
-            ("in two phases", { l, _ in [TaskChange(task: "new", evidence: l, title: "Refunds", state: .done, steps: [.init(title: "Lines"), .init(title: "Shipping")])] }),
+            ("in two phases, lines", { l, _ in [TaskChange(task: "new", evidence: l, title: "Refunds", state: .done, steps: [.init(title: "Lines"), .init(title: "Shipping")])] }),
             ("goes out in v2.3.0", { l, _ in [TaskChange(task: "=Refunds", evidence: l, links: [.init(ref: "v2.3.0", step: 1), .init(ref: "#99")])] }),
         ]
         await w.read()
         w.turn("a", "Add the export button", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/12\n")], "All done, see #12.")
-        w.turn("b", "Do the refunds in two phases", "Phase 1 goes out in v2.3.0.")
+        w.turn("b", "Do the refunds in two phases, lines and shipping", "Phase 1 goes out in v2.3.0.")
         await w.read()
         #expect(w.state("Export button") == "doing" && w.task("Export button")?["links"]?.array?.first?["state"]?.string == "open")
         #expect(w.task("Refunds")?["links"]?.array?.count == 1, "#99 is nowhere in the turn: the model made it up")
