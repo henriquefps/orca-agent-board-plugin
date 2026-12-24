@@ -75,6 +75,10 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     }
     /// What the writes carried: each send's `continuing`, each approval's words; the automatic-continue changes asked.
     private var _continuing: [String?] = [], _feedback: [String?] = [], _autoContinue: [Bool] = []
+    /// The messages the chats took, and the code a send is refused with (nil: it is taken).
+    private var _sent: [(sid: String, text: String)] = []
+    var sent: [(sid: String, text: String)] { lock.withLock { _sent } }
+    var refuseSend: String?
     var continuing: [String?] { lock.withLock { _continuing } }
     var feedback: [String?] { lock.withLock { _feedback } }
     var autoContinue: [Bool] { lock.withLock { _autoContinue } }
@@ -87,7 +91,8 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     }
     func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws { lock.withLock { _autoContinue.append(on) } }
     func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite {
-        lock.withLock { _continuing.append(continuing) }
+        if let refuseSend { return .refused(code: refuseSend, message: "refused") }
+        lock.withLock { _continuing.append(continuing); _sent.append((sessionId, text)) }
         return .accepted(LinkJSON([:]))
     }
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { lock.withLock { _cancels += 1 }; return .accepted(LinkJSON([:])) }

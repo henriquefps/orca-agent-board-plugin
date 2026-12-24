@@ -1744,6 +1744,27 @@ export function taskEventWords(e, t) {
   return { main, quote: !own && !!quoted, sub: [who && t(who), main === did ? '' : did].filter(Boolean).join(' · ') }
 }
 
+/** What became of the comment of history line `e`, a line each: what it changed, then whom it asked and what (`chat`: the
+ *  asked chat's title). */
+export function taskCommentWords(e, t, chat) {
+  const c = e.comment
+  if (c.outcome === 'reading') return [t('Reading…')]
+  if (c.outcome === 'sending') return [c.ask ? t('Asking the chat…') : t('Reading…')]
+  if (c.outcome === 'unread') return [t({ key: 'Not read: the computer has no model key.', limit: 'Not read: the monthly limit was reached.' }[c.why] || 'Not read: the model did not answer.')]
+  if (c.outcome === 'unsent') return [t('Not sent: the chat did not take the question. Nothing changed yet.')]
+  const did = [c.state && t(TASK_MOVED[c.state]), ...c.steps.map((s) => t(!s.n ? 'Step added: %@' : s.done ? 'Step done: %@' : 'Step reopened: %@', s.title)),
+    c.expects && t('Expected of you: %@', c.expects), c.status && t('Where it stands: %@', c.status)].filter(Boolean)
+  if (c.outcome === 'asked') did.push(t('Asked “%@”: %@', chat || t('Chat'), c.ask))
+  if (c.outcome === 'closed') did.push(t('Not asked: the chat is closed. The question was: %@', c.ask))
+  return did.length ? did : [c.why ? t('Nothing changed: %@', c.why) : t('Nothing changed.')]
+}
+
+/** The draft of a new chat about task `x`: what the list knows of it, then the person's comment. */
+export function taskContext(x, comment, t) {
+  return [t('Let\'s pick up the task “%@”, from a chat that is closed now.', x.title), x.status && t('Where it stands: %@', x.status), x.expects && t('Expected of me: %@', x.expects),
+    x.steps.length && x.steps.map((s) => `- [${s.done ? 'x' : ' '}] ${s.title}`).join('\n'), x.links.length && x.links.map((l) => `- ${l.url}`).join('\n'), comment].filter(Boolean).join('\n\n')
+}
+
 /** When something happened, short: the time today, else the day ("21 Dec"). */
 export function shortWhen(at, locale = 'en', now = Date.now()) {
   const d = new Date(at)

@@ -138,17 +138,15 @@ extension Tasks {
         if turn.first.map({ Self.ended(got.items, since: $0) }) ?? true { turn.first = prompt.item; turn.tasks = [:] }
         turn.item = prompt.item
         turns[sid] = turn
+        // Only a comment on a task, whose task is known.
+        guard !prompt.text.isEmpty else { return true }
         let open = listed(sid).filter { $0.state != .done }
         guard !open.isEmpty, allowed else { return true }
         let input = PromptInput(prompt: prompt.text, before: prompt.before, tasks: open.map {
             .init(title: $0.title, expects: InboxAI.clip($0.expects, Self.promptStatusChars), status: InboxAI.clip($0.status, Self.promptStatusChars))
         })
         let t = await Inbox.timed { @Sendable in try await judge.judge(input) }
-        if let u = t.usage {
-            inbox.costs.add(InboxCostRecord(at: clock(), usage: u, project: p.project, ok: t.error == nil,
-                                            run: String(UInt32.random(in: 0...UInt32.max), radix: 16), feature: "tasks"))
-            inbox.checkLimit()
-        }
+        if let u = t.usage { spend(u, project: p.project, ok: t.error == nil) }
         let tied = zip(open, t.value?.about ?? []).filter { $1 >= Self.promptFrom }.map(\.0.id)
         log("tasks: a prompt asked about \(open.count) tasks (\(t.report("Jev") ?? "none")\(t.value == nil ? "" : ", \(tied.count) tied"))")
         guard let answer = t.value else { return true }
@@ -168,7 +166,7 @@ extension Tasks {
         return true
     }
 
-    /// The prompt a working chat is on: its newest one, with those sent right before it, and the agent's message they follow.
+    /// The prompt a working chat is on: its newest one, with those sent right before it (comments on tasks left out), and the agent's message they follow.
     /// nil when a turn finished since: nobody's prompt opened this one.
     static func prompt(_ port: ChatPort, _ sid: String, _ got: Fetched) async -> (item: String, at: Int64, personAt: Int64?, text: String, before: String)? {
         func newest(_ items: [ChatItem]) -> (run: ArraySlice<TaskLine>, before: TaskLine?)? {
@@ -183,7 +181,7 @@ extension Tasks {
               let (run, before) = newest(await whole(port, sid, Array(got.items[a...b]))) else { return nil }
         // A card's item is dated when it was shown, not when it was answered.
         func at(_ l: TaskLine) -> Int64 { got.items.first { $0.id == l.item }?.kind == "message" ? l.at : max(l.at, Engine.clock) }
-        return (last.item, at(last), run.last { $0.who == .person }.map(at), run.map(\.text).joined(separator: "\n\n"),
+        return (last.item, at(last), run.last { $0.who == .person }.map(at), run.filter { $0.comment == nil }.map(\.text).joined(separator: "\n\n"),
                 String((before?.text ?? "").suffix(promptContextChars)))
     }
 

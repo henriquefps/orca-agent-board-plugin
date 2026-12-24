@@ -246,6 +246,17 @@ extension Engine {
         return ChatTarget(port: port, sessionId: sessionId, header: header, worktree: "id:\(w.worktreeId)")
     }
 
+    /// Sends a message to a chat, queued while it is busy where its host can.
+    func deliver(_ target: ChatTarget, _ key: String, _ text: String, images: [String] = [], fence: Int64?, continuing: String? = nil) async throws {
+        switch try await target.port.chatSend(target.sessionId, fence: fence, text: text, imagePaths: images, queue: target.port.supports(ChatCapability.queued),
+                                              continuing: continuing) {
+        case .accepted: break
+        case .refused(let code, let message): throw IntentError(code, message)
+        }
+        if let ref = target.header.sessionRef { chatSent(ref) }
+        onSent?(key)
+    }
+
     /// The live chat port of the machine labelled `host`, or nil when its OrcaLink is not up.
     func chatPort(host: String) async -> ChatPort? {
         if let p = chatPortOverride { return p }
@@ -466,15 +477,8 @@ public final class ChatHub {
         if !files.isEmpty { text = (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text + "\n") + files.map(fileReference).joined(separator: " ") }
         let images = m["images"]?.strings ?? []
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { throw IntentError.bad(L("Nothing to send.")) }
-        let port = target.port
         let continuing = m["continuing"]?.string
-        switch try await port.chatSend(target.sessionId, fence: fence, text: text, imagePaths: images, queue: port.supports(ChatCapability.queued),
-                                       continuing: continuing?.isEmpty == false ? continuing : nil) {
-        case .accepted: break
-        case .refused(let code, let message): throw IntentError(code, message)
-        }
-        if let ref = target.header.sessionRef { engine.chatSent(ref) }
-        engine.onSent?(key)
+        try await engine.deliver(target, key, text, images: images, fence: fence, continuing: continuing?.isEmpty == false ? continuing : nil)
         return .object([:])
     }
 

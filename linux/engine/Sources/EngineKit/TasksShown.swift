@@ -43,9 +43,11 @@ extension Tasks {
     /// when the prompt it works on is about `t`.
     func shown(_ t: LedgerTask) -> TaskShown {
         if working(on: t) { return .ledger(.doing) }
+        // A chat was asked for him, and he set nothing since.
+        if t.history.contains(where: { $0.comment?.waiting.map { clock() - $0 < Self.owedMs && $0 >= t.personAt ?? .min } ?? false }) { return .ledger(.doing) }
         guard t.state == .doing else { return .ledger(t.state) }
-        // Set by hand, and the engine applied nothing to it since.
-        if let hand = t.personAt, hand == t.stateAt, t.engineAt ?? .min <= hand,
+        // Set by hand (a comment says what is left, not that somebody is on it), and the engine applied nothing to it since.
+        if let hand = t.personAt, hand == t.stateAt, t.engineAt ?? .min <= hand, !t.history.contains(where: { $0.at == hand && $0.comment != nil }),
            !t.history.contains(where: { $0.at > hand && $0.by != "app" && $0.by != "import" }) { return .ledger(.doing) }
         if t.chats.contains(where: { $0.waiting.map { clock() - $0 < Self.owedMs } ?? false }) { return .ledger(.doing) }
         if t.links.contains(where: { !$0.final && $0.pr.flatMap { engine.inputs.prs.status($0) }?.ci == .pending }) { return .ledger(.doing) }
@@ -56,7 +58,8 @@ extension Tasks {
     /// out) or the person's correction. The apps order tasks by it.
     func changedAt(_ t: LedgerTask) -> Int64 {
         let now = clock()
-        let over = t.state == .doing ? t.chats.compactMap { $0.waiting.map { $0 + Self.owedMs } }.filter { $0 <= now } : []
+        let asked = t.history.compactMap { $0.comment?.waiting } + (t.state == .doing ? t.chats.compactMap(\.waiting) : [])
+        let over = asked.map { $0 + Self.owedMs }.filter { $0 <= now }
         return (over + t.history.filter { $0.what != "imported" }.map(\.at) + [t.factAt ?? 0, t.promptAt ?? 0]).reduce(t.touchedAt, max)
     }
 

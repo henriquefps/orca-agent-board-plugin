@@ -18,6 +18,18 @@ final class ScriptedTasks: TaskReader, @unchecked Sendable {
     var usage: InboxUsage? = InboxUsage(provider: "anthropic", model: "claude-haiku-5-5", input: 10_000, output: 1000) // $0.0015
     var inputs: [TaskInput] { lock.withLock { _inputs } }
 
+    /// What each comment says, by its words, and the inputs it was read with.
+    var comments: [String: TaskCommentAnswer] = [:]
+    private var _commented: [TaskCommentInput] = []
+    var commented: [TaskCommentInput] { lock.withLock { _commented } }
+    func comment(_ i: TaskCommentInput, model: String) async throws -> TaskCommentAnswer {
+        let fail = lock.withLock { _commented.append(i); return failures.isEmpty ? nil : failures.removeFirst() }
+        if let fail { throw InboxAIError(description: fail) }
+        var a = comments[i.comment] ?? TaskCommentAnswer(why: "nothing new")
+        a.usage = usage
+        return a
+    }
+
     func read(_ i: TaskInput, model: String) async throws -> TaskAnswer {
         let fail = lock.withLock { _inputs.append(i); return failures.isEmpty ? nil : failures.removeFirst() }
         if let fail { throw InboxAIError(description: fail) }

@@ -78,7 +78,8 @@ public struct TaskEvent: Codable, Equatable, Sendable {
     /// `person` (in a chat), `agent`, `mail` (another agent), `fact` (a step's output, GitHub), `app` (corrected by hand), `import`.
     public var by: String
     /// `state`, `step`, `handoff`, `answered`, `merged` (a pull request), `released`, `renamed`, `joined` (another task),
-    /// `imported`, `note` (an imported line that changed nothing).
+    /// `imported`, `note` (an imported line that changed nothing), `comment` (the person's, on the task) and `reply` (the
+    /// agent's answer to one).
     public var what: String
     public var state: TaskState?
     public var step: String?
@@ -87,6 +88,8 @@ public struct TaskEvent: Codable, Equatable, Sendable {
     /// The chat (`TaskChat.id`) and its item.
     public var chat: String?
     public var item: String?
+    /// What became of a `comment` (TasksComment.swift).
+    public var comment: TaskComment?
 }
 
 public struct LedgerTask: Codable, Equatable, Sendable {
@@ -186,6 +189,8 @@ public final class Tasks {
     var judge: PromptJudge?
     var turns: [String: TaskTurn] = [:]
     var asking: Set<String> = []
+    /// The tasks with a comment being read or sent.
+    var commenting: Set<String> = []
     /// The prompts asked about whose turn was not read yet.
     var awaited: Set<String> = []
     /// The costs and the monthly limit are the Inbox's: one budget for both.
@@ -234,6 +239,7 @@ public final class Tasks {
             if let m = s["model"] as? String, Self.models.contains(m) { model = m }
         }
         loadPrompts()
+        loadComments()
     }
 
     struct Kept: Codable { var chats: [String: TaskChatRecord]; var mail: [String: TaskMail]; var joined: [String: String]; var imports: [String: TaskImportChat] }
@@ -355,7 +361,7 @@ public final class Tasks {
     }
 
     /// Nothing queued or running (tests).
-    var idle: Bool { queue.isEmpty && busy.isEmpty && asking.isEmpty && history?.running != true }
+    var idle: Bool { queue.isEmpty && busy.isEmpty && asking.isEmpty && commenting.isEmpty && history?.running != true }
 
     /// What a chat did since it was last read.
     func readTurn(_ sid: String) async {
@@ -381,19 +387,18 @@ public final class Tasks {
         let end = past >= 0 ? TaskMark(got.items[past], epoch: got.epoch) : TaskMark(at: new[0].at - 1)
         let lines = TaskText.lines(await Self.whole(port, sid, new), epoch: got.epoch, repo: p.repo)
         let before = TaskText.lines(Array(got.items[..<from]), epoch: got.epoch, repo: p.repo).last { $0.who == .agent }
-        if r.followed == true {
-            chats[sid] = r
-            for piece in TaskText.pieces(lines, before: before, end: end) {
-                guard await read(piece, sid) == nil else {
-                    failed[sid] = p.seen
-                    return saveChats()
-                }
-                chats[sid]?.mark = piece.end
+        let pieces = TaskText.pieces(lines, before: before, end: end)
+        answers(lines, sid)
+        chats[sid] = r
+        if r.followed != true { noteMail(lines, sid) } // a worker's chat: only its place in its coordinator's task, and the answers to comments
+        for piece in pieces where r.followed == true || piece.comment.flatMap(commented) != nil {
+            guard await read(piece, sid) == nil else {
+                failed[sid] = p.seen
+                return saveChats()
             }
-        } else {
-            noteMail(lines, sid) // a worker's chat: only its place in its coordinator's task
-            chats[sid] = r
+            if r.followed == true { chats[sid]?.mark = piece.end }
         }
+        foldAnswers(lines)
         chats[sid]?.mark = end
         chats[sid]?.seen = p.seen
         saveChats()
@@ -462,8 +467,15 @@ public final class Tasks {
     /// `failed`); nothing changed then but what the ids and facts already prove.
     func read(_ piece: TaskPiece, _ sid: String) async -> String? {
         var piece = piece
+        // Each comment as the ledger has it, without the words around it.
+        for i in piece.lines.indices { if let c = piece.lines[i].comment, let f = find(c) { piece.lines[i].text = f.event.text + "\n\n" + f.comment.ask } }
+        if let c = piece.comment, find(c) != nil {
+            // A task he said is not one takes nothing, and neither does any other.
+            guard let id = commented(c) else { return nil }
+            piece.task = id
+        }
         settle(&piece, sid)
-        let listed = listed(sid)
+        let listed = listed(sid, piece)
         // Without the person's words nothing opens, and without a task nothing moves.
         guard piece.lines.contains(where: { $0.who == .person }) || listed.contains(where: { $0.state != .done })
             || piece.lines.contains(where: { $0.who == .mail && $0.task == nil }) && !listed.isEmpty else { return nil }
@@ -475,21 +487,18 @@ public final class Tasks {
                              steps: t.steps.map { ($0.title, $0.done) }, setByPerson: t.personAt != nil && t.personAt == t.stateAt)
         }
         var shown = piece.lines
-        for i in shown.indices { if let t = shown[i].task { shown[i].task = labels.first { $0.value == t }?.key } }
+        for i in shown.indices { if let t = shown[i].task ?? shown[i].comment.flatMap(commented) { shown[i].task = labels.first { $0.value == t }?.key } }
         let input = TaskInput(project: places[sid]?.project ?? "", chat: places[sid]?.title ?? "", tasks: briefs,
                               discarded: tasks.values.filter { t in t.discarded && t.chats.contains { $0.id == sid } }.sorted { $0.askedAt < $1.askedAt }.suffix(30).map(\.title),
-                              offers: chats[sid]?.offers ?? [], before: piece.before, lines: shown)
+                              offers: chats[sid]?.offers ?? [], before: piece.before, lines: shown,
+                              commented: piece.lines.filter { $0.comment.flatMap(find) != nil }.map(\.id))
         let model = self.model
         var answer: TaskAnswer?
         for attempt in 0..<2 {
             if attempt > 0 { await retryDelay() }
             guard allowed, !Task.isCancelled else { return on && offByLimit ? "limit" : "failed" }
             let t = await Inbox.timed { @Sendable in try await reader.read(input, model: model) }
-            if let u = t.usage {
-                inbox.costs.add(InboxCostRecord(at: clock(), usage: u, project: input.project, ok: t.error == nil,
-                                                run: String(UInt32.random(in: 0...UInt32.max), radix: 16), feature: "tasks"))
-                inbox.checkLimit()
-            }
+            if let u = t.usage { spend(u, project: input.project, ok: t.error == nil) }
             answer = t.value
             log("tasks: read \(piece.lines.count) lines (\(t.report(InboxAI.name(model)) ?? "none")\(t.value.map { ", \($0.changes.count) changes" } ?? ""))")
             // Twice an answer that can't be read: this piece is left out, so it does not hold up all that follows.
@@ -500,9 +509,18 @@ public final class Tasks {
         guard on, let answer else { return "failed" }
         apply(answer, piece, sid, labels)
         settle(&piece, sid)
-        save(waits(piece, sid) + once(sid) + divert(piece, sid))
+        save(waits(piece, sid) + (piece.task == nil ? once(sid) + divert(piece, sid) : []))
         return nil
     }
+
+    /// Records a call's cost, under the limit the Inbox shares.
+    func spend(_ u: InboxUsage, project: String, ok: Bool) {
+        inbox.costs.add(InboxCostRecord(at: clock(), usage: u, project: project, ok: ok, run: String(UInt32.random(in: 0...UInt32.max), radix: 16), feature: "tasks"))
+        inbox.checkLimit()
+    }
+
+    /// The tasks a piece may move: the commented one alone in a turn its comment opened, else the chat's.
+    func listed(_ sid: String, _ piece: TaskPiece) -> [LedgerTask] { piece.task.map { [tasks[$0]].compactMap { $0 } } ?? listed(sid) }
 
     /// The chat's tasks as the model sees them: the open ones and the last finished, oldest first.
     func listed(_ sid: String) -> [LedgerTask] {
@@ -690,12 +708,13 @@ public final class Tasks {
         let lines = Dictionary(piece.lines.map { ($0.id, $0) }) { a, _ in a }
         let words = piece.lines.map(\.text).joined(separator: "\n")
         for var c in a.changes.prefix(40) {
-            guard var l = lines[c.evidence] else { dropped += 1; continue }
+            // A comment was read when it was written: only what came after it moves the task.
+            guard var l = lines[c.evidence], l.comment.flatMap(find) == nil else { dropped += 1; continue }
             // Work delivered that still needs something only the person can do is theirs, not finished.
             if c.state == .done, l.who != .person, !c.expects.isEmpty { c.state = .you }
             let new = labels[c.task] == nil
             if labels[c.task] == nil {
-                guard c.task.hasPrefix("new") else { dropped += 1; continue }
+                guard c.task.hasPrefix("new"), piece.task == nil else { dropped += 1; continue }
                 if let s = step(c, l, sid) { labels[c.task] = s.task; part[c.task] = s.n }
                 else if let id = open(c, Self.asked(c, l, piece), sid, expects: a.changes.last { $0.task == c.task && $0.state == .you }?.expects ?? "") { labels[c.task] = id } else { dropped += 1; continue }
             }
@@ -777,13 +796,13 @@ public final class Tasks {
         }
         for id in shipped(piece, sid, about, given: given) where !touched.contains(id) { touched.append(id) }
         // Work handed over that the model left out: it is the piece's only task's, or the chat's only open one's.
-        let open = listed(sid).filter { $0.state != .done }.map(\.id)
+        let open = listed(sid, piece).filter { $0.state != .done }.map(\.id)
         if let only = touched.count == 1 ? touched[0] : touched.isEmpty && open.count == 1 ? open[0] : nil, var t = tasks[only] {
             for l in piece.lines { if let h = l.handoff, handed.insert(l.id).inserted { hand(&t, h, l, sid) } }
             if t != tasks[only] { tasks[only] = t; if touched.isEmpty { touched.append(only) } }
         }
         for id in touched { suggest(id) }
-        chats[sid, default: TaskChatRecord()].offers = a.offers
+        if piece.task == nil { chats[sid, default: TaskChatRecord()].offers = a.offers }
         compare(piece, sid, about)
         if dropped > 0 { log("tasks: \(dropped) changes left out (no evidence in the turn)") }
         save(touched)
@@ -878,10 +897,10 @@ public final class Tasks {
     }
 
     /// The model's quote when it is in the line, else the line's start.
-    static func quote(_ q: String, _ text: String) -> String {
+    static func quote(_ q: String, _ text: String, max: Int = 160) -> String {
         let flat = { (s: String) in s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         let q = flat(q).trimmingCharacters(in: CharacterSet(charactersIn: "\"“”…. ")), t = flat(text)
-        return !q.isEmpty && t.localizedCaseInsensitiveContains(q) ? q : InboxAI.clip(t, 160)
+        return !q.isEmpty && t.localizedCaseInsensitiveContains(q) ? q : InboxAI.clip(t, max)
     }
 
     nonisolated static func words(_ s: String) -> Set<String> {

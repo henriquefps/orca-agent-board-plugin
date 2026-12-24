@@ -214,7 +214,7 @@ extension Tasks {
         var out: [String] = []
         for (i, l) in piece.lines.enumerated() {
             guard let landed = TaskSteps.landed(l) else { continue }
-            for var t in listed(sid) where i > given[t.id] ?? -1 && t.state != .done && t.askedAt < l.at && t.steps.contains(where: { !$0.done }) {
+            for var t in listed(sid, piece) where i > given[t.id] ?? -1 && t.state != .done && t.askedAt < l.at && t.steps.contains(where: { !$0.done }) {
                 let s = TaskSteps.says(l.text, title: t.title, steps: t.steps.map(\.title), reported: !landed.release)
                 let its = l.task == t.id || about[t.id]?.contains(l.id) == true || t.links.contains { $0.proof == landed.proof }
                 let named = s.all && its ? Set(t.steps.indices) : s.over.filter { its || Self.words(t.steps[$0].title).count > 1 && TaskSteps.within(t.steps[$0].title, l.text) == 1 }
@@ -244,7 +244,7 @@ extension Tasks {
             turn.append(l)
             guard l.who == .agent, n + 1 == piece.lines.count || [.person, .mail].contains(piece.lines[n + 1].who),
                   let ask = TaskSteps.clauses(l.text).first(where: { TaskSteps.has(TaskSteps.needsHim, $0) && !$0.hasSuffix("?") }) else { continue }
-            let ended = listed(sid).filter { t in
+            let ended = listed(sid, piece).filter { t in
                 t.state == .done && t.history.last { $0.state != nil && $0.what == "state" }.map { e in e.by != "app" && turn.contains { $0.item == e.item } } == true && l.at > t.personAt ?? .min
             }
             let about = l.text.components(separatedBy: "\n\n").first { $0.contains(ask) } ?? ask
