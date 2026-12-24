@@ -50,7 +50,7 @@ public struct BoardInputs {
         public init(_ text: String, _ tone: ToastTone) { self.text = text; self.tone = tone } }
 
     var family: Family { AgentBoardCore.family(snapshot.workspaces) }
-    var query: BoardQuery { prefs.query(view: view, search: search, now: now) }
+    var query: BoardQuery { prefs.query(view: view, search: search, now: now, in: snapshot) }
     var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
     var closeRows: [CloseRow] { AgentBoardCore.closeRows(snapshot, status: { [prs] in prs.status($0) }, dirty: closeDirty) }
 }
@@ -114,7 +114,10 @@ public struct BoardVM: Encodable {
     var pills: PillsVM
     var recentPeriods: [Int]
     var collapseAll: CollapseVM?
+    /// `filed`: "No profile" shows and nothing is left in none.
     var empty: EmptyVM?
+    /// Under "No profile", what this view does not show (no chat, or the pills, the search or the machine hide it).
+    var unshown: [CandidateVM]?
     var pinned: ItemVM?
     var items: [ItemVM]
     var stops: [String]
@@ -192,6 +195,8 @@ public struct CardVM: Encodable {
     var sessionRef: String?
     /// The member key for "Profiles ›" (`profiles.toggleMember`).
     var profileKey: String
+    /// In no profile while there is one: the mark that files it (here and on the other rows).
+    var noProfile: Bool? = nil
     /// `--serve` only: where Orca mobile opens this agent.
     var mobile: MobileVM? = nil
     /// `--serve` only: a structured chat on a machine connected over OrcaLink, which the phone's own chat view opens.
@@ -246,6 +251,7 @@ public struct WorkspaceVM: Encodable {
     var canClose: Bool
     var path: String?
     var profileKey: String
+    var noProfile: Bool? = nil
     var cards: [CardVM]
     var mobile: MobileVM? = nil
     /// `--serve` only: "New chat" in its menu (its machine is connected over OrcaLink).
@@ -261,6 +267,7 @@ public struct GroupVM: Encodable {
     var isBots: Bool
     var counts: [CountVM]
     var meta: String
+    var noProfile: Bool? = nil
     var children: [ItemVM]
 }
 
@@ -283,6 +290,7 @@ public struct BotVM: Encodable {
     var canMarkRead: Bool
     var path: String?
     var profileKey: String
+    var noProfile: Bool? = nil
     var cards: [CardVM]
 }
 
@@ -306,6 +314,8 @@ public struct RunTaskVM: Encodable {
     var taskId: String
     var dispatchId: String?
     var sessionRef: String?
+    var profileKey: String?
+    var noProfile: Bool? = nil
 }
 
 public struct RunVM: Encodable {
@@ -382,7 +392,10 @@ public struct CloseVM: Encodable {
 
 public struct ProfileVM: Encodable { var id: String; var name: String; var members: [String] }
 public struct CandidateVM: Encodable { var key: String; var name: String; var kind: String; var seen: Bool }
-public struct ProfilesVM: Encodable { var active: String; var activeName: String; var list: [ProfileVM]; var candidates: [CandidateVM] }
+public struct ProfilesVM: Encodable { var active: String; var activeName: String; var list: [ProfileVM]; var candidates: [CandidateVM]
+    /// How many projects and bots on the board are in no profile (0 with no profile saved): the picker's "No profile".
+    var unfiled: Int
+}
 
 public struct SettingsValuesVM: Encodable {
     var defaultView: String, floatingChats: Bool, appearance: String, cliPath: String, bringOrcaToFront: Bool
@@ -458,6 +471,8 @@ public enum ViewModels {
         return AgentBoardCore.renameAvailability(a, w, linked: st?.source == .link, capable: st?.rename ?? false)
     }
 
+    static func noProfile(_ key: String, _ i: BoardInputs) -> Bool? { inNoProfile(key, i.prefs.profiles) ? true : nil }
+
     public static func card(_ a: BoardAgent, _ w: BoardWorkspace, grouped: Bool, _ i: BoardInputs, _ f: Family) -> CardVM {
         let snap = i.snapshot
         let m = cardModel(a, w, snap, f, hidden: i.prefs.hidden, grouped: grouped, title: i.pendingTitles[a.id]?.title ?? a.title, now: i.now)
@@ -483,7 +498,7 @@ public enum ViewModels {
             parent: parent, fork: m.fork.map { forkLineText($0, now: i.now) }, stale: stale(w), agentKind: a.kind.rawValue,
             rename: RenameVM(available: ren == .available, help: renameHelp(ren)), canMarkRead: canMarkRead(a, w),
             path: canCopyPath(w) ? w.path : nil, sessionRef: orcaSessionRef(a), profileKey: profileMemberKey(w),
-            mobile: mobile(w, a, i), chat: i.mobileLinks && structuredSessionId(a) != nil && linked(w, i) ? true : nil)
+            noProfile: noProfile(profileMemberKey(w), i), mobile: mobile(w, a, i), chat: i.mobileLinks && structuredSessionId(a) != nil && linked(w, i) ? true : nil)
     }
 
     /// The workspace's machine is connected over OrcaLink now (the chat view needs it).
@@ -524,7 +539,8 @@ public enum ViewModels {
             tooltip: stale(w) ?? L("Open workspace in Orca"), empty: n.ws.agents.isEmpty ? L("no open agent") : nil,
             canMarkRead: w.agents.first.map { canMarkRead($0, w) } ?? false,
             canClose: i.closeRows.first { $0.id == w.id }?.eligible == true, path: canCopyPath(w) ? w.path : nil,
-            profileKey: profileMemberKey(w), cards: n.ws.agents.map { card($0, w, grouped: true, i, f) }, mobile: mobile(w, nil, i),
+            profileKey: profileMemberKey(w), noProfile: showProject && n.ws.agents.isEmpty ? noProfile(profileMemberKey(w), i) : nil,
+            cards: n.ws.agents.map { card($0, w, grouped: true, i, f) }, mobile: mobile(w, nil, i),
             newChat: i.mobileLinks && linked(w, i) ? true : nil)
     }
 
@@ -545,7 +561,7 @@ public enum ViewModels {
             empty: open && n.ws.agents.isEmpty ? L("no open agent") : nil,
             more: open && chats.hidden > 0 ? MoreVM(text: expanded ? L("Show less") : L("Show %d more", chats.hidden), expanded: expanded) : nil,
             canMarkRead: w.agents.first.map { canMarkRead($0, w) } ?? false, path: canCopyPath(w) ? w.path : nil,
-            profileKey: profileMemberKey(w), cards: open ? chats.shown.map { card($0, w, grouped: true, i, f) } : [])
+            profileKey: profileMemberKey(w), noProfile: noProfile(profileMemberKey(w), i), cards: open ? chats.shown.map { card($0, w, grouped: true, i, f) } : [])
     }
 
     static func group(_ g: ProjectGroup, _ i: BoardInputs, _ f: Family) -> GroupVM {
@@ -553,7 +569,7 @@ public enum ViewModels {
         let bots = g.key == BOTS_PROJECT
         return GroupVM(
             key: g.key, name: g.name, hosts: g.hosts, open: open, isBots: bots, counts: counts(g.statusCounts),
-            meta: L("%d ws · %@", g.nodes.count, ago(g.lastAt, now: i.now)),
+            meta: L("%d ws · %@", g.nodes.count, ago(g.lastAt, now: i.now)), noProfile: bots ? nil : noProfile(g.key, i),
             children: !open ? [] : g.nodes.map { bots ? .bot(bot($0, i, f)) : .workspace(workspace($0, showProject: false, i, f)) })
     }
 
@@ -575,7 +591,8 @@ public enum ViewModels {
             strong: strong.contains(it.state), muted: [.done, .queued, .blocked].contains(it.state), time: ago(it.at, now: i.now),
             model: agentModelLabel(it.dispatch, agent: it.agent), note: note, where: place, host: it.ws?.host ?? it.dispatch?.host,
             agentId: it.ws == nil ? nil : it.agent?.id, workspaceId: it.ws?.id, prs: (it.ws?.prs ?? []).map { pr($0, i.prs) },
-            stale: it.ws.flatMap(stale), taskId: it.task.id, dispatchId: it.dispatch?.id, sessionRef: it.agent.flatMap(orcaSessionRef))
+            stale: it.ws.flatMap(stale), taskId: it.task.id, dispatchId: it.dispatch?.id, sessionRef: it.agent.flatMap(orcaSessionRef),
+            profileKey: it.ws.map(profileMemberKey), noProfile: it.ws.flatMap { noProfile(profileMemberKey($0), i) })
     }
 
     static func run(_ g: RunGroup, _ i: BoardInputs, _ f: Family) -> RunVM {
@@ -609,21 +626,23 @@ public enum ViewModels {
         let snap = i.snapshot, f = i.family, q = i.query, p = i.prefs
         let content = boardContent(snap, f, q, pinBots: p.showBotsBoard)
         let runs = i.view == .runs ? runsContentNow(i, f) : RunsContent()
+        let rest = unshown(i, shownMembers(i.view, content, runs))
         let staleNote = staleCountNote(snap)
         let pillRow = boardPills(view: i.view, filters: p.filters, counts: filterCounts(snap, f, q), runs: runs.counts, staleNote: staleNote)
         if i.view == .runs {
             let keys = runs.groupKeys
             let showOlder: ToggleVM? = i.showOlderRuns ? ToggleVM(text: L("Hide older Runs"), on: true)
                 : runs.older > 0 ? ToggleVM(text: L(runs.older == 1 ? "Show %d older Run" : "Show %d older Runs", runs.older), on: false) : nil
-            let empty = runsEmptyState(runs, snap, loaded: i.runsLoaded, profileName: p.activeProfileName, scope: p.profileScope,
-                                       searching: i.searching, filters: p.filters, days: RunsQuery(q, showOlder: i.showOlderRuns).days)
+            let empty = p.activeProfile == NO_PROFILE && i.loaded ? nil
+                : runsEmptyState(runs, snap, loaded: i.runsLoaded, profileName: p.activeProfileName, scope: p.profileScope,
+                                 searching: i.searching, filters: p.filters, days: RunsQuery(q, showOlder: i.showOlderRuns).days)
             return BoardVM(
                 view: i.view.rawValue, loaded: i.loaded, refreshing: i.refreshing,
                 updated: runsUpdatedText(loaded: i.runsLoaded, at: i.runsAt, now: i.now),
                 count: runsCountText(runs.groups.count, runs.groups.reduce(0) { $0 + $1.items.count }),
                 notices: snap.notices, errors: snap.errors + i.runsErrors.map { L("Runs: %@", $0) }, staleNote: staleNote,
                 pills: pills(pillRow), recentPeriods: RECENT_PERIODS,
-                collapseAll: keys.isEmpty ? nil : collapse(keys, p.closedGroups), empty: empty.map(emptyVM), pinned: nil,
+                collapseAll: keys.isEmpty ? nil : collapse(keys, p.closedGroups), empty: empty.map(emptyVM) ?? rest.empty, unshown: rest.rows, pinned: nil,
                 items: runs.groups.map { .run(run($0, i, f)) },
                 stops: runStops(runs.groups, closed: p.closedGroups, expanded: i.expandedRuns, searching: i.searching).map(\.id),
                 showOlder: showOlder, closeMerged: nil, orphans: orphans(i))
@@ -642,10 +661,23 @@ public enum ViewModels {
             count: boardCountText(content), notices: snap.notices, errors: snap.errors, staleNote: staleNote,
             pills: pills(pillRow), recentPeriods: RECENT_PERIODS,
             collapseAll: i.view == .projects && !keys.isEmpty ? collapse(keys, p.closedGroups) : nil,
-            empty: boardEmptyState(snap, content: content, loaded: i.loaded, profileName: p.activeProfileName, scope: p.profileScope).map(emptyVM),
+            empty: p.activeProfile == NO_PROFILE ? rest.empty
+                : boardEmptyState(snap, content: content, loaded: i.loaded, profileName: p.activeProfileName, scope: p.profileScope).map(emptyVM),
+            unshown: rest.rows,
             pinned: content.pinned.map { .group(group($0, i, f)) }, items: items,
             stops: boardStops(content, view: i.view, f: f, closed: p.closedGroups, expandedBots: p.expandedBots, searching: i.searching).map(\.id),
             showOlder: nil, closeMerged: closeButton(i), orphans: orphans(i))
+    }
+
+    /// The end of the board under "No profile", as on the Mac: every project and bot the picker counts can be filed there.
+    static func unshown(_ i: BoardInputs, _ shown: Set<String>) -> (rows: [CandidateVM]?, empty: EmptyVM?) {
+        guard i.loaded, i.prefs.activeProfile == NO_PROFILE else { return (nil, nil) }
+        let loose = unfiled(i.snapshot, i.prefs.profiles), rest = loose.filter { !shown.contains($0.key) }
+        return (rest.isEmpty ? nil : rest.map(candidate), loose.isEmpty ? EmptyVM(kind: "filed", text: L("Every project and bot is in a profile.")) : nil)
+    }
+
+    static func candidate(_ c: ProfileCandidate) -> CandidateVM {
+        CandidateVM(key: c.key, name: c.name, kind: c.kind == .bot ? "bot" : "project", seen: c.seen)
     }
 
     static func orphans(_ i: BoardInputs) -> [OrphanVM] { i.orphans.map { OrphanVM(id: $0.id, title: $0.title, text: $0.text, error: $0.error) } }
@@ -755,9 +787,8 @@ public enum ViewModels {
         ProfilesVM(
             active: i.prefs.activeProfile, activeName: i.prefs.activeProfileName ?? L("All"),
             list: i.prefs.profiles.map { ProfileVM(id: $0.id, name: $0.name, members: $0.members) },
-            candidates: profileCandidates(i.snapshot, i.prefs.profiles).map {
-                CandidateVM(key: $0.key, name: $0.name, kind: $0.kind == .bot ? "bot" : "project", seen: $0.seen)
-            })
+            candidates: profileCandidates(i.snapshot, i.prefs.profiles).map(candidate),
+            unfiled: unfiled(i.snapshot, i.prefs.profiles).count)
     }
 
     public static func settings(_ i: BoardInputs) -> SettingsVM {

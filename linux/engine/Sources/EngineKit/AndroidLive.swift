@@ -30,10 +30,10 @@ struct AndroidLive: Equatable, Sendable {
         func counts(_ id: String, _ g: PushGroup, _ member: String) -> Bool {
             wants.wants(PushNote(cardId: id, kind: .needsYou, title: "", body: "", group: g, member: member), profiles: profiles)
         }
-        let scope = prefs.onlyProfile ? profileScope(profiles, active: prefs.profile) : nil
+        let holds = prefs.onlyProfile ? profileFilter(profiles, active: prefs.profile) : nil
         let live = snap.workspaces.filter { $0.staleSince == nil }
         var out = AndroidLive()
-        for w in live where scope?.contains(profileMemberKey(w)) ?? true {
+        for w in live where holds?(profileMemberKey(w)) ?? true {
             for a in w.agents where a.state == .working {
                 out.working += 1
                 if let t = turns[a.id], t > out.since ?? 0 { out.since = t; out.turn = title(a) }

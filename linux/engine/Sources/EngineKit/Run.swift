@@ -49,6 +49,8 @@ public enum EngineMain {
             engine.start()
             engine.emit(full: true)
         }
+        // A phone files a project or bot through the other engine (`--serve`).
+        if !opts.demo { onChange(of: paths.settingsFile) { engine.reloadProfiles() } }
         for await line in stdinLines() {
             let go = await MainActor.run { engine.handle(line) }
             if !go { break }
@@ -116,7 +118,7 @@ public enum EngineMain {
     }
 
     /// `--serve <port>`: the board for a phone on 127.0.0.1 (docs/phone.md). The owner's Tailscale login comes from
-    /// `$AGENT_BOARD_OWNER`; the settings file is only read.
+    /// `$AGENT_BOARD_OWNER`; of the settings file only the profiles are written.
     static func serve(args: [String], portArg: String, opts: Engine.Options, paths: XDGPaths) async -> Int32 {
         let env = ProcessInfo.processInfo.environment
         func fail(_ s: String) -> Int32 { FileHandle.standardError.write(Data("agent-board-engine: \(s)\n".utf8)); return 2 }
@@ -130,7 +132,7 @@ public enum EngineMain {
         let lang = StringsFile.language()
         let strings = (try? JSONSerialization.data(withJSONObject: ["locale": lang, "strings": StringsFile.table(language: lang, directory: StringsFile.directory())],
                                                    options: [.sortedKeys])) ?? Data("{}".utf8)
-        let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile, readOnly: true)
+        let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile, writes: opts.demo ? [] : [PrefKey.profiles])
         let box = ServerBox()
         let engine = await Engine(storage: storage, send: { line in Task { @MainActor in box.server?.route(line) } }, options: opts)
         var site = Site(owner: owner, webDir: web, avatarDir: paths.avatarDir, strings: strings)
@@ -203,23 +205,29 @@ public enum EngineMain {
         do { channel = try await server.listen(host: "127.0.0.1", port: port, site: site) } catch {
             return fail("can't listen on 127.0.0.1:\(port): \(error)")
         }
-        log("agent-board-engine \(ENGINE_VERSION) serving on 127.0.0.1:\(port) (web \(web), settings read-only)")
+        log("agent-board-engine \(ENGINE_VERSION) serving on 127.0.0.1:\(port) (web \(web))")
         // The Linux app saves the shared settings (profiles, card elements, machines): read them again when they change.
         let settings = paths.settingsFile
-        Task { @MainActor in
-            var stamp = modified(settings)
-            while true {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                let now = modified(settings)
-                if now != stamp, !opts.demo {
-                    stamp = now
-                    engine.reloadShared(BoardPrefs.load(FilePrefsStorage(path: settings, readOnly: true)))
-                    log("serve: settings reloaded")
-                }
+        if !opts.demo {
+            onChange(of: settings) {
+                engine.reloadShared(BoardPrefs.load(FilePrefsStorage(path: settings, writes: [])))
+                log("serve: settings reloaded")
             }
         }
         try? await channel.closeFuture.get()
         return 0
+    }
+
+    /// Runs `then` each time the file was written, within a second.
+    static func onChange(of path: String, _ then: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            var stamp = modified(path)
+            while true {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                let now = modified(path)
+                if now != stamp { stamp = now; then() }
+            }
+        }
     }
 
     static func modified(_ path: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date }

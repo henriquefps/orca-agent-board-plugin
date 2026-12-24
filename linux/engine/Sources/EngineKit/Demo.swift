@@ -6,6 +6,11 @@ import NIOHTTP1
 /// `--demo` (or `AGENT_BOARD_DEMO=1`): Core's invented board (two machines, three projects, bots, a fork, children,
 /// pull requests, Runs) for screenshots and checks, the same data as the Mac app's demo. Nothing real is read or touched.
 enum Demo {
+    /// Core's profiles with the Legacy importer (and the extra bots below) in none, so the board shows the mark.
+    static var profiles: [BoardProfile] {
+        demoProfiles().map { p in BoardProfile(id: p.id, name: p.name, members: p.members.filter { $0 != "github.com/acme/legacy-importer" }) }
+    }
+
     /// Local over OrcaLink (renames allowed), Build server through the CLI.
     static var links: [LinkStatus] {
         var local = LinkStatus(key: "local", label: LOCAL_HOST, address: "127.0.0.1", phase: .connected)

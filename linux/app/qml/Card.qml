@@ -116,6 +116,7 @@ Rectangle {
                 font.family: Theme.mono; font.pixelSize: Theme.fs(12)
                 color: Theme.mutedForeground
             }
+            NoProfileMark { Layout.alignment: Qt.AlignTop; on: !!card.item.noProfile; memberKey: card.item.profileKey || "" }
             Item {
                 Layout.alignment: Qt.AlignTop
                 implicitWidth: Theme.s(28); implicitHeight: Theme.s(22)

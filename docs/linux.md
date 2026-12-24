@@ -287,9 +287,14 @@ For the maintainer. One tag, `agent-board-v<version>`, carries the Mac DMG and t
 
 - **Start:** from the menu (Orca Agents), or `agent-board`. At login the autostart entry starts it in the tray. One board runs per session: starting it again shows the running one.
 - **The window:** a normal Plasma window (KWin draws its frame). It remembers its size; Wayland does not let apps place their windows, so KWin decides where it opens (a KWin window rule can pin it). Closing it keeps the tray running; Quit (tray menu, the settings menu or Ctrl+Q) exits.
-- **Header:** the profile picker (All or a profile), the view control (List, Projects, Tree, Runs), the machines chip (every machine's health in one dot; a click picks one machine or All machines), and the settings menu (Card elements, Settings…, Refresh, Zoom, Quick switcher, Quit).
+- **Header:** the profile picker (All, a profile, or **No profile · N** while something is in none), the view control (List, Projects, Tree, Runs), the machines chip (every machine's health in one dot; a click picks one machine or All machines), and the settings menu (Card elements, Settings…, Refresh, Zoom, Quick switcher, Quit).
 - **Pills:** icon and count, the name on hover. A click on Recent turns it on or off; right-click picks its period and turns it on. Settings › Board › Recent period only sets the period.
 - **Cards:** a click opens the agent on its chat tab in this computer's Orca window, also for paired servers, and brings Orca to the front (Settings › Board › Bring Orca to the front). Right-click (or ⋯) for Open in Orca, Reply…, Rename…, Copy Orca session id, Mark workspace as read, Copy workspace path and Profiles ▸.
+- **In no profile:** while there is at least one profile, a small dashed folder marks a project or bot that is in none, on its cards, on a project's and a bot's header and on a Run's tasks. A click offers the profiles; once filed, the mark goes, here and on the phones. **No profile** in the picker shows only those, with the ones the view, pills, search or machine hide listed at the end (Not shown in this view); after the last one the board says so and offers Back to All. The next start shows All. A folder that gains a Git remote stays in its profiles.
+
+  | The mark | The picker | Filing |
+  |---|---|---|
+  | ![](../linux/docs/screenshots/no-profile-board.png) | ![](../linux/docs/screenshots/no-profile-picker.png) | ![](../linux/docs/screenshots/no-profile-file.png) |
 - **Replies:** a chat card takes a typed reply (`orca agent send`, never `--now`, so a busy chat queues it):
   - Space on the selected card, Reply… in its menu, or the quiet Reply button on a finished, unread chat opens the reply field inside the card. Enter sends, Shift+Enter adds a line, Esc cancels. The text stays while the card scrolls away or the board refreshes.
   - After a send the card shows "Sent 14:32" for a short while, or "Queued 14:32" while the message waits behind a running turn or a prompt.

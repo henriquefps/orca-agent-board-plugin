@@ -121,7 +121,7 @@ extension Engine {
         },
         "profiles.set": { e, m in
             let id = try str(m, "profile")
-            guard id.isEmpty || e.prefs.profiles.contains(where: { $0.id == id }) else { throw IntentError.notFound("No profile with this id.") }
+            guard id.isEmpty || e.prefs.hasProfile(id) else { throw IntentError.notFound("No profile with this id.") }
             e.updatePrefs { $0.activeProfile = id }; return [:]
         },
         "profiles.save": { e, m in
@@ -137,7 +137,13 @@ extension Engine {
         },
         "profiles.toggleMember": { e, m in
             let pid = try str(m, "profile"), key = try str(m, "key")
+            e.reloadProfiles()
             guard let i = e.prefs.profiles.firstIndex(where: { $0.id == pid }) else { throw IntentError.notFound("No profile with this id.") }
+            // `on` says how it must end, so a second tap or another phone's never undoes the first.
+            if let on = m["on"]?.bool, on == e.prefs.profiles[i].members.contains(key) { return [:] }
+            guard profileCandidates(e.inputs.snapshot, e.prefs.profiles).contains(where: { $0.key == key }) else {
+                throw IntentError.notFound("No project or bot with this key.")
+            }
             e.updatePrefs { $0.profiles[i] = toggleMember($0.profiles[i], key) }; return [:]
         },
         "settings.set": { e, m in try e.setSetting(try str(m, "key"), m["value"] ?? .null); return [:] },

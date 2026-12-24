@@ -55,6 +55,23 @@ public func profileScope(_ profiles: [BoardProfile], active: String, in snap: Bo
     return Set(p.members)
 }
 
+/// Whether a member key passes the active profile, for what outlives the board (an Inbox row, a task, a notification);
+/// nil for All. "No profile" passes any key that is in none, on the board or not.
+public func profileFilter(_ profiles: [BoardProfile], active: String) -> ((String) -> Bool)? {
+    if active == NO_PROFILE, !profiles.isEmpty { return { inNoProfile($0, profiles) } }
+    return profileScope(profiles, active: active).map { scope in { scope.contains($0) } }
+}
+
+/// The member keys a view shows: under "No profile" the rest of `unfiled` is listed after them.
+public func shownMembers(_ view: ViewName, _ c: BoardContent, _ r: RunsContent) -> Set<String> {
+    let ws = switch view {
+    case .runs: r.groups.flatMap { g in [g.coordinator?.ws].compactMap { $0 } + g.items.compactMap(\.ws) }
+    case .list: c.list.map(\.ws.ws) + (c.pinned?.nodes.map(\.ws.ws) ?? [])
+    case .projects, .tree: c.visible.map(\.ws)
+    }
+    return Set(ws.map(profileMemberKey))
+}
+
 public func inProfile(_ scope: Set<String>?, _ w: BoardWorkspace) -> Bool {
     guard let scope else { return true }
     return scope.contains(profileMemberKey(w))

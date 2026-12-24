@@ -9,8 +9,8 @@ import OrcaLink
 // `agent-board-engine --serve <port>`: the board for a phone. The engine serves the PWA (`linux/web`) and a
 // WebSocket at `/ws` that carries the stdio protocol's messages and a subset of its intents, on 127.0.0.1 only;
 // `tailscale serve` puts it on the tailnet and adds `Tailscale-User-Login`, which must be the owner's login.
-// Each browser has its own view (view, pills, search, machine, profile, open groups); the settings file is read,
-// never written (the Linux app's engine is its only writer). See docs/phone.md.
+// Each browser has its own view (view, pills, search, machine, profile, open groups); of the settings file only the
+// profiles are written (a project or bot filed from a phone), the rest is the Linux app's engine's. See docs/phone.md.
 
 // MARK: Each browser's view
 
@@ -59,7 +59,7 @@ extension Engine {
         inputs.view = v.view; inputs.search = v.search; inputs.expandedRuns = Set(v.expandedRuns); inputs.showOlderRuns = v.showOlderRuns
         prefs.host = v.host
         prefs.filters = v.filters
-        prefs.activeProfile = prefs.profiles.contains { $0.id == v.profile } ? v.profile : ""
+        prefs.activeProfile = prefs.hasProfile(v.profile) ? v.profile : ""
         prefs.closedGroups = Set(v.closedGroups)
         prefs.expandedBots = Set(v.expandedBots)
         inputs.prefs = prefs
@@ -218,12 +218,12 @@ public final class Server {
         init(channel: Channel) { self.channel = channel }
     }
 
-    /// What a browser may ask: the board, replies, closing merged worktrees. Never pairing, settings, profiles'
-    /// contents, renaming or opening on this computer.
+    /// What a browser may ask: the board, replies, closing merged worktrees, adding or removing one project or bot in
+    /// a profile. Never pairing, settings, the profiles themselves, renaming or opening on this computer.
     public static let allowed: Set<String> = [
         "board.setView", "board.togglePill", "board.setRecentDays", "board.search", "board.setHost", "board.setGroup",
         "board.toggleGroup", "board.toggleAll", "board.toggleBot", "runs.toggleTasks", "runs.showOlder", "board.refresh",
-        "profiles.set", "agent.markRead", "reply.open", "reply.setText", "reply.acceptGhost", "reply.cancel", "reply.send",
+        "profiles.set", "profiles.toggleMember", "agent.markRead", "reply.open", "reply.setText", "reply.acceptGhost", "reply.cancel", "reply.send",
         "close.open", "close.confirm", "close.dismiss",
     ]
 
@@ -360,10 +360,10 @@ public final class Server {
     /// The browser's Inbox (none of its rows while it is off): every row (its profile's) when `full` or first, else the rows that changed and those gone.
     func pushInbox(_ c: Client, full: Bool) {
         guard let inbox else { return }
-        let scope = profileScope(engine.prefs.profiles, active: engine.prefs.activeProfile)
+        let holds = profileFilter(engine.prefs.profiles, active: engine.prefs.activeProfile)
         var now: [String: Data] = [:]
         var vms: [String: InboxRowVM] = [:]
-        for r in inbox.rows.values where inbox.on && (scope?.contains(r.member) ?? true) && !inbox.outOfScope.contains(r.key) {
+        for r in inbox.rows.values where inbox.on && (holds?(r.member) ?? true) && !inbox.outOfScope.contains(r.key) {
             guard let vm = engine.inboxRowVM(r), let d = try? Wire.encoder.encode(vm) else { continue }
             now[r.key] = d; vms[r.key] = vm
         }

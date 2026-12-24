@@ -430,7 +430,8 @@ function renderTop() {
   if (tools.length) parts.push(`<div class="status-line">${tools.join('')}</div>`)
   $('#banners').innerHTML = parts.join('')
   $('#empty').innerHTML = !b.loaded ? `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
-    : b.empty ? `<div class="empty"><span>${esc(b.empty.text)}</span>${b.empty.kind === 'profile' ? `<button class="btn" data-act="profile" data-id="">${esc(t('Show all'))}</button>` : ''}</div>` : ''
+    : b.empty ? `<div class="empty"><span>${esc(b.empty.text)}</span>${b.empty.kind !== 'plain' ? `<button class="btn" data-act="profile" data-id="">${esc(t('Show all'))}</button>` : ''}</div>`
+      : group((b.unshown || []).map((c) => row(c.name, { icon: c.kind === 'bot' ? 'robot' : 'folder', act: 'file', data: { key: c.key }, end: icon('folder-dashed', 'mark') })), { title: t('Not shown in this view') })
 }
 
 // MARK: The tabs, a floating pill or a rail: Agents (the board), Tasks, Bots and Inbox, kept per phone, each tab where it was scrolled.
@@ -563,7 +564,7 @@ function cardHtml(c) {
   const st = c.status || 'done'
   let h = `<div class="row1"><span class="st c-${st}">${icon(STATUS_ICON[st] || 'check-circle', st === 'working' ? 'spin' : '')}</span>
     <div class="title ${c.strong || st === 'working' ? 'strong' : ''} ${st === 'done' ? 'done' : ''}">${c.homeChat ? icon('house') : ''}${c.forked ? icon('git-fork') : ''}${esc(c.title)}</div>
-    ${c.time ? `<span class="time">${esc(c.time)}</span>` : ''}
+    ${c.time ? `<span class="time">${esc(c.time)}</span>` : ''}${noProfileMark(c)}
     <button class="icon-btn more" data-act="card-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button></div>`
   if (c.message) h += `<div class="msg ind">${esc(c.message)}</div>`
   // Text only: a tap on it opens the chat like the rest of the card (a full-width button here caught taps meant for the
@@ -597,6 +598,10 @@ function cardHtml(c) {
   if (lines.length) h += `<div class="lines ind">${lines.join('')}</div>`
   return h
 }
+
+/** The mark of a project or bot that is in no profile (the engine says so): a tap opens the profiles to file it in. */
+const noProfileMark = (it) => !it.noProfile ? ''
+  : `<button class="icon-btn np" data-act="file" data-key="${esc(it.profileKey ?? it.key)}" aria-label="${esc(t('In no profile'))}">${icon('folder-dashed')}</button>`
 
 function avatarHtml(a) {
   if (a.kind === 'image' && a.path) return `<img class="avatar" alt="" src="/avatars/${esc(a.path.split('/').pop())}">`
@@ -684,7 +689,7 @@ function wsHead(w) {
     w.kanban ? `<span class="chip">${icon('kanban')}${esc(w.kanban)}</span>` : '', w.foreignParent ? `<span>${esc(w.foreignParent)}</span>` : '',
     w.empty ? `<span>${esc(w.empty)}</span>` : ''].join('')
   return `${icon(ic)}<span class="wtext"><span class="name">${esc(w.name)}</span><span class="sub">${sub}</span></span>
-    <span class="time">${esc(w.time || '')}</span>
+    <span class="time">${esc(w.time || '')}</span>${noProfileMark(w)}
     <button class="icon-btn more" data-act="ws-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button>`
 }
 
@@ -715,7 +720,7 @@ function updateGroup(e, g) {
   head.dataset.key = g.key
   head.setAttribute('aria-expanded', g.open)
   const machines = machinesLabel(g.hosts, (n) => t('%d machines', n))
-  head.innerHTML = headHtml(g.open, g.name, g.open ? '' : countsHtml(g.counts), esc([machines, g.meta].filter(Boolean).join(' · ')))
+  head.innerHTML = headHtml(g.open, g.name, g.open ? '' : countsHtml(g.counts), esc([machines, g.meta].filter(Boolean).join(' · '))) + noProfileMark(g)
   sync(e.lastChild, g.children || [], itemKey, makeItem, updateItem)
 }
 
@@ -727,7 +732,7 @@ function updateBot(e, b) {
   head.dataset.key = b.key
   head.dataset.open = b.open
   head.innerHTML = `${icon(b.open ? 'caret-down' : 'caret-right', 'caret')}${avatarHtml(b.avatar || {})}<span class="wtext"><span class="name">${esc(b.name)}</span>
-    <span class="sub"><span class="chip">${esc(b.host)}</span>${countsHtml(b.counts)}</span></span><span class="time">${esc(b.time || '')}</span>`
+    <span class="sub"><span class="chip">${esc(b.host)}</span>${countsHtml(b.counts)}</span></span><span class="time">${esc(b.time || '')}</span>${noProfileMark(b)}`
   const cards = e.lastChild
   sync(cards, [...(b.cards || []), ...(b.more ? [{ kind: 'more', key: b.expandKey, more: b.more }] : [])], itemKey,
     (it) => it.kind === 'more' ? el('button', 'quiet') : makeCard(),
@@ -756,7 +761,7 @@ function updateRun(e, r) {
     x.dataset.act = 'task'
     x.dataset.ws = it.workspaceId || ''
     x.innerHTML = `<div class="t"><span class="c-${it.status}">${icon(STATUS_ICON[it.status] || 'check-circle', it.status === 'working' ? 'spin' : '')}</span>
-      <span class="${it.strong ? 'strong' : ''}">${esc(it.title)}</span><span class="time mono dim">${esc(it.time || '')}</span></div>
+      <span class="${it.strong ? 'strong' : ''}">${esc(it.title)}</span><span class="time mono dim">${esc(it.time || '')}</span>${noProfileMark(it)}</div>
       <div class="sub"><span class="label">${esc(it.label)}</span>${it.model ? ` · ${esc(it.model)}` : ''}${it.where ? ` · ${esc(it.where)}` : ''}</div>
       ${it.note ? `<div class="sub">${esc(it.note)}</div>` : ''}${(it.prs || []).length ? `<div class="sub where">${it.prs.map(prHtml).join('')}</div>` : ''}`
   })
@@ -809,8 +814,8 @@ function closeSheet(fromBack = false) {
 /** One row of a grouped list. What it gets decides its kind: `on` a switch (the whole row toggles); `checked`
  *  (true or false) one choice of a group, the selected one checked (`many`: several can be); `to` a settings screen (value, chevron);
  *  otherwise an action (leading icon, no mark), red with `danger`, in the link colour with `link`. `lead` is HTML
- *  in the icon's place (a status dot); a row with neither `act`, `to` nor `on` only shows (label, value). */
-function row(label, { sub, act: a, data = {}, icon: ic, lead, checked, many, on, value, valueKey, to, danger, link, disabled } = {}) {
+ *  in the icon's place (a status dot), `end` HTML after the value; a row with neither `act`, `to` nor `on` only shows (label, value). */
+function row(label, { sub, act: a, data = {}, icon: ic, lead, checked, many, on, value, valueKey, to, end, danger, link, disabled } = {}) {
   const attrs = Object.entries(data).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')
   const sw = on !== undefined, choice = checked !== undefined
   const tag = a || to || sw ? 'button' : 'div'
@@ -818,7 +823,7 @@ function row(label, { sub, act: a, data = {}, icon: ic, lead, checked, many, on,
   const role = sw ? ` role="switch" aria-checked="${!!on}"` : choice ? ` role="menuitem${many ? 'checkbox' : 'radio'}" aria-checked="${!!checked}"` : ''
   const val = value != null || valueKey ? `<span class="val"${valueKey ? ` data-value="${valueKey}"` : ''}>${esc(value ?? '')}</span>` : ''
   const trail = sw ? '<span class="switch" aria-hidden="true"></span>' : choice ? (checked ? icon('check', 'check') : '<span class="check"></span>')
-    : to ? val + icon('caret-right', 'mark') : val
+    : to ? val + icon('caret-right', 'mark') : val + (end || '')
   return `<${tag} class="${cls}"${to ? ` data-act="set-go" data-screen="${to}"` : a ? ` data-act="${a}"` : ''}${attrs}${role}${disabled ? ' disabled' : ''}>` +
     `${lead || (ic ? icon(ic, 'lead') : '')}<span class="grow"><span class="label">${esc(label)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span>${trail}</${tag}>`
 }
@@ -837,10 +842,28 @@ function profilesSheet() {
   const p = S.profiles || {}
   openSheet(t('Profiles'), (box) => {
     box.insertAdjacentHTML('beforeend', group([row(t('All'), { act: 'profile', data: { id: '' }, checked: !p.active }),
-      ...(p.list || []).map((x) => row(x.name, { act: 'profile', data: { id: x.id }, checked: p.active === x.id }))],
-    { note: t('Profiles are edited in Orca Agents on the computer.') }))
+      ...(p.list || []).map((x) => row(x.name, { act: 'profile', data: { id: x.id }, checked: p.active === x.id })),
+      p.unfiled ? row(t('No profile · %d', p.unfiled), { act: 'profile', data: { id: 'no-profile' }, checked: p.active === 'no-profile' }) : ''],
+    { note: t('Here you add a project or bot to a profile, or take it out: tap its dashed folder, or Profiles in its ⋯. To create, rename or delete a profile, use Orca Agents on the computer.') }))
   })
 }
+
+/** The profiles, a switch each: which ones hold this project or bot. It follows the engine, so another phone's change shows. */
+function filingSheet(key) {
+  const name = (S.profiles?.candidates || []).find((c) => c.key === key)?.name || t('Profiles')
+  let drawn
+  const draw = (box) => {
+    const html = group((S.profiles?.list || []).map((p) => row(p.name, { act: 'file-in', data: { id: p.id, key }, on: p.members.includes(key) })),
+      { title: t('Put in a profile'), note: t('To create, rename or delete a profile, use Orca Agents on the computer.') })
+    if (html === drawn) return
+    drawn = html
+    const focus = document.activeElement?.closest('.sheet [data-act="file-in"]')?.dataset.id
+    box.innerHTML = sheetHead(name) + html
+    if (focus) [...box.querySelectorAll('[data-act="file-in"]')].find((b) => b.dataset.id === focus)?.focus()
+  }
+  openSheet(name, draw, draw)
+}
+const profilesRow = (it) => it.profileKey && S.profiles?.list?.length ? row(t('Profiles'), { icon: 'folder', act: 'file', data: { key: it.profileKey } }) : ''
 
 function machinesSheet() {
   openSheet(t('Machines'), (box) => {
@@ -859,6 +882,7 @@ function cardMenu(c) {
       c.mobile ? row(t('Open in Orca mobile'), { icon: 'arrow-square-out', act: 'open-id', data: { id: c.id } }) : '',
       c.canReply ? row(t('Reply…'), { icon: 'arrow-bend-up-left', act: 'reply-id', data: { id: c.id } }) : '',
       c.canMarkRead ? row(t('Mark workspace as read'), { icon: 'envelope-simple-open', act: 'mark-read', data: { ws: c.workspaceId } }) : '',
+      profilesRow(c),
       c.sessionRef ? row(t('Copy Orca session id'), { icon: 'copy', act: 'copy', data: { text: c.sessionRef } }) : '',
     ]) || note(t('Nothing to do here.')))
   }, null, [c.projectLine, c.host].filter(Boolean).join(' · '))
@@ -870,6 +894,7 @@ function wsMenu(w) {
       w.mobile ? row(t('Open in Orca mobile'), { icon: 'arrow-square-out', act: 'ws-open-id', data: { ws: w.id } }) : '',
       w.newChat ? row(t('New chat'), { icon: 'plus', act: 'chat-new', data: { ws: w.id } }) : '',
       w.canMarkRead ? row(t('Mark workspace as read'), { icon: 'envelope-simple-open', act: 'mark-read', data: { ws: w.id } }) : '',
+      profilesRow(w),
     ]) + group(w.canClose ? row(t('Close worktree…'), { icon: 'trash', act: 'close-one', data: { ws: w.id }, danger: true }) : '')) || note(t('Nothing to do here.')))
   }, null, w.host)
 }
@@ -981,6 +1006,8 @@ document.addEventListener('click', async (e) => {
     case 'clear-search': { const i = $('#search'); i.value = ''; send('board.search', { text: '' }); t0.classList.add('hide'); return }
     case 'refresh': return refresh()
     case 'profile': closeSheet(); return act('profiles.set', { profile: d.id })
+    case 'file': return filingSheet(d.key)
+    case 'file-in': return act('profiles.toggleMember', { profile: d.id, key: d.key, on: t0.getAttribute('aria-checked') !== 'true' })
     case 'host': closeSheet(); return act('board.setHost', { host: d.host })
     case 'theme': store.set('theme', d.theme); applyTheme(); return redrawSettings()
     case 'zoom': store.set('zoom', +d.zoom); applyTheme(); return redrawSettings()

@@ -54,6 +54,13 @@ Item {
                 onTriggered: Board.send("profiles.set", {profile: modelData.id})
             }
         }
+        QQC2.MenuItem {
+            visible: (Board.profiles.unfiled || 0) > 0; height: visible ? implicitHeight : 0
+            text: S.t("No profile · %d", [Board.profiles.unfiled || 0])
+            checkable: true
+            checked: Board.profiles.active === "no-profile"
+            onTriggered: Board.send("profiles.set", {profile: "no-profile"})
+        }
         QQC2.MenuSeparator {}
         QQC2.MenuItem { text: S.t("Edit profiles…"); onTriggered: pp.editProfiles() }
     }

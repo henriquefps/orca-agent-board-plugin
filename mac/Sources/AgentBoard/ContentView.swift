@@ -438,7 +438,7 @@ struct Board: View {
                     }
                 }
                 if store.loaded, prefs.activeProfile == NO_PROFILE {
-                    NoProfileRest(shown: shownKeys(content, runs))
+                    NoProfileRest(shown: shownMembers(store.view, content, runs))
                 } else if store.view != .runs,
                    let e = boardEmptyState(snap, content: content, loaded: store.loaded, profileName: prefs.activeProfileName, scope: prefs.profileScope) {
                     EmptyStateView(state: e)
@@ -462,15 +462,6 @@ struct Board: View {
     }
 
     /// The projects and bots with something in the current view.
-    private func shownKeys(_ c: BoardContent, _ r: RunsContent) -> Set<String> {
-        let ws = switch store.view {
-        case .runs: r.groups.flatMap { g in [g.coordinator?.ws].compactMap { $0 } + g.items.compactMap(\.ws) }
-        case .list: c.list.map(\.ws.ws) + (c.pinned?.nodes.map(\.ws.ws) ?? [])
-        case .projects, .tree: c.visible.map(\.ws)
-        }
-        return Set(ws.map(profileMemberKey))
-    }
-
     private var runsUpdatedText: String { AgentBoardCore.runsUpdatedText(loaded: store.runsLoaded, at: store.runsAt, now: store.now) }
 
     private var updatedText: String {

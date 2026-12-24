@@ -105,7 +105,7 @@ public final class Engine {
         self.send = send
         self.avatars = AvatarCache(dir: options.paths.avatarDir)
         prefs = BoardPrefs.load(storage)
-        if options.demo { prefs.profiles = demoProfiles() }
+        if options.demo { prefs.profiles = Demo.profiles }
         inputs.prefs = prefs
         inputs.view = prefs.defaultView
         inputs.now = Self.clock
@@ -254,6 +254,14 @@ public final class Engine {
         if prefs != old { prefs.save(changedFrom: old, to: storage); changed(); syncSuggestions() }
     }
 
+    /// The profiles as the settings file has them: the Linux app's engine and the phone's both change them. Before a
+    /// change here, and when the file changes.
+    func reloadProfiles() {
+        guard !opts.demo, let saved = (storage as? FilePrefsStorage)?.saved(PrefKey.profiles) else { return }
+        let fresh = decodeProfiles(saved)
+        if fresh != prefs.profiles { prefs.profiles = fresh; changed() }
+    }
+
     // MARK: Reading Orca
 
     private func pollTick() async {
@@ -341,6 +349,10 @@ public final class Engine {
         if !inputs.pendingTitles.isEmpty { inputs.pendingTitles = livePendingTitles(inputs.pendingTitles, s.workspaces, now: inputs.now) }
         inputs.loaded = true
         if !prefs.host.isEmpty && !s.hosts.isEmpty && !s.hosts.contains(prefs.host) { updatePrefs { $0.host = "" } }
+        if followRemotes(prefs.profiles, s) != prefs.profiles {
+            reloadProfiles()
+            updatePrefs { $0.profiles = followRemotes($0.profiles, s) }
+        }
         let fresh = watch.update(s, family(s.workspaces))
         if prefs.notifyNeedsYou, let n = needsYouNote(fresh, s) {
             var m: [String: WireValue] = ["type": .string("notify"), "title": .string(n.title), "key": .string(n.key)]
@@ -445,7 +457,7 @@ public final class Engine {
     /// The chat streams follow the board's own chats (the host picker and the filters, not the search), as on the Mac.
     func syncSuggestions() {
         guard let feed else { return }
-        let q = prefs.query(view: inputs.view == .runs ? .list : inputs.view, search: "", now: inputs.now)
+        let q = prefs.query(view: inputs.view == .runs ? .list : inputs.view, search: "", now: inputs.now, in: inputs.snapshot)
         feed.sync(visibleWorkspaces(inputs.snapshot, inputs.family, q), pinned: reply.pinned, now: inputs.now)
     }
 

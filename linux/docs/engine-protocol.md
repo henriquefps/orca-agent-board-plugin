@@ -45,7 +45,8 @@ The engine exits when stdin closes or on the `quit` intent.
 
 - **Access:** every request needs `Tailscale-User-Login` equal to `$AGENT_BOARD_OWNER` (set by `tailscale serve`);
   a WebSocket also needs `Origin` equal to `https://<Host>`. Anything else gets 403.
-- **Settings:** `settings.json` is read, never written, and read again when it changes.
+- **Settings:** `settings.json` is read, and read again when it changes; only its `profiles` are written (`profiles.toggleMember`, and a folder that
+  gained its Git remote).
 - **Each WebSocket frame is one line.** The browser's first line is `{"type":"client.hello","view":ClientView|null}`;
   the engine answers `hello` (`protocol`, `engine`, `locale` only) and a full `state` computed with that view (a new
   browser gets the settings' view). After every change in the browser's view it sends
@@ -53,7 +54,7 @@ The engine exits when stdin closes or on the `quit` intent.
 - **ClientView:** `{"view","search","host","filters","profile","closedGroups","expandedBots","expandedRuns","showOlderRuns"}`
   (`filters` as in `settings.json`). Each browser's `state` lines follow its own view; reply fields, marks and the
   `close` dialog are shared.
-- **Intents allowed:** `board.*`, `runs.toggleTasks`, `runs.showOlder`, `profiles.set`, `agent.markRead`,
+- **Intents allowed:** `board.*`, `runs.toggleTasks`, `runs.showOlder`, `profiles.set`, `profiles.toggleMember`, `agent.markRead`,
   `reply.*`, `close.*`, the chat's `chat.*` the Inbox's `inbox.*` (with its `inbox` lines:
   [`docs/inbox.md`](../../docs/inbox.md#the-phone)) and the ledger's `tasks.*` (with its `tasks` lines:
   [`docs/tasks.md`](../../docs/tasks.md#what-the-apps-get)). Any other answers `unknown_intent`. A `reply` goes only to the browser that asked, with its
@@ -126,7 +127,8 @@ What the board area draws for the current view.
 - `notices` (amber banners) and `errors` (red banners): text to show above the cards as is.
 - `staleNote`: "Not counted: Winboat is offline and its agents are stale." when a machine's cards are its last seen data; also the Needs you pill's `detail`.
 - `collapseAll`: only in Projects and Runs (absent elsewhere). The button sends `board.toggleAll`.
-- `empty`: `{"kind":"plain"|"profile", "text":"Nothing matches these filters."}`, absent when something shows. `profile` means the active profile shows nothing: offer "Edit profiles…".
+- `empty`: `{"kind":"plain"|"profile"|"filed", "text":"Nothing matches these filters."}`, absent when something shows. `profile` means the active profile shows nothing: offer "Edit profiles…". `filed`: "No profile" is picked and nothing is in none; offer "Back to All".
+- `unshown`: under "No profile", the projects and bots in none that this view does not show (as in `candidates`), absent when it shows them all.
 - `pinned`: the Bots group pinned on top (Settings › Show Bots on top), a `group` item; absent otherwise.
 - `stops`: the keyboard selection's stops top to bottom, as drawn (`group:<key>` for a header, `card:<agent id>` for a card). ↑/↓ move along it; ←/→ on a group send `board.setGroup`; Enter on a card sends `agent.open`, on a group toggles it.
 - `closeMerged` (not in Runs): the "Close 3 merged" button, absent when no worktree can be closed. It sends `close.open`.
@@ -210,6 +212,7 @@ Every item has a `kind`.
   - `focus` changes when the field must take the keyboard focus; `selectAll`: select the text then (a prefill, so typing replaces it).
 - `avatar`: the bot's picture before `projectLine`, when the card's workspace is a bot's (List only).
 - `profileKey`: the member key of the card's workspace for "Profiles ›" (`profiles.toggleMember`).
+- `noProfile`: `true` while there is a profile and this project or bot is in none, else absent: the mark that files it. Also on project groups (their `key` is the member key), bots, Run tasks (with `profileKey`) and, in Tree, workspaces with no agent.
 - `prs[].state`: `open`, `draft`, `merged`, `closed`, or `unknown` (not read from GitHub yet, or `gh` is missing or signed out: the engine logs why once); `ci`: `passing`, `failing`, `pending`, `none`; `review`: `approved`, `changesRequested`, `reviewRequired`, `none`.
 - `stale`: the tooltip when the card is its machine's last seen data ("Winboat offline since 14:32, last seen data"); draw it dimmed.
 - `rename.available` false: show Rename… disabled with `rename.help` as the reason. `available` is only true for chats on a machine connected over OrcaLink that lets paired devices rename.
@@ -369,11 +372,12 @@ Every machine the board reads, its health, and its OrcaLink pairing.
   "active": "",
   "activeName": "All",
   "list": [{"id":"6F1…","name":"Work","members":["github.com/acme/web","bot:Researcher"]}],
-  "candidates": [{"key":"github.com/acme/web","name":"web-shop","kind":"project","seen":true}]
+  "candidates": [{"key":"github.com/acme/web","name":"web-shop","kind":"project","seen":true}],
+  "unfiled": 0
 }
 ```
 
-`candidates` is the Profiles screen's checklist: projects by name, then bots, then saved keys not on the board now (`seen: false`, muted).
+`candidates` is the Profiles screen's checklist: projects by name, then bots, then saved keys not on the board now (`seen: false`, muted). `unfiled` counts the ones on the board that are in no profile (0 with no profile saved): the picker's "No profile · N", hidden at 0.
 
 #### `settings`
 
@@ -555,9 +559,9 @@ Nothing is ever sent without `reply.send`.
 
 | Intent | Parameters | Effect |
 |---|---|---|
-| `profiles.set` | `profile` (`""` = All) | the active profile |
+| `profiles.set` | `profile` (`""` = All, `"no-profile"` = No profile) | the active profile |
 | `profiles.save` | `profiles`: `[{"id"?, "name", "members"}]` | replaces the whole list (create, rename, delete, reorder, members); a missing `id` gets one. Deleting the active profile picks All. |
-| `profiles.toggleMember` | `profile`, `key` | adds or removes one project or bot (context menu) |
+| `profiles.toggleMember` | `profile`, `key`, `on`? | adds or removes one project or bot; with `on`, it ends in (`true`) or out (`false`) whatever it was. `not_found` for a key that is no candidate |
 
 ### Settings
 

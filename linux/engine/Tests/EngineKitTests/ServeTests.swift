@@ -88,7 +88,7 @@ import Testing
         let path = tempDir() + "/settings.json"
         try Data(#"{"host":"Local","refreshSeconds":5}"#.utf8).write(to: URL(fileURLWithPath: path))
         let before = try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
-        let s = FilePrefsStorage(path: path, readOnly: true)
+        let s = FilePrefsStorage(path: path, writes: [])
         var p = BoardPrefs.load(s)  // drops a gone key: in memory only
         let old = p
         p.host = "Mac Mini"
@@ -208,5 +208,71 @@ import Testing
         }
         s.closed(ia); s.closed(ib)
         #expect(s.count == 0)
+    }
+
+    /// One project in no profile: its mark, the picker's count, the board with only it, and filing it from one phone, which
+    /// every phone sees.
+    @Test func aPhoneFilesTheProjectThatIsInNoProfile() async throws {
+        let (e, s) = await served()
+        let loose = "github.com/acme/legacy-importer"
+        let others = profileCandidates(e.inputs.snapshot, []).map(\.key).filter { $0 != loose }
+        e.updatePrefs { $0.profiles = [BoardProfile(id: "p", name: "Work", members: others), BoardProfile(id: "q", name: "Home")] }
+        let a = EmbeddedChannel(), b = EmbeddedChannel()
+        let ia = s.open(a), ib = s.open(b)
+        let everything = #"{"type":"client.hello","view":{"view":"projects","filters":{"hideIdle":false}}}"#
+        s.receive(ia, everything); s.receive(ib, everything)
+        func marked(_ state: WireValue?) -> [String] {
+            (state?["board"]?["items"]?.array ?? []).filter { $0["noProfile"] == .bool(true) }.compactMap { $0["key"]?.string }
+        }
+        for ch in [a, b] {
+            let first = try await lines(ch) { ls in ls.contains { $0["board"] != nil } }.first { $0["board"] != nil }
+            #expect(marked(first) == [loose] && first?["board"]?["items"]?.array?.count ?? 0 > 1)
+            #expect(first?["profiles"]?["unfiled"]?.int == 1)
+        }
+        s.receive(ia, #"{"type":"profiles.set","profile":"no-profile"}"#)
+        let only = try await lines(a) { ls in ls.contains { $0["profiles"]?["active"]?.string == "no-profile" } }.last { $0["board"] != nil }
+        #expect(only?["board"]?["items"]?.array?.compactMap { $0["key"]?.string } == [loose] && only?["board"]?["unshown"] == nil)
+        // Hidden by the search, it is still there to file.
+        s.receive(ia, #"{"type":"board.search","text":"zzzz"}"#)
+        let hidden = try await lines(a) { ls in ls.contains { $0["board"]?["unshown"] != nil } }.last { $0["board"] != nil }
+        #expect(hidden?["board"]?["unshown"]?.array?.compactMap { $0["key"]?.string } == [loose])
+
+        // Filed twice (a second tap on a stale row): it stays filed.
+        for n in 1...2 { s.receive(ia, #"{"id":"\#(n)","type":"profiles.toggleMember","profile":"q","key":"\#(loose)","on":true}"#) }
+        let afterA = try await lines(a) { ls in ls.contains { $0["profiles"]?["unfiled"]?.int == 0 } && ls.contains { $0["board"]?["empty"] != nil } }
+        #expect(afterA.last { $0["board"] != nil }?["board"]?["empty"]?["kind"]?.string == "filed")
+        let afterB = try await lines(b) { ls in ls.contains { $0["profiles"]?["unfiled"]?.int == 0 } && ls.contains { $0["board"] != nil } }
+        #expect(afterB.contains { $0["board"] != nil } && marked(afterB.last { $0["board"] != nil }) == [])
+        #expect(e.prefs.profiles[1].members == [loose])
+        s.receive(ia, #"{"id":"3","type":"profiles.toggleMember","profile":"q","key":"made-up","on":true}"#)
+        let refused = try await lines(a) { ls in ls.contains { $0["id"]?.string == "3" } }.first { $0["id"]?.string == "3" }
+        #expect(refused?["ok"] == .bool(false) && e.prefs.profiles[1].members == [loose])
+        s.closed(ia); s.closed(ib)
+    }
+
+    /// The phone's engine and the Linux app's share the settings file: what one files the other gets, neither loses the
+    /// other's change, and a folder that gained its Git remote keeps its place.
+    @Test func filingFromThePhoneReachesTheLinuxAppsSettings() async throws {
+        _ = testSetup
+        let path = tempDir() + "/settings.json"
+        try Data(#"{"zoom":100,"profiles":[{"id":"p","name":"Work","members":["Local:/src/shop"]},{"id":"q","name":"Home","members":[]}]}"#.utf8).write(to: URL(fileURLWithPath: path))
+        func engine(_ writes: Set<String>?) async -> Engine {
+            var o = Engine.Options()
+            o.paths = testPaths(tempDir()); o.cli = fakeCli(); o.poll = false; o.pullRequests = false
+            let e = Engine(storage: FilePrefsStorage(path: path, writes: writes), send: { _ in }, options: o)
+            await e.refresh()
+            return e
+        }
+        func saved() -> BoardPrefs { BoardPrefs.load(FilePrefsStorage(path: path, writes: [])) }
+        let app = await engine(nil), phone = await engine([PrefKey.profiles])
+        #expect(saved().profiles[0].members == ["github.com/acme/shop"], "the folder's key became its remote")
+        phone.handle(#"{"type":"profiles.toggleMember","profile":"q","key":"github.com/acme/shop","on":true}"#)
+        phone.handle(#"{"type":"board.search","text":""}"#)
+        phone.handle(#"{"type":"profiles.set","profile":"q"}"#)
+        app.handle(#"{"type":"settings.set","key":"zoom","value":110}"#) // it has not read the phone's change yet
+        #expect(saved().profiles[1].members == ["github.com/acme/shop"] && saved().zoom == 110)
+        #expect(saved().activeProfile == "", "the phone's own view stays out of the file")
+        app.handle(#"{"type":"profiles.toggleMember","profile":"p","key":"github.com/acme/shop"}"#)
+        #expect(saved().profiles.map(\.members) == [[], ["github.com/acme/shop"]])
     }
 }
