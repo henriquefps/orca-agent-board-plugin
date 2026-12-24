@@ -15,7 +15,8 @@ or by project, filters, and a page per task ([phone.md](phone.md#tasks)).
 
 Code, in `linux/engine/Sources/EngineKit/`: `Tasks.swift` (the ledger and everything that changes it), `TasksAI.swift` (what is
 read and the model's call), `TasksSteps.swift` (what the engine reads in the words itself: sequences, what a release covers, what
-waits on the person), `TasksShown.swift` (who has the ball, when the person last acted, the answers for old tasks),
+waits on the person), `TasksPrompt.swift` (which task a prompt is about), `TasksShown.swift` (who has the ball, when the person
+last acted, the answers for old tasks),
 `TasksServe.swift` (the apps' lines and intents, the dry run), `TasksImport.swift` (a list from a
 file), `TasksDemo.swift` (invented data).
 
@@ -39,8 +40,11 @@ file), `TasksDemo.swift` (invented data).
 
 An agent works only when somebody writes to it, so a task its messages leave `doing` may be standing still. The test for
 showing it in progress is whether it would move without the person. `Tasks.shown` answers it each time a task is sent; the
-ledger keeps the state the messages gave, and no model is asked. A task that is `doing` in the ledger shows, by the first of
-these that holds:
+ledger keeps the state the messages gave.
+
+A task shows **In progress**, whatever its ledger state but `done`, while a chat works on a turn whose prompt is about it
+([below](#when-a-prompt-is-sent)), unless the person set its state since. What it expected of them is not sent meanwhile.
+Otherwise a task that is `doing` in the ledger shows, by the first of these that holds:
 
 1. **In progress** when the person set that by hand and the engine applied no change to it since. A turn of its chat that
    changes nothing of the task leaves it so.
@@ -53,13 +57,39 @@ Every other state shows as the ledger has it; a ledger `you` asks something. Whe
 the turn sets `you` on the task the question is about. GitHub does not say whose job a merge is, so an open pull request whose
 checks ended counts as the person's move, unless a chat still owes something.
 
-What a chat is doing (working, stopped, waiting on a question, a turn not read yet) says nothing about any one of its tasks: it
+That a chat works, stopped, waits on a question or has a turn not read yet says nothing by itself about any one of its tasks: it
 changes neither what a task shows nor where it is in any order. A task changes only with:
 
+- a prompt about it;
 - a change the engine applied to it from a turn it read (the model's change tied to a line, a step ticked);
 - a fact about it: its pull request merged, released, its checks started or ended;
 - an answer another chat or worker owes it: asked, received, or the 24 hours ran out;
 - the person's correction in the app.
+
+### When a prompt is sent
+
+When a turn starts in a chat with open tasks (not done, not discarded), the engine asks a decision model, TypeSafe's Jev
+(`jev-1.16.0`, pinned), in one request, whether the prompt is about each of them: one, several or none.
+
+- **Tied** (a probability of 0.7 or more, `Tasks.promptFrom`): the task shows In progress while the chat works on that turn and
+  moves up at the prompt's time. When the person wrote the prompt, or answered a question's card, they acted on it (`actedAt`); in a
+  turn that another agent's mail opened, they did not. The ledger's state does not change: the turn's reading decides it at the end.
+- **Under the line, a failed call, no key, over the monthly limit or Tasks off:** nothing changes for any task. A prompt is asked
+  about once, also when the call fails.
+- **The turn ends, the mark ends:** the task shows what the reading and the rules above give. An approval pauses the turn, and the
+  mark comes back with it. A message sent into a running turn is asked about too, and adds its tasks to that turn's.
+- An engine that starts during a turn asks again. A chat whose last turn is still being read is asked right after that.
+- A chat of a worker counts as any other when a task has it: its coordinator's mail is its prompt.
+
+**Compared with the readings.** Each answer is one line of `prompts.jsonl` ([the store](#the-store)): time, chat, prompt item, task
+ids, probabilities, model, version of the questions and tokens, with no text. Once the turn is read, another line says which tasks
+the reading changed from that prompt to the next. This prints how often the two agree at a line, and calls nobody:
+
+```sh
+agent-board-engine --tasks-prompts      # [--line 0.7]
+```
+
+A prompt can be about a task the reading then leaves as it was, so the two never agree on all.
 
 ## The order
 
@@ -265,7 +295,11 @@ chat's new turns wait until it ends.
 - **Costs:** each call is recorded with the Inbox's ([Costs](inbox.md#costs)), marked `feature: "tasks"`; the AI costs page
   splits by feature. **The monthly limit covers both:** reached, both stop. Turned back on by hand, Tasks stays on until next
   month or a new limit.
-- **What it costs:** measured on five invented chats of 3 to 13 short turns on 2026-12-24, three times each, Haiku took about
+- **Which task a prompt is about:** Jev, through the Inbox's key (`TYPESAFE_API_KEY`); without it only that part is off. Measured on
+  seven invented prompts, twice each, on 2026-12-24, with two or three open tasks: 730 to 970 tokens, US$0.00003 to 0.00004 a
+  prompt, in 0.20 to 0.39 s. A yes to a question, a "continua", a task named outright, two tasks in one message and something new
+  were all placed right, every probability at 0.01 or less, or 0.98 or more (`TasksPromptLiveTests`, off unless `TASKS_LIVE=1`).
+- **What it costs to read turns:** measured on five invented chats of 3 to 13 short turns on 2026-12-24, three times each, Haiku took about
   US$0.0006 a turn read live and US$0.002 for a chat from its history; Sonnet 5.6 US$0.012 and US$0.026, about 18 and 14 times
   as much. Both answer in 3 to 4 seconds.
 
@@ -286,14 +320,19 @@ new version" as a finished task of its own.
 
 ## What leaves the computer
 
-To Anthropic: the lines above, the chat's title and project, and its tasks. The log gets counts, timings and errors only,
+- **To Anthropic**, when a turn ends: the lines above, the chat's title and project, and its tasks.
+- **To TypeSafe**, when a turn starts or a message goes into a running one, in a chat with open tasks: the prompt (another agent's
+  mail too; the middle of a long one cut out), the last 1,500 characters of the agent's message before it, and each open task's title
+  with what it expects or, without that, its status (300 characters).
+
+The log gets counts, timings and errors only,
 never a title, a quote or a message.
 
 ## The store
 
 `~/.config/agent-board/tasks/` (0700, files 0600, written atomically): one file per task (`t<id>.json`), `chats.json` (how far
 each chat was read, whether it is followed, its unanswered offers, the ids of the last 1,000 messages between chats, tasks joined into
-others and imported chats not found yet) and
+others and imported chats not found yet), `prompts.jsonl` (Jev's answers and what the readings changed, 180 days, no text) and
 `settings.json` (`on`, `since`, `model`, `limitOverride`). Finished tasks untouched for 180 days are deleted.
 
 ## What the apps get
@@ -337,7 +376,7 @@ A task:
 | `tasks.startHistory {chats}` | the plan's `chat` ids |
 | `tasks.stopHistory` | |
 
-`--demo` serves an invented ledger on the demo board's chats, in memory: several projects, every state, a plan with steps, a task
+`--demo` serves an invented ledger on the demo board's chats, in memory, and calls no model (a prompt is always about the task its chat was asked last): several projects, every state, a plan with steps, a task
 in three chats, one awaited, one whose chat stopped, a suggested merge, and old ones to go through. Corrections work; a history can be started and stopped, and
 changes nothing.
 

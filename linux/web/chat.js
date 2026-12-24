@@ -149,6 +149,8 @@ export function chatLine(m) {
   if (C.ended) C.error = t('The chat\'s stream ended.')
   if (m.tasks || m.workers) redrawSubagentsSheet()
   if (C.reconnecting || C.ended) return render()
+  // The workers are read apart and can come before the chat's first page: there is nothing to show yet.
+  if (!C.live && !m.page && !m.whole) return render()
   C.loaded = true
   C.live = true
   C.savedAt = Date.now()

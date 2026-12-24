@@ -1,6 +1,6 @@
 # Inbox
 
-The phone has the Inbox as a tab in its bottom bar, next to **Agents** (the board) and **Tasks** ([tasks.md](tasks.md)). The board answers "where does
+The phone has the Inbox as a tab, next to **Agents** (the board) and **Tasks** ([tasks.md](tasks.md)). The board answers "where does
 each piece of work stand"; the inbox answers "what needs me now", so moving between many projects costs less
 attention. Phone first; the desktop apps get it later, from the same engine.
 
@@ -286,11 +286,12 @@ The person pays the calls with their own keys, so the engine records what each o
 - **Where:** `~/.config/agent-board/inbox/costs/` (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`),
   appended; files older than 13 months are deleted. The engine keeps this month's and last month's records in memory.
 - **Prices** (`InboxPrices`, one table with the date and the source in a comment), USD per million tokens, checked
-  2026-12-16 (Sonnet 5.5 2026-12-19, Sonnet 5.6 2026-12-24):
+  2026-12-16 (Sonnet 5.5 2026-12-19, Sonnet 5.6 and Jev 1.16 2026-12-24):
 
   | Model | Input | Output | Cache read | Cache write | Source |
   |---|---|---|---|---|---|
   | `jev-1.14.0` | 0.042 | free | | | https://docs.typesafe.ai/models |
+  | `jev-1.16.0` (Tasks only) | 0.042 | free | | | the same page; half until 2026-12-31, recorded at the full price |
   | `claude-haiku-5-5` | 0.10 | 0.50 | 0.01 | 0.125 | https://platform.claude.com/docs/en/about-claude/pricing |
   | `claude-sonnet-5-5` | 2 | 10 | 0.10 | 2.50 | https://platform.claude.com/docs/en/about-claude/pricing |
   | `claude-sonnet-5-6` (Tasks only) | 2 | 10 | 0.10 | 2.50 | https://platform.claude.com/docs/en/about-claude/pricing |
@@ -310,7 +311,7 @@ The person pays the calls with their own keys, so the engine records what each o
 
 ## Stages
 
-1. **Inbox without AI** (done): the bottom bar, the store, one row per conversation, the states from Orca, answered
+1. **Inbox without AI** (done): the tabs, the store, one row per conversation, the states from Orca, answered
    by itself, profiles and chips, the link to the chat, notifications.
 2. **AI analysis** (done): Jev's states and go-ahead, the AI card in the chat, the switch, and each call's cost with
    the AI costs page and a monthly limit.

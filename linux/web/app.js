@@ -1,10 +1,10 @@
 // Orca Agents on the phone. The engine (`agent-board-engine --serve`) computes the whole board; this page draws what
 // it sends over /ws and sends back what the person does (linux/docs/engine-protocol.md, docs/phone.md). It holds no
-// board rules. A bottom bar switches between the board, the Tasks (tasks.js) and the Inbox (inbox.js). Kept here, per device: the open tab,
+// board rules. Floating tabs switch between the board, the Tasks (tasks.js) and the Inbox (inbox.js). Kept here, per device: the open tab,
 // the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).
 import { paths } from './phosphor.js'
-import { cardIds, format, mascotHtml, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash } from './lib.js'
+import { cardIds, format, mascotHtml, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, navHiding, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
@@ -131,6 +131,7 @@ function route() {
   } else if (!key && chatKey()) hideChat()
   if (task && taskOpen() !== task) showTask(task)
   if (old && oldOpen() !== old) showOld(old)
+  if (was) showTabs()
   if (was && !covered()) requestAnimationFrame(() => scrollTo(0, boardScroll))
 }
 
@@ -428,9 +429,9 @@ function renderTop() {
     : b.empty ? `<div class="empty"><span>${esc(b.empty.text)}</span>${b.empty.kind === 'profile' ? `<button class="btn" data-act="profile" data-id="">${esc(t('Show all'))}</button>` : ''}</div>` : ''
 }
 
-// MARK: The bottom bar: Agents (the board), Tasks and Inbox, kept per phone, each tab where it was scrolled. Tasks and the
+// MARK: The tabs, a floating pill or a rail: Agents (the board), Tasks and Inbox, kept per phone, each tab where it was scrolled. Tasks and the
 // Inbox have their switch in Settings, the computer's (`tasksOn` and `inboxOff` keep them for the next start); with both
-// off there is no bar and only the board.
+// off there are none and only the board.
 
 const shownTabs = () => ['agents', ...(store.get('tasksOn', false) ? ['tasks'] : []), ...(store.get('inboxOff', false) ? [] : ['inbox'])]
 const tab = () => { const name = store.get('tab', 'agents'); return shownTabs().includes(name) ? name : 'agents' }
@@ -441,6 +442,7 @@ function setTab(name) {
   store.set('tab', name)
   tabClass()
   renderTabs()
+  showTabs()
   if (tab() === 'inbox') renderInbox()
   if (tab() === 'tasks') renderTasks()
   if (!covered()) requestAnimationFrame(() => scrollTo(0, tabScroll[name] || 0))
@@ -461,9 +463,12 @@ function renderTabs() {
   const bar = $('#tabs')
   if (!bar._built) {
     bar._built = true
-    bar.innerHTML = [['agents', 'kanban', 'Agents'], ['tasks', 'list-checks', 'Tasks'], ['inbox', 'tray', 'Inbox']].map(([id, ic, label]) =>
-      `<button data-act="tab" data-tab="${id}"><span class="tab-ic">${icon(ic)}</span><span class="tab-label">${esc(t(label))}</span>${id === 'agents' ? '' : '<span class="badge" hidden></span>'}</button>`).join('')
+    // The pill has room for a short word: pt-BR's "Caixa de entrada" is "Entrada" here (the name read aloud stays whole).
+    bar.innerHTML = [['agents', icon('kanban') + icon('kanban-fill'), t('Agents')], ['tasks', icon('list-checks') + icon('list-checks-fill'), t('Tasks')],
+      ['inbox', icon('tray') + icon('tray-fill'), t('Inbox (tab)').replace(' (tab)', '')]].map(([id, ics, label]) =>
+      `<button data-act="tab" data-tab="${id}"><span class="tab-mark"><span class="tab-ic">${ics}</span>${id === 'agents' ? '' : '<span class="badge" hidden></span>'}</span><span class="tab-label">${esc(label)}</span></button>`).join('')
     bar.setAttribute('aria-label', t('Tabs'))
+    new ResizeObserver(placeTabs).observe(bar) // the font arriving, the text size, a tab on or off, back from a chat
   }
   for (const b of bar.querySelectorAll('button')) {
     b.hidden = !shownTabs().includes(b.dataset.tab)
@@ -477,7 +482,55 @@ function renderTabs() {
     badge.textContent = shortCount(n)
     b.setAttribute('aria-label', n ? `${label}, ${t('Waiting on you · %d', n)}` : label)
   }
+  placeTabs()
 }
+
+/** The rail or the pill; the pill's labels at the one size that fits the width (never under 12px), and what it covers. */
+function placeTabs() {
+  const root = document.documentElement, bar = $('#tabs')
+  // The keyboard makes a phone's window short too: while a field has it, the pill stays.
+  const typing = document.activeElement?.matches('input, textarea')
+  const rail = innerWidth >= 600 || (innerHeight <= 500 && !typing)
+  root.classList.toggle('rail', rail)
+  if (rail || root.classList.contains('no-tabs')) return root.style.setProperty('--tabs-cover', '0px')
+  if (!bar.offsetHeight) return // under a chat or Settings
+  bar.style.removeProperty('--tab-text')
+  bar.style.maxWidth = 'none'
+  const over = bar.getBoundingClientRect().width - (root.clientWidth - 16)
+  if (over > 0) {
+    const labels = [...bar.querySelectorAll('button:not([hidden]) .tab-label')]
+    const width = labels.reduce((sum, l) => sum + l.getBoundingClientRect().width, 0)
+    const size = parseFloat(getComputedStyle(labels[0]).fontSize)
+    bar.style.setProperty('--tab-text', `${Math.max(Math.min(size, 12), Math.floor(size * (width - over - labels.length) / width * 10) / 10)}px`)
+  }
+  bar.style.maxWidth = ''
+  root.style.setProperty('--tabs-cover', `${bar.offsetHeight + 8}px`)
+}
+
+// The pill hides while the person reads down a list. Only their own scroll counts: rows arriving above, a tab's kept place
+// and TalkBack move the page too.
+let nav = { hidden: false, travel: 0 }, navY = 0, navWidth = innerWidth, scrolling = false
+function setNav(next) {
+  nav = next
+  document.documentElement.classList.toggle('nav-hidden', nav.hidden)
+}
+function showTabs() { scrolling = false; setNav({ hidden: false, travel: 0 }) }
+const atListEnd = () => scrollY <= 0 || scrollY >= document.documentElement.scrollHeight - innerHeight - 1
+for (const type of ['touchmove', 'wheel', 'keydown']) addEventListener(type, () => { scrolling = true }, { passive: true })
+addEventListener('scrollend', () => { scrolling = false })
+addEventListener('scroll', () => {
+  const delta = scrollY - navY, end = atListEnd()
+  navY = scrollY
+  if (scrolling || end) setNav(navHiding(nav, delta, end))
+}, { passive: true })
+addEventListener('resize', () => {
+  placeTabs()
+  if (innerWidth !== navWidth || atListEnd()) showTabs()
+  navWidth = innerWidth
+})
+// Rows that go or shrink can put the end where the page already is, with no scroll to say so.
+new ResizeObserver(() => { if (atListEnd()) setNav({ hidden: false, travel: 0 }) }).observe(document.body)
+addEventListener('focusout', () => setTimeout(placeTabs, 300)) // the keyboard has gone by then
 
 // MARK: Cards
 

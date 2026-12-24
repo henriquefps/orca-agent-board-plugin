@@ -1,4 +1,4 @@
-# Phosphor icons used by Orca Agents (regular weight). Regenerate:
+# Phosphor icons used by Orca Agents (regular weight; `-fill` names: fill). Regenerate:
 #   python3 scripts/icons/generate_icons.py --names scripts/icons/icons.txt --out Sources/AgentBoard/Theme/PhosphorIcons.swift
 hand-palm
 warning-circle
@@ -83,3 +83,6 @@ arrow-clockwise
 list-checks
 pause-circle
 circle
+kanban-fill
+list-checks-fill
+tray-fill

@@ -507,9 +507,9 @@ PT.update({
 "This bot has no other chats.": "Este bot não tem outros chats.", "Home": "Início",
 "This computer's Orca doesn't take a bot's chats from paired devices.": "O Orca deste computador não aceita chats de bots vindos de dispositivos pareados.",
 })
-# The phone's Inbox (linux/web/inbox.js, app.js's bottom bar, settings.js; the engine's Inbox.swift and Serve.swift).
+# The phone's Inbox (linux/web/inbox.js, app.js's tabs, settings.js; the engine's Inbox.swift and Serve.swift).
 PT.update({
-"Inbox": "Caixa de entrada", "Tabs": "Abas",
+"Inbox": "Caixa de entrada", "Inbox (tab)": "Entrada", "Tabs": "Abas",
 "Waiting on you · %d": "Esperando por você · %d", "Decisions · %d": "Decisões · %d", "Plans · %d": "Planos · %d",
 "Finished · %d": "Terminados · %d", "Not answered · %d": "Sem resposta · %d", "Archived · %d": "Arquivados · %d",
 "Waiting on you": "Esperando por você", "For your information": "Para você saber", "Decisions": "Decisões", "Plans": "Planos",
@@ -549,8 +549,8 @@ PT.update({
     "Se o computador mantém uma lista do que você pediu aos agentes, em todos os chats em que você escreve.",
 "Keeps each task's state, steps and pull requests as your chats go on.":
     "Mantém o estado, os passos e os pull requests de cada tarefa conforme os chats andam.",
-"Off, no chat is read and nothing is sent to a model. Applies to every phone and browser; the monthly limit covers it and the Inbox.":
-    "Desligadas, nenhum chat é lido e nada é enviado a um modelo. Vale para todos os celulares e navegadores; o limite mensal vale para elas e para a Caixa de entrada.",
+"Off, no chat is read and nothing is sent to a model. On, a turn that ends goes to Anthropic with its chat's tasks; when you or another agent sends a message to a chat with open tasks, that message, the end of the agent's last one and those tasks' titles and status go to TypeSafe, to know which task it is about. Applies to every phone and browser; the monthly limit covers it and the Inbox.":
+    "Desligadas, nenhum chat é lido e nada é enviado a um modelo. Ligadas, cada turno que termina vai para a Anthropic com as tarefas do chat; quando você ou outro agente manda uma mensagem a um chat com tarefas abertas, essa mensagem, o fim da última do agente e os títulos e a situação dessas tarefas vão para a TypeSafe, para saber de qual tarefa ela trata. Vale para todos os celulares e navegadores; o limite mensal vale para elas e para a Caixa de entrada.",
 "Haiku 5.5 is enough for most chats; either Sonnet costs about 20× more.": "O Haiku 5.5 basta para a maioria dos chats; qualquer um dos Sonnet custa cerca de 20× mais.",
 "Turn Tasks on first.": "Ligue as Tarefas primeiro.",
 "A history is already being read.": "Um histórico já está sendo lido.",
