@@ -96,8 +96,8 @@ with that switch on every open phone. Its badge counts the tasks that ask you so
 
 - **Its state:** a tap on the pill picks another; **Mark done** is one tap. Next to it the project; under it what is
   expected of you and where it stands.
-- **Resume in the chat** (while it is not done) opens the chat it was asked in with [the task's record](tasks.md#resuming-a-task)
-  in the draft, after what the draft already held: what you asked and when, the steps, the links, where it stands and the last events, with the
+- **Resume in the chat** (while it is not done) opens a chat of the task that is on the board: the one other chat at work on it, else
+  the one that last moved it, else the one it was asked in. With none there is no Resume. [The task's record](tasks.md#resuming-a-task) comes in the draft, after what the draft already held: what you asked and when, the steps, the links, where it stands and the last events, with the
   request to check it before going on. You edit and send: nothing is sent by itself. A record still in the draft is not added again.
 - **A comment field** stays at the bottom, whatever the task's state. What you write there is about this task: it corrects the list
   as your word, and when the list can't answer it, the computer asks the chat for you ([how](tasks.md#comments)). It shows in the

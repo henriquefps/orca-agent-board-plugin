@@ -1505,7 +1505,7 @@ test('pastedFiles: an image, not the picture that comes with copied cells', () =
 })
 
 // MARK: Tasks
-import { RECORD_MAX, applyTasks, cutWords, mergeTargets, taskEventWords, taskOfHash, taskRecord, tasksView, taskTwin } from './lib.js'
+import { RECORD_MAX, applyTasks, cutWords, mergeTargets, resumeChat, taskEventWords, taskOfHash, taskRecord, tasksView, taskTwin } from './lib.js'
 
 const DAY = 86_400_000, NOW = 100 * DAY
 const aTask = (id, state, days, more = {}) => ({ id, title: `Task ${id}`, state, stopped: false, stateAt: NOW - days * DAY, touchedAt: NOW - days * DAY, changedAt: NOW - days * DAY, askedAt: 0, project: 'shop', expects: '', status: '', quiet: false, ...more })
@@ -1608,6 +1608,19 @@ test('taskRecord: what was asked, the steps with proof, the links and the last e
   }
   assert.equal(cutWords('the shipping alone', 13), 'the shipping…')
   assert.equal(cutWords('the shipping alo…', 300), 'the shipping…', 'a quote the list had cut in a word')
+})
+
+// Caught: a task that went on in a new chat can't be resumed once its first chat is closed, or Resume goes back to the wrong one.
+test('resumeChat: the chat at work, else the one that last moved the task, else the one it was asked in', () => {
+  const chat = (id, role, more = {}) => ({ id, role, chat: true, ...more }), of = (chats, moved = []) => resumeChat({ chats, history: moved.map((chat) => ({ chat })) })?.id
+  const asked = chat('a', 'asked'), gone = chat('a', 'asked', { chat: false }), next = chat('n', 'works')
+  assert.equal(of([gone, next], ['a']), 'n', 'the first chat closed')
+  assert.equal(of([asked, next], ['n', 'a']), 'n')
+  assert.equal(of([asked, next], ['a', 'n']), 'a', 'a worker that reported back')
+  assert.equal(of([asked, { ...next, waiting: 1 }], ['a']), 'n')
+  assert.equal(of([asked, { ...next, working: true }, chat('m', 'works', { waiting: 1 })], ['a']), 'a', 'two at work: the one that has the whole')
+  assert.equal(of([asked, chat('q', 'consulted')]), 'a')
+  assert.equal(of([gone, { ...next, chat: false }], ['a']), undefined)
 })
 
 test('taskEventWords: a quote with who and what it changed, a fact, a correction by hand', () => {
