@@ -322,9 +322,11 @@ public actor HostLink {
             async let listed = LinkRead.bots(c)
             var d = try await data
             d.forks = sessions.forks
-            if var bots = await listed {
+            if let (listing, groups) = await listed {
+                var bots = listing
                 for i in bots.indices { bots[i].png = await avatar(bots[i], c) }
                 d.bots = bots
+                d.botGroups = groups
             }
             return d
         } catch let e as RPCError where e.code == "method_not_found" {

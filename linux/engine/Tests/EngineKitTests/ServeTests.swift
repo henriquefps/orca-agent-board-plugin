@@ -144,6 +144,29 @@ import Testing
         return out
     }
 
+    /// The Bots tab: every bot whatever the browser's filters are, the one that asks with what it asks, its group and
+    /// what a tap opens.
+    @Test func aPhoneGetsEveryBotWhateverItsFilters() async throws {
+        let (_, s) = await served()
+        let ch = EmbeddedChannel()
+        let id = s.open(ch)
+        s.receive(id, #"{"type":"client.hello","view":{"search":"zzzz-nothing-matches","filters":{"hideBotHomes":true}}}"#)
+        let state = try #require(try await lines(ch) { ls in ls.contains { $0["bots"] != nil } }.first { $0["bots"] != nil })
+        #expect(state["board"]?["items"]?.array?.isEmpty == true)
+        let bots = state["bots"]?["bots"]?.array ?? []
+        func bot(_ name: String) throws -> WireValue { try #require(bots.first { $0["name"]?.string == name }) }
+        #expect(bots.prefix(2).allSatisfy { $0["ask"] != nil } && bots.filter { $0["ask"] != nil }.count == 2, "the ones that ask come first")
+        let price = try bot("Price Checker")
+        #expect(price["state"]?.string == "needsYou" && price["ask"]?["more"]?.int == 1)
+        #expect(price["ask"]?["text"]?.string?.hasPrefix("The two suppliers") == true, "the latest one that waits")
+        #expect(price["ask"]?["open"]?["id"]?.string?.hasSuffix("|b-price-1") == true && price["ask"]?["open"]?["chat"] == .bool(true))
+        #expect(price["home"]?["id"]?.string?.hasSuffix("|b-price-0") == true, "its Home Chat, though the list hides it")
+        #expect(try bot("Morning Digest")["state"]?.string == "paused" && bot("Researcher")["state"]?.string == "working")
+        let group = try #require(state["bots"]?["groups"]?.array?.first)
+        #expect(group["name"]?.string == "Storefront helpers" && bots.filter { $0["group"] == group["key"] }.count == 3)
+        s.closed(id)
+    }
+
     @Test func eachBrowserKeepsItsOwnViewAndGetsItsOwnReplies() async throws {
         let (_, s) = await served()
         let a = EmbeddedChannel(), b = EmbeddedChannel()

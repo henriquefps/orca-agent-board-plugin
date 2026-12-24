@@ -3,8 +3,8 @@
 The board on an Android phone, as an installed web app (PWA). A Linux computer that runs Orca Agents' engine
 serves it over Tailscale; it shows every machine the Linux board reads. Tapping a card opens its chat in the app
 itself (Orca's structured chats) or in Orca mobile (agents in a terminal). Replies, Orca's suggested replies and
-closing merged worktrees work from the cards, as on the Mac and Linux apps. Floating tabs at the bottom, up to three: **Agents**,
-the board; **Tasks**, what you asked your agents to do; and **Inbox**, what waits on you across every conversation on main.
+closing merged worktrees work from the cards, as on the Mac and Linux apps. Floating tabs at the bottom, up to four: **Agents**,
+the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots; and **Inbox**, what waits on you across every conversation on main.
 
 | List (light) | Projects (dark) | Inbox (light) | A chat (light) |
 |---|---|---|---|
@@ -101,6 +101,28 @@ with that switch on every open phone. Its badge counts the tasks that ask you so
 Corrections show on every phone at once and win over what the engine reads ([tasks.md](tasks.md#the-persons-corrections)). The
 last list stays on the phone and reads offline.
 
+### The Bots
+
+| Bots (light) | (dark) | A search | 320 px, in Portuguese |
+|---|---|---|---|
+| ![](screenshots/phone-bots-tab-light.png) | ![](screenshots/phone-bots-tab-dark.png) | ![](screenshots/phone-bots-search.png) | ![](screenshots/phone-bots-320-pt.png) |
+
+Your Orca bots on every computer, whatever the Agents tab's filters, profile and picked machine are. The tab shows while some
+computer has a bot, and its badge counts the bots that need you. The Agents tab keeps its Bots group.
+
+- **Need you**, first, with its count: each bot with a chat that waits on you (a question, an approval, blocked). A row has the
+  bot's picture, its name, the start of what it says there, "+1" when another of its chats waits too, and since when. A tap
+  opens that chat; of several, the latest.
+- **All bots:** every bot in the groups you made in Orca, then the ones in no group; in each, those that need you first, then the
+  latest activity. A tap on a group's row folds it, and this phone remembers it. A bot is in the group its own computer has
+  it in, else in the one of the only other computer that has it in one. A row has the picture with the bot's state (needs you,
+  working, paused; idle has no mark), the start of the last thing it said and when it was last active. A paused bot is muted. A tap opens its
+  Home Chat (the bot in Orca mobile when it has none); its other chats are behind the chat's chats button.
+- With bots on more than one computer, each row names its computer. A computer that is away keeps its bots here, muted, with the
+  last they said, as long as the board keeps its cards; they never count as needing you.
+- **Search** reads the names, the groups, the computers and what the rows show, and opens folded groups.
+- Bots are made, edited, paused and shared in Orca.
+
 ### The Inbox
 
 | The Inbox (light) | (dark) | The AI card in the chat (light) | (dark) |
@@ -114,7 +136,7 @@ its side) the tabs are a rail on the left. The open tab is kept on this phone, a
 scrolled; a tap on the open tab scrolls it to the top. A chat and Settings cover the whole screen, without the tabs.
 
 Settings › Inbox turns the Inbox off for every phone and browser of the computer: the tab and the card in the chat
-go (and the pill, with Tasks off too: the board takes the whole screen), and a link or an older notification to the Inbox lands on the board. The rest of this
+go (and the pill, with Tasks off too and no bot: the board takes the whole screen), and a link or an older notification to the Inbox lands on the board. The rest of this
 section is the Inbox on.
 
 | The board with the Inbox and Tasks off (light) | (dark) | Settings › Inbox, off (light) | (dark) |
@@ -744,8 +766,9 @@ browser's app keeps working without it. Android 12 or newer.
 
 - **Views:** List, Projects and Runs. Tree is left out on the phone (its indentation does not fit).
 - **Header:** the profile picker, the machines chip (every machine's health; a tap picks one machine), Settings,
-  the search, and the pills (Needs you, Running, Unread, Main, Recent, Hide children, Hide idle). A long press on
-  Recent picks its period.
+  the search, and the pills (Needs you, Running, Unread, Main, Recent, Hide children, Hide bot homes, Hide idle). A long press on
+  Recent picks its period. **Hide bot homes** (off until you turn it on) leaves out each bot's Home Chat and nothing else: its
+  other chats and its workers stay. The Bots tab still has it, also when it needs you.
 - **Rows in Projects and Runs:** the name on one line (an ellipsis when long), under it small count tokens (icon and
   number, 99+ above that; a screen reader reads the full phrase) and one short meta line: the machine's
   name, or "3 machines" when a project spans several, then the workspace count and time. Nothing in the PWA scrolls
@@ -773,7 +796,7 @@ browser's app keeps working without it. Android 12 or newer.
   the same confirmation as the desktop, every ready worktree checked.
 - **Live:** the board updates as agents change; pull down at the top to read every machine now. The connection
   closes 20 s after the app leaves the screen and comes back when it returns.
-- **Per phone:** the open tab (Agents or Inbox) and the Inbox's chip, the view, pills, search, machine, profile and
+- **Per phone:** the open tab, the Inbox's chip and the folded groups of bots, the view, pills, search, machine, profile and
   open groups, the theme (System, Light, Dark) and the text size. Profiles, card elements and the machines come from the Linux board's settings; edit them there.
 - **Notifications:** see above.
 - **Messages:** errors, and results the screen does not show (Copied, Saved), show for a few seconds under the header,
@@ -1179,7 +1202,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   - The browser gets `chat.frame {key, tasks}` and `{key, workers}` (each only when it changed) and `lib.js`
     counts, sorts and keeps the ended ones 30 minutes.
 - `--demo`'s `@` list: the demo board's sessions, two bots (Researcher with three chats, Release Watcher) and a few
-  invented paths.
+  invented paths. Its board has three more bots, in a group (`Demo.swift`): one with two chats that wait, one idle, one paused.
 - `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps (one failed, a compaction among them), a reply with code, a table and file paths, a
   worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent, a shell command (`npm run dev`), a monitor and two workers (one on the build server, waiting), and one worker finished a few minutes ago. "Webhook retries" stopped at its session limit (Orca continues it at the reset;
   the switch turns that off and on), "Coupon codes" waits on a plan, "Search filters" is compacting its context, and
@@ -1262,7 +1285,7 @@ node --test linux/web                                                           
 
 - `linux/web` needs no build: `index.html`, `app.js` (drawing, the connection, sheets and their grouped rows
   `row()`/`group()`, the `#chat=`, `#task=` and `#settings` routes), `settings.js` (the Settings list and screens),
-  `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `tasks.js` (the Tasks tab and a task's page; `lib.js` `tasksView` decides the list), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
+  `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `tasks.js` (the Tasks tab and a task's page; `lib.js` `tasksView` decides the list), `bots.js` (the Bots tab), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `saved.js` (the last board, the tasks and the recent chats in IndexedDB
   `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `share.js` (what other apps share into the Android app), `style.css`, `sw.js`
@@ -1297,7 +1320,7 @@ node --test linux/web                                                           
   argument it also writes the screenshots in `docs/screenshots`.
 - The tabs follow the hfps kit's "Main navigation": `app.js` `placeTabs` picks the pill or the rail (`html.rail`: 600px wide
   or more, or 500px tall or less with no field in use, as the keyboard also makes a phone's window short), fits the
-  labels and measures `--tabs-cover`, which each list adds to its end; `lib.js` `navHiding` decides when the pill leaves.
+  labels (when they do not fit beside their icons at 12px they go under them, `html.tabs-stacked`) and measures `--tabs-cover`, which each list adds to its end; `lib.js` `navHiding` decides when the pill leaves.
   Something new at the bottom of a tab sits above `--tabs-cover` and follows `html.nav-hidden`.
 - `linux/tools/check-contrast.mjs` prints the WCAG contrast of the grouped surfaces' colours (`--group-back`, the
   sheet's body and Settings' page; `--group`; `--hairline`) and of the text on them, light and dark, from `style.css`;

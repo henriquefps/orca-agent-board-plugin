@@ -105,6 +105,31 @@ import Testing
         }
     }
 
+    @Test func hideBotHomesHidesTheHomeChatAndNothingElse() {
+        let f = family(s.workspaces)
+        func titles(_ on: Bool) -> Set<String> {
+            Set(boardContent(s, f, q(.list) { $0.filters.hideBotHomes = on; $0.filters.hideChildren = false }, pinBots: false).list.compactMap { $0.agent.orcaSessionId })
+        }
+        #expect(titles(false).subtracting(titles(true)) == ["b-res-home", "b-rel-home"])
+        #expect(titles(true).isSuperset(of: ["b-res-plans", "b-rel-notes", "c-price"]), "the bots' other chats and workers stay")
+    }
+
+    /// Orca files a bot by "<computer>/<bot id>", each Orca with its own name for the other computers.
+    @Test func botsGoWhereTheirOwnComputerFilesThem() {
+        func groups(_ name: String, _ keys: String) -> [BotGroup] {
+            botGroupsFromList(json(#"{"botSidebarFolders":{"folders":[{"id":"f1","name":"\#(name)","folded":true,"keys":[\#(keys)]}]}}"#))
+        }
+        var d = demoHostData(now: NOW)
+        func filed(_ bot: String) -> String? {
+            let snap = snapshotFromCli(d)
+            return snap.workspaces.first { $0.bot == bot }?.botGroup.flatMap { id in snap.botGroups.first { $0.id == id }?.name }
+        }
+        d[0].botGroups = groups("Here", #""local/bot-res","runtime:env-1/bot-rel""#)
+        #expect(filed("Researcher") == "Here" && filed("Release Watcher") == "Here", "the only computer that files it")
+        d[1].botGroups = groups("There", #""local/bot-rel""#)
+        #expect(filed("Researcher") == "Here" && filed("Release Watcher") == "There", "its own computer decides")
+    }
+
     @Test func filtersAndSearchApplyToThePinnedBots() {
         let f = family(s.workspaces)
         let needs = boardContent(s, f, q(.list) { $0.filters.needsMe = true }, pinBots: true)
