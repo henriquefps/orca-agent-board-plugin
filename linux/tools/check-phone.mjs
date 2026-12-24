@@ -1052,6 +1052,7 @@ for (const dark of [false, true]) {
     return { danger: b?.classList.contains('danger'), last: !!last?.contains(b), alone: last?.children.length === 1, note: !!last?.nextElementSibling?.classList.contains('note') } })
   ok(rowEl.danger && rowEl.last && rowEl.alone && rowEl.note, `${tag}: Clear saved data is a red row alone in the last group, with a note`)
   await page.evaluate(() => document.querySelector('#settings [data-act="clear-saved"]').scrollIntoView({ block: 'center' }))
+  await page.evaluate(() => localStorage.setItem('ab.chat-later', '{"k":[]}'))
   await page.click('#settings [data-act="clear-saved"]'); await page.waitForTimeout(400)
   ok(await page.evaluate(() => !!document.querySelector('.sheet [data-act="clear-saved-confirm"]')), `${tag}: Clear saved data asks first`)
   if (shots) await page.screenshot({ path: `${shots}/phone-clear-saved-${dark ? 'dark' : 'light'}.png` })
@@ -1061,10 +1062,10 @@ for (const dark of [false, true]) {
     r.onsuccess = () => {
       const tx = r.result.transaction(['board', 'chats'])
       const a = tx.objectStore('board').count(), b = tx.objectStore('chats').count()
-      tx.oncomplete = () => done({ board: a.result, chats: b.result, drafts: localStorage.getItem('ab.chat-drafts'), toast: !document.querySelector('#toast').hidden })
+      tx.oncomplete = () => done({ board: a.result, chats: b.result, drafts: localStorage.getItem('ab.chat-drafts'), later: localStorage.getItem('ab.chat-later'), toast: !document.querySelector('#toast').hidden })
     }
   }))
-  ok(left.board === 0 && left.chats === 0 && left.drafts === null && left.toast, `${tag}: Clear saved data empties the board, the chats and the drafts, and says so (${JSON.stringify(left)})`)
+  ok(left.board === 0 && left.chats === 0 && left.drafts === null && left.later === null && left.toast, `${tag}: Clear saved data empties the board, the chats, the drafts and the messages saved for later, and says so (${JSON.stringify(left)})`)
   await ctx.close()
 }
 engineDown = false
@@ -1532,6 +1533,139 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.waitForSelector('#task [data-saved]', { state: 'detached', timeout: 20000 })
   ok(true, `${tag}: the engine back, the tasks are live again`)
   await ctx.close(); await second.ctx.close()
+}
+// A chat's tasks: the pill at the left of the activity pill's row counts its open ones, whatever its part in them, alone or
+// beside that pill (320 px, also at the largest text size), in the waiting colour when one asks something; its sheet lists them,
+// a row opens the task and Back returns to the message being read, with the draft; a task finished on another phone changes
+// the number and the open sheet; no pill in a chat without tasks, or with Tasks off. It finishes one of the demo's tasks.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark }), tag = `chat tasks ${dark ? 'dark' : 'light'}`
+  const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-chat-tasks-${name}-${dark ? 'dark' : 'light'}.png` }) } }
+  let ledger = new Map(), wire = []
+  const watch = (p) => p.on('websocket', (w) => { w.on('framesent', (f) => wire.push(JSON.parse(f.payload).type)); w.on('framereceived', (f) => { const m = JSON.parse(f.payload); if (m.type !== 'tasks') return; if (m.full) ledger = new Map(); for (const x of m.tasks) ledger.set(x.id, x); for (const x of m.removed) ledger.delete(x) }) })
+  watch(page); await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  const of = (sid) => [...ledger.values()].filter((x) => x.state !== 'done' && x.chats.some((c) => c.id === sid))
+  const go = async (sid) => { const id = [...ledger.values()].flatMap((x) => x.chats).find((c) => c.id === sid)?.cardId ?? sid; await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id); await page.waitForSelector('#chat:not([hidden]) .row'); await page.waitForTimeout(500) }
+  const pill = () => page.evaluate(() => { const e = document.querySelector('#chat .tasks-pill'), s = document.querySelector('#chat .subs-pill'), box = (x) => { const r = x.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, mid: (r.left + r.right) / 2 } }
+    return e.hidden ? null : { n: e.textContent.trim(), asks: e.classList.contains('asks'), label: e.getAttribute('aria-label'), cut: e.scrollWidth > e.clientWidth, me: box(e), subs: s.hidden ? null : box(s), top: document.querySelector('#chat .composer').getBoundingClientRect().top } })
+  const beside = (p) => p?.subs && p.me.l >= 0 && p.me.r <= p.subs.l && !p.cut && Math.abs(p.subs.mid - page.viewportSize().width / 2) < 2 && p.me.t === p.subs.t && p.me.b < p.top
+  await go('c-main-new')
+  let p = await pill()
+  ok(p?.n === String(of('c-main-new').length) && beside(p), `${tag}: beside the activity pill, which stays centred, it counts the chat's open tasks (${JSON.stringify(p)})`)
+  await shot('working')
+  await page.setViewportSize({ width: 320, height: 700 })
+  for (const size of ['100%', '150%']) {
+    await page.evaluate((s) => { document.documentElement.style.fontSize = s }, size); await page.waitForTimeout(300)
+    p = await pill()
+    ok(beside(p), `${tag}: both fit 320 px with the text at ${size} (${JSON.stringify(p)})`)
+    if (!dark && size === '100%') await shot('320')
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = '' }); await page.setViewportSize({ width: 390, height: 800 })
+  await go('c-price'); p = await pill()
+  ok(p && !p.subs && !p.asks && p.n === String(of('c-price').length), `${tag}: an idle chat has it alone, and nothing asks (${JSON.stringify(p)})`)
+  await shot('idle')
+  await go('c-flaky'); p = await pill()
+  const open0 = of('c-flaky'), shown = () => page.evaluate(() => [...document.querySelectorAll('.sheet .tk-chat [data-task]')].map((x) => x.dataset.task))
+  ok(p?.asks && p.n === String(open0.length) && open0.length > 1 && /, (Asks you something|Pede algo a você)$/.test(p.label), `${tag}: a task that asks something marks it, in words too (${p?.label})`)
+  await shot('waiting')
+  // Reading back in the transcript, with a draft.
+  await page.fill('#chat-text', 'half a thought'); await page.waitForTimeout(300)
+  await page.evaluate(() => { document.activeElement.blur(); document.querySelector('#chat .chat-scroll').scrollTop = 420 }); await page.waitForTimeout(400)
+  const reading = () => page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'), top = s.getBoundingClientRect().top; const r = window.readRow ? s.querySelector(`[data-row="${window.readRow}"]`) : [...s.querySelectorAll('.rows > [data-row]')].find((e) => e.getBoundingClientRect().bottom > top)
+    window.readRow = r?.dataset.row; return { top: r && Math.round(r.getBoundingClientRect().top - top), below: s.scrollHeight - s.scrollTop - s.clientHeight } })
+  const was = await reading()
+  await page.tap('#chat .tasks-pill'); await page.waitForSelector('.sheet .tk-chat .card'); await page.waitForTimeout(400)
+  const ids = await shown(), byChange = [...open0].sort((a, b) => (b.state === 'doing') - (a.state === 'doing') || b.changedAt - a.changedAt).map((x) => x.id)
+  ok(ids.join() === byChange.join() && await fitsAll(page), `${tag}: the sheet has the open ones, in progress first, then the last change (${ids.join()})`)
+  await shot('sheet')
+  await page.tap(`.sheet [data-task="${ids[0]}"]`); await page.waitForSelector('#task:not([hidden]) .tk-title'); await page.waitForTimeout(300)
+  ok(await page.evaluate((id) => location.hash === `#task=${id}` && document.querySelector('#sheet-layer').hidden, ids[0]), `${tag}: a tap on a row opens that task`)
+  await page.tap('#task [data-act="tk-back"]'); await page.waitForSelector('#chat:not([hidden]) .row'); await page.waitForTimeout(900)
+  const now = await reading()
+  ok(was.below > 100 && Math.abs(now.top - was.top) <= 2 && await page.inputValue('#chat-text') === 'half a thought' && await page.evaluate(() => document.querySelector('#sheet-layer').hidden), `${tag}: Back returns to the chat at the message being read, with the draft (${JSON.stringify([was, now])})`)
+  await page.fill('#chat-text', '')
+  if (!dark) {
+    const { ctx: c2, page: other } = await open(browser, { width: 360 })
+    await page.tap('#chat .tasks-pill'); await page.waitForSelector('.sheet .tk-chat .card')
+    await openTask(other, ids[0].replace('t-demo-', '')); await other.tap('#task .tk-acts [data-act="tk-set"][data-state="done"]')
+    await page.waitForFunction((n) => document.querySelector('#chat .tasks-pill').textContent.trim() === n, String(ids.length - 1), { timeout: 8000 }).catch(() => {})
+    ok((await pill()).n === String(ids.length - 1) && (await shown()).join() === ids.slice(1).join(), `${tag}: finished on another phone, it leaves the number and the open sheet`)
+    await page.tap('.sheet [data-act="tk-chat-done"]')
+    ok((await shown()).at(-1) === ids[0], `${tag}: and is under the done ones, folded until now`)
+    const flip = async () => { await other.goto(`${base}/#settings/tasks`); await other.waitForSelector('#settings [data-act="tasks-on"]'); await other.waitForTimeout(300); await other.click('#settings [data-act="tasks-on"]'); await other.waitForTimeout(700) }
+    await page.goBack(); await page.waitForTimeout(300)
+    await flip(); ok(await pill() === null, `${tag}: Tasks off: no pill, with no reload`)
+    await flip(); ok((await pill())?.n === String(ids.length - 1), `${tag}: on again, it is back`)
+    await c2.close()
+  }
+  await page.goto(`${base}/`); await page.waitForSelector('#items .card')
+  const none = await page.evaluate((busy) => [...document.querySelectorAll('.card')].find((c) => c._item?.chat && !busy.includes(c.dataset.id))?.dataset.id, [...ledger.values()].flatMap((x) => x.chats.map((c) => c.cardId)))
+  await go(none)
+  ok(!!none && await pill() === null, `${tag}: a chat with no task has no pill (${none})`)
+  await shot('none')
+  ok(!wire.some((x) => /^chat\.(send|steer)/.test(x)), `${tag}: nothing was sent`)
+  await ctx.close()
+}
+// Saved for later: the composer's button moves the draft to the chat's list and empties the field, with Undo; the pill at the
+// right of the row counts them, beside the other two (320 px too, and with large text); a row puts its message back, trading
+// places with what the field holds; Remove has Undo; all of it outlives a reload, and nothing is sent.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: 390, dark }), tag = `saved for later ${dark ? 'dark' : 'light'}`, wire = []
+  const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-chat-later-${name}-${dark ? 'dark' : 'light'}.png` }) } }
+  page.on('websocket', (w) => w.on('framesent', (f) => { try { wire.push(JSON.parse(f.payload).type) } catch { /* not ours */ } }))
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  const id = await page.evaluate(() => [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-main-new')).dataset.id)
+  await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id); await page.waitForSelector('#chat .subs-pill:not([hidden])')
+  const field = () => page.inputValue('#chat-text'), settle = () => page.waitForTimeout(350)
+  const pill = () => page.evaluate(() => { const e = document.querySelector('#chat .later-pill'); return e.hidden ? null : e.textContent.trim() })
+  const button = () => page.evaluate(() => { const b = document.querySelector('#chat [data-c="save-later"]'), r = b.getBoundingClientRect(); return !b.hidden && !b.disabled && r.width >= 44 && r.right <= innerWidth && !!b.getAttribute('aria-label') })
+  const save = async (text) => { await page.fill('#chat-text', text); await settle(); await page.tap('#chat [data-c="save-later"]'); await settle() }
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.sheet .later-row')].map((r) => [r.querySelector('.label').textContent, r.querySelector('.sub').textContent]))
+  const sheet = async () => { await page.tap('#chat .later-pill'); await page.waitForSelector('.sheet .later-body'); await settle() }
+  ok(!await button() && await pill() === null, `${tag}: with an empty field there is no button, and no pill with nothing saved`)
+  const first = '> a line of his\n\nAsk about the refund limits before touching the totals'
+  await page.fill('#chat-text', first); await settle()
+  ok(await button(), `${tag}: with text the button shows`)
+  await shot('composer')
+  await page.tap('#chat [data-c="save-later"]'); await settle()
+  ok(await field() === '' && await pill() === '1' && !await page.evaluate(() => localStorage.getItem('ab.chat-drafts')), `${tag}: saving empties the field and its draft, and the pill counts one`)
+  await page.tap('#toast button'); await settle()
+  ok(await field() === first && await pill() === null, `${tag}: Undo brings it back, and the pill goes`)
+  await page.tap('#chat [data-c="save-later"]'); await settle()
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#chat .later-pill:not([hidden])')
+  await sheet(); ok((await rows()).length === 1, `${tag}: it is still there after a reload`)
+  await page.tap('.sheet [data-act="chat-later-back"]'); await settle()
+  ok(await field() === first && await pill() === null, `${tag}: a tap on it fills the field with all of it and takes it off the list`)
+  await page.tap('#chat [data-c="save-later"]'); await settle()
+  // One with a picture, then the row with the three pills, and the two traded.
+  await page.setInputFiles('#chat-photos', { name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })
+  await page.waitForSelector('#chat .att.ready'); await save('This receipt shows the wrong total')
+  ok(await field() === '' && await pill() === '2' && !await page.evaluate(() => document.querySelector('#chat .att')), `${tag}: its attachment goes with it`)
+  await page.evaluate(() => { document.querySelector('#toast').hidden = true; document.activeElement.blur() }); await settle()
+  await shot('row')
+  const fits = () => page.evaluate(() => { const r = (s) => document.querySelector(`#chat ${s}`).getBoundingClientRect(), a = r('.tasks-pill'), b = r('.subs-pill'), c = r('.later-pill'), j = r('.jump')
+    return a.width > 0 && a.left >= 0 && a.right <= b.left && b.right <= c.left && c.right <= innerWidth && a.top === c.top && b.top === c.top && Math.abs(b.left + b.right - innerWidth) < 3 && j.bottom <= c.top })
+  ok(await fits(), `${tag}: the three pills sit side by side, the jump button over them`)
+  await page.setViewportSize({ width: 320, height: 700 }); await settle(); ok(await fits(), `${tag}: also at 320 px`)
+  if (!dark) await shot('320')
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%' }); await settle(); ok(await fits(), `${tag}: and with large text`)
+  await page.evaluate(() => { document.documentElement.style.fontSize = '' }); await page.setViewportSize({ width: 390, height: 800 }); await settle()
+  await sheet()
+  const two = await rows()
+  ok(two.length === 2 && two[0][0].startsWith('This receipt') && /1 (attachment|anexo)/.test(two[0][1]) && !/attachment|anexo/.test(two[1][1]) && await fitsAll(page), `${tag}: the sheet has the newest first, with its attachment (${JSON.stringify(two)})`)
+  await shot('sheet')
+  await page.goBack(); await settle()
+  await page.fill('#chat-text', 'something newer'); await settle(); await sheet()
+  await page.tap('.sheet .later-row:first-child [data-act="chat-later-back"]'); await settle()
+  ok(await field() === 'This receipt shows the wrong total' && await page.evaluate(() => document.querySelectorAll('#chat .att.ready').length === 1) && await pill() === '2', `${tag}: with something in the field, the two trade places`)
+  await sheet(); ok((await rows())[0][0] === 'something newer', `${tag}: what the field had is on the list`)
+  await page.tap('.sheet .later-row:first-child [data-act="chat-later-drop"]'); await settle()
+  const dropped = (await rows()).length
+  await page.tap('#toast button'); await settle()
+  ok(dropped === 1 && (await rows())[0][0] === 'something newer', `${tag}: Remove takes one off, and Undo puts it back`)
+  await page.goBack(); await settle()
+  ok(!wire.some((x) => /^chat\.(send|steer|answer|approve|queue)|^reply\.send/.test(x)), `${tag}: nothing was sent (${[...new Set(wire)].join()})`)
+  await ctx.close()
 }
 { // What the demo ledger does not have, put on the wire: worst-case tasks, a chat that left the board, an older page, no task.
   const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true }), page = await ctx.newPage(), tag = 'tasks, odd states'

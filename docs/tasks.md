@@ -344,8 +344,9 @@ others and imported chats not found yet), `prompts.jsonl` (Jev's answers and wha
 ## What the apps get
 
 On the board's WebSocket, a **`tasks` line**: `{full, tasks, removed, on, offByLimit, limit, missing, model, usd, unknown, calls,
-history}`. The first, and the first after each `client.hello`, has every task of the browser's profile (a task is in a profile
-when one of its chats is); then only those that changed and the ids that left. `on` is false while the limit holds it off
+history}`. The first, and the first after each `client.hello`, has every task, those outside the browser's profile marked
+`outside` (a task is in a profile when one of its chats is): the Tasks tab leaves them out, and a chat of another profile, which
+a notification or a worker's row opens, still shows its own. Then only those that changed and the ids that left. `on` is false while the limit holds it off
 (`offByLimit`). `missing`: the env keys it lacks. `usd`, `unknown` and `calls` are today's. `history`: `{running, chats, pieces,
 done, ended}` or null; `ended` is `stopped`, `limit` or `failed` when it did not reach the end.
 
@@ -364,6 +365,7 @@ A task:
 | `changedAt` | when the task last changed ([above](#who-has-the-ball)); the apps order by it |
 | `actedAt` | when the person last acted on it; absent when they never did |
 | `suggest` | another task that may be the same one |
+| `outside` | none of its chats is in the browser's profile |
 
 **Intents**, each answered with a `reply`:
 

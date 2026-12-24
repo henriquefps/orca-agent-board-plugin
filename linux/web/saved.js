@@ -1,11 +1,11 @@
 // What the phone keeps between launches (docs/phone.md, "Kept on this phone"): the last board and tasks the engine sent and
-// the newest page of the 20 most recently opened chats, as text, in IndexedDB (`agent-board`). The chat drafts live in
-// localStorage (chat.js); clearSaved() removes them too. lib.js decides what is kept and what is dropped. Every call
+// the newest page of the 20 most recently opened chats, as text, in IndexedDB (`agent-board`). The chat drafts and the messages
+// saved for later live in localStorage (chat.js); clearSaved() removes them too. lib.js decides what is kept and what is dropped. Every call
 // fails quietly: without IndexedDB (a private window) the app works as before, it just keeps nothing.
 import { chatsToDrop } from './lib.js'
 
 const DB = 'agent-board'
-const DRAFTS = 'ab.chat-drafts'
+const DRAFTS = 'ab.chat-drafts', LATER = 'ab.chat-later'
 let opening = null
 
 function db() {
@@ -95,7 +95,7 @@ export async function clearSaved() {
   clearTimeout(boardTimer)
   boardTimer = 0
   boardNext = null
-  try { localStorage.removeItem(DRAFTS) } catch { /* nothing kept */ }
+  try { localStorage.removeItem(DRAFTS); localStorage.removeItem(LATER) } catch { /* nothing kept */ }
   await run('board', 'readwrite', (s) => s.clear())
   await run('chats', 'readwrite', (s) => s.clear())
 }
