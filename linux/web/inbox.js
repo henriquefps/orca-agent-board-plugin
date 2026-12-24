@@ -1,4 +1,4 @@
-// The phone's Inbox (docs/inbox.md, docs/phone.md "The Inbox"): the second tab, what waits on you across every
+// The phone's Inbox (docs/inbox.md, docs/phone.md "The Inbox"): a tab with what waits on you across every
 // conversation on main. The engine keeps the rows (one per conversation, its turn ends newest first) and sends them as
 // `inbox` lines (all of them, then the rows that changed); this page groups and filters them (lib.js `inboxView`). A
 // row's tap opens its conversation: the phone's chat at the message, else Orca mobile, else (the agent is gone) the

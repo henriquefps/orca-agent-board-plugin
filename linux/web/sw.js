@@ -1,12 +1,12 @@
 // Orca Agents' service worker: makes the PWA installable and opens its shell offline. Network first for every
 // file, so a new engine's files show at once; the cache is only the fallback, also when `tailscale serve` answers
 // 502 because the engine is down. The strings are kept the same way (the saved board then reads in the computer's
-// language). Never the WebSocket, bot pictures or the chat's files (the board's data; saved.js keeps the board and
-// the chats as text), nor what the Android app holds for the page (`/_share/`, which only the page's own request reaches).
+// language). Never the WebSocket, bot pictures or the chat's files (the board's data; saved.js keeps the board, the
+// tasks and the chats as text), nor what the Android app holds for the page (`/_share/`, which only the page's own request reaches).
 importScripts('/push-sw.js') // notifications
 
-const CACHE = 'agent-board-shell-15'
-const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/sheet.js', '/toast.js', '/push.js', '/shell.js', '/share.js', '/settings.js', '/viewer.js', '/inbox.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
+const CACHE = 'agent-board-shell-16'
+const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/sheet.js', '/toast.js', '/push.js', '/shell.js', '/share.js', '/settings.js', '/viewer.js', '/inbox.js', '/tasks.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
   '/fonts/Inter-Regular.ttf', '/fonts/Inter-Medium.ttf', '/fonts/Inter-SemiBold.ttf']
 const TYPES = { '.js': 'javascript', '.css': 'css', '.ttf': 'font', '.png': 'image', '.svg': 'image', '.webmanifest': 'manifest' }
 

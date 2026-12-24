@@ -75,7 +75,7 @@ like Orca's right sidebar (about 470 px). Used to settle what the board shows.
 
 ## Inbox (phone first)
 
-A second tab, Inbox: every orchestrator's turn ends in one place, what waits on you first, with optional AI
+A tab, Inbox: every orchestrator's turn ends in one place, what waits on you first, with optional AI
 states, a brief per conversation and an order of what to do first, all switched off with one switch. Design in
 [inbox.md](inbox.md). The tab, the AI analysis and the briefs and order are done.
 Next:
@@ -87,10 +87,8 @@ Next:
 
 What the person asked their agents to do, across every chat they type in, with each task's state: to do, in progress, waiting on
 them, parked, done. Design in [tasks.md](tasks.md). The engine's ledger is done: kept turn by turn, moved by merged pull requests
-and releases, linked across chats by Orca's ids, corrected from the apps, with a switch in Settings (off by default).
-Next:
-
-- The phone's screens: the list by state and by project, and one task with its steps, chats and history.
+and releases, linked across chats by Orca's ids, corrected from the apps, with a switch in Settings (off by default). The phone's screens are done: the list by state and by
+project, a task's page, the corrections and the old chats.
 
 ## Serve the phone app from any computer (after the Inbox review)
 

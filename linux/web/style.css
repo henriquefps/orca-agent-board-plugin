@@ -42,12 +42,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .hide, [hidden] { display: none !important; }
 
 /* Header */
-#top, #ib-top {
+#top, #ib-top, #tk-top {
   position: sticky; top: 0; z-index: 5; background: var(--bg);
   padding: calc(env(safe-area-inset-top) + 10px) 14px 8px; display: grid; gap: 10px;
   border-bottom: 1px solid transparent; transition: border-color .15s;
 }
-#top.scrolled, #ib-top.scrolled { border-bottom-color: var(--border); }
+#top.scrolled, #ib-top.scrolled, #tk-top.scrolled { border-bottom-color: var(--border); }
 .bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bar .grow { flex: 1; min-width: 0; }
 .ctl {
@@ -646,7 +646,7 @@ pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparen
 .bubble .unsent .btn { margin-left: auto; }
 .queued .q.sending { opacity: .6; padding: 4px 12px; }
 
-/* The bottom bar (app.js renderTabs): Agents and Inbox, over every tab, under the chat, a row's detail and Settings. */
+/* The bottom bar (app.js renderTabs): Agents, Tasks and Inbox, over every tab, under the chat, a task's page and Settings. */
 #tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; display: flex; justify-content: center; background: var(--bg);
   border-top: 1px solid var(--border); padding: 0 8px env(safe-area-inset-bottom);
@@ -779,3 +779,61 @@ html.tab-inbox #ib-top { background: var(--group-back); }
 .mnote { padding: 8px 12px; color: var(--muted-fg); font-size: 0.8125rem; }
 .mention { color: var(--unread); background: color-mix(in srgb, var(--unread) 14%, transparent); border-radius: 4px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--unread) 14%, transparent); font-weight: 500; }
 .ta-marks .mention { font-weight: inherit; }
+
+/* The Tasks tab (tasks.js): its header, then a section per state (the board's cards) or per project (grouped rows). */
+#tasks { display: none; }
+html.tab-tasks #top, html.tab-tasks #board { display: none; }
+html.tab-tasks #tasks { display: block; }
+html.tab-tasks body, html.tab-tasks #tk-top { background: var(--group-back); }
+#tk-top h1 { margin: 0; font-size: 1.25rem; font-weight: 600; flex: none; }
+#tk-top .ctl { flex: 0 1 auto; }
+#tk-top .icon-btn { flex: none; }
+#tk-top .bar [aria-pressed="true"] { background: var(--muted); color: var(--fg); }
+#tk-body > .status-line, #task .status-line { margin: 4px 2px; }
+#tk-body h2 { font-weight: 600; }
+#tk-body h2.eyebrow { margin: 14px 2px 6px; }
+#tk-body .ifold { width: 100%; min-height: 2.25rem; margin: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+#tk-body .ifold.c-waiting { color: var(--waiting); } #tk-body .ifold.c-working { color: var(--working); } #tk-body .ifold.c-merged { color: var(--merged); } #tk-body .ifold.c-passing { color: var(--passing); }
+#tk-body .ifold > .i:first-child { font-size: 1rem; }
+#tk-body .ifold > span { flex: 1; }
+#tk-body .ifold .mark { color: var(--muted-fg); }
+.tk-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+#tk-body .card { width: 100%; text-align: left; background: var(--group); border-color: var(--hairline); }
+#tk-body .card .msg.asks { color: var(--fg); }
+#tk-body .tk-n, .tk-steps { color: var(--muted-fg); font-size: 0.75rem; }
+.tk-steps { display: flex; align-items: center; gap: 8px; }
+.tk-bar { display: inline-flex; gap: 3px; }
+.tk-bar i { width: 14px; height: 4px; border-radius: 2px; background: var(--switch-off); }
+.tk-bar i.ok { background: var(--passing); }
+.tk-proj { display: flex; align-items: center; gap: 8px; margin: 18px 2px 8px; font-size: 0.9375rem; min-width: 0; }
+.tk-proj span:not(.n) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-proj .n { font-weight: 500; font-size: 0.8125rem; }
+.tk-proj + .list { margin-top: 0; }
+.tk-mini { align-items: flex-start; }
+.opt .when { flex: none; font: 0.75rem var(--mono); color: var(--muted-fg); margin-top: 3px; }
+.tk-mini .label, .tk-row .label, .opt[data-act="tk-merge-pick"] .label { white-space: normal; overflow-wrap: anywhere; }
+.tk-mini .sub.c-waiting { color: var(--waiting); }
+.opt > .lead .i.c-waiting { color: var(--waiting); } .opt > .lead .i.c-working { color: var(--working); } .opt > .lead .i.c-merged { color: var(--merged); } .opt > .lead .i.c-passing { color: var(--passing); }
+
+/* A task's page (`#task=<id>`): full screen over the tab, as Settings; its words wrap, never cut. */
+html.in-task, html.in-task body { overflow: hidden; }
+html.in-task #top, html.in-task #board, html.in-task #pull, html.in-task #tasks, html.in-task #inbox, html.in-task #tabs,
+html.in-settings #tasks, html.in-chat #tasks { display: none; }
+#task { position: fixed; inset: 0; z-index: 9; background: var(--group-back); padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
+#task .grow { flex: 1; }
+.tk-title { margin: 0 2px 10px; font-size: 1.25rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.tk-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 2px 10px; }
+.tk-state .pill { min-height: 2.5rem; background: var(--group); }
+.tk-state .chip { max-width: 100%; overflow-wrap: anywhere; }
+.tk-text { margin: 0 2px 8px; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.tk-acts { display: flex; gap: 8px; margin: 6px 0 4px; }
+.tk-acts .btn { flex: 1 1 0; min-height: 2.75rem; height: auto; padding: 6px 12px; justify-content: center; }
+#task .banner { margin-top: 12px; }
+#task .banner .btn { min-height: 2.75rem; }
+.tk-row { text-decoration: none; }
+.tk-row:has(.sub) { align-items: flex-start; }
+.tk-row .sub { -webkit-line-clamp: none; }
+.tk-row:has(.sub) > .mark, .tk-row:has(.sub) > .lead { margin-top: 1px; }
+.tk-event .label { font-size: 0.875rem; }
+.tk-event .said { font-style: italic; }
+.tk-name input { font-family: inherit; }

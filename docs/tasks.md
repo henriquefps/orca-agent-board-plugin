@@ -6,7 +6,12 @@ something parked, a job handed to another chat that never came back. An agent's 
 forgets what was put aside, so the engine keeps the ledger from outside.
 
 It is kept by the engine that serves the phone (`agent-board-engine --serve`), one per computer that serves, and is **off by
-default** (Settings › Tasks). The screens that show it come next; today the apps receive it and can correct it.
+default** (Settings › Tasks). The phone app shows and corrects it: a list by state or by project, and a page per task
+([phone.md](phone.md#tasks)).
+
+| By state | By project | A task |
+|---|---|---|
+| ![](screenshots/phone-tasks-light.png) | ![](screenshots/phone-tasks-project-light.png) | ![](screenshots/phone-task-light.png) |
 
 Code, in `linux/engine/Sources/EngineKit/`: `Tasks.swift` (the ledger and everything that changes it), `TasksAI.swift` (what is
 read and the model's call), `TasksServe.swift` (the apps' lines and intents, the dry run), `TasksImport.swift` (a list from a
@@ -169,7 +174,7 @@ kept, and which chats of the file it did not find. A wrong value refuses the who
 
 ## The history of a chat
 
-Turning Tasks on does not read the past. Without an import, or for a chat it left out, the person asks for one chat's history, or that of the chats active in the last days:
+Turning Tasks on does not read the past. Without an import, or for a chat it left out, the person asks for one chat's history, or that of the chats active in the last days (Settings › Tasks › Old chats on the phone):
 
 1. `tasks.planHistory` reads the chats, without a model, and says how much there is (messages, pieces, about how much it costs).
 2. `tasks.startHistory` reads each from its start, in pieces of whole turns up to 20,000 characters, through the same steps as
@@ -228,7 +233,7 @@ A task:
 | `id`, `title`, `state`, `stateAt`, `project` | `project`: that of the chat it was asked in |
 | `expects`, `status` | "" when there is nothing to say |
 | `steps` | `[{title, done, proof?, at?}]` |
-| `chats` | `[{id, cardId, title, machine, project, role, waiting?, chat, mobile?, working}]`, the one it was asked in first; `chat`: it opens with `chat.open {key: cardId}` |
+| `chats` | `[{id, cardId, title, machine, project, role, waiting?, chat, mobile?, working, asking}]`, the one it was asked in first; `chat`: it opens with `chat.open {key: cardId}`; `asking`: it waits on the person (a question, an approval, a blocked turn) |
 | `history` | newest first: `[{at, by, what, state?, step?, text, chat?, item?}]`; `chat` is a `chats[].id`, `item` the message to open it at. `what`: `state`, `step`, `handoff`, `answered`, `merged`, `released`, `renamed`, `joined`, `imported`, `note`. An imported line has no `item` |
 | `links` | `[{kind: "pr"|"release", ref, url, state, step?}]`; `state`: `unknown`, `open`, `draft`, `merged`, `closed`, `pending`, `published`; `step` counts from 1 |
 | `askedAt`, `touchedAt`, `quiet` | |
