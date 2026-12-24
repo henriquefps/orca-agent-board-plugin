@@ -1505,7 +1505,7 @@ test('pastedFiles: an image, not the picture that comes with copied cells', () =
 })
 
 // MARK: Tasks
-import { RECORD_MAX, applyTasks, cutWords, mergeTargets, resumeChat, taskEventWords, taskOfHash, taskRecord, tasksView, taskTwin } from './lib.js'
+import { RECORD_MAX, applyTasks, chatTasks, cutWords, mergeTargets, resumeChat, taskEventWords, taskOfHash, taskRecord, tasksView, taskTwin } from './lib.js'
 
 const DAY = 86_400_000, NOW = 100 * DAY
 const aTask = (id, state, days, more = {}) => ({ id, title: `Task ${id}`, state, stopped: false, stateAt: NOW - days * DAY, touchedAt: NOW - days * DAY, changedAt: NOW - days * DAY, askedAt: 0, project: 'shop', expects: '', status: '', quiet: false, ...more })
@@ -1533,6 +1533,16 @@ test('Tasks by state: the asks before the stopped, each newest first with the ol
   assert.match(byState(tasksView(kept, { view: 'state', now: NOW }))[0], /^you 5: ask \[yq y2 y1\] older \[\],/)
 })
 
+test('A task given up: over like a done one, under its own name, hidden until asked for', () => {
+  const x = aTask('x', 'done', 1, { dropped: true, chats: [{ cardId: 'c' }] }), all = [...LEDGER, x]
+  assert.ok(!ids(tasksView(all, { now: NOW }).rows).includes('x'))
+  const v = tasksView(all, { now: NOW, view: 'state', hidden: [], folds: { dropped: false } })
+  assert.deepEqual(byState(v).slice(-2), ['done(shut) 1: done [d] older []', 'dropped 1: dropped [x] older []'])
+  assert.deepEqual(v.states.slice(-2).map((s) => `${s.kind} ${s.count}`), ['done 1', 'dropped 1'])
+  assert.equal(chatTasks([x], 'c').open.length, 0)
+  assert.equal(taskEventWords({ by: 'person', what: 'state', state: 'done', dropped: true, text: 'no more' }, (k) => k).sub, 'You · Moved to Dropped')
+})
+
 test('Tasks: the badge counts the asks alone, whatever is hidden', () => {
   assert.equal(view().waiting, 3)
   assert.equal(view({ hidden: ['ask'], projects: ['api'] }).waiting, 3)
@@ -1545,7 +1555,7 @@ test('Tasks filters: several states and projects at once, in the three views, ea
   assert.deepEqual(view({ ...f, view: 'project' }).groups.map((g) => `${g.project} ${ids(g.rows)}`), ['api y2', 'shop w t y1 yq'])
   const v = view({ hidden: ['done', 'parked'], projects: ['api'] })
   assert.equal(ids(v.rows), 'y2')
-  assert.deepEqual(v.states.map((s) => `${s.kind} ${s.count}${s.on ? '' : ' off'}`), ['ask 1', 'stopped 0', 'doing 0', 'todo 0', 'parked 1 off', 'done 0 off'])
+  assert.deepEqual(v.states.map((s) => `${s.kind} ${s.count}${s.on ? '' : ' off'}`), ['ask 1', 'stopped 0', 'doing 0', 'todo 0', 'parked 1 off', 'done 0 off', 'dropped 0'])
   assert.deepEqual(v.projects.map((p) => `${p.project} ${p.count}${p.on ? ' on' : ''}`), ['shop 6', 'api 1 on'])
   assert.deepEqual([v.shown, v.total, v.filtered, view().filtered], [1, 9, true, false])
   assert.equal(ids(view({ projects: ['api', 'shop'] }).rows), ids(view().rows))
@@ -1598,6 +1608,8 @@ test('taskRecord: what was asked, the steps with proof, the links and the last e
   assert.match(r, /- #51, merged, step 1: https:\/\/github\.com\/acme\/pay\/pull\/51\n/)
   assert.match(r, /Last events:\n- Dec 7, 2026.*: PR #51 merged\n- Dec 8, 2026.* · Agent: “Phase 1 shipped, two are left”/)
   assert.ok(!r.includes('Refund flow') && /Its chats, which may be closed:\n- Refund flow · Build server\n/.test(taskRecord(x, say, { fresh: true })))
+  const gone = taskRecord({ ...x, state: 'done', dropped: true, history: [e(10, 'app', 'comment', 'no more of this', { comment: { ref: 'tc-2', outcome: 'read', state: 'done', dropped: true } }), ...x.history] }, say)
+  assert.match(gone, /State: Dropped\n[\s\S]* · Me → Dropped: “no more of this”/, 'one given up is not told to the agent as done')
   // The most a task can hold still fits, and says what it leaves out.
   const words = 'refunds '.repeat(300), big = { ...x, title: words, status: words, expects: words, steps: Array.from({ length: 30 }, (_, i) => ({ title: words, done: i < 12, proof: words })),
     links: Array.from({ length: 12 }, (_, i) => ({ ref: `#${i}`, url: `https://github.com/acme/pay/pull/${i}`, state: 'open', step: 1 })), chats: Array.from({ length: 9 }, () => ({ title: words, machine: words })),

@@ -99,7 +99,7 @@ extension Tasks {
     /// A chat with task `t` works on a turn whose prompt was tied to it. Neither what finished it meanwhile nor the person's
     /// later correction is overridden.
     func working(on t: LedgerTask) -> Bool {
-        t.state != .done && turns.contains { sid, turn in
+        !t.state.ended && turns.contains { sid, turn in
             places[sid]?.working == true && turn.tasks.contains { (joined[$0.key] ?? $0.key) == t.id && $0.value > t.personAt ?? .min }
         }
     }
@@ -113,7 +113,7 @@ extension Tasks {
         }
         guard allowed else { return }
         for (sid, p) in places where p.working && turns[sid]?.board != p.prompt && !asking.contains(sid) && !busy.contains(sid)
-            && (p.record || judge != nil && listed(sid).contains(where: { $0.state != .done })) {
+            && (p.record || judge != nil && listed(sid).contains(where: { !$0.state.ended })) {
             asking.insert(sid)
             Task { @MainActor [weak self] in
                 let looked = await self?.ask(sid, self?.judge) ?? false
@@ -143,7 +143,7 @@ extension Tasks {
         for id in back { resume(id, in: sid); tie(id, sid, prompt.at, prompt.personAt) }
         // Only a comment or a record, whose task is known.
         guard let judge, !prompt.text.isEmpty else { return true }
-        let open = listed(sid).filter { $0.state != .done && !back.contains($0.id) }
+        let open = listed(sid).filter { !$0.state.ended && !back.contains($0.id) }
         guard !open.isEmpty, allowed else { return true }
         let input = PromptInput(prompt: prompt.text, before: prompt.before, tasks: open.map {
             .init(title: $0.title, expects: InboxAI.clip($0.expects, Self.promptStatusChars), status: InboxAI.clip($0.status, Self.promptStatusChars))
@@ -163,7 +163,7 @@ extension Tasks {
 
     /// The turn `sid` works on is about task `id`.
     func tie(_ id: String, _ sid: String, _ at: Int64, _ personAt: Int64?) {
-        guard var t = tasks[id], !t.discarded, t.state != .done else { return }
+        guard var t = tasks[id], !t.discarded, !t.state.ended else { return }
         turns[sid]?.tasks[id] = clock()
         t.promptAt = max(t.promptAt ?? at, at)
         if let personAt { t.act(personAt) }

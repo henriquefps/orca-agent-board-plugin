@@ -1634,18 +1634,21 @@ export function inboxAge(t, at, now = Date.now()) {
 // MARK: Tasks (tasks.js; docs/tasks.md, docs/phone.md "Tasks")
 
 /** The ledger's states, in the order a state is picked by hand. */
-export const TASK_STATES = ['you', 'doing', 'todo', 'parked', 'done']
+export const TASK_STATES = ['you', 'doing', 'todo', 'parked', 'done', 'dropped']
 /** The states a row shows and the filter hides, in the list's order: `you` is two, `ask` (it asks the person something)
  *  and `stopped` (nobody works on it: the person's move). */
-export const TASK_KINDS_SHOWN = ['ask', 'stopped', 'doing', 'todo', 'parked', 'done']
-export const taskShown = (x) => (x.state === 'you' ? (x.stopped ? 'stopped' : 'ask') : x.state)
-/** Finished tasks stay in the list this long; a search finds the older ones too. */
+export const TASK_KINDS_SHOWN = ['ask', 'stopped', 'doing', 'todo', 'parked', 'done', 'dropped']
+/** The state of a task, a history line or a comment: one given up comes as `done` with `dropped`, so a page that does not
+ *  know it shows Done. Whatever asks if a task is over reads `state` alone. */
+export const taskIn = (x) => (x.dropped ? 'dropped' : x.state)
+export const taskShown = (x) => (x.state === 'you' ? (x.stopped ? 'stopped' : 'ask') : taskIn(x))
+/** Finished tasks, done or dropped, stay in the list this long; a search finds the older ones too. */
 export const TASKS_DONE_DAYS = 7
 /** Without a change for this long, a task folds under its section's "older" line. */
 export const TASKS_OLD_DAYS = 3
 /** What a phone hides until the person picks. */
-export const TASKS_HIDDEN = ['done']
-const FOLDED = ['todo', 'parked', 'done']
+export const TASKS_HIDDEN = ['done', 'dropped']
+const FOLDED = ['todo', 'parked', 'done', 'dropped']
 
 /** The last change of any kind (an engine from before `changedAt`: when it was last mentioned). */
 export const taskChanged = (x) => x.changedAt ?? x.touchedAt
@@ -1668,7 +1671,7 @@ export function applyTasks(tasks, m) {
 }
 
 /** A chat's tasks (`key`: its card), whatever its part in them: the `open` ones, in progress first, then the last change
- *  first; the `done` ones; `asks`: one of the open waits on the person's answer. */
+ *  first; the `done` ones, dropped too; `asks`: one of the open waits on the person's answer. */
 export function chatTasks(tasks, key) {
   const all = [...tasks].filter((x) => x.chats.some((c) => c.cardId === key)).sort(byChange)
   const open = all.filter((x) => x.state !== 'done').sort((a, b) => (b.state === 'doing') - (a.state === 'doing'))
@@ -1693,7 +1696,7 @@ export function tasksView(tasks, { view = 'recent', hidden = TASKS_HIDDEN, proje
   const all = [...tasks].sort(byChange)
   const found = search ? all.filter((x) => { const s = plain([x.title, x.project, x.expects, x.status].join(' ')); return words.every((w) => s.includes(w)) })
     : all.filter((x) => x.state !== 'done' || now - x.stateAt < TASKS_DONE_DAYS * 86_400_000)
-  const off = new Set(search ? hidden.filter((k) => k !== 'done') : hidden), only = new Set(projects)
+  const off = new Set(search ? hidden.filter((k) => !TASKS_HIDDEN.includes(k)) : hidden), only = new Set(projects)
   const inState = (x) => !off.has(taskShown(x)), inProject = (x) => !only.size || only.has(x.project)
   const tally = (rows, key) => rows.reduce((m, x) => m.set(key(x), (m.get(key(x)) || 0) + 1), new Map())
   const perKind = tally(found.filter(inProject), taskShown), perProject = tally(found.filter(inState), (x) => x.project)
@@ -1701,7 +1704,7 @@ export function tasksView(tasks, { view = 'recent', hidden = TASKS_HIDDEN, proje
   let groups = []
   if (view === 'state') {
     groups = TASK_STATES.map((state) => {
-      const parts = TASK_KINDS_SHOWN.map((kind) => ({ kind, all: rows.filter((x) => x.state === state && taskShown(x) === kind) })).filter((p) => p.all.length)
+      const parts = TASK_KINDS_SHOWN.map((kind) => ({ kind, all: rows.filter((x) => taskIn(x) === state && taskShown(x) === kind) })).filter((p) => p.all.length)
         .map(({ kind, all }) => {
           const old = (x) => !search && taskOld(x, now)
           return { kind, count: all.length, rows: all.filter((x) => !old(x)), older: all.filter(old), open: !!folds[`older:${kind}`] }
@@ -1744,15 +1747,15 @@ export function mergeTargets(tasks, x) {
 }
 
 /** Each state's name, as one task's state; the two kinds of Waiting on you apart. */
-export const TASK_STATE_NAME = { ask: 'Asks you something', stopped: 'Stopped, your move', you: 'Waiting on you', doing: 'In progress', todo: 'To do', parked: 'Parked', done: 'All done' }
-const TASK_MOVED = { you: 'Moved to Waiting on you', doing: 'Moved to In progress', todo: 'Moved to To do', parked: 'Moved to Parked', done: 'Moved to Done' }
+export const TASK_STATE_NAME = { ask: 'Asks you something', stopped: 'Stopped, your move', you: 'Waiting on you', doing: 'In progress', todo: 'To do', parked: 'Parked', done: 'All done', dropped: 'Dropped' }
+const TASK_MOVED = { you: 'Moved to Waiting on you', doing: 'Moved to In progress', todo: 'Moved to To do', parked: 'Moved to Parked', done: 'Moved to Done', dropped: 'Moved to Dropped' }
 
 /** One history line in words: `main` (the quote, or the fact) and `sub` (who, and what it changed). */
 export function taskEventWords(e, t) {
   const who = { person: 'You', agent: 'Agent', mail: 'Another agent', app: 'You, by hand', import: 'Imported' }[e.by]
   const quoted = ['person', 'agent', 'mail'].includes(e.by) && e.text ? `“${e.text}”` : ''
   const own = { merged: '%@ merged', released: '%@ released', handoff: 'Handed to “%@”', answered: '“%@” answered', renamed: 'Renamed; it was “%@”', joined: '“%@” joined this task' }[e.what]
-  const did = e.what === 'state' && e.state ? t(TASK_MOVED[e.state])
+  const did = e.what === 'state' && e.state ? t(TASK_MOVED[taskIn(e)])
     : e.what === 'step' && e.step ? t(e.state === 'todo' ? 'Step reopened: %@' : 'Step done: %@', e.step) : ''
   const main = own && e.text ? t(own, e.text) : quoted || (e.by !== 'app' && e.text) || did || (e.what === 'imported' ? t('Added from a list') : '')
   return { main, quote: !own && !!quoted, sub: [who && t(who), main === did ? '' : did].filter(Boolean).join(' · ') }
@@ -1766,7 +1769,7 @@ export function taskCommentWords(e, t, chat) {
   if (c.outcome === 'sending') return [c.ask ? t('Asking the chat…') : t('Reading…')]
   if (c.outcome === 'unread') return [t({ key: 'Not read: the computer has no model key.', limit: 'Not read: the monthly limit was reached.' }[c.why] || 'Not read: the model did not answer.')]
   if (c.outcome === 'unsent') return [t('Not sent: the chat did not take the question. Nothing changed yet.')]
-  const did = [c.state && t(TASK_MOVED[c.state]), ...c.steps.map((s) => t(!s.n ? 'Step added: %@' : s.done ? 'Step done: %@' : 'Step reopened: %@', s.title)),
+  const did = [c.state && t(TASK_MOVED[taskIn(c)]), ...c.steps.map((s) => t(!s.n ? 'Step added: %@' : s.done ? 'Step done: %@' : 'Step reopened: %@', s.title)),
     c.expects && t('Expected of you: %@', c.expects), c.status && t('Where it stands: %@', c.status)].filter(Boolean)
   if (c.outcome === 'asked') did.push(t('Asked “%@”: %@', chat || t('Chat'), c.ask))
   if (c.outcome === 'closed') did.push(t('Not asked: the chat is closed. The question was: %@', c.ask))
@@ -1787,7 +1790,7 @@ export function resumeChat(x) {
 /** The longest record: a screen or two on the phone, under 1,000 tokens for the agent. */
 export const RECORD_MAX = 3000
 /** The states as the person tells them to an agent. */
-const RECORD_STATE = { ask: 'Waiting on me', stopped: 'Stopped', you: 'Waiting on me', doing: 'In progress', todo: 'To do', parked: 'Parked', done: 'All done' }
+const RECORD_STATE = { ask: 'Waiting on me', stopped: 'Stopped', you: 'Waiting on me', doing: 'In progress', todo: 'To do', parked: 'Parked', done: 'All done', dropped: 'Dropped' }
 /** The first line of task `x`'s record; the engine ties the turn to the task by it (`isTaskRecord`, TasksComment.swift). */
 export const recordMark = (x, t) => `[${t('Tasks')} · tr-${x.id}]`
 
@@ -1808,7 +1811,7 @@ export function taskRecord(x, t, { locale = 'en', fresh = false } = {}) {
   const quote = (s, max) => `“${cutWords(s, max)}”`
   const past = [...x.history].reverse(), his = past.filter((e) => e.text && (e.by === 'person' || e.comment)), first = his[0] ?? past.find((e) => e.text)
   const line = (e) => {
-    const who = { person: 'Me', app: 'Me', agent: 'Agent', mail: 'Another agent' }[e.by], state = e.comment ? e.comment.state : e.what === 'state' && e.state
+    const who = { person: 'Me', app: 'Me', agent: 'Agent', mail: 'Another agent' }[e.by], state = e.comment ? taskIn(e.comment) : e.what === 'state' && taskIn(e)
     const said = e.comment || ['state', 'note', 'reply'].includes(e.what) ? e.text && quote(e.text, 300)
       : e.what === 'step' ? t(e.state === 'todo' ? 'Step reopened: %@' : 'Step done: %@', cutWords(e.step, 120)) + (e.text ? ` (${cutWords(e.text, 80)})` : '')
       : taskEventWords({ ...e, text: cutWords(e.text, 120) }, t).main

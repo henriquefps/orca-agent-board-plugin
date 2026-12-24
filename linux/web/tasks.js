@@ -5,7 +5,7 @@
 // sheet from its pill (chat.js). Each correction is an intent, and shows when the engine sends the task back. The
 // phone keeps the last tasks (saved.js) to read without a connection, and what the person picked: the view, the filters
 // and what is folded.
-import { linkState as linkWords, recordMark, resumeChat, taskRecord, TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskEventWords, taskOld, taskShown, taskTwin, tasksView } from './lib.js'
+import { linkState as linkWords, recordMark, resumeChat, taskRecord, TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskEventWords, taskOld, taskShown, taskIn, taskTwin, tasksView } from './lib.js'
 import { keepTasks, loadTasks } from './saved.js'
 import { addToDraft, chatKey, draftHas, keepReading } from './chat.js'
 
@@ -55,8 +55,9 @@ export const tasksOn = () => T.on
 /** The badge: the tasks that wait on the person (the board's profile). */
 export const tasksWaiting = () => tasksView(listed()).waiting
 
-const STATE = { ask: ['hand-palm', 'c-waiting'], stopped: ['stop', 'c-waiting'], you: ['hand-palm', 'c-waiting'], doing: ['circle-notch', 'c-working'], todo: ['circle', 'c-done'], parked: ['pause-circle', 'c-merged'], done: ['check-circle', 'c-passing'] }
-const COUNT = { ask: 'Asks you · %d', stopped: 'Stopped · %d', you: 'Waiting on you · %d', doing: 'In progress · %d', todo: 'To do · %d', parked: 'Parked · %d', done: 'Done · %d' }
+const STATE = { ask: ['hand-palm', 'c-waiting'], stopped: ['stop', 'c-waiting'], you: ['hand-palm', 'c-waiting'], doing: ['circle-notch', 'c-working'], todo: ['circle', 'c-done'], parked: ['pause-circle', 'c-merged'], done: ['check-circle', 'c-passing'], dropped: ['prohibit', 'c-done'] }
+const COUNT = { ask: 'Asks you · %d', stopped: 'Stopped · %d', you: 'Waiting on you · %d', doing: 'In progress · %d', todo: 'To do · %d', parked: 'Parked · %d', done: 'Done · %d', dropped: 'Dropped · %d' }
+const RECENT = { done: 'Done in the last %d days · %d', dropped: 'Dropped in the last %d days · %d' }
 const VIEWS = [['recent', 'Recent'], ['state', 'By state'], ['project', 'By project']]
 const ORDER = { recent: 'The last change first.', state: 'The last change first. Older: no change for %d days.', project: 'The project you last acted in first; in each, the last change first.' }
 const stateIcon = (s) => { const [ic, tone] = STATE[s]; return ui.icon(ic, tone) }
@@ -70,8 +71,11 @@ const linkState = (l) => linkWords(l, ui.t)
 
 // MARK: The list
 
+/** The states hidden here; a choice from before Dropped existed hides it too. */
+const hiddenNow = () => ui.store.get('tasksHide', null) ?? [...ui.store.get('tasksHidden', ['done']), 'dropped']
+
 /** What the phone shows now: the view, the filters and the folds it remembers. */
-const viewNow = (view = ui.store.get('tasksView', 'recent')) => tasksView(listed(), { view, query: T.query, hidden: ui.store.get('tasksHidden', TASKS_HIDDEN), projects: ui.store.get('tasksProjects', []), folds: ui.store.get('tasksFolds', {}) })
+const viewNow = (view = ui.store.get('tasksView', 'recent')) => tasksView(listed(), { view, query: T.query, hidden: hiddenNow(), projects: ui.store.get('tasksProjects', []), folds: ui.store.get('tasksFolds', {}) })
 
 /** Something came from the computer: drawn at once, or when the finger is off the list and it stopped moving. */
 export function renderTasks() {
@@ -174,7 +178,7 @@ function emptyHtml(v) {
 /** A state's section. Waiting on you has two parts: what asks something, then what stopped, under its own heading. */
 function stateSection(g) {
   const { t, esc, icon } = ui
-  const name = esc(g.state === 'done' && !T.query.trim() ? t('Done in the last %d days · %d', TASKS_DONE_DAYS, g.count) : t(COUNT[g.state], g.count))
+  const name = esc(RECENT[g.state] && !T.query.trim() ? t(RECENT[g.state], TASKS_DONE_DAYS, g.count) : t(COUNT[g.state], g.count))
   const head = g.fold ? `<button class="ifold ${STATE[g.state][1]}" data-act="tk-fold" data-key="${g.state}" data-shut="${g.shut}" aria-expanded="${!g.shut}">${stateIcon(g.state)}<span>${name}</span>${icon(g.shut ? 'caret-right' : 'caret-down', 'mark')}</button>` : name
   const part = (p) => (p.kind === 'stopped' ? `<h3 class="tk-kind">${stateIcon('stopped')}${esc(t('Stopped, your move · %d', p.count))}</h3>` : '') +
     (p.rows.length ? `<div class="tk-cards">${p.rows.map((x) => cardHtml(x)).join('')}</div>` : '') +
@@ -221,7 +225,7 @@ const projectRows = () => {
 
 // MARK: The old ones, one at a time (`#old=<kind>`)
 
-const ANSWERS = { keep: ['Still matters', 'Kept: %@'], park: ['Park', 'Parked: %@'], done: ['Done', 'Done: %@'], discard: ['Not a task', 'Not a task: %@'] }
+const ANSWERS = { keep: ['Still matters', 'Kept: %@'], park: ['Park', 'Parked: %@'], done: ['Done', 'Done: %@'], drop: ['Drop', 'Dropped: %@'], discard: ['Not a task', 'Not a task: %@'] }
 
 export const oldOpen = () => (T.old && !$('#old').hidden ? T.old.kind : null)
 
@@ -267,7 +271,7 @@ function renderOld() {
     ${e ? `<div class="eyebrow">${esc(t('Last words'))}</div><blockquote class="tk-last"><p>${esc(w.quote ? w.main : `“${e.text}”`)}</p><footer>${esc([t({ person: 'You', agent: 'Agent', mail: 'Another agent' }[e.by]), shortWhen(e.at, S.locale), chat?.title].filter(Boolean).join(' · '))}</footer></blockquote>` : ''}
     <p class="note">${esc(t('Asked on %@, last change on %@.', shortWhen(x.askedAt, S.locale), shortWhen(taskChanged(x), S.locale)))}</p>
     <button class="quiet" data-act="tk-open" data-task="${esc(x.id)}">${esc(t('Open the task'))}${icon('caret-right')}</button>`)
-  set($('.tk-answers', v), undo + `<div class="tk-four">${Object.entries(ANSWERS).map(([k, [label]]) => `<button class="btn ${k === 'keep' ? 'primary' : ''}" data-act="tk-answer" data-answer="${k}" data-task="${esc(x.id)}"${o.busy ? ' disabled' : ''}>${esc(t(label))}</button>`).join('')}</div>`)
+  set($('.tk-answers', v), undo + `<div class="tk-five">${Object.entries(ANSWERS).map(([k, [label]]) => `<button class="btn ${k === 'keep' ? 'primary' : ''}" data-act="tk-answer" data-answer="${k}" data-task="${esc(x.id)}"${o.busy ? ' disabled' : ''}>${esc(t(label))}</button>`).join('')}</div>`)
 }
 
 // MARK: A task's page (`#task=<id>`), over the tab like Settings
@@ -398,7 +402,7 @@ function eventRow(e, chats, locale) {
   const { t, esc, icon } = ui
   const w = taskEventWords(e, t), c = e.item && chats.get(e.chat), opens = !!c?.chat
   const tag = opens ? 'button' : 'div'
-  return `<${tag} class="opt has-icon tk-row tk-event"${opens ? ` data-act="tk-at" data-chat="${esc(e.chat)}" data-item="${esc(e.item)}"` : ''}><span class="lead ${e.what === 'state' ? STATE[e.state]?.[1] || '' : ''}">${e.what === 'state' && STATE[e.state] ? stateIcon(e.state) : icon(EVENT_ICON[e.what] || 'quotes')}</span>
+  return `<${tag} class="opt has-icon tk-row tk-event"${opens ? ` data-act="tk-at" data-chat="${esc(e.chat)}" data-item="${esc(e.item)}"` : ''}><span class="lead ${e.what === 'state' ? STATE[taskIn(e)]?.[1] || '' : ''}">${e.what === 'state' && STATE[taskIn(e)] ? stateIcon(taskIn(e)) : icon(EVENT_ICON[e.what] || 'quotes')}</span>
     <span class="grow"><span class="label ${w.quote ? 'said' : ''}">${esc(w.main)}</span>${w.sub ? `<span class="sub">${esc(w.sub)}</span>` : ''}</span><span class="when">${esc(shortWhen(e.at, locale))}</span></${tag}>`
 }
 
@@ -411,10 +415,11 @@ let chatSheet = null, chatDone = false
 export function chatTasksSheet(key) {
   chatDone = false
   const fill = (box) => {
-    const { t, esc, icon, note } = ui, { open, done } = tasksOfChat(key)
+    const { t, esc, icon, note } = ui, { open, done } = tasksOfChat(key), gone = done.filter((x) => x.dropped).length
+    const over = [done.length > gone && t('%d done', done.length - gone), gone && t('%d dropped', gone)].filter(Boolean).join(' · ')
     const cards = (rows) => `<div class="tk-cards">${rows.map((x) => cardHtml(x, true)).join('')}</div>`
     set($('.tk-chat', box), (open.length ? cards(open) : note(t('Nothing open.'))) + (done.length
-      ? `<button class="ifold" data-act="tk-chat-done" aria-expanded="${chatDone}">${icon(chatDone ? 'caret-down' : 'caret-right')}<span>${esc(t('%d done', done.length))}</span></button>${chatDone ? cards(done) : ''}` : ''))
+      ? `<button class="ifold" data-act="tk-chat-done" aria-expanded="${chatDone}">${icon(chatDone ? 'caret-down' : 'caret-right')}<span>${esc(over)}</span></button>${chatDone ? cards(done) : ''}` : ''))
   }
   chatSheet = ui.openSheet(ui.t('Tasks of this chat'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="tk-chat"></div>'); fill(box) }, fill)
 }
@@ -429,7 +434,7 @@ function menuSheet(x) {
 
 function stateSheet(x) {
   const { t, row, group } = ui
-  ui.openSheet(t('State'), (box) => box.insertAdjacentHTML('beforeend', group(TASK_STATES.map((s) => row(t(TASK_STATE_NAME[s]), { act: 'tk-set', data: { state: s }, checked: s === x.state && !x.stopped, lead: `<span class="lead ${STATE[s][1]}">${stateIcon(s)}</span>` })))), null, x.title)
+  ui.openSheet(t('State'), (box) => box.insertAdjacentHTML('beforeend', group(TASK_STATES.map((s) => row(t(TASK_STATE_NAME[s]), { act: 'tk-set', data: { state: s }, checked: s === taskIn(x) && !x.stopped, lead: `<span class="lead ${STATE[s][1]}">${stateIcon(s)}</span>` })))), null, x.title)
 }
 
 function renameSheet(x) {
@@ -474,11 +479,11 @@ export async function tasksAct(act, d) {
   switch (act) {
     case 'tk-by': store.set('tasksView', d.by); draw(); scrollTo(0, 0); return true
     case 'tk-hide': {
-      const hidden = store.get('tasksHidden', TASKS_HIDDEN)
-      store.set('tasksHidden', hidden.includes(d.kind) ? hidden.filter((k) => k !== d.kind) : [...hidden, d.kind])
+      const hidden = hiddenNow()
+      store.set('tasksHide', hidden.includes(d.kind) ? hidden.filter((k) => k !== d.kind) : [...hidden, d.kind])
       draw(); return true
     }
-    case 'tk-clear': store.set('tasksHidden', TASKS_HIDDEN); store.set('tasksProjects', []); draw(); return true
+    case 'tk-clear': store.set('tasksHide', TASKS_HIDDEN); store.set('tasksProjects', []); draw(); return true
     case 'tk-projects': ui.openSheet(t('Projects'), (box) => box.insertAdjacentHTML('beforeend', `<div class="tk-pick">${projectRows()}</div>`), null, t('Pick one or more; the three views show only those.')); return true
     case 'tk-project': {
       const on = store.get('tasksProjects', [])
@@ -524,7 +529,7 @@ export async function tasksAct(act, d) {
   switch (act) {
     case 'tk-menu': menuSheet(x); return true
     case 'tk-state': stateSheet(x); return true
-    case 'tk-set': ui.closeSheet(); if (d.state !== x.state || x.stopped) await ui.act('tasks.setState', { task: x.id, state: d.state }); return true
+    case 'tk-set': ui.closeSheet(); if (d.state !== taskIn(x) || x.stopped) await ui.act('tasks.setState', { task: x.id, state: d.state }); return true
     case 'tk-step': await ui.act('tasks.setStep', { task: x.id, step: +d.step, done: !x.steps[d.step - 1]?.done }); return true
     case 'tk-retry': await ui.act('tasks.retryComment', { task: x.id, comment: d.commentRef }); return true
     case 'tk-new-chat': {

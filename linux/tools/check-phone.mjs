@@ -1391,7 +1391,7 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.tap('#tk-body [data-act="tk-older"]')
   ok((await sections(page)).you.ids.includes('webhooks') && await fitsAll(page), `${tag}: the older ones open in place`)
   await page.tap('#tk-body [data-act="tk-older"]')
-  await page.tap('#tk-body [data-act="tk-old"]'); await page.waitForSelector('#old .tk-four')
+  await page.tap('#tk-body [data-act="tk-old"]'); await page.waitForSelector('#old .tk-five')
   ok(await fitsAll(page) && await page.evaluate(() => /^1 (of|de) 6$/.test(document.querySelector('#old h1').textContent) && !!document.querySelector('#old .tk-last')), `${tag}: the older line opens the first old task, with its last words`)
   await shot('tasks-old')
   await page.tap('#old [data-act="tk-back"]'); await page.waitForTimeout(300)
@@ -1411,6 +1411,32 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(await fitsAll(page) && await page.evaluate(() => { const l = document.querySelector('.sheet .list'); return l.querySelector('[data-other]').dataset.other === 't-demo-prices-table' && !!l.querySelector('[data-act="tk-apart"]') }), `${tag}: the merge list offers the suggested duplicate first, with Keep apart`)
   await shot('tasks-merge')
   await page.goBack(); await page.waitForTimeout(300)
+  // Given up: hidden until its filter is on, also for a phone that picked its filters before the state existed; its page says why.
+  await page.goto(`${base}/`); await page.waitForSelector('#tk-body .card')
+  await page.evaluate(() => { localStorage.removeItem('ab.tasksHide'); localStorage.setItem('ab.tasksHidden', '["done"]') })
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#tk-body .card')
+  const over = !(await rowIds(page)).includes('loyalty')
+  await page.tap('#tk-filters [data-kind="dropped"]')
+  ok(over && (await rowIds(page)).includes('loyalty') && !(await rowIds(page)).includes('coupons'), `${tag}: a dropped task shows only with its filter on`)
+  await page.evaluate(() => { document.querySelector('#tk-filters').scrollLeft = 9999; const r = document.querySelector('[data-task="t-demo-loyalty"]').getBoundingClientRect(); scrollTo(0, r.top + scrollY - 420) })
+  await shot('tasks-dropped')
+  await openTask(page, 'loyalty')
+  ok(await page.evaluate(() => /cost more/.test(document.querySelector('#task .tk-text').textContent) && !document.querySelector('#task .tk-acts') && document.querySelectorAll('#task [data-act="tk-step"][aria-checked="true"]').length === 1), `${tag}: its page says why, its steps stay as they were, and it offers no Resume`)
+  await shot('task-dropped')
+  await page.tap('#task [data-act="tk-state"]'); await page.waitForSelector('.sheet [data-act="tk-set"]'); await page.waitForTimeout(300)
+  ok(await fitsAll(page) && await page.evaluate(() => document.querySelector('.sheet [aria-checked="true"]').dataset.state === 'dropped'), `${tag}: the state's choices have it picked`)
+  await shot('task-states')
+  await page.goBack(); await page.waitForTimeout(300)
+  if (width === 360 && !dark) { // the narrowest phone
+    await page.setViewportSize({ width: 320, height: 700 })
+    const small = async (name) => { await page.waitForTimeout(300); if (shots) await page.screenshot({ path: `${shots}/phone-${name}-320.png` }) }
+    let fits = await fitsAll(page); await small('task-dropped')
+    await page.tap('#task [data-act="tk-state"]'); await page.waitForSelector('.sheet [data-act="tk-set"]'); fits &&= await fitsAll(page); await small('task-states'); await page.goBack(); await page.waitForTimeout(300)
+    await page.goto(`${base}/`); await page.waitForSelector('#tk-body .card'); await page.waitForTimeout(300); fits &&= await fitsAll(page); await page.evaluate(() => { document.querySelector('#tk-filters').scrollLeft = 9999; const r = document.querySelector('[data-task="t-demo-loyalty"]').getBoundingClientRect(); scrollTo(0, r.top + scrollY - 420) }); await small('tasks-dropped'); await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(300)
+    await taskView(page, 'state'); await page.tap('#tk-body [data-act="tk-old"]'); await page.waitForSelector('#old .tk-five'); fits &&= await fitsAll(page); await small('tasks-old')
+    ok(fits && await page.evaluate(() => [...document.querySelectorAll('.tk-five .btn')].every((b) => b.scrollWidth <= b.clientWidth)), `${tag}: at 320 px the page, the choices, the filter and the five answers fit`)
+    await page.setViewportSize({ width, height: 800 })
+  }
   if (width === 390) {
     await page.goto(`${base}/#settings/tasks`); await page.waitForSelector('#settings [data-do="plan"]')
     await shot('tasks-settings')
@@ -1444,12 +1470,12 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(await page.evaluate(() => scrollY < 5 && document.querySelector('#tk-news').hidden && window.sameDocument), `${tag}: the button goes to the top, all with no reload`)
   await ctx.close(); await second.ctx.close()
 }
-{ // The old ones, one at a time: each of the four answers, Undo, and stopping halfway. Another page follows.
+{ // The old ones, one at a time: each of the five answers, Undo, and stopping halfway. Another page follows.
   const { ctx, page } = await open(browser, { width: 390 }), second = await open(browser, { width: 360 }), other = second.page, tag = 'old tasks'
   await openTasks(page); await openTasks(other)
   await taskView(page, 'state'); await taskView(other, 'state')
   for (const k of ['todo', 'parked']) await other.tap(`#tk-body [data-act="tk-fold"][data-key="${k}"]`)
-  await page.tap('#tk-body [data-act="tk-old"][data-kind="ask"]'); await page.waitForSelector('#old .tk-four')
+  await page.tap('#tk-body [data-act="tk-old"][data-kind="ask"]'); await page.waitForSelector('#old .tk-five')
   const shown = () => page.evaluate(() => document.querySelector('#old [data-act="tk-answer"]').dataset.task.replace('t-demo-', ''))
   const answer = async (a) => { const id = await shown(); await page.tap(`#old [data-answer="${a}"]`); await page.waitForFunction((id) => document.querySelector('#old [data-act="tk-answer"]')?.dataset.task !== `t-demo-${id}`, id, { timeout: 5000 }); return id }
   const parked = await answer('park')
@@ -1457,17 +1483,17 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(await page.evaluate(() => /^1 /.test(document.querySelector('#old h1').textContent)), `${tag}: Undo brings the last one back`)
   await answer('park')
   ok(await fitsAll(page), `${tag}: with the last answer told, the buttons fit`)
-  const kept = await answer('keep'), done = await answer('done'), gone = await answer('discard')
-  await page.tap('#old [data-act="tk-open"]'); await page.waitForSelector('#task:not([hidden]) .tk-title'); await page.tap('#task [data-act="tk-back"]'); await page.waitForSelector('#old:not([hidden]) .tk-four')
-  ok(await page.evaluate(() => /^5 (of|de) 6$/.test(document.querySelector('#old h1').textContent)), `${tag}: back from the task's page, it goes on from the same one`)
+  const kept = await answer('keep'), done = await answer('done'), dropped = await answer('drop'), gone = await answer('discard')
+  await page.tap('#old [data-act="tk-open"]'); await page.waitForSelector('#task:not([hidden]) .tk-title'); await page.tap('#task [data-act="tk-back"]'); await page.waitForSelector('#old:not([hidden]) .tk-five')
+  ok(await page.evaluate(() => /^6 (of|de) 6$/.test(document.querySelector('#old h1').textContent)), `${tag}: back from the task's page, it goes on from the same one`)
   await page.tap('#old [data-act="tk-back"]'); await page.waitForTimeout(400)
   for (const p of [page, other]) {
     if (p === page) await p.tap('#tk-body [data-act="tk-fold"][data-key="parked"]')
-    await p.tap('#tk-filters [data-kind="done"]'); await p.tap('#tk-body [data-act="tk-fold"][data-key="done"]')
+    for (const k of ['done', 'dropped']) { await p.tap(`#tk-filters [data-kind="${k}"]`); await p.tap(`#tk-body [data-act="tk-fold"][data-key="${k}"]`) }
     const s = await sections(p)
-    ok(s.parked.ids[0] === parked && s.you.ids[0] === kept && s.done.ids[0] === done && !JSON.stringify(s).includes(gone) && await p.evaluate(() => /^2 /.test(document.querySelector('.tk-older span').textContent)),
-      `${tag}: stopped halfway, what was done stays: parked, back on top, done, gone, two left${p === other ? ', on another phone too' : ''} (${[parked, kept, done, gone].join()})`)
-    await p.tap('#tk-filters [data-kind="done"]')
+    ok(s.parked.ids[0] === parked && s.you.ids[0] === kept && s.done.ids[0] === done && s.dropped.ids[0] === dropped && !JSON.stringify(s).includes(gone) && await p.evaluate(() => /^1 /.test(document.querySelector('.tk-older span').textContent)),
+      `${tag}: stopped halfway, what was done stays: parked, back on top, done, dropped, gone, one left${p === other ? ', on another phone too' : ''} (${[parked, kept, done, dropped, gone].join()})`)
+    for (const k of ['done', 'dropped']) await p.tap(`#tk-filters [data-kind="${k}"]`)
   }
   await ctx.close(); await second.ctx.close()
 }
@@ -1484,6 +1510,9 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.tap('.sheet [data-act="tk-set"][data-state="parked"]'); await page.waitForTimeout(600)
   let s = await sections(other)
   ok(s.parked.ids[0] === 'filters' && !s.you.ids.includes('filters'), `${tag}: a state set by hand moves it to the other section, on another phone too (${JSON.stringify(s.parked)})`)
+  await page.tap('#task [data-act="tk-state"]'); await page.waitForSelector('.sheet [data-act="tk-set"]'); await page.waitForTimeout(300)
+  await page.tap('.sheet [data-act="tk-set"][data-state="dropped"]'); await page.waitForTimeout(600)
+  ok(!JSON.stringify(await sections(other)).includes('filters') && await page.evaluate(() => !document.querySelector('#task .tk-acts') && !!document.querySelector('#task .tk-text')), `${tag}: dropped by hand, it leaves the open ones on another phone, with no Resume and where it stood`)
   await openTask(page, 'checkout')
   await page.tap('#task [data-act="tk-step"][data-step="2"]'); await page.waitForTimeout(600)
   ok(await page.evaluate(() => /2 (of|de) 4/.test(document.querySelector('#task').textContent)) && await other.evaluate(() => /2 (of|de) 4/.test(document.querySelector('[data-task="t-demo-checkout"]').textContent)), `${tag}: a marked step moves the progress`)
@@ -1773,7 +1802,7 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
   await page.goto(`${base}/?long`); await page.waitForFunction(() => document.querySelectorAll('#tk-body .card').length > 100)
   const ms = await page.evaluate(async () => { const tap = (by) => document.querySelector(`[data-by="${by}"]`).click(), frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r))); tap('state'); await frame(); const t = performance.now(); tap('recent'); await frame(); return Math.round(performance.now() - t) })
   const cards = await page.evaluate(() => document.querySelectorAll('#tk-body .card').length)
-  ok(cards > 200 && ms < 1000 && await fitsAll(page), `${tag}: a ledger of 400 tasks, ${cards} open, is drawn in ${ms} ms`)
+  ok(cards >= 200 && ms < 1000 && await fitsAll(page), `${tag}: a ledger of 400 tasks, ${cards} open, is drawn in ${ms} ms`)
   if (shots) for (const by of ['recent', 'state', 'project']) { await taskView(page, by); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-tasks-long-${by}.png` }) }
   mode = 'empty'
   await page.goto(`${base}/?empty`); await page.waitForSelector('#tk-body .empty')

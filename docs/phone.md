@@ -45,6 +45,18 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 |---|---|---|---|
 | ![](screenshots/phone-task-light.png) | ![](screenshots/phone-task-dark.png) | ![](screenshots/phone-tasks-merge-light.png) | ![](screenshots/phone-tasks-merge-dark.png) |
 
+| Dropped, its filter on (light) | (dark) | A dropped task (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-tasks-dropped-light.png) | ![](screenshots/phone-tasks-dropped-dark.png) | ![](screenshots/phone-task-dropped-light.png) | ![](screenshots/phone-task-dropped-dark.png) |
+
+| The states (light) | (dark) |
+|---|---|
+| ![](screenshots/phone-task-states-light.png) | ![](screenshots/phone-task-states-dark.png) |
+
+| 320 px, in Portuguese: the filter | A dropped task | The states | Old tasks |
+|---|---|---|---|
+| ![](screenshots/phone-tasks-dropped-320-pt.png) | ![](screenshots/phone-task-dropped-320-pt.png) | ![](screenshots/phone-task-states-320-pt.png) | ![](screenshots/phone-tasks-old-320-pt.png) |
+
 | Commenting (light) | (dark) | What became of it (light) | (dark) |
 |---|---|---|---|
 | ![](screenshots/phone-task-comment-field-light.png) | ![](screenshots/phone-task-comment-field-dark.png) | ![](screenshots/phone-task-comment-outcomes-light.png) | ![](screenshots/phone-task-comment-outcomes-dark.png) |
@@ -69,9 +81,9 @@ with that switch on every open phone. Its badge counts the tasks that ask you so
   - **Recent**, the one a phone opens on until you pick another: one flat list. A task moves to the top when it changes: a
     message about it sent to one of its chats, a turn that says something of it, a fact of its pull request, an answer owed to it, your correction
     ([what changes a task](tasks.md#who-has-the-ball)). A chat that starts or stops moves no other task.
-  - **By state:** a section each for Waiting on you, In progress, To do, Parked and Done. Waiting on you has the tasks that ask
+  - **By state:** a section each for Waiting on you, In progress, To do, Parked, Done and Dropped. Waiting on you has the tasks that ask
     you something, then those that **stopped, your move**: work left, nothing asked, nobody on it
-    (In progress shows while an agent works on a message about the task: [who has the ball](tasks.md#who-has-the-ball)). A tap on a heading folds it; To do, Parked and Done start folded.
+    (In progress shows while an agent works on a message about the task: [who has the ball](tasks.md#who-has-the-ball)). A tap on a heading folds it; To do, Parked, Done and Dropped start folded.
     Tasks with no change for 3 days fold under a line that counts them ("12 older").
   - **By project:** a group per project, the one you last acted in first, with its tasks by state in the header. A tap on the
     header folds it.
@@ -82,21 +94,22 @@ with that switch on every open phone. Its badge counts the tasks that ask you so
   in how many chats it lives, its last three pull requests with their state, how long ago it changed, and "Quiet for 7 days"
   when nobody mentioned it for 5 days or more.
 - **Filters**, the same for the three views: **Projects** picks one or more; each state is a button that hides or shows it, with
-  how many tasks it has under the other filters. Done starts hidden, and shows the last 7 days. With a filter on, the page
+  how many tasks it has under the other filters. Done and Dropped start hidden, and show the last 7 days. With a filter on, the page
   says how many tasks show ("Filtered: 11 of 21 tasks") next to **Clear filters**.
 - **Older tasks, one at a time:** **Go through them**, on the "older" line, shows each with where it stands, its last words and
-  when, and four buttons: **Still matters** (it counts as changed now), **Park**, **Done** and **Not a task**. The next one comes
+  when, and five buttons: **Still matters** (it counts as changed now), **Park**, **Done**, **Drop** (it will not be done) and **Not a task**. The next one comes
   at once, **Undo** takes the last answer back, and you can stop at any point. **Open the task** goes to its page and Back returns.
 - **Header:** the profile picker (the board's: a task is in a profile when one of its chats is), the search (every word, in
-  the title, the project, what is expected and the status; it also finds finished tasks, hidden or older than 7 days) and
+  the title, the project, what is expected and the status; it also finds done and dropped tasks, hidden or older than 7 days) and
   Settings.
 - The phone remembers the view, the filters and what is folded.
 
 **A task's page** (`#task=<id>`; Back returns to the list, or to the page from a chat opened there):
 
-- **Its state:** a tap on the pill picks another; **Mark done** is one tap. Next to it the project; under it what is
+- **Its state:** a tap on the pill picks another; **Mark done** is one tap. **Dropped** is for what will not be done: the page
+  then shows why, where it says where a task stands, and the steps as they were. Next to it the project; under it what is
   expected of you and where it stands.
-- **Resume in the chat** (while it is not done) opens a chat of the task that is on the board: the one other chat at work on it, else
+- **Resume in the chat** (while it is not done or dropped) opens a chat of the task that is on the board: the one other chat at work on it, else
   the one that last moved it, else the one it was asked in. With none there is no Resume. [The task's record](tasks.md#resuming-a-task) comes in the draft, after what the draft already held: what you asked and when, the steps, the links, where it stands and the last events, with the
   request to check it before going on. You edit and send: nothing is sent by itself. A record still in the draft is not added again.
 - **A comment field** stays at the bottom, whatever the task's state. What you write there is about this task: it corrects the list
@@ -387,7 +400,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   open tasks have this chat (not done), whether they were asked here, are worked on here or only asked this chat something, in any
   profile. It is there whether the agent works or not, and leaves the pill above where it is; with no open task there is none. In
   the waiting colour, with a raised hand, one of them asks you something. A tap opens *Tasks of this chat*: the open ones as the
-  Tasks tab's rows, those in progress first, then the last change first, and the done ones folded under "2 done". A row opens the
+  Tasks tab's rows, those in progress first, then the last change first, and the done and dropped ones folded under "2 done · 1 dropped". A row opens the
   task's page, and Back returns to the message you were reading, with your draft. The number and the open sheet follow each
   change with no reload.
 

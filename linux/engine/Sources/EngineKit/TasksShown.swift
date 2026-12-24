@@ -12,8 +12,8 @@ enum TaskShown: Equatable {
     var state: TaskState { if case .ledger(let s) = self { s } else { .you } }
 }
 
-/// An answer for an old task: it still matters, parked, done, or not a task.
-enum TaskSortAnswer: String { case keep, park, done, discard }
+/// An answer for an old task: it still matters, parked, done, dropped, or not a task.
+enum TaskSortAnswer: String { case keep, park, done, drop, discard }
 
 extension LedgerTask {
     /// The person acted on it at `at`.
@@ -43,8 +43,8 @@ extension Tasks {
     /// when the prompt it works on is about `t`.
     func shown(_ t: LedgerTask) -> TaskShown {
         if working(on: t) { return .ledger(.doing) }
-        // A chat was asked for him, and he set nothing since.
-        if t.history.contains(where: { $0.comment?.waiting.map { clock() - $0 < Self.owedMs && $0 >= t.personAt ?? .min } ?? false }) { return .ledger(.doing) }
+        // A chat was asked for him, and he set nothing since, nor gave the task up in a chat.
+        if t.history.contains(where: { $0.comment?.waiting.map { clock() - $0 < Self.owedMs && $0 >= max(t.personAt ?? .min, t.state == .dropped ? t.stateAt : .min) } ?? false }) { return .ledger(.doing) }
         guard t.state == .doing else { return .ledger(t.state) }
         // Set by hand (a comment says what is left, not that somebody is on it), and the engine applied nothing to it since.
         if let hand = t.personAt, hand == t.stateAt, t.engineAt ?? .min <= hand, !t.history.contains(where: { $0.at == hand && $0.comment != nil }),
@@ -70,6 +70,7 @@ extension Tasks {
         case .keep: try edit(id) { _ in }
         case .park: try setState(id, .parked, expects: nil)
         case .done: try setState(id, .done, expects: nil)
+        case .drop: try setState(id, .dropped, expects: nil)
         case .discard: try discard(id)
         }
         if let was, let t = tasks[id] { sorted[id] = (was, t.touchedAt) }

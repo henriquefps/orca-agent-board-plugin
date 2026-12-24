@@ -90,6 +90,8 @@ public struct TaskEvent: Codable, Equatable, Sendable {
     public var item: String?
     /// What became of a `comment` (TasksComment.swift).
     public var comment: TaskComment?
+    /// `TaskEvent.sent`.
+    var dropped: Bool?
 }
 
 public struct LedgerTask: Codable, Equatable, Sendable {
@@ -315,7 +317,7 @@ public final class Tasks {
         }
         factsChanged()
         let now = clock()
-        for t in tasks.values where t.state == .done && !t.discarded && now - t.touchedAt > Self.keepMs { drop(t.id); changed = true }
+        for t in tasks.values where t.state.ended && !t.discarded && now - t.touchedAt > Self.keepMs { drop(t.id); changed = true }
         if changed { saveChats() }
         pump()
     }
@@ -484,7 +486,7 @@ public final class Tasks {
         settle(&piece, sid)
         let listed = listed(sid, piece)
         // Without the person's words nothing opens, and without a task nothing moves.
-        guard piece.lines.contains(where: { $0.who == .person }) || listed.contains(where: { $0.state != .done })
+        guard piece.lines.contains(where: { $0.who == .person }) || listed.contains(where: { !$0.state.ended })
             || piece.lines.contains(where: { $0.who == .mail && $0.task == nil }) && !listed.isEmpty else { return nil }
         guard allowed, let reader else { return on && offByLimit ? "limit" : "failed" }
         var labels: [String: String] = [:]
@@ -532,8 +534,8 @@ public final class Tasks {
     /// The chat's tasks as the model sees them: the open ones and the last finished, oldest first.
     func listed(_ sid: String) -> [LedgerTask] {
         let here = tasks.values.filter { t in !t.discarded && t.chats.contains { $0.id == sid } }
-        let done = here.filter { $0.state == .done }.sorted { $0.stateAt > $1.stateAt }.prefix(Self.recentDone)
-        return (here.filter { $0.state != .done } + done).sorted { ($0.askedAt, $0.id) < ($1.askedAt, $1.id) }
+        let done = here.filter(\.state.ended).sorted { $0.stateAt > $1.stateAt }.prefix(Self.recentDone)
+        return (here.filter { !$0.state.ended } + done).sorted { ($0.askedAt, $0.id) < ($1.askedAt, $1.id) }
     }
 
     // MARK: What the ids and facts prove
@@ -628,6 +630,8 @@ public final class Tasks {
         let l = t.links[i]
         guard l.landed else { tasks[id] = t; return save([id]) }
         t.history.append(TaskEvent(at: at, by: "fact", what: l.kind == "pr" ? "merged" : "released", text: l.proof, chat: chat, item: item))
+        // He gave it up: the merge is on record, and moves nothing.
+        guard t.state != .dropped else { t.touchedAt = max(t.touchedAt, at); tasks[id] = t; return save([id]) }
         // A merge proves a step better than the words that already marked it.
         if let s = l.step, t.steps.indices.contains(s - 1), t.steps[s - 1].done, t.steps[s - 1].personAt == nil { t.steps[s - 1].proof = l.proof }
         if let s = l.step, t.steps.indices.contains(s - 1), !t.steps[s - 1].done, at > t.steps[s - 1].personAt ?? .min {
@@ -663,7 +667,7 @@ public final class Tasks {
     /// What GitHub says now of the open tasks' links.
     func factsChanged() {
         guard on else { return }
-        for t in tasks.values where !t.discarded && t.state != .done {
+        for t in tasks.values where !t.discarded && !t.state.ended {
             for (i, l) in t.links.enumerated() where !l.final {
                 guard let s = l.pr.flatMap({ engine.inputs.prs.status($0) }) else { continue }
                 // Checks that started or ended; a merge says so itself.
@@ -681,14 +685,14 @@ public final class Tasks {
     /// The pull requests the engine should ask GitHub about for the ledger.
     var prRefs: [PrRef] {
         guard on else { return [] }
-        return tasks.values.filter { !$0.discarded && $0.state != .done }.flatMap { $0.links.filter { !$0.final }.compactMap(\.pr) }
+        return tasks.values.filter { !$0.discarded && !$0.state.ended }.flatMap { $0.links.filter { !$0.final }.compactMap(\.pr) }
     }
 
     /// The repositories with an awaited release, each asked every 5 minutes.
     func releaseRepos() -> [String] {
         guard on else { return [] }
         let now = clock()
-        let repos = Set(tasks.values.filter { !$0.discarded && $0.state != .done }.flatMap { $0.links.filter { $0.state == "pending" }.map(\.repo) })
+        let repos = Set(tasks.values.filter { !$0.discarded && !$0.state.ended }.flatMap { $0.links.filter { $0.state == "pending" }.map(\.repo) })
         let due = repos.filter { now - (releasesAt[$0] ?? 0) >= 5 * 60_000 }
         for r in due { releasesAt[r] = now }
         return due.sorted()
@@ -696,7 +700,7 @@ public final class Tasks {
 
     /// The releases of `repo`: `v1.2.0` is also out as `app-v1.2.0`.
     func released(_ repo: String, _ releases: [GitHubRelease]) {
-        for t in tasks.values where !t.discarded && t.state != .done {
+        for t in tasks.values where !t.discarded && !t.state.ended {
             for (i, l) in t.links.enumerated() where l.state == "pending" && l.repo == repo {
                 let v = l.ref.hasPrefix("v") ? String(l.ref.dropFirst()) : l.ref
                 guard let r = releases.first(where: { $0.tag == l.ref || $0.tag == v || $0.tag == "v\(v)" || $0.tag.hasSuffix("-v\(v)") }) else { continue }
@@ -745,6 +749,9 @@ public final class Tasks {
             }
             // The line that asked for it can't show it finished or waiting: the turn's answer does.
             if c.state == .done || c.state == .you, l.who != .fact, t.history.first?.item == l.item, let answer = Self.answer(to: l, in: piece) { l = answer }
+            // Only he gives a task up, never in the line that asked for it, and only he takes it back.
+            if c.state == .dropped, l.who != .person || t.history.first?.item == l.item { c.state = nil }
+            guard t.state != .dropped || l.who == .person else { dropped += 1; continue }
             let quote = Self.quote(c.quote, l.text), by = l.who == .fact ? "fact" : l.who.rawValue
             // One step is the task itself.
             let lone = t.steps.isEmpty && c.steps.filter { $0.n == 0 }.count == 1
@@ -786,15 +793,17 @@ public final class Tasks {
             }
             // Said again: what happened before it does not end the wait.
             if c.state == .you, t.state == .you, l.at > t.personAt ?? .min { t.stateAt = max(t.stateAt, l.at) }
-            if let s = c.state, s != t.state, l.at >= t.stateAt, l.at > t.personAt ?? .min, s != .done || Self.finishes(t, l) {
+            if let s = c.state, s != t.state, s == .dropped ? Self.givesUp(&t, l.at) : l.at >= t.stateAt, l.at > t.personAt ?? .min, s != .done || Self.finishes(t, l) {
                 move(&t, s, TaskEvent(at: l.at, by: by, what: "state", text: quote, chat: sid, item: l.item))
             }
             if l.at >= t.touchedAt {
                 if t.state == .you, !c.expects.isEmpty { t.expects = c.expects }
-                if !c.status.isEmpty { t.status = c.status }
+                if !c.status.isEmpty, t.state != .dropped { t.status = c.status }
                 if t.state == .you, t.expects.isEmpty { t.expects = t.status }
                 t.touchedAt = l.at
             }
+            // Why he gave it up, else his words.
+            if c.state == .dropped, t.state == .dropped { t.status = c.status.isEmpty ? quote : c.status }
             if !t.chats.contains(where: { $0.id == sid }) { t.chats.append(chat(sid, .consulted)) }
             if let at = piece.asked(l) { t.act(at) }
             t.engineAt = max(t.engineAt ?? l.at, l.at)
@@ -803,7 +812,7 @@ public final class Tasks {
         }
         for id in shipped(piece, sid, about, given: given) where !touched.contains(id) { touched.append(id) }
         // Work handed over that the model left out: it is the piece's only task's, or the chat's only open one's.
-        let open = listed(sid, piece).filter { $0.state != .done }.map(\.id)
+        let open = listed(sid, piece).filter { !$0.state.ended }.map(\.id)
         if let only = touched.count == 1 ? touched[0] : touched.isEmpty && open.count == 1 ? open[0] : nil, var t = tasks[only] {
             for l in piece.lines { if let h = l.handoff, handed.insert(l.id).inserted { hand(&t, h, l, sid) } }
             if t != tasks[only] { tasks[only] = t; if touched.isEmpty { touched.append(only) } }
@@ -823,6 +832,13 @@ public final class Tasks {
             let w = words(o.quote)
             return !q.isEmpty && !w.isEmpty && (q.isSubset(of: w) || w.isSubset(of: q))
         }
+    }
+
+    /// Whether his giving `t` up at `at` stands: unless he moved it since. What a merge or a release did meanwhile is taken back.
+    static func givesUp(_ t: inout LedgerTask, _ at: Int64) -> Bool {
+        guard at > t.personAt ?? .min, !t.history.contains(where: { $0.by == "person" && $0.what == "state" && $0.at > at }) else { return false }
+        t.history.removeAll { $0.by == "fact" && $0.what == "state" && $0.at > at }
+        return true
     }
 
     /// Another chat's answer or an open pull request is still due on it.
@@ -853,8 +869,8 @@ public final class Tasks {
     func step(_ c: TaskChange, _ l: TaskLine, _ sid: String) -> (task: String, n: Int)? {
         guard l.who == .person || l.who == .mail else { return nil }
         let named = TaskSteps.numbered(c.title) // "Phase 1", of the plan asked last
-        if named.count == 1, let n = named.first, let t = listed(sid).last(where: { $0.state != .done && $0.steps.indices.contains(n) && !$0.steps[n].done }) { return (t.id, n + 1) }
-        for t in listed(sid) where t.state != .done {
+        if named.count == 1, let n = named.first, let t = listed(sid).last(where: { !$0.state.ended && $0.steps.indices.contains(n) && !$0.steps[n].done }) { return (t.id, n + 1) }
+        for t in listed(sid) where !t.state.ended {
             if let i = t.steps.firstIndex(where: { !$0.done && Self.alike($0.title, c.title) >= 0.6 }) { return (t.id, i + 1) }
         }
         return nil
@@ -871,6 +887,8 @@ public final class Tasks {
             if t.discarded { if alike >= 0.5 || (same && alike >= 0.3) { return nil } } else if alike >= 0.8 && (t.state != .done || same) { return t.id }
             else if t.state == .you, !expects.isEmpty, Self.same(t, c, expects: expects) { return t.id }
         }
+        // Given up without ever being on the list: nothing to keep.
+        guard c.state != .dropped else { return nil }
         let s = c.state ?? .doing
         let id = "t" + String(UInt64.random(in: 0...UInt64.max), radix: 16)
         var t = LedgerTask(id: id, title: title, state: s == .done || s == .you ? .doing : s, stateAt: l.at, askedAt: l.at, touchedAt: l.at)
@@ -925,7 +943,7 @@ public final class Tasks {
         guard var t = tasks[id], t.suggest == nil else { return }
         let mine = Set(t.chats.map(\.id)), project = t.chats.first?.project
         t.suggest = tasks.values.filter { o in
-            o.id != id && !o.discarded && o.state != .done && !t.distinct.contains(o.id) && o.chats.first?.project == project
+            o.id != id && !o.discarded && !o.state.ended && !t.distinct.contains(o.id) && o.chats.first?.project == project
                 && !o.chats.contains { mine.contains($0.id) } && Self.alike(o.title, t.title) >= 0.6
         }.min { $0.askedAt < $1.askedAt }?.id
         if t.suggest != nil { tasks[id] = t }

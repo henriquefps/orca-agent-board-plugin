@@ -898,9 +898,9 @@ html.tab-tasks body, html.tab-tasks #tk-top { background: var(--group-back); }
 .tk-last { margin: 0 2px; padding: 2px 0 2px 12px; border-left: 3px solid var(--input); overflow-wrap: anywhere; }
 .tk-last p { margin: 0 0 4px; font-size: 0.9375rem; font-style: italic; } .tk-last footer { font-size: 0.8125rem; color: var(--muted-fg); }
 .tk-answers { flex: none; width: 100%; max-width: 640px; margin: 0 auto; padding: 8px 16px calc(env(safe-area-inset-bottom) + 12px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.tk-four { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.tk-four .btn { min-height: 3.25rem; height: auto; padding: 6px 10px; justify-content: center; background: var(--group); }
-.tk-four .btn.primary { background: var(--primary); }
+.tk-five { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tk-five .btn { min-height: 3.25rem; height: auto; padding: 6px 10px; justify-content: center; background: var(--group); }
+.tk-five .btn.primary { grid-column: 1 / -1; background: var(--primary); }
 .tk-undo { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; color: var(--muted-fg); }
 .tk-undo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-undo .btn { min-height: 2.75rem; color: var(--fg); }
