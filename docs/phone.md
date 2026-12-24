@@ -1289,9 +1289,6 @@ Checked against Orca's source (2026-12-14) and on a phone:
   `worktree.activate` / `session.tabs.activate` send to clients.
 - The only host-free links are a bot's (`orca://bot/<id>`), which the board uses.
 
-[`orca-mobile-link-proposal.md`](orca-mobile-link-proposal.md) drafts a small change to Orca that would let a link
-name the computer by its key fingerprint, which the engine can compute from its pairings.
-
 ### Access
 
 - `tailscale serve` publishes the port on the tailnet over HTTPS and adds `Tailscale-User-Login` to each request.
