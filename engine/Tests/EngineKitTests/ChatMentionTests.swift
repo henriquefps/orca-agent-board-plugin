@@ -56,8 +56,8 @@ extension ChatTests {
         #"{"environmentId":"\#(env)","serverName":"The \#(name)","serverKey":"key-\#(name)","platform":"linux","access":null,"supported":\#(supported)}"#
     }
 
-    /// Asks as the phone does when `@` opens: the list, and the paired machines' bots with how long they took.
-    private func at(_ own: FakePromptHost, _ peers: [(host: String, port: ChatPort)], machine: String = LOCAL_HOST) async throws -> (own: [WireValue], peers: [WireValue], listTook: TimeInterval) {
+    /// Asks as the phone does when `@` opens: the list, and the paired machines' bots; `listFirst`: the list came before them, though asked after.
+    private func at(_ own: FakePromptHost, _ peers: [(host: String, port: ChatPort)], machine: String = LOCAL_HOST) async throws -> (own: [WireValue], peers: [WireValue], listFirst: Bool) {
         let (e, s) = await served()
         e.chatPortOverride = own
         e.chatPeersOverride = peers
@@ -67,14 +67,16 @@ extension ChatTests {
         let key = try #require(w.agents.first { structuredSessionId($0) != nil }?.id)
         s.receive(id, #"{"id":"1","type":"chat.open","key":"\#(key)"}"#)
         _ = try await lines(ch) { ls in self.reply(ls, "1") != nil }
-        let t0 = Date()
         s.receive(id, #"{"id":"p","type":"chat.mentionPeers","key":"\#(key)"}"#)
         s.receive(id, #"{"id":"m","type":"chat.mentions","key":"\#(key)"}"#)
-        var got = try await lines(ch) { ls in self.reply(ls, "m") != nil }
-        let took = Date().timeIntervalSince(t0)
-        if reply(got, "p") == nil { got += try await lines(ch) { ls in self.reply(ls, "p") != nil } }
+        var got: [WireValue] = []
+        for _ in 0..<4 where reply(got, "m") == nil || reply(got, "p") == nil { // each up to 5 s: a busy machine is slow
+            let before = got
+            got += try await lines(ch) { ls in self.reply(before + ls, "m") != nil && self.reply(before + ls, "p") != nil }
+        }
+        let order = got.compactMap { $0["type"]?.string == "reply" ? $0["id"]?.string : nil }
         s.closed(id)
-        return (try #require(reply(got, "m")?["result"]?["bots"]?.array), try #require(reply(got, "p")?["result"]?["bots"]?.array), took)
+        return (try #require(reply(got, "m")?["result"]?["bots"]?.array), try #require(reply(got, "p")?["result"]?["bots"]?.array), order.first == "m")
     }
 
     /// A chat on one machine is offered the bots of the two others: the server its machine is paired to, and a machine
@@ -86,7 +88,7 @@ extension ChatTests {
         let away = bots("away", avatar: "mascot:B1"), stranger = bots("stranger", avatar: "mascot:B1")
         away.silent = true
         let r = try await at(desk, [("Studio", studio), ("Away", away), ("Laptop", laptop), ("Stranger", stranger)])
-        #expect(r.own.map { $0["id"]?.string } == ["b-desk"] && r.own[0]["machine"] == nil && r.listTook < 1.5)
+        #expect(r.own.map { $0["id"]?.string } == ["b-desk"] && r.own[0]["machine"] == nil && r.listFirst)
         #expect(r.peers.map { $0["address"]?.string } == ["bot:b-studio@env-studio", "bot:b-laptop@client:inst-laptop"])
         #expect(r.peers.map { $0["machine"]?.string } == ["Studio", "Laptop"])
         #expect(r.peers.map { $0["purpose"]?.string } == ["Minds studio", "Minds laptop"])
