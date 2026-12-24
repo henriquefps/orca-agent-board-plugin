@@ -527,7 +527,7 @@ func within<T>(_ seconds: Double, _ work: @escaping @MainActor () async -> T?) a
 
 extension AndroidCenter {
     /// `project` and `group`: its project's name and a short key for it; `floating`: it has none; `bot`: a bot's name,
-    /// with `img` (a file under `/avatars/`) or `emoji`: its own picture; `takes`: it takes messages (a group's
+    /// with `img` (a file under `/avatars/`), `mascot` (with `tile` and `rim`, as `AvatarVM`) or `emoji`: its own picture; `takes`: it takes messages (a group's
     /// member does not), so it may be a target in Android's share sheet.
     static func about(_ cardId: String, _ i: BoardInputs) -> [String: Any] {
         guard let (a, w) = findAgent(id: cardId, in: i.snapshot) else { return [:] }
@@ -541,6 +541,7 @@ extension AndroidCenter {
         if let home {
             let v = ViewModels.avatar(home, i)
             if v.kind == "image", let p = v.path { o["img"] = (p as NSString).lastPathComponent } else if v.kind == "emoji" { o["emoji"] = v.text }
+            else if let m = v.mascot { o["mascot"] = m; o["tile"] = v.tile; o["rim"] = v.rim }
         }
         return o
     }

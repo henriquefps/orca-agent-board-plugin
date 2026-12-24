@@ -54,6 +54,36 @@ import Testing
         #expect(site.respond(method: .GET, uri: "/strings.json", headers: me).body == Data("{}".utf8))
     }
 
+    /// From Orca's `bots.list` to the phone: a bot's mascot arrives with its colour and a picture the phone can load; an
+    /// id we have no picture of, and a colour that is not one, fall back.
+    @Test func aBotsMascotReachesThePhone() async throws {
+        let bots = [(##""avatar":"mascot:K2","avatarColor":"#c9b8e8""##, "Light"), (##""avatar":"mascot:A1","avatarColor":"#1f2126""##, "Dark"),
+                    (##""avatar":"mascot:T1","avatarColor":"red""##, "Plain"), (##""avatar":"mascot:Z9","avatarColor":"#1f2126""##, "Newer")]
+        func json(_ text: String) throws -> JSON { try #require(JSON.parse(Data(text.utf8))) }
+        let list = try json("{\"bots\":[" + bots.map { #"{"id":"\#($1)","name":"\#($1)","folderWorkspaceId":"\#($1)",\#($0)}"# }.joined(separator: ",") + "]}")
+        let ps = try json("{\"worktrees\":[" + bots.map { _, n in
+            #"{"worktreeId":"folder:\#(n)","repo":"Bots","bot":"\#(n)","botHome":true,"displayName":"\#(n)","agents":[{"paneKey":"p\#(n)","orcaSessionId":"s\#(n)","state":"waiting","updatedAt":\#(Engine.clock)}]}"#
+        }.joined(separator: ",") + "]}")
+        let (e, s) = await served()
+        e.inputs.snapshot = snapshotFromCli([CliHostData(host: try hostsFromEnvironments(json("{}"))[0], ps: ps, repos: [], bots: botsFromList(list))])
+        let ch = EmbeddedChannel()
+        s.receive(s.open(ch), #"{"type":"client.hello"}"#)
+        let cards = try await lines(ch).compactMap { $0["board"]?["items"]?.array }.first ?? []
+        func avatar(_ bot: String) -> WireValue? { cards.first { $0["profileKey"]?.string == "bot:\(bot)" }?["avatar"] }
+
+        #expect(avatar("Light")?["mascot"]?.string == "K2" && avatar("Light")?["tile"]?.string == "#c9b8e8" && avatar("Light")?["rim"] == nil)
+        #expect(avatar("Dark")?["mascot"]?.string == "A1" && avatar("Dark")?["tile"]?.string == "#1f2126" && avatar("Dark")?["rim"] == .bool(true))
+        #expect(avatar("Plain")?["tile"]?.string == MASCOT_COLOR)
+        #expect(avatar("Newer")?["kind"]?.string == "initial" && avatar("Newer")?["text"]?.string == "N" && avatar("Newer")?["mascot"] == nil)
+
+        let web = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../web").standardized.path
+        let site = Site(owner: Self.owner, webDir: web, avatarDir: tempDir(), strings: Data())
+        for file in MASCOT_IDS.flatMap({ [$0, "\($0)-rim"] }) {
+            let r = site.respond(method: .GET, uri: "/mascots/\(file).webp", headers: headers([("Tailscale-User-Login", Self.owner)]))
+            #expect(r.status == .ok && r.type == "image/webp" && r.body.count > 1000, "\(file)")
+        }
+    }
+
     @Test func readOnlySettingsNeverTouchTheFile() throws {
         let path = tempDir() + "/settings.json"
         try Data(#"{"host":"Local","refreshSeconds":5}"#.utf8).write(to: URL(fileURLWithPath: path))

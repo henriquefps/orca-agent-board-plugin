@@ -108,13 +108,31 @@ public struct BoardWorkspace: Identifiable, Equatable, Sendable {
     public var isBot: Bool { bot != nil }
 }
 
-/// How a bot's picture is drawn: the image Orca serves (`bots.avatar.read`), the emoji the person picked, or a
-/// circle with the bot's initial (also for Orca's mascots, which Orca draws in JavaScript and the board does not copy).
+/// How a bot's picture is drawn: the image Orca serves (`bots.avatar.read`), one of Orca's mascots, the emoji the
+/// person picked, or a circle with the bot's initial.
 public enum BotAvatar: Equatable, Sendable {
     /// PNG bytes, and a key that changes when the picture does (`<host>|<bot id>|<avatar version>`).
     case image(key: String, png: Data)
+    /// The picture `mac/resources/mascots/<id>.webp` on its tile `color` (`#rrggbb`), over `<id>-rim.webp` when
+    /// `isDarkTile(color)`; `outfit`: Orca's id of what it wears, which no app draws yet.
+    case mascot(id: String, color: String, outfit: String?)
     case emoji(String)
     case initial
+}
+
+/// The mascots whose pictures we ship (docs/phone.md, "Bot pictures"); any other id draws as the initial.
+public let MASCOT_IDS: Set<String> = ["A1", "B1", "D1", "E1", "F1", "G1", "H1", "H2", "I1", "J1", "K2", "L2", "M1", "N1", "O1", "P3", "Q1", "R3", "S2", "T1"]
+/// The tile of a mascot whose bot has no colour, as in Orca.
+public let MASCOT_COLOR = "#b3dbf4"
+
+/// Dark enough (relative luminance under 0.18, Orca's rule) that a mascot needs its light rim. `color`: `#rrggbb`.
+public func isDarkTile(_ color: String) -> Bool {
+    guard let v = Int(color.dropFirst(), radix: 16) else { return false }
+    let c = [v >> 16, v >> 8, v].map { x -> Double in
+        let s = Double(x & 255) / 255
+        return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.18
 }
 
 public struct BoardSnapshot: Equatable, Sendable {

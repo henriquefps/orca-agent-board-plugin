@@ -28,7 +28,7 @@ extension ChatTests {
         #expect(at == at.sorted(by: >))
         let bots = m["bots"]?.array ?? []
         #expect(bots.map { $0["name"]?.string } == ["Researcher", "Release Watcher"] && bots[0]["purpose"]?.string?.isEmpty == false)
-        #expect(bots[1]["avatar"]?["kind"]?.string == "emoji" && m["chats"] == .bool(true))
+        #expect(bots[1]["avatar"]?["mascot"]?.string == "A1" && bots[1]["avatar"]?["rim"] == .bool(true) && m["chats"] == .bool(true))
 
         s.receive(id, #"{"id":"c","type":"chat.mentionChats","key":"\#(key)","botId":"bot-researcher"}"#)
         let chats = reply(try await lines(ch) { ls in self.reply(ls, "c") != nil }, "c")?["result"]?["chats"]?.array ?? []

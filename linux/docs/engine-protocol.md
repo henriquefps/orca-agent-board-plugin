@@ -289,7 +289,7 @@ Every item has a `kind`.
 
 - A header click sends `board.setGroup` with `key`. `more` (absent when every chat shows) sends `board.toggleBot` with `expandKey`. `counts` is filled only while the bot is closed.
 
-**Avatar**: `{"kind":"image","path":"…png"}`, `{"kind":"emoji","text":"🦊"}` or `{"kind":"initial","text":"R","color":3}`. `color` (0–5) picks the initial circle's colour, in the Mac app's order: unread blue, merged purple, passing green, working, waiting, failed. The PNG files are written once per picture version and never change.
+**Avatar**: `{"kind":"image","path":"…png"}`, `{"kind":"emoji","text":"🦊"}` `{"kind":"mascot","mascot":"A1","tile":"#1f2126","rim":true,"text":"R","color":3}` or `{"kind":"initial","text":"R","color":3}`. A mascot is `mac/resources/mascots/<mascot>.webp` on the colour `tile`, over `<mascot>-rim.webp` when `rim`; `text` and `color` are its initial, for an app without the picture. `color` (0–5) picks the initial circle's colour, in the Mac app's order: unread blue, merged purple, passing green, working, waiting, failed. The PNG files are written once per picture version and never change.
 
 **`run`** (one orchestration Run)
 

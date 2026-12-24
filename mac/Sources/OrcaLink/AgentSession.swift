@@ -454,7 +454,7 @@ extension OrcaLinkConnection {
         let purposes = Dictionary(roster.compactMap { b in b["specialty"].optString.map { (b["id"].string, $0) } }, uniquingKeysWith: { a, _ in a })
         return list["bots"].array.compactMap { b in
             guard let id = b["id"].optString, let name = b["name"].optString, !b["paused"].isTrue else { return nil }
-            return ChatMentionBot(id: id, name: name, purpose: purposes[id], avatar: b["avatar"].optString)
+            return ChatMentionBot(id: id, name: name, purpose: purposes[id], avatar: b["avatar"].optString, avatarColor: b["avatarColor"].optString)
         }
     }
 
@@ -1015,9 +1015,14 @@ public struct ChatSender: Codable, Equatable, Sendable {
     public var name: String?
     /// Its agent (`claude`, `codex`, …), when Orca knew.
     public var agent: String?
-    /// A bot, and its avatar as Orca stores it (an emoji, or a mascot or upload this board doesn't draw).
+    /// A bot, and its avatar as Orca stores it (an emoji, `mascot:<id>` or `upload:<version>`).
     public var bot: Bool?
     public var avatar: String?
+    /// Orca's message has no tile colour, so the board fills these in for a mascot it draws: the id, the tile's
+    /// colour, and whether it is dark (the mascot gets its rim).
+    public var mascot: String?
+    public var tile: String?
+    public var rim: Bool?
     /// The paired computer it wrote from, by the name it gave.
     public var host: String?
 
@@ -1120,13 +1125,17 @@ public struct ChatCommand: Codable, Equatable, Sendable {
     }
 }
 
-/// A bot `@` offers. `avatar`: `bots.list`'s reference (`mascot:…`, `upload:…`, an emoji) or nil.
+/// A bot `@` offers. `avatar`: `bots.list`'s reference (`mascot:…`, `upload:…`, an emoji) or nil;
+/// `avatarColor`: its mascot's tile.
 public struct ChatMentionBot: Codable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var purpose: String?
     public var avatar: String?
-    public init(id: String, name: String, purpose: String? = nil, avatar: String? = nil) { self.id = id; self.name = name; self.purpose = purpose; self.avatar = avatar }
+    public var avatarColor: String?
+    public init(id: String, name: String, purpose: String? = nil, avatar: String? = nil, avatarColor: String? = nil) {
+        self.id = id; self.name = name; self.purpose = purpose; self.avatar = avatar; self.avatarColor = avatarColor
+    }
 }
 
 /// One of a bot's chats `@` offers; `id` is its Orca session id. `at`: last activity, ms since 1970.

@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, imageKind, imageName, pastedFiles, sharedText } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
@@ -595,10 +595,11 @@ const AGENT_TYPE = { worker_done: () => t('done'), question: () => t('question')
   task: () => t('task'), automation: () => t('automation') }
 const AGENT_KIND = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', amp: 'Amp', muse: 'Muse' }
 
-/** The sender's mark: a bot's emoji avatar or initial, an agent's initial in its tile, else a generic agent. */
+/** The sender's mark: a bot's mascot, emoji or initial, an agent's initial in its tile, else a generic agent. */
 function senderMark(a) {
   const s = a.senders?.[0]
   if (a.kind === 'automation') return `<span class="amark">${icon('clock')}</span>`
+  if (s?.mascot) return mascotHtml(s, 'amark')
   if (s?.bot) {
     const emoji = s.avatar && !/^(mascot|upload):/.test(s.avatar) ? s.avatar : null
     return `<span class="amark bot">${esc(emoji || [...(s.name || '?').trim()][0]?.toUpperCase() || '?')}</span>`
@@ -1224,7 +1225,7 @@ function loadFiles(query) {
 
 const agentMark = (a) => a ? `<span class="amark kind k-${esc(a)}">${esc(a[0].toUpperCase())}</span>` : `<span class="amark">${icon('robot')}</span>`
 const botMark = (av = {}) => av.kind === 'image' && av.path ? `<img class="amark" alt="" src="/avatars/${esc(av.path.split('/').pop())}">`
-  : `<span class="amark bot">${esc(av.text || '?')}</span>`
+  : av.mascot ? mascotHtml(av, 'amark') : `<span class="amark bot">${esc(av.text || '?')}</span>`
 const mentionRow = (i, lead, title, sub, trail = '') => `<div class="mrow"><button class="mpick" data-keep data-c="mention" data-i="${i}">${lead}<span class="mt"><span class="mn">${esc(title)}</span>${sub ? `<span class="ms">${esc(sub)}</span>` : ''}</span></button>${trail}</div>`
 
 function drawMention() {

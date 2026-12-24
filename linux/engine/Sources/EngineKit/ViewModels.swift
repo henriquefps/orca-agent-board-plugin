@@ -143,7 +143,9 @@ public enum ItemVM: Encodable {
 
 public struct PrVM: Encodable { var number: Int; var url: String; var state: String; var ci: String; var review: String }
 public struct ChildrenVM: Encodable { var count: Int, working: Int, waiting: Int, failed: Int, unread: Int }
-public struct AvatarVM: Encodable { var kind: String; var path: String?; var text: String?; var color: Int? }
+/// `mascot`, `tile`, `rim`: the mascot's id, its tile's colour and whether it is dark. A mascot carries the initial too,
+/// for an app without its picture.
+public struct AvatarVM: Encodable { var kind: String; var path: String?; var text: String?; var color: Int?; var mascot: String?; var tile: String?; var rim: Bool? }
 public struct ParentVM: Encodable { var before: String; var label: String; var after: String; var avatar: AvatarVM? }
 public struct RenameVM: Encodable { var available: Bool; var help: String }
 
@@ -437,13 +439,16 @@ public enum ViewModels {
 
     static func avatar(_ w: BoardWorkspace, _ i: BoardInputs) -> AvatarVM {
         let name = w.bot ?? w.name
+        var initial = AvatarVM(kind: "initial", text: botInitial(name), color: avatarColorIndex(name, count: 6))
         switch w.avatar {
         case .image(let key, let png):
             if let p = i.avatarFile(key, png) { return AvatarVM(kind: "image", path: p) }
         case .emoji(let e): return AvatarVM(kind: "emoji", text: e)
+        case .mascot(let id, let color, _):
+            initial.kind = "mascot"; initial.mascot = id; initial.tile = color; initial.rim = isDarkTile(color) ? true : nil
         case .initial: break
         }
-        return AvatarVM(kind: "initial", text: botInitial(name), color: avatarColorIndex(name, count: 6))
+        return initial
     }
 
     static func stale(_ w: BoardWorkspace) -> String? { w.staleSince.map { staleTooltip(host: w.host, since: $0) } }

@@ -21,7 +21,7 @@ import java.io.File
 
 /**
  * A chat as Android's conversation, from its message: its title, its one picture and its shortcut. The picture tells
- * the project: a bot's own (`img`, a file the computer serves; `emoji`), else the first letters of the project (or of a
+ * the project: a bot's own (`img`, a file the computer serves; `mascot`, one of the app's own on the colour `tile`; `emoji`), else the first letters of the project (or of a
  * bot without a picture) on a colour of its own; a neutral one for a chat of no project (`floating`).
  */
 object Chat {
@@ -82,6 +82,10 @@ object Chat {
         return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, minOf(size.outWidth, size.outHeight) / SEEN) })
     }
 
+    /** One of the pictures in assets/mascots, or null: an id newer than this app. */
+    private fun mascot(c: Context, name: String): Bitmap? = name.takeIf { it.matches(Regex("[A-Z0-9]+(-rim)?")) }
+        ?.let { runCatching { c.assets.open("mascots/$it.webp").use(BitmapFactory::decodeStream) }.getOrNull() }
+
     /** Android masks it (a circle, One UI's rounded square) and scales it down to 24 dp in a project's summary. */
     fun picture(c: Context, o: JSONObject): Bitmap {
         val out = createBitmap(SIDE, SIDE)
@@ -91,6 +95,13 @@ object Chat {
         file(c, o)?.takeIf { it.exists() }?.let(::load)?.let {
             canvas.drawColor(c.getColor(R.color.picture_back))
             canvas.drawBitmap(it, null, seen, Paint(Paint.FILTER_BITMAP_FLAG))
+            return out
+        }
+        mascot(c, o.optString("mascot"))?.let { face ->
+            canvas.drawColor(runCatching { Color.parseColor(o.optString("tile")) }.getOrDefault(c.getColor(R.color.picture_back)))
+            val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+            if (o.optBoolean("rim")) mascot(c, "${o.optString("mascot")}-rim")?.let { canvas.drawBitmap(it, null, seen, smooth) }
+            canvas.drawBitmap(face, null, seen, smooth)
             return out
         }
         val emoji = o.optString("emoji")

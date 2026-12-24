@@ -110,6 +110,12 @@ export const shortCount = (n) => (n > 99 ? '99+' : String(n))
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c])
 
+/** One of Orca's mascots on its tile, its light rim under it on a dark one. An SVG: the page's CSP allows no inline style for the colour. */
+export const mascotHtml = ({ mascot, tile, rim }, cls) => {
+  const image = (name) => `<image href="/mascots/${escapeHtml(name)}.webp" width="256" height="256"/>`
+  return `<svg class="${cls}" viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" fill="${escapeHtml(tile)}"/>${rim ? image(`${mascot}-rim`) : ''}${image(mascot)}</svg>`
+}
+
 /** A link the chat may open: http(s) and mailto only, never `javascript:`, `data:` or a relative path. */
 export function safeHref(url) {
   const u = String(url || '').trim()

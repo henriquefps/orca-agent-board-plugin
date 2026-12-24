@@ -1655,6 +1655,9 @@ for (const dark of [false, true]) {
   const m0 = await menu()
   ok(m0.shown && m0.groups.length === 3, `${tag}: @ lists Agents, Bots and Files (${m0.groups.join(', ')})`)
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${tag}: no sideways scroll with the list open`)
+  const faces = await page.evaluate(async () => Promise.all([...document.querySelectorAll('#chat svg.amark')].map(async (s) => ({ tile: s.querySelector('rect').getAttribute('fill'),
+    loaded: (await Promise.all([...s.querySelectorAll('image')].map((i) => { const p = new Image(); p.src = i.getAttribute('href'); return p.decode().then(() => 1, () => 0) }))).join('') }))))
+  ok(faces.map((f) => f.tile + f.loaded).join() === '#1f212611,#c9b8e81,#1f212611', `${tag}: a bot's message and the @ list show its mascot on its tile, with the rim on a dark one (${JSON.stringify(faces)})`)
   if (shots) await page.screenshot({ path: `${shots}/phone-chat-mentions-${m}.png` })
   await page.keyboard.type('cart tot'); await page.waitForTimeout(300)
   const m1 = await menu()
@@ -2016,7 +2019,10 @@ for (const dark of [false, true]) {
   ok(await settled(4) && await field() === 'Look at this\n\nhttps://example.com/a' && (await atts()).slice(1).join() === 'ready IMG_1.png,ready IMG_2.png,ready IMG_3.png', `${tag}: a direct target adds the text and the three images to the chat's draft (${await atts()})`)
   ok(await page.evaluate((id) => location.hash === `#chat=${encodeURIComponent(id)}`, id) && !sends(), `${tag}: the chat shows, and nothing was sent`)
   await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#chat .att')
-  ok(await settled(4) && await field() === 'Look at this\n\nhttps://example.com/a' && calls.filter(([n, o]) => n === 'shareDone' && o.id === 's1').length === 4, `${tag}: a reload keeps the draft with its attachments, adds nothing twice, and the app may forget the share (${await atts()})`)
+  const done = () => calls.filter(([n, o]) => n === 'shareDone' && o.id === 's1').length
+  await settled(4)
+  for (let i = 0; i < 20 && done() < 4; i++) await page.waitForTimeout(100) // the last file's call follows its upload
+  ok(await settled(4) && await field() === 'Look at this\n\nhttps://example.com/a' && done() === 4, `${tag}: a reload keeps the draft with its attachments, adds nothing twice, and the app may forget the share (${await atts()})`)
   const asked = calls.filter(([n]) => n === 'suggest').map(([, o]) => o.chat)
   ok(new Set(asked.map((c) => c.id)).size === 4 && asked.filter((c) => c.id !== id).length === 3 && asked.at(-1).id === id && asked.every((c) => c.title && c.takes && c.project), `${tag}: Android's share sheet gets the four most recent chats once, and each one when it opens (${asked.map((c) => c.title)})`)
   held.length = 0
