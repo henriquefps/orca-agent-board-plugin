@@ -122,7 +122,7 @@ function draw(live = false) {
 function drawRows(body, html, live, by) {
   if (body._html === html) return
   const same = live && body._by === by && !document.documentElement.classList.contains('in-task') && body.offsetParent
-  const place = () => new Map([...body.querySelectorAll('[data-task]')].map((el) => [el.dataset.task, { el, top: el.getBoundingClientRect().top, h: el.offsetHeight }]))
+  const place = () => new Map([...body.querySelectorAll('[data-task]')].map((el) => [el.dataset.task, { el, ...(({ top, height: h }) => ({ top, h }))(el.getBoundingClientRect()) }]))
   const before = same ? place() : null
   body._by = by
   set(body, html)
@@ -138,7 +138,8 @@ function drawRows(body, html, live, by) {
   let after = place()
   if (scrollY > 40) {
     const stay = [...before].find(([id, r]) => r.top + r.h > head && !T.changed.has(id) && after.has(id))
-    const by = stay ? Math.round(after.get(stay[0]).top - stay[1].top) : 0
+    // Not rounded: the row being read would creep with each redraw.
+    const by = stay ? after.get(stay[0]).top - stay[1].top : 0
     if (by) { scrollBy({ top: by, behavior: 'instant' }); after = place() }
   }
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches, seen = (r) => r.top + r.h > 0 && r.top < innerHeight
