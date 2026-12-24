@@ -5,7 +5,7 @@
 // sheet from its pill (chat.js). Each correction is an intent, and shows when the engine sends the task back. The
 // phone keeps the last tasks (saved.js) to read without a connection, and what the person picked: the view, the filters
 // and what is folded.
-import { linkState as linkWords, recordMark, taskRecord, TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskEventWords, taskOld, taskShown, taskIn, taskTwin, tasksView } from './lib.js'
+import { linkState as linkWords, recordMark, resumeChat, taskRecord, TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskEventWords, taskOld, taskShown, taskIn, taskTwin, tasksView } from './lib.js'
 import { keepTasks, loadTasks } from './saved.js'
 import { addToDraft, chatKey, draftHas, keepReading } from './chat.js'
 
@@ -344,8 +344,8 @@ export function renderTask() {
   if (!x) {
     return set($('.set-body', v), ui.offlineLine(T.live, T.savedAt) + `<div class="empty">${T.live || ui.offline() ? `${icon('list-checks')}<span>${esc(t('This task is no longer in the list.'))}</span>` : icon('circle-notch', 'spin')}</div>`)
   }
-  const twin = taskTwin(listed(), x), first = x.chats[0], quiet = quietFor(x)
-  const resume = x.state !== 'done' && first?.chat
+  const twin = taskTwin(listed(), x), quiet = quietFor(x)
+  const resume = x.state !== 'done' && resumeChat(x)
   const chats = new Map(x.chats.map((c) => [c.id, c]))
   const events = T.history ? x.history : x.history.slice(0, 12)
   const section = (title, rows) => rows.length ? `<section aria-label="${esc(title)}">${group(rows, { title })}</section>` : ''
@@ -554,7 +554,8 @@ export async function tasksAct(act, d) {
       if ((await ui.act('tasks.discard', { task: x.id })).ok) ui.whenSettled(leave)
       return true
     case 'tk-resume': {
-      const key = x.chats[0].cardId
+      const key = resumeChat(x)?.cardId
+      if (!key) return true // it left the board meanwhile
       // Once: he may have edited the one that is there.
       if (!draftHas(key, recordMark(x, t))) addToDraft(key, { text: taskRecord(x, t, { locale: ui.S.locale }) })
       ui.openChat(key, {})
