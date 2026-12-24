@@ -1367,7 +1367,6 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   const doing = await rowWord(page, 'flaky')
   ok((await rowIds(page))[0] === 'flaky' && doing !== stopped && await page.evaluate(() => !!document.querySelector('[data-task="t-demo-flaky"] .tk-word s')), `${tag}: the chat works: in progress, first on the list, with what it was (${doing})`)
   if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/phone-tasks-live-light.png` }) }
-  await demoChat('c-keys', true); await page.waitForFunction(() => document.querySelector('#tk-body [data-task]').dataset.task !== 't-demo-flaky', null, { timeout: 1500 }).catch(() => {})
   // Scrolled down: the turn ends, the row being read stays where it is, and a button says something changed above.
   await page.waitForTimeout(6500)
   await page.evaluate(() => scrollTo(0, 700)); await page.waitForTimeout(500)
