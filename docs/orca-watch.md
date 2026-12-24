@@ -94,6 +94,10 @@ git -C $O log --oneline <protocolCommit>..$NEW_COMMIT -- $(linux/tools/orca-watc
 | **big feature** | a new screen or a large flow (a new sheet with its own navigation, a new kind of session) | do not implement; write a proposal (step 5) and add it to the backlog as **waiting for a decision** |
 | **ignore** | not the chat, cosmetic in Orca's own UI, Orca-only (desktop, bots, billing, its own stores) | nothing |
 
+**New mascots are ours to carry over.** A mascot id added to `BOT_MASCOT_IDS` (`src/shared/bot-avatar.ts`), or a mascot's picture that changed, is a
+**feature** of the run: a bot with an id we lack shows its initial. Compare the ids with `MASCOT_IDS` on every run and refresh the pictures as
+[phone.md](phone.md#how-it-works) says.
+
 Kept as ours, whatever Orca does: the finished-turn line says what the turn did and how long it took ("2 files edited · 3
 commands · 31m").
 
@@ -106,6 +110,7 @@ commands · 31m").
 - the engine's chat: `linux/engine/Sources/EngineKit/Chat*.swift` and their tests (`linux/engine/Tests/EngineKitTests/Chat*.swift`)
 - `mac/Sources/OrcaLink/AgentSession.swift`, its tests (`mac/Tests/OrcaLinkTests/AgentSessionTests.swift`) and fixtures (`mac/Tests/OrcaLinkTests/Fixtures/`)
 - `docs/phone.md`, `docs/orca-watch-backlog.md`, `docs/screenshots/phone-*`
+- the bots' mascots: `mac/resources/mascots/**` and `MASCOT_IDS` in `mac/Sources/AgentBoardCore/Model.swift`
 - strings: the table in `mac/scripts/gen-strings.py` and the files it writes (`mac/resources/*.lproj/Localizable.strings`)
 
 Implement the backlog's **next run** items as well. A feature you leave for later goes in the backlog as **next run**,

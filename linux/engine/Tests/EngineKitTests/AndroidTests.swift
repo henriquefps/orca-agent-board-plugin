@@ -456,14 +456,15 @@ final class FakePromptHost: ChatPort, @unchecked Sendable {
 
     @Test func aBotHasItsOwnPicture() throws {
         var i = makeEngine().0.inputs
-        i.snapshot = Demo.snapshot(now: Engine.clock, titles: [:])
+        i.snapshot = demoSnapshot(now: Engine.clock) // the Researcher with its uploaded picture
         i.avatarFile = { _, _ in "/cache/0123456789abcdef.png" }
         func about(_ session: String) throws -> [String: Any] {
             AndroidCenter.about(try #require(i.snapshot.workspaces.flatMap(\.agents).first { $0.orcaSessionId == session }).id, i)
         }
         #expect(try about("b-res-survey")["bot"] as? String == "Researcher")
         #expect(try about("b-res-survey")["img"] as? String == "0123456789abcdef.png")
-        // Without a picture of its own: its name, for its letters. The bots of every machine are one group.
+        // A mascot is drawn by the app: its id, tile and rim. The bots of every machine are one group.
+        #expect(try about("b-rel-notes")["mascot"] as? String == "A1" && about("b-rel-notes")["tile"] as? String == "#1f2126" && about("b-rel-notes")["rim"] as? Bool == true)
         #expect(try about("b-rel-notes")["img"] == nil && about("b-rel-notes")["bot"] is String)
         #expect(try about("b-rel-notes")["group"] as? String == about("b-res-survey")["group"] as? String)
         #expect(try about("c-hooks")["group"] as? String == about("c-keys")["group"] as? String, "one project on two machines")

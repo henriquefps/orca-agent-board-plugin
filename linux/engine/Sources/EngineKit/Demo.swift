@@ -24,6 +24,8 @@ enum Demo {
                 if let title = titles[s.workspaces[i].agents[j].id] { s.workspaces[i].agents[j].title = title }
             }
         }
+        // The two bots as mascots, one on a light tile and one on a dark one (Core gives the Researcher an uploaded picture).
+        for i in s.workspaces.indices where s.workspaces[i].bot == "Researcher" { s.workspaces[i].avatar = .mascot(id: "K2", color: "#c9b8e8", outfit: nil) }
         let live = DemoChat.shared.liveStates, resting = DemoChat.shared.resting
         for i in s.workspaces.indices {
             for j in s.workspaces[i].agents.indices {

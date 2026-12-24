@@ -12,7 +12,7 @@ pkgdesc="Every Orca agent on every machine, at a glance: a Plasma app with a tra
 arch=(x86_64)
 url="https://github.com/henriquefps/orca-agent-board-plugin"
 license=(MIT)
-depends=(qt6-base qt6-declarative qt6-svg kirigami kirigami-addons qqc2-desktop-style kstatusnotifieritem kglobalaccel
+depends=(qt6-base qt6-declarative qt6-svg qt6-imageformats kirigami kirigami-addons qqc2-desktop-style kstatusnotifieritem kglobalaccel
          knotifications kdbusaddons layer-shell-qt libsodium libsecret zlib)
 makedepends=(cmake extra-cmake-modules ninja)
 source=("orca-agents-$pkgver.tar.gz::$url/releases/download/agent-board-v$pkgver/orca-agents-$pkgver.tar.gz")

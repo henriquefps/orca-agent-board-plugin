@@ -182,6 +182,15 @@ class NotesTest {
         assertEquals(c.getColor(R.color.picture_back), back(picture("Storefront", "bot" to "Scout", "emoji" to "🔭")))
     }
 
+    @Test fun aMascotSitsOnItsTile() {
+        val dark = arrayOf<Pair<String, Any>>("bot" to "Researcher", "mascot" to "A1", "tile" to "#1f2126")
+        assertEquals(Color.parseColor("#1f2126"), back(picture("Bots", *dark)))
+        assertFalse("the face is on it", picture("Bots", *dark).let { p -> p.sameAs(createBitmap(p.width, p.height).apply { eraseColor(Color.parseColor("#1f2126")) }) })
+        assertFalse("with its rim", picture("Bots", *dark).sameAs(picture("Bots", *dark, "rim" to true)))
+        // An id newer than this app: the bot's letters.
+        assertTrue(picture("Bots", "bot" to "Researcher", "mascot" to "Z9", "tile" to "#1f2126").sameAs(picture("Bots", "bot" to "Researcher")))
+    }
+
     // MARK: The live notification
 
     private fun live(vararg f: Pair<String, Any>) = JSONObject().apply { for ((k, v) in f) put(k, v) }
