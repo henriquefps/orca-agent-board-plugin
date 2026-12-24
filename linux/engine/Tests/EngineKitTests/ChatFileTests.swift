@@ -159,6 +159,21 @@ extension ChatTests {
         #expect(ChatRoutes.image(Data("x".utf8), mime: "IMAGE/WEBP")?.type == "image/webp")
     }
 
+    /// A screenshot deleted after the agent read it still shows, from the copy its read returned.
+    @Test func aReadImageThatIsGoneShowsItsCopy() async throws {
+        let (_, s) = await served()
+        let (key, _) = try await askFiles(s, [])
+        let copy = try await DemoChat.shared.chatUpload("c-x", name: "shot.png", bytes: DemoChat.screenshotFixedPNG)
+        func get(_ path: String, copy: String) async -> Site.Response {
+            func q(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics)! }
+            return await s.chatHTTP(method: .GET, uri: "/chat/image?key=\(q(key))&path=\(q(path))&copy=\(q(copy))", headers: Self.mine, body: Data(), owner: "me@example.com")
+        }
+        let r = await get("/tmp/gone.png", copy: copy)
+        #expect(r.status == .ok && r.type == "image/png" && r.body == DemoChat.screenshotFixedPNG)
+        #expect(await get(DemoChat.screenshot, copy: copy).body == DemoFiles.all["docs/screenshots/profiles-empty.png"]?.data) // the file itself comes first
+        #expect(await get("/tmp/gone.png", copy: "/tmp/gone-too.png").status == .notFound)
+    }
+
     /// A draft's image: "not found" only when its host says so, since the phone then drops it from the draft.
     @Test func aHostThatDoesNotAnswerHasNotLostTheImage() async throws {
         let (e, s) = await served()

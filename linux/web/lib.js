@@ -267,6 +267,20 @@ const emphasis = (s) => s
 const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
 const cells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'))
 const LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
+/** The rules Claude Code's output styles draw around an insight (the opening one may still be arriving). */
+const INSIGHT = /^`★ Insight(?: ─{3,}`\s*| ?─*)$/, INSIGHT_END = /^`─{3,}`\s*$/
+
+/** The line that closes the insight opened at `lines[at]`, or -1. In a reply still being written (`live`) an open one
+ *  runs to the end, for 100 lines at most, as in Orca. */
+function insightEnd(lines, at, live) {
+  let fenced = false
+  for (let j = at + 1; j < lines.length; j++) {
+    if (/^\s{0,3}(`{3,}|~{3,})/.test(lines[j])) fenced = !fenced
+    else if (!fenced && INSIGHT_END.test(lines[j])) return j
+    else if (!fenced && INSIGHT.test(lines[j])) return -1
+  }
+  return live && lines.length - at <= 100 ? lines.length : -1
+}
 
 /** The Copy button under a quote or code block, when `o.copy` (`{ label, icon }`) asks for one; `src` rides in data-src. */
 const copyBlock = (o, src, code) => o?.copy
@@ -278,7 +292,8 @@ const copyBlock = (o, src, code) => o?.copy
  *  indentation), quotes, tables (in a box that scrolls sideways), rules and paragraphs. `o.files` (a Map of path to
  *  `{token}`) turns those paths into file links; `o.found` (a Set) collects every path the text cites. `o.chatTitle(id)` names a bot's chat a mention picked. `o.copy` (`{ label, icon }`) puts a Copy button
  *  (`data-c="copy-block"`, the source in `data-src`) under each code block and each outermost quote, and a Wrap toggle (`data-c="wrap-code"`, `aria-pressed` from `o.copy.wrapOn`,
- *  label and icon from `wrapLabel` / `wrapIcon`) beside the code block's. */
+ *  label and icon from `wrapLabel` / `wrapIcon`) beside the code block's. Claude Code's "★ Insight" block shows as a quote
+ *  titled Insight; `o.live`: the text is still being written. */
 export function markdown(src, o) {
   const lines = String(src ?? '').replace(/[\uE000\uE001]/g, '').replace(/\r\n?/g, '\n').split('\n')
   const out = []
@@ -304,6 +319,15 @@ export function markdown(src, o) {
       while (i < lines.length && /^\s{0,3}>/.test(lines[i])) q.push(lines[i++].replace(/^\s{0,3}> ?/, ''))
       const src = q.join('\n')
       out.push(`<blockquote>${markdown(src, o && { ...o, inQuote: true })}</blockquote>${o?.inQuote ? '' : copyBlock(o, src)}`)
+      continue
+    }
+    const end = !o?.inQuote && INSIGHT.test(line) ? insightEnd(lines, i, o?.live) : -1
+    if (end >= 0) {
+      const body = lines.slice(i + 1, end)
+      if (end === lines.length && /^`─*$/.test(body.at(-1))) body.pop() // the closing rule, still arriving
+      const src = body.join('\n')
+      out.push(`<blockquote class="insight"><p class="h">Insight</p>${markdown(src, { ...o, inQuote: true })}</blockquote>${copyBlock(o, src)}`)
+      i = end + 1
       continue
     }
     if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
@@ -342,7 +366,7 @@ export function markdown(src, o) {
       continue
     }
     const para = []
-    while (i < lines.length && lines[i].trim() && !/^\s{0,3}(`{3,}|~{3,}|#{1,6}\s|>)/.test(lines[i]) && !LIST.test(lines[i]) &&
+    while (i < lines.length && lines[i].trim() && !/^\s{0,3}(`{3,}|~{3,}|#{1,6}\s|>)/.test(lines[i]) && !LIST.test(lines[i]) && !(para.length && INSIGHT.test(lines[i])) &&
            !(lines[i].includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]))) para.push(lines[i++])
     out.push(`<p>${para.map((l) => inline(l, o)).join('<br>')}</p>`)
   }
@@ -700,7 +724,8 @@ function turnRows(t, now) {
   if (!under && (steps.length || running)) out.push(head)
   // Its own row, so a running turn's ticking header never reloads them.
   const images = [...new Set(steps.flatMap((it) => it.kind === 'tool-call' ? it.images || [] : []))]
-  if (images.length) out.push({ kind: 'images', id: `${t.id}:images`, images })
+  const copies = Object.fromEntries(steps.filter((it) => it.imageCopy).map((it) => [it.images[0], it.imageCopy]))
+  if (images.length) out.push({ kind: 'images', id: `${t.id}:images`, images, copies })
   // What the agent asked after its words shows after them.
   const late = prompts.filter((p) => last && order(p, last) > 0)
   for (const p of prompts) if (!late.includes(p)) out.push({ kind: p.kind, id: p.id, item: p })
@@ -898,6 +923,11 @@ export const turnSummaryWords = (sum, t) => ({ words: sum.clauses.map((c) => cla
  *  limit as one model's and switch). */
 export const LIMIT_CONTINUE_TEXT = 'Continue where you left off. Retry with the same models you were using, including for subagents.'
 
+/** A turn a background task's notice opened that ended with nothing but notices: it answers nothing, so it leaves the
+ *  limit before it standing. */
+const emptyWake = (turn, items) => turn.opener === turn.id && turn.state === 'completed' && turn.outcome === 'success' &&
+  !items.some((x) => x !== turn && x.turn === turn.id && !(x.kind === 'message' && x.role === 'system'))
+
 /** The usage limit the person can act on: the latest root turn, when a usage limit ended it (its verdict is failure and
  *  it holds the limit's row) and nothing was sent since. null while the chat works. */
 export function usageLimitCut(items, working) {
@@ -907,7 +937,7 @@ export function usageLimitCut(items, working) {
     const it = sorted[i]
     if (it.sub) continue
     if (it.kind === 'message' && it.role === 'user') { if (it.turn) continue; return null }
-    if (it.kind !== 'turn') continue
+    if (it.kind !== 'turn' || emptyWake(it, sorted)) continue
     const failed = it.outcome ? it.outcome === 'failure' : false
     const row = failed && sorted.find((x) => x.turn === it.id && !x.sub && x.limit)
     return row ? { turnItemId: it.id, row: row.id, resetsAt: row.limit.resetsAt ?? null, window: row.limit.window ?? null } : null
@@ -978,12 +1008,13 @@ export function noticeLabel(notice, agent, t) {
 const RETRY_WHY = { rate_limited: 'Rate limited', server_error: 'Server busy', connection_error: 'Connection problem', temporary_error: 'Temporary error' }
 
 /** A provider retry's words, as Orca's turn status says them (`describeNativeChatRetryStatus`): "Rate limited ·
- *  retrying in 8s (2/10)", a temporary error with its HTTP status; a kind this build doesn't know reads as busy. */
+ *  retrying in 8s (2/10)", "(#2)" when nobody says out of how many, a temporary error with its HTTP status; a kind this build doesn't know reads as busy. */
 export function retryLabel(r, now, t) {
   const left = Number.isFinite(r.retryAt) ? Math.max(0, Math.ceil((r.retryAt - now) / 1000)) : 0
   const tries = r.attempt > 0 && r.maxAttempts >= r.attempt ? ` (${r.attempt}/${r.maxAttempts})` : ''
+  const nth = r.attempt > 0 && r.maxAttempts == null ? ` (#${r.attempt})` : ''
   const http = r.kind === 'temporary_error' && r.httpStatus != null ? ` (HTTP ${r.httpStatus})` : ''
-  return `${t(RETRY_WHY[r.kind] || RETRY_WHY.server_error)} · ${left ? t('retrying in %@', duration(left * 1000)) : t('retrying')}${tries}${http}`
+  return `${t(RETRY_WHY[r.kind] || RETRY_WHY.server_error)} · ${left ? t('retrying in %@', duration(left * 1000)) : t('retrying')}${tries}${http}${nth}`
 }
 
 /** A model the host named by id only, in Orca's words for an unlisted one (`labelFromModelId`): "claude-opus-5-5" is
@@ -1752,7 +1783,7 @@ export const withUsageCommand = (commands, offered, description) =>
 /** A draft that opens the usage sheet instead of going to the agent: `/usage` alone (with text after it, it is sent). */
 export const isUsageCommand = (text, offered) => !!offered && /^\/usage$/i.test(String(text).trim())
 
-const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode' }
+const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode', muse: 'Muse' }
 export const agentName = (id) => AGENT_NAMES[id] || id || 'Claude'
 
 /** The account a chat's usage is for, in Orca mobile's words (`agentSessionUsageAccountLabel`). */

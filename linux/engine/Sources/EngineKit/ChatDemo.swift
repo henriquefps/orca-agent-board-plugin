@@ -423,7 +423,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     public func chatCommands(_ sessionId: String) async throws -> [ChatCommand] {
         [["name": "compact", "kind": "command", "description": "Summarize the conversation to free context"],
          ["name": "review", "kind": "command", "description": "Review the current changes", "argumentHint": "[pr]"],
-         ["name": "release-notes", "kind": "skill", "description": "Write release notes from merged pull requests"]].map { ChatCommand(LinkJSON($0)) }
+         ["name": "release-notes", "kind": "skill", "displayName": "Release notes", "description": "Write release notes from merged pull requests"]].map { ChatCommand(LinkJSON($0)) }
     }
 
     public func chatOptions(_ sessionId: String) async throws -> ChatOptions {
@@ -432,7 +432,9 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         return ChatOptions(LinkJSON(["current": ["model": "claude-opus-5-5", "effort": "high", "permissionMode": "ask", "interactionMode": "default"],
                                      "models": [["id": "claude-opus-5-5", "label": "Opus 5.5", "efforts": levels],
                                                 ["id": "claude-sonnet-5-5", "label": "Sonnet 5.5", "efforts": levels],
-                                                ["id": "claude-haiku-5-5", "label": "Haiku 5.5", "efforts": []]],
+                                                ["id": "claude-haiku-5-5", "label": "Haiku 5.5", "efforts": []],
+                                                ["id": "claude-opus-5", "label": "Opus 5", "efforts": levels], ["id": "opus", "label": "Opus", "resolvedModel": "claude-opus-5-5"]].map {
+                                         ["resolvedModel": $0["id"]!].merging($0) { $1 } },
                                      "accountUsage": true, "rewind": ["supported": true]]), permissionModes: true)
     }
 

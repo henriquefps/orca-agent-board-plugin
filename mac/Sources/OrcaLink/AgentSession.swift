@@ -590,6 +590,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// Image paths on the host (`image-ref` blocks with a path) and URLs; on a tool call, the images it showed the
     /// agent (`ChatImages.viewed`).
     public var images: [String]?
+    /// The copy a tool call returned with the image file it read (`images`' one), for when that file can't be read: gone
+    /// since, or on the computer the agent's tools run on. `readImagePaths`; hosts before it file it in `outputImagePaths`.
+    public var imageCopy: String?
     /// `running` while the text still streams.
     public var state: String?
     /// A message another agent sent through Orca (mail, a Dispatch's task) or an automation's run: who sent it and
@@ -689,7 +692,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
             output = b["output"]["head"].optString
             truncated = b["output"]["truncated"].isTrue || cut ? true : nil
             edits = ChatEdit.of(tool: name ?? "", input: b["input"]).map { [$0] }
-            images = ChatImages.viewed(tool: name ?? "", input: b["input"], state: state, stored: b["outputImagePaths"].array.compactMap(\.optString)).nilIfEmpty
+            let stored = b["outputImagePaths"].array.compactMap(\.optString)
+            images = ChatImages.viewed(tool: name ?? "", input: b["input"], state: state, stored: stored).nilIfEmpty
+            if let file = images?.first, !stored.contains(file) { imageCopy = b["readImagePaths"].array.compactMap(\.optString).first ?? stored.first }
         case "diff":
             let patch = b["patch"]["head"].string
             let paths = b["paths"].array.compactMap(\.optString)
@@ -1105,10 +1110,12 @@ public struct ChatCommand: Codable, Equatable, Sendable {
     public var name: String
     /// `command` or `skill`.
     public var kind: String
+    /// The skill's title as its author wrote it (Codex's, often localized), when it differs from the name.
+    public var displayName: String?
     public var description: String?
     public var hint: String?
     public init(_ j: LinkJSON) {
-        name = j["name"].string; kind = j["kind"].optString ?? "command"
+        name = j["name"].string; kind = j["kind"].optString ?? "command"; displayName = j["displayName"].optString
         description = j["description"].optString; hint = j["argumentHint"].optString
     }
 }
@@ -1134,6 +1141,8 @@ public struct ChatMentionChat: Codable, Equatable, Sendable {
 public struct ChatChoice: Codable, Equatable, Sendable {
     public var value: String
     public var label: String
+    /// A model the picker folds under More models (`ChatOptions.listed`).
+    public var older: Bool?
 }
 
 /// What the composer's chips switch (`agentSession.setOption` keys `model`, `effort`, `permissionMode`, `interactionMode`).
@@ -1161,7 +1170,7 @@ public struct ChatOptions: Codable, Equatable, Sendable {
         let cur = j["current"]
         let id = cur["model"].optString
         model = id
-        models = j["models"].array.compactMap { m in m["id"].optString.map { ChatChoice(value: $0, label: m["label"].optString ?? $0) } }
+        models = Self.listed(j["models"].array, current: id)
         let current = j["models"].array.first { $0["id"].optString == id }
         let levels = ((current?["efforts"].array ?? []) + (current?["chatEfforts"].array ?? [])).compactMap { e in
             e["value"].optString.map { ChatChoice(value: $0, label: e["label"].optString ?? $0) }
@@ -1174,6 +1183,33 @@ public struct ChatOptions: Codable, Equatable, Sendable {
         steering = j["steering"].optString
         accountUsage = j["accountUsage"].isTrue
         rewind = j["rewind"]["supported"].isTrue || j["rewind"]["reason"].string == "outcome-unknown"
+    }
+
+    /// The models as Orca's pickers list Claude's: a release older than its family's newest is `older`, and so is another
+    /// name for a listed release (`opusplan`); the family's short name (`opus`) is left out, unless the chat uses it. The
+    /// default is never folded. Only rows that say which model they run (`resolvedModel`) take part.
+    static func listed(_ rows: [LinkJSON], current: String?) -> [ChatChoice] {
+        /// `claude-haiku-4-5-20251001` as (`haiku`, 4.5); the 1M-context rows are a family of their own (`haiku[1m]`).
+        func release(_ m: LinkJSON) -> (family: String, version: [Int])? {
+            let id = m["id"].string, wide = id.hasSuffix("[1m]") ? "[1m]" : ""
+            guard let runs = m["resolvedModel"].optString, id == runs || id == runs + "[1m]" else { return nil }
+            let parts = id.dropLast(wide.count).split(separator: "-"), numbers = parts.dropFirst(2).compactMap { Int($0) }.filter { $0 < 1000 }
+            guard parts.count > 2, parts[0] == "claude", Int(parts[1]) == nil, let major = numbers.first else { return nil }
+            return (parts[1] + wide, [major, numbers.dropFirst().first ?? 0])
+        }
+        let releases = rows.map(release)
+        return zip(rows, releases).compactMap { m, own in
+            guard let id = m["id"].optString else { return nil }
+            var choice = ChatChoice(value: id, label: m["label"].optString ?? id)
+            if m["isDefault"].isTrue { return choice }
+            if let own {
+                if releases.contains(where: { $0?.family == own.family && own.version.lexicographicallyPrecedes($0!.version) }) { choice.older = true }
+            } else if let target = zip(rows, releases).first(where: { $0.0["id"].optString == m["resolvedModel"].optString })?.1 {
+                if target.family == id, id != current { return nil }
+                choice.older = true
+            }
+            return choice
+        }
     }
 
     static let effortRank = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]

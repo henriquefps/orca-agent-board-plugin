@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; and **Inbox**, what wait
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.82 (2026-12-23). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.82 (2026-12-24). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -220,6 +220,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   as you wrote it, attachment references included (`@path`, as Orca copies it); an image-only message and one still
   sending have none. Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
   still sending). Today's messages show the time only; older ones add the date. The time is not part of Copy or Quote.
+- **Insights:** the "★ Insight" block Claude Code's output styles write between two rules shows as a quote titled Insight, also
+  while it is being written, as in Orca.
 - **Copy a block:** under each quote and code block of a finished agent reply (or an opened agent message) sits the same quiet Copy button: a code block copies its code as written, a quote its markdown without the `>` markers. A nested quote has no button of its own; a code block inside a quote does. A code block also has a Wrap button (`aria-label` "Wrap lines", `aria-pressed` shows the state) beside Copy: one setting for the whole app, kept on the device and off by default, that wraps long lines in every code block instead of scrolling sideways.
 - **Live:** the reply's text grows while the agent writes it, and an end that would show raw waits for its next words (a
   list mark or heading with no word yet, a table before its `|---|` row); while it works and the field is empty, the composer's
@@ -268,7 +270,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   field is empty again, until Orca clears or replaces the suggestion. It comes on the open chat's own stream (`chat.frame {suggestion}`); a host that doesn't send
   it there falls back to the card's ↳ line. The model chip shows the model and its reasoning effort ("Opus 5.5 · High"), the permission mode's
   shield and, while it is on, Plan first's bulb; a tap opens the sheet with the model, the effort, the permission mode
-  and Plan first. The effort lists only the levels the current model offers, and is hidden when the host or the
+  and Plan first. A chat whose computer says which model each row runs (Claude's) lists each family's newest release, with the older ones
+  under **More models** (open when the chat uses one), as in Orca; "Opus" is not listed beside the Opus it stands for. The effort lists only the levels the current model offers, and is hidden when the host or the
   model offers none. A model or effort the chat took is told to the computer, as Orca's phone does: a bot's chat keeps
   it on the bot, and a Codex chat's pick is what the next new Codex chat starts with.
 
@@ -359,7 +362,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   |---|---|---|---|
   | ![](screenshots/phone-chat-mentions-light.png) | ![](screenshots/phone-chat-mention-chats-light.png) | ![](screenshots/phone-chat-mention-field-dark.png) | ![](screenshots/phone-chat-mention-sent-dark.png) |
 - **+:** Photos and Files (the phone's picker; photos show a preview while they upload to the chat's computer),
-  Commands and skills (the chat's `/` list; a tap puts `/<name>` in the field) and Plan first.
+  Commands and skills (the chat's `/` list; a tap puts `/<name>` in the field; a skill whose author
+  gave it a title, as Codex's may have, shows the title with its name under it) and Plan first.
 - **`/usage`:** as in Orca mobile, Orca's own command, first in the `/` list where the chat offers it (its computer's
   Orca serves `agentSession.accountUsage` to paired devices and the chat's options report `accountUsage`: Claude,
   Codex and Antigravity chats on that computer). Sending `/usage` alone opens a sheet instead of reaching the agent:
@@ -417,7 +421,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | ![](screenshots/phone-chat-rewind-light.png) | ![](screenshots/phone-chat-rewind-dark.png) | ![](screenshots/phone-chat-rewound-light.png) | ![](screenshots/phone-chat-rewound-dark.png) |
 - **Usage limits:** a turn a usage limit stopped ends in a card, as in Orca mobile: the limit ("Session limit",
   "Weekly limit"…) and when it resets ("Resets 3:40 PM", "Reset" once past). On the latest one, while nothing was
-  sent since: when the chat's computer will continue the chat by itself at the reset, an **Auto-continue** switch
+  sent since (a background task's notice alone doesn't count, as in Orca): when the chat's computer will continue the chat by itself at the reset, an **Auto-continue** switch
   turns that off and back on (only where that computer takes the change from a paired device); from the reset on,
   **Continue** sends Orca's own words ("Continue where you left off. Retry with the same models you were using,
   including for subagents."). When the chat moved to another account that is out too, the card names that account and
@@ -431,7 +435,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   transcript; a tap opens the full text. The automation cards Codex writes into a reply for its own app are left out.
 - **Provider retries:** while the agent's provider retries a failed request, the running line at the end says why and
   when, in Orca's words: "Rate limited · retrying in 8s (2/10)", "Server busy", "Connection problem", or "Temporary
-  error" with its HTTP status. It shows over "Compacting context…" and leaves when the retry does.
+  error" with its HTTP status; "(#2)" when the provider doesn't say out of how many. It shows over "Compacting context…" and leaves when the retry does.
 - **Agent and model switches:** where the chat changed agent or model, a quiet line names both ends by model ("Opus 5.5
   → Sonnet 5.5"), then "via CLI" when the change came from the command line, and when. An older switch names the agents
   ("Claude → Codex").
@@ -463,8 +467,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Visuals and images:** a reply's `::orca-visual` page shows inline in a sandboxed frame (its own scripts run, it
   never reaches the board), sized to its content; photos you attached show in your message. An image a turn's steps
   showed the agent (a screenshot it read, an image a tool returned) shows under the steps, as in Orca mobile: a
-  thumbnail that loads when scrolled near (a fixed-size frame until then), the image placeholder if it can't load (an
-  older Orca, a file gone), and a tap opens it full screen. There, as in Orca mobile, a swipe left or right (or the round
+  thumbnail that loads when scrolled near (a fixed-size frame until then), the copy the agent's read returned if the file
+  is gone (agents that give one: `readImagePaths`), the image placeholder if it can't load (an older Orca, a file gone with no copy), and a tap opens it full screen. There, as in Orca mobile, a swipe left or right (or the round
   buttons at the sides) steps to the chat's next image or the one before, in reading order and without wrapping; the
   header names the one showing. A swipe steps only while the image is at fit: zoomed in, a drag pans it.
 
@@ -1062,7 +1066,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
   HTML for an `<iframe sandbox="allow-scripts">`, with `sandbox` in its own CSP too; its local images inlined, and
-  then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=` (an attached image or one a step showed: from the
+  then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=[&copy=]` (an attached image or one a step showed, `copy` in its place when the file can't be read: from the
   attachment store with `agentSessionAttachment.read`, any other path with `files.readChatImage {worktree, path}`
   under the host's chat-image rule, as Orca mobile reads them; two reads at a time, an image type from a fixed list
   (no SVG), `no-store`; 404 when the host refuses or lacks the method, 502 or 503 when it did not answer) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the

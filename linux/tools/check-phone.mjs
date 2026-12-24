@@ -531,7 +531,18 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.click('#chat .chips [data-c="model"]'); await page.waitForTimeout(400)
   const eff = await page.evaluate(() => [...document.querySelectorAll('.sheet [data-act="chat-set"]')].filter((b) => b.dataset.k === 'effort').map((b) => b.textContent.trim()))
   ok(eff.join(',') === 'Low,Medium,High,Extra high,Max', `${tag}: the sheet lists the model's effort levels (${eff.join(', ')})`)
+  // The older release waits under More models, and "Opus", another name for Opus 5.5, is not listed.
+  const models = () => page.evaluate(() => [...document.querySelectorAll('.sheet [data-act="chat-set"]')].filter((b) => b.dataset.k === 'model').map((b) => b.textContent.trim()).join(','))
+  const newest = await models()
   if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-chat-effort-${dark ? 'dark' : 'light'}.png` })
+  await page.click('.sheet [data-act="chat-more-models"]'); await page.waitForTimeout(100)
+  ok(newest === 'Opus 5.5,Sonnet 5.5,Haiku 5.5' && await models() === `${newest},Opus 5`, `${tag}: More models opens the older ones (${newest} + ${await models()})`)
+  await page.goBack(); await page.waitForTimeout(400)
+  // A skill goes by its title, with the name it is sent by under it.
+  await page.click('#chat [data-c="plus"]'); await page.waitForTimeout(300)
+  await page.click('.sheet [data-act="chat-commands"]'); await page.waitForTimeout(500)
+  const skill = await page.evaluate(() => { const b = document.querySelector('.sheet [data-act="chat-command"][data-name="release-notes"]'); return [b?.querySelector('.label')?.textContent, b?.querySelector('.sub')?.textContent] })
+  ok(skill[0] === 'Release notes' && skill[1].includes('/release-notes'), `${tag}: a skill shows its title and its name (${skill.join(' | ')})`)
   await page.goBack(); await page.waitForTimeout(400)
   // A result the screen does not show (Copied) shows under the header, clear of the composer; a swipe up dismisses it.
   await page.click('#chat [data-c="menu"]'); await page.waitForTimeout(300)
