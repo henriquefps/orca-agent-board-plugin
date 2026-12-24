@@ -435,10 +435,15 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
     their workspace (or bot), machine and last activity; the ones picked lately first, then the most recent. Picking
     one sends `@<title> (orca_session_id:<id>)`, which the chat's agent reads as that session's address (Orca mobile
     has no agents in its list; this is ours).
-  - **Bots** (where the chat's computer serves its bots to phones): each bot with what it is for ("For: …", from its
-    SOUL.md, as Orca mobile shows it); picking one sends Orca's own `[Bot: <name>](bot:<id>)`, and the computer tells
-    the agent who the bot is and how to ask it. Where the computer takes them, a bot's **›** lists its chats (its Home
-    first, then the newest, those that take messages now), and picking one sends `[Bot: <name>](bot-chat:<bot>/<chat>)`.
+  - **Bots** (where the chat's computer serves its bots to phones): every bot that computer can ask, its own first, then
+    those of the computers paired with it, as Orca mobile offers them; paused ones stay out. Each shows what it is for
+    ("For: …", from its SOUL.md, as Orca mobile shows it), after its computer's name when it lives on another one
+    ("Build server · For: …"). Picking one sends Orca's own `[Bot: <name>](bot:<id>)`, with the computer after the id for
+    a bot of another one, and the chat's computer tells the agent who the bot is and how to ask it. Where the computer
+    takes them, its own bots' **›** lists a bot's chats (its Home first, then the newest, those that take messages now),
+    and picking one sends `[Bot: <name>](bot-chat:<bot>/<chat>)`. Orca has no address for a chat of another computer's
+    bot, so those rows have no **›**: the bot is asked in its Home Chat. The other computers' bots join the open list as
+    they answer (3 seconds at most); a computer that is away has none in it.
   - **Files:** the chat's workspace's files and folders as its computer ranks them for what was typed (none once the
     text has a space); a pick goes in as `@path`.
 
@@ -451,6 +456,10 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | The list (light) | A bot's chats (light) | Chips in the field (dark) | The sent message (dark) |
   |---|---|---|---|
   | ![](screenshots/phone-chat-mentions-light.png) | ![](screenshots/phone-chat-mention-chats-light.png) | ![](screenshots/phone-chat-mention-field-dark.png) | ![](screenshots/phone-chat-mention-sent-dark.png) |
+
+  | Bots of two computers (light) | (dark) | Another computer's bot, sent (light) | (dark) | 320 px, pt-BR |
+  |---|---|---|---|---|
+  | ![](screenshots/phone-chat-mention-peers-light.png) | ![](screenshots/phone-chat-mention-peers-dark.png) | ![](screenshots/phone-chat-mention-peer-sent-light.png) | ![](screenshots/phone-chat-mention-peer-sent-dark.png) | ![](screenshots/phone-chat-mention-peers-320-light.png) |
 - **+:** Photos and Files (the phone's picker; photos show a preview while they upload to the chat's computer),
   Commands and skills (the chat's `/` list; a tap puts `/<name>` in the field; a skill whose author
   gave it a title, as Codex's may have, shows the title with its name under it) and Plan first.
@@ -1139,7 +1148,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `{status, reason, provider, account, windows: [{label, usedPercent, resetsAt}], state, error, payPerUse}`),
   `chat.create {workspaceId}`, `chat.targets` (no key: every chat that opens on the phone and takes messages, newest first:
   `{chats: [{id, title, place, machine, status, time, avatar, about}], loaded}`), `chat.files {key, paths}` (`{files: [{path, exists, kind, size, name, token}]}`) and
-  the `@` list's (below) `chat.mentions`, `chat.mentionChats {botId}` and `chat.mentionFiles {query}`.
+  the `@` list's (below) `chat.mentions`, `chat.mentionPeers`, `chat.mentionChats {botId}` and `chat.mentionFiles {query}`.
   `chat.open` may name the item ids the browser already shows (`known`: its saved copy,
   or what it had before the connection dropped); the stream's first page then joins them as a reconnect does (the
   page plus the history in between as one batch, or the whole page when history doesn't reach them) and the journal
@@ -1212,6 +1221,15 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
     `specialty` as their purpose, read when the list opens (at most every 30 s), only where the host
     advertises `bots.mobile.v1`; their picture is the board's. `chats` says the host advertises
     `bots.chat-mentions.v1`, which reads a bot-chat token.
+  - `chat.mentionPeers {key}` → `{bots: [{id, name, purpose, avatar, machine, address}]}`: the bots of the other machines
+    the chat's host can ask, asked beside `chat.mentions` so the list never waits on them. The engine reads each machine
+    over its own OrcaLink (a paired client reads every computer itself; Orca doesn't pass one's list on), all at once,
+    with 3 s to answer. `pairedServerAsks.servers` says who is paired with whom: a machine whose key's fingerprint is a
+    `serverKey` in the chat's host's list is a server of that host (`address` is `bot:<id>@<environment id>`); one whose
+    own list has the host's key with `supported: true` is paired to it (`bot:<id>@client:<installation id>`, from
+    `status.get`'s `hostDescriptor`). A server wins when both hold. A machine the engine has no OrcaLink with, or an Orca
+    without the method, adds none. `machine` is the board's name for it; for the engine's own machine, the name the
+    chat's host has for it, else what it calls itself.
   - `chat.mentionChats {key, botId}` → `{chats: [{id, title, home, at}]}`: `bots.chats {botId, callerSessionId}`,
     without the closed ones and the asking chat, the Home Chat first.
   - `chat.mentionFiles {key, query}` → `{paths}`: `files.searchPaths {worktree, query, limit: 16}` in the chat's

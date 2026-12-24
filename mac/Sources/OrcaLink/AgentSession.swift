@@ -46,6 +46,8 @@ public enum ChatMethod {
     /// (`{botId, callerSessionId}`), and the workspace's files and folders (`{worktree, query, limit}`; no capability, an
     /// older host answers `method_not_found`).
     public static let botsRoster = "bots.roster"
+    /// The servers a host is paired to, each by its key's fingerprint (no capability: older hosts lack the method).
+    public static let pairedServers = "pairedServerAsks.servers"
     public static let botChats = "bots.chats"
     public static let searchPaths = "files.searchPaths"
     /// A model or effort the phone picked in a chat, told to the host as Orca's phone does: a bot's chat keeps it on the bot,
@@ -447,15 +449,20 @@ extension OrcaLinkConnection {
 
     /// The bots `@` offers: `bots.list`'s unpaused ones, in its order, with what each is for (`bots.roster`, read again
     /// each time, as Orca mobile does; without it, no purposes).
-    public func chatMentionBots() async throws -> [ChatMentionBot] {
-        let list = try await call(LinkMethod.botsList, params: [String: Any](), timeout: 15)
-        if list["botsEnabled"].optBool == false { return [] }
-        let roster = (try? await call(ChatMethod.botsRoster, params: ["withoutChats": true], timeout: 10))?["bots"].array ?? []
-        let purposes = Dictionary(roster.compactMap { b in b["specialty"].optString.map { (b["id"].string, $0) } }, uniquingKeysWith: { a, _ in a })
-        return list["bots"].array.compactMap { b in
-            guard let id = b["id"].optString, let name = b["name"].optString, !b["paused"].isTrue else { return nil }
-            return ChatMentionBot(id: id, name: name, purpose: purposes[id], avatar: b["avatar"].optString, avatarColor: b["avatarColor"].optString)
-        }
+    public func chatMentionBots(timeout: TimeInterval) async throws -> [ChatMentionBot] {
+        async let roster = try? call(ChatMethod.botsRoster, params: ["withoutChats": true], timeout: min(timeout, 10))
+        let list = try await call(LinkMethod.botsList, params: [String: Any](), timeout: timeout)
+        return ChatMentionBot.offered(list: list, roster: await roster)
+    }
+
+    public var chatPeer: ChatPeer {
+        ChatPeer(serverKey: Base64.decodeLenient(credential.hostPublicKeyB64).map(ChatPeer.fingerprint),
+                 installationId: hostStatus?.raw["hostDescriptor"]["installationId"].optString, machineName: hostStatus?.raw["machineName"].optString)
+    }
+
+    /// The servers this host is paired to; none from a host without the method.
+    public func chatPairedServers(timeout: TimeInterval) async throws -> [ChatPairedServer] {
+        ChatPairedServer.list(try await call(ChatMethod.pairedServers, params: [String: Any](), timeout: timeout))
     }
 
     /// One bot's chats a pick can name (`bots.chats`): those that take mail now, not the asking chat; the Home Chat first,
@@ -1135,6 +1142,48 @@ public struct ChatMentionBot: Codable, Equatable, Sendable {
     public var avatarColor: String?
     public init(id: String, name: String, purpose: String? = nil, avatar: String? = nil, avatarColor: String? = nil) {
         self.id = id; self.name = name; self.purpose = purpose; self.avatar = avatar; self.avatarColor = avatarColor
+    }
+
+    /// `bots.list`'s unpaused bots, with `bots.roster`'s `specialty` as their purpose.
+    public static func offered(list: LinkJSON, roster: LinkJSON?) -> [ChatMentionBot] {
+        if list["botsEnabled"].optBool == false { return [] }
+        let purposes = Dictionary((roster?["bots"].array ?? []).compactMap { b in b["specialty"].optString.map { (b["id"].string, $0) } }, uniquingKeysWith: { a, _ in a })
+        return list["bots"].array.compactMap { b in
+            guard let id = b["id"].optString, let name = b["name"].optString, !b["paused"].isTrue else { return nil }
+            return ChatMentionBot(id: id, name: name, purpose: purposes[id], avatar: b["avatar"].optString, avatarColor: b["avatarColor"].optString)
+        }
+    }
+}
+
+/// A host as other hosts know it: the fingerprint of its key (what their `pairedServerAsks.servers` calls `serverKey`),
+/// its installation id (what a `@client:` mention names), and what it calls itself.
+public struct ChatPeer: Equatable, Sendable {
+    public var serverKey: String?
+    public var installationId: String?
+    public var machineName: String?
+    public init(serverKey: String? = nil, installationId: String? = nil, machineName: String? = nil) {
+        self.serverKey = serverKey; self.installationId = installationId; self.machineName = machineName
+    }
+    /// Orca's `fingerprintOrchestrationPeer`: sha256 of the key's bytes, base64url without padding.
+    static func fingerprint(_ key: [UInt8]) -> String {
+        Base64.encode(E2EECrypto.sha256(key)).replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// A server a host is paired to. `asks`: its Orca can message agents on the hosts paired to it.
+public struct ChatPairedServer: Equatable, Sendable {
+    public var environmentId: String
+    public var name: String?
+    public var key: String
+    public var asks: Bool
+    public init(environmentId: String, name: String? = nil, key: String, asks: Bool) {
+        self.environmentId = environmentId; self.name = name; self.key = key; self.asks = asks
+    }
+    public static func list(_ j: LinkJSON) -> [ChatPairedServer] {
+        j["servers"].array.compactMap { s in
+            guard let id = s["environmentId"].optString, let key = s["serverKey"].optString else { return nil }
+            return ChatPairedServer(environmentId: id, name: s["serverName"].optString, key: key, asks: s["supported"].isTrue)
+        }
     }
 }
 

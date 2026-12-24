@@ -99,8 +99,10 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatLimitFeed() -> AsyncThrowingStream<[ChatLimitChange], Error>
     /// Turns the host's automatic continue of a usage-limited turn off or back on.
     func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws
-    /// `@`: the host's bots, one bot's chats, the workspace's paths (ChatMentions.swift).
-    func chatMentionBots() async throws -> [ChatMentionBot]
+    /// `@`: the host's bots, one bot's chats, the workspace's paths, and how it and other hosts are paired (ChatMentions.swift).
+    func chatMentionBots(timeout: TimeInterval) async throws -> [ChatMentionBot]
+    var chatPeer: ChatPeer { get }
+    func chatPairedServers(timeout: TimeInterval) async throws -> [ChatPairedServer]
     func chatMentionBotChats(botId: String, callerSessionId: String) async throws -> [ChatMentionChat]
     func chatMentionFiles(worktree: String, query: String, limit: Int) async throws -> [String]
 }
@@ -264,6 +266,15 @@ extension Engine {
         guard let links = opts.links, let st = links.status(label: host), st.phase == .connected, let l = links.link(st.key),
               let h = await l.handle, h.connection.isOpen else { return nil }
         return h.connection
+    }
+
+    /// Every machine whose OrcaLink is up, in the board's order.
+    func chatPorts() async -> [(host: String, port: ChatPort)] {
+        if chatPortOverride != nil { return chatPeersOverride }
+        if opts.demo { return [("Build server", DemoChat.build)] }
+        var out: [(host: String, port: ChatPort)] = []
+        for st in opts.links?.all ?? [] { if let p = await chatPort(host: st.label) { out.append((st.label, p)) } }
+        return out
     }
 }
 
@@ -454,6 +465,7 @@ public final class ChatHub {
         case "chat.commands": return wire(try await port.chatCommands(sid))
         case "chat.options": return wire(try await port.chatOptions(sid))
         case "chat.mentions": return await mentions(o.target)
+        case "chat.mentionPeers": return await mentionPeers(o.target)
         case "chat.mentionChats": return try await mentionChats(o.target, botId: try Engine.str(m, "botId"))
         case "chat.mentionFiles": return try await mentionFiles(o.target, query: m["query"]?.string ?? "")
         case "chat.usage":

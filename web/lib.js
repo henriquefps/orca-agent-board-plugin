@@ -1290,12 +1290,13 @@ export function quoteMarks(text, hits = []) {
 
 /** An agent's title as its mention holds it: one line, without the brackets and `@` that end the mention. */
 const mentionName = (s) => String(s ?? '').replace(/[()[\]@\s]+/g, ' ').trim().slice(0, 80)
-const BOT_TOKEN = /\[Bot: ((?:\\[\\[\]]|[^\\[\]\n])+)\]\((?:bot:([\w-]+)(?:@(?:client:)?[\w-]+)?|bot-chat:([\w-]+)\/([\w-]+))\)/g
+const BOT_TOKEN = /\[Bot: ((?:\\[\\[\]]|[^\\[\]\n])+)\]\((?:bot:([\w-]+)(?:@(?:client:[\w-]+|[\w.~%-]+))?|bot-chat:([\w-]+)\/([\w-]+))\)/g
 const SESSION_TOKEN = /(?<=^|\s)@([^\s@()[\]](?:[^@()[\]\n]{0,78}[^\s@()[\]])?) \((orca_session_id:[\w-]+)\)/g
 const botLabel = (name, chatId, chatTitle) => `@${name}${chatId ? ` › ${chatTitle || `chat ${chatId.slice(0, 6)}`}` : ''}`
 
 /** A picked row as `{label, text}`: what the field shows and what the message carries. Rows: `{kind: 'agent', name,
- *  ref}`, `{kind: 'bot', id, name, chat?: {id, title}}`. null for a row it can't address. */
+ *  ref}`, `{kind: 'bot', id, name, address?, chat?: {id, title}}` (`address`: another computer's bot, as Orca names it from
+ *  this chat). null for a row it can't address. */
 export function mentionPick(row) {
   if (row?.kind === 'agent') {
     const name = mentionName(row.name)
@@ -1303,7 +1304,8 @@ export function mentionPick(row) {
   }
   if (row?.kind !== 'bot' || !/^[\w-]+$/.test(row.id || '') || (row.chat && !/^[\w-]+$/.test(row.chat.id || ''))) return null
   const name = String(row.name ?? '').replace(/\n/g, ' ')
-  const target = row.chat ? `bot-chat:${row.id}/${row.chat.id}` : `bot:${row.id}`
+  const target = row.chat ? `bot-chat:${row.id}/${row.chat.id}` : row.address || `bot:${row.id}`
+  if (!/^bot(-chat)?:[\w/-]+(@(client:[\w-]+|[\w.~%-]+))?$/.test(target)) return null
   return { label: botLabel(name, row.chat?.id, row.chat?.title), text: `[Bot: ${name.replace(/[\\[\]]/g, '\\$&')}](${target})` }
 }
 
@@ -1381,7 +1383,7 @@ export function mentionMatch(text, query) {
 
 /** The `@` list for `query`: `[{kind, rows}]` for Agents (picked lately first, then the latest activity), Bots (by name
  *  before by purpose, then picked lately, then the host's order) and Files (the host's order; none for a query with a
- *  space), each at most `max` rows; empty groups left out. `recent`: the rows' keys picked lately, newest first. */
+ *  space), agents and files at most `max` rows; empty groups left out. `recent`: the rows' keys picked lately, newest first. */
 export function mentionGroups(m, query, recent = [], files = [], max = 8) {
   const seen = (key) => { const i = recent.indexOf(key); return i < 0 ? recent.length : i }
   const agents = (m?.agents || []).filter((a) => mentionMatch(a.name, query))
@@ -1391,7 +1393,7 @@ export function mentionGroups(m, query, recent = [], files = [], max = 8) {
     .sort((x, y) => (y.byName - x.byName) || seen(`bot:${x.b.id}`) - seen(`bot:${y.b.id}`) || x.i - y.i).map((x) => x.b)
   return [
     { kind: 'agent', rows: agents.slice(0, max).map((a) => ({ kind: 'agent', ...a })) },
-    { kind: 'bot', rows: bots.slice(0, max).map((b) => ({ kind: 'bot', ...b })) },
+    { kind: 'bot', rows: bots.map((b) => ({ kind: 'bot', ...b })) },
     { kind: 'file', rows: /\s/.test(query) ? [] : files.slice(0, max).map((path) => ({ kind: 'file', path })) },
   ].filter((g) => g.rows.length)
 }

@@ -1130,6 +1130,14 @@ test('mentions: a pick is a label in the field and its text in the message', asy
   assert.deepEqual(bot, { label: '@Re[s]', text: '[Bot: Re\\[s\\]](bot:b1)' })
   assert.deepEqual(chat, { label: '@Scout › Home', text: '[Bot: Scout](bot-chat:b1/c-9)' })
   assert.equal(mentionPick({ kind: 'bot', id: 'b 1', name: 'x' }), null)
+  // Another computer's bot: a server the chat's computer is paired to, or a computer paired to it.
+  for (const address of ['bot:b1@env-1', 'bot:b1@a%20b.c~d', 'bot:b1@client:inst-1']) {
+    const far = mentionPick({ kind: 'bot', id: 'b1', name: 'Scout', address })
+    assert.deepEqual(far, { label: '@Scout', text: `[Bot: Scout](${address})` })
+    assert.deepEqual(collapseMentions(far.text), { text: '@Scout', picks: [far] })
+    assert.match(markdown(far.text), /<span class="mention">@Scout<\/span>/)
+  }
+  assert.equal(mentionPick({ kind: 'bot', id: 'b1', name: 'x', address: 'bot:b1@a)b' }), null)
   const field = `ask ${agent.label} and ${chat.label}, then ${bot.label}`
   const sent = expandMentions(field, [bot, agent, chat])
   assert.equal(sent, `ask ${agent.text} and ${chat.text}, then ${bot.text}`)
@@ -1180,6 +1188,8 @@ test('mentions: editing, the @ at the caret and the list', async () => {
   assert.deepEqual(g[1].rows.map((r) => r.id), ['w']) // by its purpose
   assert.deepEqual(mentionGroups(m, 'finds sources', [], ['x']).map((x) => x.kind), ['bot'])
   assert.deepEqual(mentionGroups(m, 'zzz', [], []), [])
+  // Every bot is offered, however many computers they live on.
+  assert.equal(mentionGroups({ bots: Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, name: `Bot ${i}` })) }, '')[0].rows.length, 12)
   assert.deepEqual(rememberMention(['a', 'b'], 'b'), ['b', 'a'])
   // The field's backdrop draws the picks as chips, on their lines.
   assert.equal(quoteMarks('a @MCP Developer\n> q', mentionHits('a @MCP Developer\n> q', [p])), '<div>a <span class="mention">@MCP Developer</span></div><div class="q">&gt; q</div>')
