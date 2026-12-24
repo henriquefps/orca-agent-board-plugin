@@ -5,7 +5,7 @@ import Foundation
 // task in three chats, one that waits on another chat, a suggested merge, one whose chat stopped, and enough old ones to go through.
 
 /// The demo's reader: takes a moment and changes nothing, so a history can be started, followed and stopped. Of a comment it
-/// knows a question ("?"), "done", "later" and "fail".
+/// knows a question ("?"), "done", "later", "won't" and "fail".
 struct DemoTaskReader: TaskReader {
     func read(_ i: TaskInput, model: String) async throws -> TaskAnswer {
         try await Task.sleep(nanoseconds: 700_000_000)
@@ -17,6 +17,7 @@ struct DemoTaskReader: TaskReader {
         func has(_ words: String) -> Bool { TaskSteps.has(#"\b(?:"# + words + #")\b"#, i.comment) }
         if has("fail") { throw InboxAIError(description: "HTTP 503") }
         if i.comment.contains("?") { return TaskCommentAnswer(ask: L("Where does this task stand now?")) }
+        if has("won't|desisti") { return TaskCommentAnswer(state: .dropped, status: i.comment) }
         if has("done|feita|pronta") { return TaskCommentAnswer(state: .done, status: i.comment) }
         if has("later|depois") { return TaskCommentAnswer(state: .parked) }
         return TaskCommentAnswer(why: "The list already said so.")
@@ -108,6 +109,13 @@ extension Tasks {
                 (13 * d, "person", "state", .doing, nil, "let's rewrite it", 0),
                 (12 * d, "person", "state", .parked, nil, "not now", 0),
             ]),
+            task("loyalty", "Points for every purchase", chats: [("c-coupons", .asked, nil)], status: "Given up: the points would cost more than they bring back.",
+                 steps: [("Count the points of each order", "PR #46"), ("Spend them at checkout", nil), ("A page with the balance", nil)], links: [link("#46", shop, "merged", step: 1)], [
+                    (16 * d, "person", "state", .doing, nil, "yes, start with counting them", 0),
+                    (15 * d, "fact", "merged", nil, nil, "PR #46", 0),
+                    (15 * d, "fact", "step", nil, "Count the points of each order", "PR #46", 0),
+                    (4 * d, "person", "state", .dropped, nil, "I won't do the points any more, they cost more than they bring back", 0),
+                 ]),
             task("coupons", "Validate coupon codes on the server", chats: [("c-coupons", .asked, nil)], status: "Merged and live.", links: [link("#53", shop, "merged")], [
                 (4 * d, "person", "state", .doing, nil, "go ahead", 0),
                 (3 * d, "fact", "merged", nil, nil, "PR #53", 0),

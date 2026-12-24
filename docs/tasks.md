@@ -23,8 +23,9 @@ file), `TasksDemo.swift` (invented data).
 ## A task
 
 - **State:** `todo` (asked, not started), `doing` (an agent owes work on it, or another chat its answer), `you` (it waits on the
-  person; `expects` says for what), `parked` (the person put it off, or left it unfinished for another request), `done`. Later
-  proof finishes a task in any state, parked too: a merge, a release that carries it, the other chat's result, the person's word.
+  person; `expects` says for what), `parked` (the person put it off, or left it unfinished for another request), `done`, `dropped`
+  (asked for, not finished, and it will not be: [below](#dropped)). Later proof finishes a task in any other state, parked too: a
+  merge, a release that carries it, the other chat's result, the person's word.
 - **Status:** one line on where it stands.
 - **Steps**, only for work given as a sequence: each done or not, with its proof (a quote, `PR #20`, `v1.2.0`). A plan the person
   asked for is one task named for the work, with its phases as steps; "start with phase 1" starts it, and parking it keeps them.
@@ -36,13 +37,28 @@ file), `TasksDemo.swift` (invented data).
 - **Links:** the pull requests and releases that deliver it or one of its steps, with their state.
 - When it was asked and last touched, and **quiet**: open and not mentioned for 5 days.
 
+### Dropped
+
+The person gave the work up for good. It is an end, like `done`: out of every count of open work, never quiet or old, not asked
+about to Jev or GitHub, no home for a new request's steps, and deleted on the same clock.
+
+- **Only the person drops a task:** by hand (the state, or an answer for an old task), in a comment, or in a chat, by a line of
+  theirs that gives up a listed task. An agent that could not do it drops nothing, nor does the line that asked for it, and
+  something given up that was never on the list opens no task. Putting it off is `parked`: "forget that for now" parks, "I won't do
+  this any more" drops.
+- **It keeps why:** the reason is its status (their own words when the model gives none; dropped by hand, the status stays as it was),
+  and the history has the line or the comment. Its steps stay as they were.
+- **Only the person takes it back:** by hand, in a comment, or by asking for the work again in the chat, which moves it as it would a
+  parked one. What an agent says changes nothing of it, and a merge or a release seen in its chat is only recorded, also one from the turn
+  that gave it up.
+
 ## Who has the ball
 
 An agent works only when somebody writes to it, so a task its messages leave `doing` may be standing still. The test for
 showing it in progress is whether it would move without the person. `Tasks.shown` answers it each time a task is sent; the
 ledger keeps the state the messages gave.
 
-A task shows **In progress**, whatever its ledger state but `done`, while a chat works on a turn whose prompt is about it
+A task shows **In progress**, whatever its ledger state but `done` or `dropped`, while a chat works on a turn whose prompt is about it
 ([below](#when-a-prompt-is-sent)), or while a chat owes the answer to a [comment](#comments) asked for in the last 24 hours,
 unless the person set its state since. What it expected of them is not sent meanwhile.
 Otherwise a task that is `doing` in the ledger shows, by the first of these that holds:
@@ -69,7 +85,7 @@ changes neither what a task shows nor where it is in any order. A task changes o
 
 ### When a prompt is sent
 
-When a turn starts in a chat with open tasks (not done, not discarded), the engine asks a decision model, TypeSafe's Jev
+When a turn starts in a chat with open tasks (not done, dropped or discarded), the engine asks a decision model, TypeSafe's Jev
 (`jev-1.16.0`, pinned), in one request, whether the prompt is about each of them: one, several or none.
 
 - **Tied** (a probability of 0.7 or more, `Tasks.promptFrom`): the task shows In progress while the chat works on that turn and
@@ -102,7 +118,7 @@ The task changed last (`changedAt`, by the list above) comes first, everywhere. 
 also when the agent's answer is what moved the task; a turn that another agent's mail opened does not count.
 
 A task nobody works on and nothing changed for 3 days is **old**. By state folds those under a line per section, and the phone
-goes through them one at a time with four answers (`tasks.sort`): still matters, parked, done, not a task. An answer is a
+goes through them one at a time with five answers (`tasks.sort`): still matters, parked, done, dropped, not a task. An answer is a
 correction like any other, and the last one of each task can be taken back (`tasks.unsort`) until something else happens to it
 or the engine restarts.
 
@@ -138,6 +154,7 @@ Then:
    change without such a line, and:
    - a new task needs a line of the person's (or mail relaying their word): an agent's offer is not a task. When the model names
      only the agent's report of finished work, the person's request before it opens the task;
+   - a listed task the person gives up for good is [dropped](#dropped), on their own line only;
    - what the person puts off without refusing it is a parked task: something only they can do ("I have to find the time"), or
      work the agent offered to start ("not now, after the holidays");
    - a new task that is an open step of a listed one changes that one;
@@ -227,6 +244,7 @@ events, and says what it changes and whether the agent has to be asked. A task's
 
 - **What it says counts as a correction**, dated when it was written: the state, what is expected of the person, the status, the
   steps. Evidence older than it changes nothing after, and it changes nothing that later evidence already did.
+- **One that gives the task up** drops it, keeps the reason and asks nobody.
 - **A chat is asked only when needed:** the comment asks what the ledger cannot answer, asks for news or for more work, or leaves
   the state open. The one other chat at work on the task is asked; else, or with several at work, the one it was asked in. The
   message goes as the phone's chat sends one, so a busy chat queues it.
@@ -350,6 +368,9 @@ chat's new turns wait until it ends.
   "I think something changed here" and a request for more work asked the chat. The task waits on the owner's review, and
   no question may speak to the agent as if it were the owner ("sua revisão"): the agent is "you", the owner is in the third person.
 
+- **Giving up against putting off:** five phrases of each, in Portuguese and English, each as a message in the chat and as a comment, on
+  2026-12-24 (`TasksDroppedLiveTests`): Haiku placed all 20 right, asked no chat, and took US$0.007 in all.
+
 ### Judged on
 
 `TasksLiveTests` (off unless `TASKS_LIVE=1`) runs a real model over an invented chat in Portuguese: a question, an offer never
@@ -381,7 +402,7 @@ never a title, a quote or a message.
 `~/.config/agent-board/tasks/` (0700, files 0600, written atomically): one file per task (`t<id>.json`), `chats.json` (how far
 each chat was read, whether it is followed, its unanswered offers, the ids of the last 1,000 messages between chats, tasks joined into
 others and imported chats not found yet), `prompts.jsonl` (Jev's answers and what the readings changed, 180 days, no text) and
-`settings.json` (`on`, `since`, `model`, `limitOverride`). Finished tasks untouched for 180 days are deleted.
+`settings.json` (`on`, `since`, `model`, `limitOverride`). Finished tasks, done or dropped, untouched for 180 days are deleted.
 
 ## What the apps get
 
@@ -398,6 +419,7 @@ A task:
 |---|---|
 | `id`, `title`, `state`, `stateAt`, `project` | `state`: as it shows ([above](#who-has-the-ball)). `project`: that of the chat it was asked in |
 | `stopped` | with `state` `you`: nobody works on it and nothing was asked |
+| `dropped` | with `state` `done`: given up. A page that does not know it shows the task as Done, with the reason. A history line or a comment that dropped the task has the same pair |
 | `expects`, `status` | "" when there is nothing to say |
 | `steps` | `[{title, done, proof?, at?}]` |
 | `chats` | `[{id, cardId, title, machine, project, role, waiting?, chat, mobile?, working, asking}]`, the one it was asked in first; `chat`: it opens with `chat.open {key: cardId}`; `asking`: it waits on the person (a question, an approval, a blocked turn) |
@@ -415,7 +437,7 @@ A task:
 | Intent | |
 |---|---|
 | `tasks.setOn {on}`, `tasks.setModel {model}` | |
-| `tasks.setState {task, state, expects?}` | |
+| `tasks.setState {task, state, expects?}` | `state`: any of the six, `dropped` by its name |
 | `tasks.rename {task, title}` | |
 | `tasks.comment {task, text}` | answered once it is kept; its outcome comes with the task |
 | `tasks.retryComment {task, comment}` | `comment`: its `ref`, `unread` or `unsent` |
@@ -423,7 +445,7 @@ A task:
 | `tasks.merge {task, other}` | `other` joins `task` and is gone |
 | `tasks.keepApart {task}` | drops its `suggest` for good |
 | `tasks.discard {task}` | "this is not a task" |
-| `tasks.sort {task, answer}` | an old task's answer: `keep`, `park`, `done` or `discard` |
+| `tasks.sort {task, answer}` | an old task's answer: `keep`, `park`, `done`, `drop` or `discard` |
 | `tasks.unsort {task}` | takes the last `tasks.sort` back; refused (`conflict`) when the task changed since |
 | `tasks.planHistory {chat}` or `{days}` | `{chats: [{chat, title, messages, pieces, usd}], messages, pieces, usd}`; 7 days by default |
 | `tasks.startHistory {chats}` | the plan's `chat` ids |

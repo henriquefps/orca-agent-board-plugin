@@ -33,6 +33,8 @@ public struct TaskVM: Encodable, Equatable {
     /// As it shows (`Tasks.shown`): in progress only while somebody works. `stopped`: `you`, because nobody does.
     var state: String
     var stopped: Bool
+    /// With `state` `done`, which is all an older page knows: the person gave it up.
+    var dropped: Bool
     var stateAt: Int64
     var expects: String
     var status: String
@@ -58,11 +60,21 @@ public struct TaskVM: Encodable, Equatable {
     var outside = false
 }
 
+extension TaskEvent {
+    /// As the apps get it: `dropped` goes as `done` with a mark, as on the task.
+    var sent: TaskEvent {
+        var e = self
+        if e.state == .dropped { e.state = .done; e.dropped = true }
+        if e.comment?.state == .dropped { e.comment?.state = .done; e.comment?.dropped = true }
+        return e
+    }
+}
+
 extension Tasks {
     func vm(_ t: LedgerTask) -> TaskVM {
-        let snap = engine.inputs.snapshot, show = shown(t)
-        let history = t.history.enumerated().sorted { ($0.element.at, $0.offset) > ($1.element.at, $1.offset) }.map(\.element)
-        return TaskVM(id: t.id, title: t.title, state: show.state.rawValue, stopped: show == .stopped, stateAt: t.stateAt,
+        let snap = engine.inputs.snapshot, show = shown(t), gone = show.state == .dropped
+        let history = t.history.enumerated().sorted { ($0.element.at, $0.offset) > ($1.element.at, $1.offset) }.map(\.element.sent)
+        return TaskVM(id: t.id, title: t.title, state: (gone ? .done : show.state).rawValue, stopped: show == .stopped, dropped: gone, stateAt: t.stateAt,
                       // An agent works on it: what it asked is being acted on.
                       expects: t.state == .you && show.state == .doing ? "" : t.expects, status: t.status, project: t.chats.first?.project ?? "",
                       steps: t.steps.map { TaskStepVM(title: $0.title, done: $0.done, proof: $0.proof, at: $0.at) },
@@ -74,7 +86,7 @@ extension Tasks {
                                             asking: found.map { isWaiting($0.0) } ?? false)
                       }, history: history, links: t.links.map { TaskLinkVM(kind: $0.kind, ref: $0.ref, url: $0.url, state: $0.state, step: $0.step) },
                       askedAt: t.askedAt, touchedAt: t.touchedAt, changedAt: changedAt(t), actedAt: t.actedAt,
-                      quiet: t.state != .done && clock() - max(t.touchedAt, t.promptAt ?? 0) >= Self.quietMs,
+                      quiet: !t.state.ended && clock() - max(t.touchedAt, t.promptAt ?? 0) >= Self.quietMs,
                       suggest: t.suggest.flatMap { tasks[$0]?.discarded == false ? $0 : nil }, newChat: newChat(t))
     }
 
@@ -198,7 +210,7 @@ extension Tasks {
         f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm"
         func when(_ ms: Int64) -> String { f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000)) }
         var out = ["# Tasks\(title.isEmpty ? "" : ": \(title)")", "", "\(read) · \(cost)"]
-        let names: [(TaskState, String)] = [(.you, "Waiting on you"), (.doing, "In progress"), (.todo, "To do"), (.parked, "Parked"), (.done, "Done")]
+        let names: [(TaskState, String)] = [(.you, "Waiting on you"), (.doing, "In progress"), (.todo, "To do"), (.parked, "Parked"), (.done, "Done"), (.dropped, "Dropped")]
         for (state, name) in names {
             let list = tasks.values.filter { $0.state == state && !$0.discarded }.sorted { ($0.askedAt, $0.id) < ($1.askedAt, $1.id) }
             guard !list.isEmpty else { continue }

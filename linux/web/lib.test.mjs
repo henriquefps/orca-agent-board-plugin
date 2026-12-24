@@ -1505,7 +1505,7 @@ test('pastedFiles: an image, not the picture that comes with copied cells', () =
 })
 
 // MARK: Tasks
-import { applyTasks, mergeTargets, taskEventWords, taskOfHash, tasksView, taskTwin } from './lib.js'
+import { applyTasks, chatTasks, mergeTargets, taskEventWords, taskOfHash, tasksView, taskTwin } from './lib.js'
 
 const DAY = 86_400_000, NOW = 100 * DAY
 const aTask = (id, state, days, more = {}) => ({ id, title: `Task ${id}`, state, stopped: false, stateAt: NOW - days * DAY, touchedAt: NOW - days * DAY, changedAt: NOW - days * DAY, askedAt: 0, project: 'shop', expects: '', status: '', quiet: false, ...more })
@@ -1533,6 +1533,16 @@ test('Tasks by state: the asks before the stopped, each newest first with the ol
   assert.match(byState(tasksView(kept, { view: 'state', now: NOW }))[0], /^you 5: ask \[yq y2 y1\] older \[\],/)
 })
 
+test('A task given up: over like a done one, under its own name, hidden until asked for', () => {
+  const x = aTask('x', 'done', 1, { dropped: true, chats: [{ cardId: 'c' }] }), all = [...LEDGER, x]
+  assert.ok(!ids(tasksView(all, { now: NOW }).rows).includes('x'))
+  const v = tasksView(all, { now: NOW, view: 'state', hidden: [], folds: { dropped: false } })
+  assert.deepEqual(byState(v).slice(-2), ['done(shut) 1: done [d] older []', 'dropped 1: dropped [x] older []'])
+  assert.deepEqual(v.states.slice(-2).map((s) => `${s.kind} ${s.count}`), ['done 1', 'dropped 1'])
+  assert.equal(chatTasks([x], 'c').open.length, 0)
+  assert.equal(taskEventWords({ by: 'person', what: 'state', state: 'done', dropped: true, text: 'no more' }, (k) => k).sub, 'You · Moved to Dropped')
+})
+
 test('Tasks: the badge counts the asks alone, whatever is hidden', () => {
   assert.equal(view().waiting, 3)
   assert.equal(view({ hidden: ['ask'], projects: ['api'] }).waiting, 3)
@@ -1545,7 +1555,7 @@ test('Tasks filters: several states and projects at once, in the three views, ea
   assert.deepEqual(view({ ...f, view: 'project' }).groups.map((g) => `${g.project} ${ids(g.rows)}`), ['api y2', 'shop w t y1 yq'])
   const v = view({ hidden: ['done', 'parked'], projects: ['api'] })
   assert.equal(ids(v.rows), 'y2')
-  assert.deepEqual(v.states.map((s) => `${s.kind} ${s.count}${s.on ? '' : ' off'}`), ['ask 1', 'stopped 0', 'doing 0', 'todo 0', 'parked 1 off', 'done 0 off'])
+  assert.deepEqual(v.states.map((s) => `${s.kind} ${s.count}${s.on ? '' : ' off'}`), ['ask 1', 'stopped 0', 'doing 0', 'todo 0', 'parked 1 off', 'done 0 off', 'dropped 0'])
   assert.deepEqual(v.projects.map((p) => `${p.project} ${p.count}${p.on ? ' on' : ''}`), ['shop 6', 'api 1 on'])
   assert.deepEqual([v.shown, v.total, v.filtered, view().filtered], [1, 9, true, false])
   assert.equal(ids(view({ projects: ['api', 'shop'] }).rows), ids(view().rows))

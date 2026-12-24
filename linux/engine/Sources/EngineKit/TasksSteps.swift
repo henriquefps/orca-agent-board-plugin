@@ -214,7 +214,7 @@ extension Tasks {
         var out: [String] = []
         for (i, l) in piece.lines.enumerated() {
             guard let landed = TaskSteps.landed(l) else { continue }
-            for var t in listed(sid, piece) where i > given[t.id] ?? -1 && t.state != .done && t.askedAt < l.at && t.steps.contains(where: { !$0.done }) {
+            for var t in listed(sid, piece) where i > given[t.id] ?? -1 && !t.state.ended && t.askedAt < l.at && t.steps.contains(where: { !$0.done }) {
                 let s = TaskSteps.says(l.text, title: t.title, steps: t.steps.map(\.title), reported: !landed.release)
                 let its = l.task == t.id || about[t.id]?.contains(l.id) == true || t.links.contains { $0.proof == landed.proof }
                 let named = s.all && its ? Set(t.steps.indices) : s.over.filter { its || Self.words(t.steps[$0].title).count > 1 && TaskSteps.within(t.steps[$0].title, l.text) == 1 }

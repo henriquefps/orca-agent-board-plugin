@@ -83,6 +83,7 @@ arrow-elbow-down-left
 arrow-clockwise
 list-checks
 pause-circle
+prohibit
 circle
 kanban-fill
 list-checks-fill

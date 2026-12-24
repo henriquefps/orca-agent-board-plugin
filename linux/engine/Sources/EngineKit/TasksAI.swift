@@ -7,7 +7,11 @@ import OrcaLink
 // Haiku 5.5, Sonnet 5.5 or 5.6) answers what the piece changes in the chat's list. The model only proposes: `Tasks.apply`
 // decides. Nothing here logs text.
 
-public enum TaskState: String, Codable, Sendable, CaseIterable { case todo, doing, you, parked, done }
+public enum TaskState: String, Codable, Sendable, CaseIterable {
+    case todo, doing, you, parked, done, dropped
+    /// Nothing more is owed on it: delivered, or given up by the person.
+    var ended: Bool { self == .done || self == .dropped }
+}
 
 /// The ids a mail carries: the chats it names as its sender, its Dispatch and its own message.
 struct TaskRefs: Equatable, Sendable {
@@ -345,6 +349,7 @@ struct ClaudeTaskReader: TaskReader {
         - you: it cannot finish until the person does something: decide, answer, test, sign in, authorize, review or merge a pull request, press release. Also when the work itself is merged and ready but going to production needs their test, word or click: it stays you until they do it, whatever they ask for next. When one release of theirs carries several finished tasks, only the last of them is you, with that release in expects. `expects` says what, as one instruction with every ask. It stays you while they only say they will look and answer ("I'll check and tell you", "vou ver e te falo"): that puts nothing off.
         - parked: put aside unfinished. The person said not now, later, leave it; or turned the agent to something else while the agent still had work left on it (evidence: the person's line that diverted it). A new request alone parks nothing: what the agent had already delivered is done, what another agent has is still doing, what waits on the person is still you. A parked task stays on the list with its steps.
         - done: what the person asked for is delivered and neither side owes anything on it. "Next I will", a pull request still open, or a step left are not done. When the agent finished and only offers something extra, it is done and the extra goes in offers. Delivered and merged is done even if it goes out with the next release, unless that release needs the person. Proof finishes a task whatever its state, parked too: a merge, a release that carries it, the other agent's result, the person's own confirmation.
+        - dropped: the person gave a listed task up for good: it will not be done, by anybody, at any time ("I won't do this any more", "forget it, the plan makes no sense", "desisti disso", "não vou mais fazer"). Evidence: the person's own line that gives it up; status: the reason alone ("Given up: the plan made no sense.", "Descontinuada: o custo não compensa."), never naming "the person". Its steps stay as they are. Anything that leaves it for another time is parked ("forget that for now", "leave it for later", "agora não", "deixa pra lá por enquanto"); in doubt, parked. An agent that could not do it, failed or advises against it drops nothing. Work they give up that is not listed is not a task. A dropped task moves again only when the person asks for that work again (todo or doing); their questions about it, and what agents say or merge, change nothing.
         For each listed task, ask what this piece says about it, also when the person moved on to something else without naming it. A task with setByPerson was corrected by the person: change its state only on new, explicit evidence in this piece.
 
         ANSWER
