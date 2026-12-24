@@ -298,7 +298,7 @@ engine had built it, with an `imported` line at the end of each history.
 agent-board-engine --tasks-import list.json
 ```
 
-The command checks the file and leaves it in `~/.config/agent-board/tasks/import/` for the running service, the ledger's only
+The command checks the file and leaves it in `tasks/import/` in the [config folder](phone.md#setup-on-the-computer) for the running service, the ledger's only
 writer, which takes it in at its next read of the board (also with Tasks off) and answers how many tasks were added, updated and
 kept, and which chats of the file it did not find. A wrong value refuses the whole file and names the place
 (`tasks[3].state: unknown value`).
@@ -418,7 +418,7 @@ never a title, a quote or a message.
 
 ## The store
 
-`~/.config/agent-board/tasks/` (0700, files 0600, written atomically): one file per task (`t<id>.json`), `chats.json` (how far
+`tasks/` in the [config folder](phone.md#setup-on-the-computer) (0700, files 0600, written atomically): one file per task (`t<id>.json`), `chats.json` (how far
 each chat was read, whether it is followed, its unanswered offers, the ids of the last 1,000 messages between chats, tasks joined into
 others and imported chats not found yet), `prompts.jsonl` (Jev's answers and what the readings changed, 180 days, no text) and
 `settings.json` (`on`, `since`, `model`, `limitOverride`). Finished tasks, done or dropped, untouched for 180 days are deleted.

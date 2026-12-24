@@ -11,7 +11,7 @@ final class ServerBox: @unchecked Sendable { @MainActor var server: Server? }
 public enum EngineMain {
     public static func run(_ args: [String]) async -> Int32 {
         if args.contains("--version") { print("agent-board-engine \(ENGINE_VERSION) (protocol \(PROTOCOL_VERSION))"); return 0 }
-        let paths = XDGPaths()
+        let paths = EnginePaths()
         EngineLog.shared.open(paths.logFile)
         StringsFile.install(StringsFile.table(language: StringsFile.language(), directory: StringsFile.directory()))
         var opts = Engine.Options()
@@ -19,10 +19,9 @@ public enum EngineMain {
         let env = ProcessInfo.processInfo.environment
         opts.demo = args.contains("--demo") || env["AGENT_BOARD_DEMO"] == "1"
         // `AGENT_BOARD_NO_LINK=1` (checks only): every machine through the CLI.
-        opts.links = env["AGENT_BOARD_NO_LINK"] == "1" || opts.demo ? nil : LinkManager()
+        opts.links = env["AGENT_BOARD_NO_LINK"] == "1" || opts.demo ? nil : LinkManager(store: CredentialStore(service: "dev.hfps.\(Platform.name).link"))
         let writer = LineWriter()
-        // The demo keeps its settings in a file of its own, so it never changes the real ones.
-        let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile)
+        let storage = settings(demo: opts.demo, paths, writes: nil)
         if args.contains("--fcm-account") { return fcmAccount() }
         if args.contains("--push-notice") { return await pushNotice(args: args, paths: paths) }
         if let i = args.firstIndex(of: "--serve") {
@@ -50,7 +49,7 @@ public enum EngineMain {
             engine.emit(full: true)
         }
         // A phone files a project or bot through the other engine (`--serve`).
-        if !opts.demo { onChange(of: paths.settingsFile) { engine.reloadProfiles() } }
+        if !opts.demo { onChange(of: storage) { engine.reloadProfiles() } }
         for await line in stdinLines() {
             let go = await MainActor.run { engine.handle(line) }
             if !go { break }
@@ -63,7 +62,7 @@ public enum EngineMain {
     /// `--push-notice --title <t> --body <b> [--url <https url>]`: one Web Push to every subscribed phone (the
     /// `--serve` engine's subscriptions and key), then exit; no board starts. 0 when at least one phone's push service
     /// took it.
-    static func pushNotice(args: [String], paths: XDGPaths) async -> Int32 {
+    static func pushNotice(args: [String], paths: EnginePaths) async -> Int32 {
         func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         func fail(_ s: String) -> Int32 { FileHandle.standardError.write(Data("agent-board-engine: \(s)\n".utf8)); return 2 }
         guard let title = value("--title"), !title.isEmpty, let body = value("--body") else {
@@ -71,15 +70,15 @@ public enum EngineMain {
         }
         let url = value("--url")
         if let url, !(URL(string: url)?.scheme?.lowercased() == "https") { return fail("--url must be an https link") }
-        EngineLog.shared.open("\(paths.state)/agent-board/serve.log")
-        let file = PushSubscriberFile(path: "\(paths.config)/agent-board/push-subscriptions.json")
+        EngineLog.shared.open(paths.serveLog)
+        let file = PushSubscriberFile(path: "\(paths.config)/push-subscriptions.json")
         let android = await AndroidCenter(sender: fcmSender(demo: false, env: [:]), file: androidFile(paths))
         let browsers = file.load().count, total = await browsers + android.devices.count
         guard total > 0 else { return fail("no phone is subscribed (Settings › Notifications on the phone)") }
         var sent = await android.notice(title: title, body: body, url: url)
         if browsers > 0 {
             let vapid: VAPID
-            do { vapid = try PushKeys.load() } catch { return fail("no Web Push key (Secret Service): \(error)") }
+            do { vapid = try PushKeys.load() } catch { return fail("no Web Push key in \(Platform.keyStore): \(error)") }
             sent += await PushCenter(vapid: vapid, file: file).notice(title: title, body: body, url: url)
         }
         log("push: notice sent to \(sent) of \(total) phones")
@@ -87,20 +86,20 @@ public enum EngineMain {
         return sent > 0 ? 0 : 1
     }
 
-    static func androidFile(_ paths: XDGPaths) -> String { "\(paths.config)/agent-board/android-devices.json" }
+    static func androidFile(_ paths: EnginePaths) -> String { "\(paths.config)/android-devices.json" }
 
-    /// `--fcm-account`: the Firebase service account's JSON key from stdin into the Secret Service, once; nothing is printed
+    /// `--fcm-account`: the Firebase service account's JSON key from stdin into the keyring, once; nothing is printed
     /// from it. The service reads it when it starts.
     static func fcmAccount() -> Int32 {
         func fail(_ s: String) -> Int32 { FileHandle.standardError.write(Data("agent-board-engine: \(s)\n".utf8)); return 2 }
         let json = FileHandle.standardInput.readDataToEndOfFile()
         guard FCMAccount(json: json) != nil else { return fail("stdin is not a Firebase service account's JSON key") }
         do { try FCMAccount.save(json) } catch { return fail("not saved: \(error)") }
-        print("saved in the Secret Service; restart the service: systemctl --user restart agent-board-serve")
+        print("saved in \(Platform.keyStore); restart the service: \(Platform.restart)")
         return 0
     }
 
-    /// The Android app's sender: the Secret Service's Firebase account, or for the demo the file `$FCM_SERVICE_ACCOUNT`
+    /// The Android app's sender: the keyring's Firebase account, or for the demo the file `$FCM_SERVICE_ACCOUNT`
     /// names (never the keyring) and `$AGENT_BOARD_FCM_URL`, a stand-in for Firebase on this computer.
     @MainActor
     static func fcmSender(demo: Bool, env: [String: String]) -> FCMSender? {
@@ -113,13 +112,13 @@ public enum EngineMain {
         do {
             if let a = try FCMAccount.load() { return FCMSender(account: a) }
             log("android: notifications off, no Firebase account (agent-board-engine --fcm-account)")
-        } catch { log("android: notifications off, no Secret Service (\(error))") }
+        } catch { log("android: notifications off, no answer from \(Platform.keyStore) (\(error))") }
         return nil
     }
 
     /// `--serve <port>`: the board for a phone on 127.0.0.1 (docs/phone.md). The owner's Tailscale login comes from
     /// `$AGENT_BOARD_OWNER`; of the settings file only the profiles are written.
-    static func serve(args: [String], portArg: String, opts: Engine.Options, paths: XDGPaths) async -> Int32 {
+    static func serve(args: [String], portArg: String, opts: Engine.Options, paths: EnginePaths) async -> Int32 {
         let env = ProcessInfo.processInfo.environment
         func fail(_ s: String) -> Int32 { FileHandle.standardError.write(Data("agent-board-engine: \(s)\n".utf8)); return 2 }
         guard let port = Int(portArg), (1...65535).contains(port) else { return fail("--serve needs a port") }
@@ -127,26 +126,30 @@ public enum EngineMain {
         guard !owner.isEmpty else { return fail("set AGENT_BOARD_OWNER to your Tailscale login (tailscale status --json, User)") }
         let webArg = args.firstIndex(of: "--web").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
         guard let web = webArg ?? Site.webDirectory() else { return fail("the PWA's folder (web/) was not found; pass --web <dir>") }
-        // Its own log: the Linux app's engine rotates engine.log.
-        EngineLog.shared.open("\(paths.state)/agent-board/serve.log")
+        EngineLog.shared.open(paths.serveLog)
+        #if os(macOS)
+        // Under launchd stderr is a file nothing trims: it keeps only what fails before this log.
+        EngineLog.shared.toStderr = isatty(2) == 1
+        #endif
         let lang = StringsFile.language()
         let strings = (try? JSONSerialization.data(withJSONObject: ["locale": lang, "strings": StringsFile.table(language: lang, directory: StringsFile.directory())],
                                                    options: [.sortedKeys])) ?? Data("{}".utf8)
-        let storage = FilePrefsStorage(path: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json" : paths.settingsFile, writes: opts.demo ? [] : [PrefKey.profiles])
+        let storage = settings(demo: opts.demo, paths, writes: opts.demo ? [] : [PrefKey.profiles])
         let box = ServerBox()
         let engine = await Engine(storage: storage, send: { line in Task { @MainActor in box.server?.route(line) } }, options: opts)
         var site = Site(owner: owner, webDir: web, avatarDir: paths.avatarDir, strings: strings)
-        // Notifications: the demo uses a throwaway key and file, never the keyring or the real subscriptions.
+        // Notifications: the demo uses a throwaway key and file, never the keyring or the real subscriptions. A demo
+        // installed under a name of its own keeps a key under that name.
         let vapid: VAPID?
-        if opts.demo { vapid = VAPID() } else {
+        if opts.demo, Platform.name == "agent-board" { vapid = VAPID() } else {
             do { vapid = try PushKeys.load() } catch { vapid = nil; log("push: off, no Web Push key (\(error))") }
         }
-        let pushFile = opts.demo ? NSTemporaryDirectory() + "agent-board-demo-push-\(getpid()).json" : "\(paths.config)/agent-board/push-subscriptions.json"
+        let pushFile = opts.demo ? NSTemporaryDirectory() + "agent-board-demo-push-\(getpid()).json" : "\(paths.config)/push-subscriptions.json"
         let push = await PushCenter(vapid: vapid, file: PushSubscriberFile(path: pushFile))
         site.api = { method, path, body in await push.handle(method: method, path: path, body: body) }
         let android = await AndroidCenter(sender: fcmSender(demo: opts.demo, env: env),
                                           file: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-android-\(getpid()).json" : androidFile(paths))
-        // The app's files beside the PWA's (linux/install.sh), or `$AGENT_BOARD_ANDROID`.
+        // The app's files beside the PWA's (linux/install.sh, mac/install-server.sh), or `$AGENT_BOARD_ANDROID`.
         site.androidDir = env["AGENT_BOARD_ANDROID"] ?? (web as NSString).deletingLastPathComponent + "/android"
         let demo = opts.demo
         site.android = { path, headers, body in
@@ -160,7 +163,7 @@ public enum EngineMain {
             engine.fanout = { [unowned s] full in s.fanout(full: full) }
             // The Inbox: the demo's invented rows (memory only), else the rows kept in the config folder.
             let inbox = opts.demo ? Inbox(store: nil, rows: Inbox.demoRows(Demo.snapshot(now: Engine.clock, titles: [:]), now: Engine.clock))
-                : Inbox(store: InboxStore(dir: "\(paths.config)/agent-board/inbox"))
+                : Inbox(store: InboxStore(dir: "\(paths.config)/inbox"))
             inbox.onChange = { [unowned engine] in engine.changed(); android.liveChanged() }
             inbox.readWhole = { [unowned engine] machine, sid in await engine.wholeReply(machine: machine, sessionId: sid) }
             inbox.readTranscript = { [unowned engine] machine, sid in await engine.chatTranscript(machine: machine, sessionId: sid) }
@@ -176,7 +179,7 @@ public enum EngineMain {
             }
             // The tasks' ledger: the demo's invented one (memory only, a reader that answers nothing), else the one kept in the
             // config folder. The key is the Inbox's.
-            let tasks = Tasks(engine: engine, inbox: inbox, dir: opts.demo ? nil : "\(paths.config)/agent-board/tasks",
+            let tasks = Tasks(engine: engine, inbox: inbox, dir: opts.demo ? nil : "\(paths.config)/tasks",
                               tasks: opts.demo ? Tasks.demo(Demo.snapshot(now: Engine.clock, titles: [:]), now: Engine.clock) : [])
             tasks.onChange = { [unowned engine] in engine.changed() }
             if opts.demo { tasks.reader = DemoTaskReader(); tasks.judge = DemoPromptJudge(); tasks.setOn(true) } else {
@@ -206,11 +209,10 @@ public enum EngineMain {
             return fail("can't listen on 127.0.0.1:\(port): \(error)")
         }
         log("agent-board-engine \(ENGINE_VERSION) serving on 127.0.0.1:\(port) (web \(web))")
-        // The Linux app saves the shared settings (profiles, card elements, machines): read them again when they change.
-        let settings = paths.settingsFile
+        // This computer's app saves the shared settings (profiles, card elements, machines): read them again when they change.
         if !opts.demo {
-            onChange(of: settings) {
-                engine.reloadShared(BoardPrefs.load(FilePrefsStorage(path: settings, writes: [])))
+            onChange(of: storage) {
+                engine.reloadShared(BoardPrefs.load(Platform.settings(paths, writes: [])))
                 log("serve: settings reloaded")
             }
         }
@@ -218,19 +220,22 @@ public enum EngineMain {
         return 0
     }
 
-    /// Runs `then` each time the file was written, within a second.
-    static func onChange(of path: String, _ then: @escaping @MainActor () -> Void) {
+    /// The shared settings; the demo's are a file of its own, so it never changes the real ones.
+    static func settings(demo: Bool, _ paths: EnginePaths, writes: Set<String>?) -> SharedPrefs {
+        demo ? FilePrefsStorage(path: NSTemporaryDirectory() + "agent-board-demo-\(getpid()).json", writes: writes) : Platform.settings(paths, writes: writes)
+    }
+
+    /// Runs `then` each time the settings were saved, within a second.
+    static func onChange(of settings: SharedPrefs, _ then: @escaping @MainActor () -> Void) {
         Task { @MainActor in
-            var stamp = modified(path)
+            var stamp = settings.stamp
             while true {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                let now = modified(path)
+                let now = settings.stamp
                 if now != stamp { stamp = now; then() }
             }
         }
     }
-
-    static func modified(_ path: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
 
     /// Lines from stdin, read on their own thread with read(2) (not stdio: `exit` flushes stdio and would wait for a
     /// `readLine` blocked on stdin's lock); the stream ends when stdin closes.

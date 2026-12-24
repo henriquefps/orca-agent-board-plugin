@@ -10,7 +10,10 @@ final class Prefs: ObservableObject {
     private static let defaults = BoardStore.demo ? UserDefaults(suiteName: "dev.hfps.agent-board.demo")! : UserDefaults.standard
     private let store: PrefsStorage
 
-    @Published var model: BoardPrefs { didSet { model.save(changedFrom: oldValue, to: store) } }
+    @Published var model: BoardPrefs { didSet { if !reading { model.save(changedFrom: oldValue, to: store) } } }
+    /// `model` is taking what another process saved: nothing to write back.
+    private var reading = false
+    private var watch: DefaultsWatch?
 
     var defaultView: ViewName { get { model.defaultView } set { model.defaultView = newValue } }
     var floatingChats: Bool { get { model.floatingChats } set { model.floatingChats = newValue } }
@@ -51,8 +54,9 @@ final class Prefs: ObservableObject {
 
     static let widthRange = BoardPrefs.widthRange
 
-    init() {
-        let s = UserDefaultsPrefs(Prefs.defaults)
+    init(_ own: UserDefaults? = nil) {
+        let defaults = own ?? Prefs.defaults
+        let s = UserDefaultsPrefs(defaults)
         store = s
         // Demo mode starts with the demo profiles.
         model = BoardPrefs.load(s, demoProfiles: BoardStore.demo ? demoProfiles() : nil)
@@ -60,30 +64,28 @@ final class Prefs: ObservableObject {
         aeroWidth = s.bool("aeroWidth") ?? true
         aeroPath = s.string("aeroPath") ?? ""
         switcherShortcut = (s.data("switcherShortcut").flatMap { try? JSONDecoder().decode(KeyShortcut.self, from: $0) }) ?? .defaultSwitcher
+        watch = DefaultsWatch(defaults, key: PrefKey.profiles) { [weak self] in Task { @MainActor in self?.readProfiles() } }
+    }
+
+    /// The phone's engine on this Mac files projects and bots into the same profiles.
+    private func readProfiles() {
+        guard let saved = store.data(PrefKey.profiles) else { return }
+        let fresh = decodeProfiles(saved)
+        guard fresh != profiles else { return }
+        reading = true
+        profiles = fresh
+        reading = false
     }
 }
 
-/// `PrefsStorage` in UserDefaults.
-final class UserDefaultsPrefs: PrefsStorage {
-    private let d: UserDefaults
-    init(_ d: UserDefaults) { self.d = d }
-    func bool(_ key: String) -> Bool? { d.object(forKey: key) as? Bool }
-    func int(_ key: String) -> Int? { d.object(forKey: key) as? Int }
-    func double(_ key: String) -> Double? { d.object(forKey: key) as? Double }
-    func string(_ key: String) -> String? { d.string(forKey: key) }
-    func strings(_ key: String) -> [String]? { d.stringArray(forKey: key) }
-    func map(_ key: String) -> [String: String]? { d.dictionary(forKey: key) as? [String: String] }
-    func data(_ key: String) -> Data? { d.data(forKey: key) }
-    func set(_ key: String, _ value: PrefValue?) {
-        switch value {
-        case nil: d.removeObject(forKey: key)
-        case .bool(let v): d.set(v, forKey: key)
-        case .int(let v): d.set(v, forKey: key)
-        case .double(let v): d.set(v, forKey: key)
-        case .string(let v): d.set(v, forKey: key)
-        case .strings(let v): d.set(v, forKey: key)
-        case .map(let v): d.set(v, forKey: key)
-        case .data(let v): d.set(v, forKey: key)
-        }
+/// Calls `then` when the key changes, from this process or another.
+private final class DefaultsWatch: NSObject {
+    private let d: UserDefaults, key: String, then: () -> Void
+    init(_ d: UserDefaults, key: String, then: @escaping () -> Void) {
+        self.d = d; self.key = key; self.then = then
+        super.init()
+        d.addObserver(self, forKeyPath: key, context: nil)
     }
+    deinit { d.removeObserver(self, forKeyPath: key) }
+    override func observeValue(forKeyPath: String?, of: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) { then() }
 }

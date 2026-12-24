@@ -19,8 +19,8 @@ runs on a paired server.
   quick switcher (⌥Space), keyboard navigation, pull request status and closing merged worktrees.
 - **[Orca Agents for Linux](docs/linux.md)**: the same board as a KDE Plasma app, with a tray item and a global
   quick switcher.
-- **[Orca Agents for the phone](docs/phone.md)**: an installable web app on Android, served by the Linux board's
-  computer over Tailscale. The board plus its own chat for Orca's structured chats (attachments, queued messages,
+- **[Orca Agents for the phone](docs/phone.md)**: an installable web app on Android, served by one of your
+  computers, Linux or a Mac, over Tailscale. The board plus its own chat for Orca's structured chats (attachments, queued messages,
   Send now), notifications when an agent needs you, and an Inbox of every conversation's last turn, with an optional
   AI tag and summary. Agents in a terminal open in Orca mobile. [An Android app](android/README.md) around it adds
   notifications you can answer: Reply, Go ahead, Approve and Deny.
@@ -31,7 +31,7 @@ runs on a paired server.
 
 - [`mac/`](mac/): the macOS app (SwiftUI, SwiftPM), its [changelog](mac/CHANGELOG.md) and screenshots.
 - [`linux/`](linux/): the Linux app and its packaging.
-- [`engine/`](engine/): the engine behind the Linux app and the phone.
+- [`engine/`](engine/): the engine behind the Linux app and the phone, on Linux and macOS.
 - [`web/`](web/): the phone's web app.
 - [`android/`](android/): the Android app around the phone's web app.
 - [`plugin/`](plugin/): the plugin's code and docs. Its manifest, [`orca-plugin.json`](orca-plugin.json), stays at

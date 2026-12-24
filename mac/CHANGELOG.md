@@ -4,6 +4,9 @@ Newest first. The version is `VERSION` in `scripts/build-app.sh`. Screenshots ar
 
 ## Unreleased
 
+- **This Mac can serve the phone app.** `mac/install-server.sh` installs the engine as a service and `engine/phone-setup.sh` turns it on
+  ([how](../docs/phone.md#setup-on-the-computer)). It shows the computers and profiles this app has, and a project filed from the phone
+  shows here at once.
 - **Projects and bots in no profile are marked, and quick to file.** With at least one profile saved, a small dashed
   folder shows on the cards, the project header and the bot header of whatever is in none. Click it and pick the
   profile: the mark goes. The picker has a **No profile · 3** entry (while there is at least one) that shows only

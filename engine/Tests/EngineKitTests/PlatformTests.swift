@@ -5,16 +5,38 @@ import Testing
 
 @Suite struct PlatformTests {
     @Test func xdgFoldersAndTheirDefaults() {
-        let set = XDGPaths(env: ["XDG_CONFIG_HOME": "/c", "XDG_CACHE_HOME": "/k", "XDG_STATE_HOME": "/s"], home: "/home/me")
+        let set = LinuxPlatform.paths(env: ["XDG_CONFIG_HOME": "/c", "XDG_CACHE_HOME": "/k", "XDG_STATE_HOME": "/s"], home: "/home/me")
         #expect(set.settingsFile == "/c/agent-board/settings.json")
         #expect(set.avatarDir == "/k/agent-board/avatars")
         #expect(set.logFile == "/s/agent-board/engine.log")
         // Unset or relative values fall back to the spec's defaults.
-        let none = XDGPaths(env: ["XDG_CONFIG_HOME": "relative"], home: "/home/me")
+        let none = LinuxPlatform.paths(env: ["XDG_CONFIG_HOME": "relative"], home: "/home/me")
         #expect(none.settingsFile == "/home/me/.config/agent-board/settings.json")
         #expect(none.avatarDir == "/home/me/.cache/agent-board/avatars")
         #expect(none.logFile == "/home/me/.local/state/agent-board/engine.log")
     }
+
+    #if os(macOS)
+    /// The real binary with a home of its own: its files are where macOS keeps an app's, and nothing lands in `~/.config`.
+    @Test func aMacsFilesAreInItsLibrary() async throws {
+        let home = tempDir(), p = MacPlatform.paths(env: ["XDG_CONFIG_HOME": "/c"], home: home)
+        #expect(p.config == "\(home)/Library/Application Support/agent-board" && p.avatarDir == "\(home)/Library/Caches/agent-board/avatars")
+        final class Here {}
+        let built = Bundle(for: Here.self).bundleURL.deletingLastPathComponent()
+        let engine = Process(), web = tempDir()
+        try Data().write(to: URL(fileURLWithPath: web + "/index.html"))
+        engine.executableURL = built.appendingPathComponent("agent-board-engine")
+        engine.arguments = ["--serve", "\(Int.random(in: 20_000..<60_000))", "--demo", "--web", web]
+        engine.environment = ["CFFIXED_USER_HOME": home, "AGENT_BOARD_OWNER": "me@example.com"]
+        engine.standardError = FileHandle.nullDevice
+        try engine.run()
+        defer { engine.terminate() }
+        let log = "\(home)/Library/Logs/agent-board/serve.log"
+        for _ in 0..<100 where (try? String(contentsOfFile: log, encoding: .utf8))?.contains("serving on") != true { try await Task.sleep(nanoseconds: 100_000_000) }
+        #expect(try String(contentsOfFile: log, encoding: .utf8).contains("serving on"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: home) == ["Library"])
+    }
+    #endif
 
     @Test func avatarFilesAreNamedByTheirKey() throws {
         let dir = tempDir() + "/avatars"
@@ -35,7 +57,8 @@ import Testing
         #expect(t["%d need you"] == "%d precisam de você" && t["a \"q\""] == "b\nc")
         #expect(StringsFile.language(env: ["LANG": "pt_BR.UTF-8"]) == "pt-BR")
         #expect(StringsFile.language(env: ["LC_ALL": "en_US.UTF-8", "LANG": "pt_BR.UTF-8"]) == "en")
-        #expect(StringsFile.language(env: [:]) == "en")
+        #expect(StringsFile.language(env: [:], system: []) == "en")
+        #expect(StringsFile.language(env: [:], system: ["pt-BR", "en"]) == "pt-BR", "launchd sets no LANG")
         // The repo's own strings: every pt-BR key is an English key.
         let dir = try #require(StringsFile.directory(env: [:], executable: #filePath))
         let pt = StringsFile.table(language: "pt-BR", directory: dir)

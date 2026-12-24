@@ -19,8 +19,8 @@ func tempDir() -> String {
     return d
 }
 
-func testPaths(_ dir: String) -> XDGPaths {
-    XDGPaths(env: ["XDG_CONFIG_HOME": "\(dir)/config", "XDG_CACHE_HOME": "\(dir)/cache", "XDG_STATE_HOME": "\(dir)/state"], home: dir)
+func testPaths(_ dir: String) -> EnginePaths {
+    EnginePaths(config: "\(dir)/config/agent-board", cache: "\(dir)/cache/agent-board", logs: "\(dir)/state/agent-board")
 }
 
 /// The demo board (Core's invented data: two hosts, bots, a fork, children), with a fixed set of inputs.

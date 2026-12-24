@@ -27,8 +27,7 @@ web app, [`web/`](../web/) ([`docs/phone.md`](../docs/phone.md)). In this folder
 |---|---|
 | `app/` | `agent-board`: C++, Qt 6, QML and Kirigami. `src/` holds the bridge (keyed models updated in place, intents, the engine process with restart) and the Plasma side (tray, global shortcut, notifications); `qml/` the board, the switcher and Settings |
 | `app/tests/` | `tst_bridge` (C++) and `tst_qml` (QML against the engine's golden view models) |
-| `install.sh` | builds the engine and the app and installs them for this user under `~/.local`, with autostart and the phone's service |
-| `phone-setup.sh` | turns the board for the phone on: the service's config, the service, `tailscale serve` |
+| `install.sh` | builds the engine and the app and installs them for this user under `~/.local`, with autostart and the phone's service, which [`engine/phone-setup.sh`](../engine/phone-setup.sh) turns on |
 | `packaging/` | the release: `release.sh` (Flatpak, AppImage, source tarball, PKGBUILD, checksums into `dist/`), `smoke-test.sh` (both packages on Ubuntu and Fedora in Docker), `flatpak/`, `appimage/`, `PKGBUILD` |
 
 ```sh

@@ -6,10 +6,11 @@ repository is public.
 ## Layout
 
 - `mac/`: the macOS app (SwiftUI, SwiftPM) and the shared Swift packages (`AgentBoardCore`, `OrcaLink`,
-  `AgentBoardLink`) that the engine also builds on.
-- `engine/`: the engine (`EngineKit`, the `agent-board-engine` binary). It serves the phone and feeds the Linux app.
+  `AgentBoardLink`) that the engine also builds on. `install-server.sh` makes a Mac serve the phone.
+- `engine/`: the engine (`EngineKit`, the `agent-board-engine` binary), on Linux and macOS. It serves the phone and feeds the
+  Linux app. What differs by platform is behind `EnginePlatform`. `phone-setup.sh` turns the serving on, on both.
 - `web/`: the phone's web app (plain JavaScript, no build step), served by the engine.
-- `linux/`: the Linux app (`linux/app/`: Qt, QML), its packaging, `install.sh` and `phone-setup.sh`.
+- `linux/`: the Linux app (`linux/app/`: Qt, QML), its packaging and `install.sh`.
 - `tools/`: the web app's checks and badge, and the Orca Watch precheck.
 - `android/`: the Android app around the phone's web app.
 - `plugin/`: the Orca plugin, in maintenance. Its manifest `orca-plugin.json` stays at the root.
@@ -47,7 +48,8 @@ for p in 8445 8446; do node tools/check-phone.mjs http://127.0.0.1:$p; done
 
 Use other ports when 8445 is taken, and stop the two demo engines afterwards.
 
-**macOS app:** `cd mac && swift build && swift test`, on a Mac.
+**macOS steps**, on a Mac: `swift build && swift test` in `mac/` and in `engine/`, then `cd engine && swift build -c release` (what
+`mac/install-server.sh` installs; the optimizer has failed where the debug build passed).
 
 **Android app:** `android/scripts/build.sh` (unit tests, lint, debug build).
 

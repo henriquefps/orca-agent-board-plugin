@@ -1,8 +1,9 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// agent-board-engine: the Linux board as a process. It runs the shared targets (`AgentBoardCore`, `AgentBoardLink`
-// from ../mac) and speaks JSON lines over stdio to the Qt/QML interface (engine/docs/engine-protocol.md).
+// agent-board-engine: the board as a process, on Linux and macOS. It runs the shared targets (`AgentBoardCore`,
+// `AgentBoardLink` from ../mac), serves the phone (docs/phone.md) and speaks JSON lines over stdio to the Linux app's
+// Qt/QML interface (engine/docs/engine-protocol.md).
 // `EngineKit` holds everything testable; `agent-board-engine` is the executable.
 let package = Package(
     name: "agent-board-engine",
@@ -14,6 +15,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-nio.git", exact: "2.99.0"),
         // The Android app's notifications: Firebase's RS256 token request (the same swift-crypto as the shared package).
         .package(url: "https://github.com/apple/swift-crypto.git", exact: "4.5.2"),
+        // Unused here: OrcaLink's on a Mac only, named so that Package.resolved is the same on both platforms.
+        .package(url: "https://github.com/jedisct1/swift-sodium.git", exact: "0.9.1"),
     ],
     targets: [
         .target(

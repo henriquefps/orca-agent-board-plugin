@@ -90,15 +90,15 @@ them, parked, done, dropped. Design in [tasks.md](tasks.md). The engine's ledger
 and releases, linked across chats by Orca's ids, corrected from the apps, with a switch in Settings (off by default). The phone's screens are done: the list by state and by
 project, a task's page, the corrections and the old chats.
 
-## Serve the phone app from any computer (after the Inbox review)
+## Serve the phone app from any computer (done)
 
-The phone app (`web/`) and the engine that serves it (`engine/`) are apart from the Linux app, so that either a Linux
-computer or a Mac can serve them. One computer serves at a time: it holds the Inbox and runs its analysis.
+A Linux computer or a Mac serves the phone app (`web/`) with the same engine (`engine/`), so someone with only a Mac can use it
+([phone.md](phone.md#setup-on-the-computer)).
 
-- The engine gets one adapter per platform: folders (XDG on Linux, Application Support on macOS), the notification key
-  (Secret Service or the Keychain) and starting it (a systemd user service, or a launchd agent or the Mac app itself).
-- `phone-setup.sh` works on both (`tailscale serve`).
-- Why: someone with only a Mac can use the phone app; today it needs a Linux computer.
+- One adapter per platform behind `EnginePlatform`: folders, the settings shared with the computer's app, and the keyring (the Secret
+  Service or the Keychain). A systemd user service or a launchd agent starts it.
+- `engine/phone-setup.sh` turns it on, on both.
+- One computer serves at a time: it holds the Tasks list and the Inbox. Moving is a copy of two folders.
 
 ## Android app (Capacitor shell)
 

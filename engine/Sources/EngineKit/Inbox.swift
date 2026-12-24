@@ -5,7 +5,7 @@ import OrcaLink
 // `--serve`: the phone's Inbox (docs/inbox.md). One row per conversation (machine + session) holding its turn ends,
 // newest first. Turn ends come from the board's snapshots (every machine, every read); the message's whole text is
 // read from the chat over OrcaLink when the machine is connected (else the board's preview stays). A row is kept in
-// `~/.config/agent-board/inbox/` (0700), one 0600 file per row, written atomically. Logs never carry message text.
+// `inbox/` in the config folder (`EnginePaths`) (0700), one 0600 file per row, written atomically. Logs never carry message text.
 
 /// What a turn end asks of the person. Without AI only `question`, `blocked` and `finished`; `decision`, `plan` and
 /// `action` (the person has to do something themselves) come from the AI analysis (InboxAI.swift).

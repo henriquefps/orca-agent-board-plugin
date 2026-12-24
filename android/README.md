@@ -14,7 +14,7 @@ Needs a JDK 21 and the Android SDK (`ANDROID_HOME`, or `sdk.dir` in `android/loc
 ```sh
 android/scripts/build.sh          # signed: android/dist/orca-agents.apk and app.json; without a key, a debug build
 android/scripts/build.sh debug    # a debug build in any case
-linux/install.sh                  # puts android/dist where the computer offers it to phones
+linux/install.sh                  # (on a Mac mac/install-server.sh) puts android/dist where the computer offers it to phones
 ```
 
 It runs the unit tests and lint first. Without any credential it still builds and runs: a debug build, with
@@ -49,13 +49,20 @@ Notifications travel through Firebase Cloud Messaging, encrypted by your compute
    with the package name `dev.hfps.orcaagents`. Download its `google-services.json`: `GOOGLE_SERVICES_JSON` is its path.
 2. Project settings › Service accounts › Generate new private key. A service account of its own with only the role
    *Firebase Cloud Messaging API Admin* is better than the default one.
-3. Give the key to the engine, once, on the computer that serves the phone app. It goes to the Secret Service, not to a
-   file:
+3. Give the key to the engine, once, on the computer that serves the phone app. It goes to the Secret Service (on a Mac the
+   Keychain), not to a file. On Linux:
 
    ```sh
    ~/.local/libexec/agent-board/agent-board-engine --fcm-account < service-account.json
    # or: skv run orca-agents -- sh -c '~/.local/libexec/agent-board/agent-board-engine --fcm-account < "$FCM_SERVICE_ACCOUNT"'
    systemctl --user restart agent-board-serve
+   ```
+
+   On a Mac:
+
+   ```sh
+   "$HOME/Library/Application Support/agent-board/server/bin/agent-board-engine" --fcm-account < service-account.json
+   launchctl kickstart -k gui/$(id -u)/dev.hfps.agent-board.serve
    ```
 
 4. Build and install the app, then Settings › Notifications › **Notifications on this phone**.

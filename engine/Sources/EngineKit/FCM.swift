@@ -8,7 +8,7 @@ import FoundationNetworking
 import OrcaLink
 
 // Firebase Cloud Messaging's HTTP v1 API, for the Android app's notifications (Android.swift, docs/phone.md "The Android
-// app"). A service account (the Secret Service) signs an RS256 JWT for a short OAuth token; each message is one opaque
+// app"). A service account (the computer's keyring) signs an RS256 JWT for a short OAuth token; each message is one opaque
 // `data` field, already encrypted for its phone. Logs never carry tokens, addresses or payloads.
 
 /// The parts of a Firebase service account's JSON key that sending needs.
@@ -30,20 +30,14 @@ public struct FCMAccount: Sendable {
 
     static let account = "fcm"
 
-    /// The engine's copy, in the Secret Service beside the Web Push key; nil when none was given.
+    /// The engine's copy, in the keyring beside the Web Push key; nil when none was given.
     static func load() throws -> FCMAccount? {
-        #if canImport(Security)
-        return nil // The phone's board runs on Linux only.
-        #else
-        return try CredentialStore(service: PushKeys.service).loadText(account: account).flatMap { FCMAccount(json: Data($0.utf8)) }
-        #endif
+        try CredentialStore(service: PushKeys.service).loadText(account: account).flatMap { FCMAccount(json: Data($0.utf8)) }
     }
 
     static func save(_ json: Data) throws {
-        #if !canImport(Security)
         try CredentialStore(service: PushKeys.service).saveText(String(decoding: json, as: UTF8.self), account: account,
                                                                 label: "Orca Agents phone notifications (Firebase service account)")
-        #endif
     }
 
     /// The JWT Google trades for an OAuth token (RFC 7523).

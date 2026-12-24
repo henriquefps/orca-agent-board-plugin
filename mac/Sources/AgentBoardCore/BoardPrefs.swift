@@ -2,7 +2,7 @@ import Foundation
 
 // The board's settings and remembered state as a platform-neutral model: the keys, the defaults, the codecs (filters
 // and profiles as JSON) and the rules between values. Where they are kept is a protocol: UserDefaults on the Mac, a
-// JSON file under $XDG_CONFIG_HOME on Linux. Settings only one app has (always on top, AeroSpace, the Carbon
+// JSON file under $XDG_CONFIG_HOME on Linux (the phone's engine reads the same). Settings only one app has (always on top, AeroSpace, the Carbon
 // shortcut) stay in that app.
 
 /// One stored value.
@@ -38,6 +38,33 @@ public final class MemoryPrefsStorage: PrefsStorage, @unchecked Sendable {
     public func data(_ key: String) -> Data? { if case .data(let v) = values[key] { v } else { nil } }
     public func set(_ key: String, _ value: PrefValue?) { values[key] = value }
 }
+
+#if canImport(Darwin)
+/// `PrefsStorage` in UserDefaults.
+open class UserDefaultsPrefs: PrefsStorage {
+    private let d: UserDefaults
+    public init(_ d: UserDefaults) { self.d = d }
+    public func bool(_ key: String) -> Bool? { d.object(forKey: key) as? Bool }
+    public func int(_ key: String) -> Int? { d.object(forKey: key) as? Int }
+    public func double(_ key: String) -> Double? { d.object(forKey: key) as? Double }
+    public func string(_ key: String) -> String? { d.string(forKey: key) }
+    public func strings(_ key: String) -> [String]? { d.stringArray(forKey: key) }
+    public func map(_ key: String) -> [String: String]? { d.dictionary(forKey: key) as? [String: String] }
+    public func data(_ key: String) -> Data? { d.data(forKey: key) }
+    open func set(_ key: String, _ value: PrefValue?) {
+        switch value {
+        case nil: d.removeObject(forKey: key)
+        case .bool(let v): d.set(v, forKey: key)
+        case .int(let v): d.set(v, forKey: key)
+        case .double(let v): d.set(v, forKey: key)
+        case .string(let v): d.set(v, forKey: key)
+        case .strings(let v): d.set(v, forKey: key)
+        case .map(let v): d.set(v, forKey: key)
+        case .data(let v): d.set(v, forKey: key)
+        }
+    }
+}
+#endif
 
 /// Settings: follow the system, or force light or dark.
 public enum AppearanceChoice: String, CaseIterable, Identifiable, Sendable {

@@ -275,4 +275,32 @@ import Testing
         app.handle(#"{"type":"profiles.toggleMember","profile":"p","key":"github.com/acme/shop"}"#)
         #expect(saved().profiles.map(\.members) == [[], ["github.com/acme/shop"]])
     }
+    #if os(macOS)
+    /// On a Mac the phone's engine shares the Mac app's own settings: it shows their profiles, what it files is saved there
+    /// for the app, a change from the app is noticed, and nothing else of the app's is written.
+    @Test func filingFromThePhoneReachesTheMacAppsSettings() async throws {
+        _ = testSetup
+        let domain = "dev.hfps.agent-board-tests.\(UUID().uuidString)"
+        let app = UserDefaultsPrefs(UserDefaults(suiteName: domain)!)
+        defer { shell("/usr/bin/defaults", ["delete", domain]); unlink("\(NSHomeDirectory())/Library/Preferences/\(domain).plist") }
+        var p = BoardPrefs()
+        p.zoom = 110
+        p.profiles = [BoardProfile(id: "p", name: "Work", members: []), BoardProfile(id: "q", name: "Home", members: [])]
+        p.save(changedFrom: BoardPrefs(), to: app)
+        var o = Engine.Options()
+        o.paths = testPaths(tempDir()); o.cli = fakeCli(); o.poll = false; o.pullRequests = false
+        let settings = MacAppPrefs(domain: domain), e = Engine(storage: settings, send: { _ in }, options: o)
+        await e.refresh()
+        #expect(e.prefs.profiles.map(\.name) == ["Work", "Home"])
+        e.handle(#"{"type":"profiles.toggleMember","profile":"q","key":"github.com/acme/shop","on":true}"#)
+        e.handle(#"{"type":"profiles.set","profile":"q"}"#)
+        #expect(BoardPrefs.load(app).profiles[1].members == ["github.com/acme/shop"])
+        #expect(BoardPrefs.load(app).activeProfile == "" && BoardPrefs.load(app).zoom == 110)
+        let before = settings.stamp
+        shell("/usr/bin/defaults", ["write", domain, "zoom", "-int", "120"]) // another process, as the app is
+        #expect(settings.stamp != before && settings.int(PrefKey.zoom) == 120)
+    }
+
+    private func shell(_ path: String, _ args: [String]) { _ = Shell.run(path, args, timeout: 10) }
+    #endif
 }

@@ -146,8 +146,7 @@ extension Tasks {
         for var t in file.tasks {
             if joined[t.id] != nil { kept += 1; continue }
             if let old = tasks[t.id] {
-                let untouched = !old.discarded && old.personAt == nil && old.imported?.events == old.history.count && old.imported?.touchedAt == old.touchedAt
-                guard untouched, old.imported?.hash != t.imported?.hash else { kept += 1; continue }
+                guard Self.untouched(old), old.imported?.hash != t.imported?.hash else { kept += 1; continue }
                 updated += 1
             } else { added += 1 }
             t.chats = t.chats.map { c in
@@ -168,6 +167,11 @@ extension Tasks {
         log("tasks: imported \(added) new, \(updated) updated, \(kept) kept; \(file.chats.count - missing.count) of \(file.chats.count) chats on the board")
         return "\(added) tasks added, \(updated) updated, \(kept) kept as they are\n\(file.chats.count - missing.count) of \(file.chats.count) chats found on the board"
             + (missing.isEmpty ? "" : "; not found: \(missing.joined(separator: ", ")) (they keep their titles, and are linked if they appear)") + "\n"
+    }
+
+    /// Nothing happened to the task since it was imported. (Its own function: inside `take`, Swift 6.3's optimizer crashes.)
+    private static func untouched(_ t: LedgerTask) -> Bool {
+        !t.discarded && t.personAt == nil && t.imported?.events == t.history.count && t.imported?.touchedAt == t.touchedAt
     }
 
     /// The board's chat a file's chat is: by its session, else the only one with its title in its project on its computer. A
@@ -216,13 +220,13 @@ extension Tasks {
 
 extension EngineMain {
     /// `--tasks-import <file.json>`: checks the file, hands it to the engine that serves, and prints its answer.
-    static func tasksImport(args: [String], paths: XDGPaths, wait: Double = 45) async -> Int32 {
+    static func tasksImport(args: [String], paths: EnginePaths, wait: Double = 45) async -> Int32 {
         func say(_ s: String) { FileHandle.standardError.write(Data(s.utf8)) }
         guard let i = args.firstIndex(of: "--tasks-import"), i + 1 < args.count, let d = FileManager.default.contents(atPath: args[i + 1]) else {
             say("usage: --tasks-import <file.json>\n"); return 2
         }
         do { _ = try TaskImport(d) } catch { say("refused, nothing imported: \((error as? IntentError)?.message ?? "\(error)")\n"); return 1 }
-        let dir = "\(paths.config)/agent-board/tasks/import", name = "\(Int(Date().timeIntervalSince1970 * 1000))-\(getpid())"
+        let dir = "\(paths.config)/tasks/import", name = "\(Int(Date().timeIntervalSince1970 * 1000))-\(getpid())"
         InboxStore(dir: dir).write(d, to: "\(dir)/\(name).json")
         guard FileManager.default.fileExists(atPath: "\(dir)/\(name).json") else { say("can't write in \(dir)\n"); return 1 }
         let until = Date().addingTimeInterval(wait)

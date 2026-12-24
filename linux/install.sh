@@ -5,7 +5,7 @@
 #   ~/.local/share/applications/dev.hfps.agent-board.desktop, the icon, the notifyrc, fonts and strings
 #   ~/.config/autostart/dev.hfps.agent-board.desktop      starts the tray at login (--hidden)
 #   ~/.local/share/agent-board/web, ~/.config/systemd/user/agent-board-serve.service   the board for the phone
-#     (docs/phone.md; linux/phone-setup.sh turns it on once)
+#     (docs/phone.md; engine/phone-setup.sh turns it on once)
 #   ~/.local/share/agent-board/android                    the Android app it offers, when built here (android/README.md)
 # Re-running it updates the install and restarts a running board. Needs: swift (swiftly), cmake and ECM in ~/.local
 # (docs/linux.md, "Building on Linux"), Qt 6, Kirigami and the KDE Frameworks listed there.
@@ -35,9 +35,9 @@ echo "==> install into $prefix"
 cmake --install "$build" >/dev/null
 install -Dm755 "$root/engine/.build/release/agent-board-engine" "$prefix/libexec/agent-board/agent-board-engine"
 strip "$prefix/libexec/agent-board/agent-board-engine" 2>/dev/null || true
-install -Dm755 "$here/app/data/agent-board-serve.sh" "$prefix/libexec/agent-board/agent-board-serve.sh"
+install -Dm755 "$root/engine/agent-board-serve.sh" "$prefix/libexec/agent-board/agent-board-serve.sh"
 
-# The board for the phone: its files and its user service (enabled by linux/phone-setup.sh, restarted here when on).
+# The board for the phone: its files and its user service (enabled by engine/phone-setup.sh, restarted here when on).
 rm -rf "$prefix/share/agent-board/web"
 mkdir -p "$prefix/share/agent-board"
 cp -RL "$root/web" "$prefix/share/agent-board/web"

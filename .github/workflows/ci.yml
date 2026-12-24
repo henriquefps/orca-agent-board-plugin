@@ -1,4 +1,4 @@
-# The gate for every merge: the Mac package on macOS, the engine, the shared package, the PWA and the strings on
+# The gate for every merge: the Mac package and the engine on macOS, the engine, the shared package, the PWA and the strings on
 # Linux, the phone check in headless Chromium against a --demo engine, and a debug build of the Android app. No secrets.
 name: CI
 
@@ -20,7 +20,7 @@ env:
 
 jobs:
   macos:
-    name: macOS (swift build, swift test)
+    name: macOS (app and engine, swift build, swift test)
     runs-on: macos-26
     timeout-minutes: 45
     defaults:
@@ -31,14 +31,23 @@ jobs:
       - name: Toolchain
         run: xcodebuild -version && swift --version
       - id: pins
-        run: echo "hash=$(cat Package.resolved Package.swift | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "hash=$(cat Package.resolved Package.swift ../engine/Package.resolved ../engine/Package.swift | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v5
         with:
-          path: mac/.build
+          path: |
+            mac/.build
+            engine/.build
           key: spm-macos-${{ steps.pins.outputs.hash }}-${{ github.sha }}
           restore-keys: spm-macos-${{ steps.pins.outputs.hash }}-
       - run: swift build
       - run: swift test
+      - name: Engine
+        working-directory: engine
+        run: swift build && swift test
+      # What mac/install-server.sh installs: the optimizer can fail where the debug build passes.
+      - name: Engine, release build
+        working-directory: engine
+        run: swift build -c release
 
   linux:
     name: Linux (engine, shared package, PWA, strings, phone check)

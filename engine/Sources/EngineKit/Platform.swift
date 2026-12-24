@@ -1,28 +1,70 @@
 import AgentBoardCore
 import Foundation
 
-// The engine's Linux conventions: XDG folders, the settings file, the log, the strings and the bot picture cache.
+// What differs by platform, behind one interface (`EnginePlatform`: Linux here, macOS in PlatformMac.swift), then the
+// settings file, the log, the strings and the bot picture cache. The keys' store is `CredentialStore` on both (the
+// Secret Service or the Keychain); what starts the engine is a script and a unit (linux/install.sh, mac/install-server.sh).
 
-/// The XDG base folders (each `$XDG_*_HOME`, else its default under the home folder).
-public struct XDGPaths: Sendable, Equatable {
+public protocol EnginePlatform {
+    /// Names the engine's folders and its keys' services (`dev.hfps.<name>.push`).
+    static var name: String { get }
+    static func paths(env: [String: String], home: String) -> EnginePaths
+    /// The settings the engine shares with this computer's app. `writes`: see `FilePrefsStorage`.
+    static func settings(_ paths: EnginePaths, writes: Set<String>?) -> SharedPrefs
+    /// Where the keys are, in words, and the command that restarts the service.
+    static var keyStore: String { get }
+    static var restart: String { get }
+    /// The person's languages when the environment names none.
+    static var languages: [String] { get }
+}
+
+#if os(macOS)
+public typealias Platform = MacPlatform
+#else
+public typealias Platform = LinuxPlatform
+#endif
+
+/// The engine's own folders.
+public struct EnginePaths: Sendable, Equatable {
+    /// Settings, the Tasks and Inbox data, the phones.
     public var config: String
     public var cache: String
-    public var state: String
+    public var logs: String
 
-    public init(env: [String: String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory()) {
+    public init(config: String, cache: String, logs: String) { self.config = config; self.cache = cache; self.logs = logs }
+    public init() { self = Platform.paths(env: ProcessInfo.processInfo.environment, home: NSHomeDirectory()) }
+
+    public var settingsFile: String { "\(config)/settings.json" }
+    public var avatarDir: String { "\(cache)/avatars" }
+    public var logFile: String { "\(logs)/engine.log" }
+    /// `--serve`'s own log: the Linux app's engine rotates engine.log.
+    public var serveLog: String { "\(logs)/serve.log" }
+}
+
+/// The XDG base folders (each `$XDG_*_HOME`, else its default under the home folder), the settings file, the Secret
+/// Service and the systemd user service.
+public enum LinuxPlatform: EnginePlatform {
+    public static let name = "agent-board"
+    public static func paths(env: [String: String], home: String) -> EnginePaths {
         func dir(_ key: String, _ fallback: String) -> String {
             // The spec ignores relative values.
-            if let v = env[key], v.hasPrefix("/") { return v }
-            return (home as NSString).appendingPathComponent(fallback)
+            if let v = env[key], v.hasPrefix("/") { return "\(v)/\(name)" }
+            return "\((home as NSString).appendingPathComponent(fallback))/\(name)"
         }
-        config = dir("XDG_CONFIG_HOME", ".config")
-        cache = dir("XDG_CACHE_HOME", ".cache")
-        state = dir("XDG_STATE_HOME", ".local/state")
+        return EnginePaths(config: dir("XDG_CONFIG_HOME", ".config"), cache: dir("XDG_CACHE_HOME", ".cache"), logs: dir("XDG_STATE_HOME", ".local/state"))
     }
+    public static func settings(_ paths: EnginePaths, writes: Set<String>?) -> SharedPrefs { FilePrefsStorage(path: paths.settingsFile, writes: writes) }
+    public static let keyStore = "the Secret Service"
+    public static let restart = "systemctl --user restart agent-board-serve"
+    public static let languages: [String] = []
+}
 
-    public var settingsFile: String { "\(config)/agent-board/settings.json" }
-    public var avatarDir: String { "\(cache)/agent-board/avatars" }
-    public var logFile: String { "\(state)/agent-board/engine.log" }
+/// Settings another process writes too.
+public protocol SharedPrefs: PrefsStorage {
+    /// The key as it is saved now, which the other process may have written.
+    func saved(_ key: String) -> Data?
+    /// Changes when the saved settings do.
+    var stamp: AnyHashable? { get }
 }
 
 // MARK: Settings file
@@ -31,7 +73,7 @@ public struct XDGPaths: Sendable, Equatable {
 /// Filters and profiles (Core's `data` values) are stored as the JSON they are, so the file reads as plain JSON.
 /// Every change rewrites the file atomically (a temporary file renamed over it) with mode 0600. Settings only: the
 /// OrcaLink credentials live in Secret Service.
-public final class FilePrefsStorage: PrefsStorage, @unchecked Sendable {
+public final class FilePrefsStorage: SharedPrefs, @unchecked Sendable {
     public let path: String
     private let lock = NSLock()
     private var values: [String: WireValue]
@@ -51,6 +93,8 @@ public final class FilePrefsStorage: PrefsStorage, @unchecked Sendable {
 
     /// The key as the file has it now, which another engine may have written.
     public func saved(_ key: String) -> Data? { Self.read(path)?[key]?.encoded() }
+
+    public var stamp: AnyHashable? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
 
     private func get(_ key: String) -> WireValue? { lock.withLock { values[key] } }
 
@@ -112,7 +156,7 @@ public final class FilePrefsStorage: PrefsStorage, @unchecked Sendable {
 
 // MARK: Log
 
-/// stderr and `$XDG_STATE_HOME/agent-board/engine.log`. Callers never pass tokens, access links or pairing codes.
+/// stderr and a file in `EnginePaths.logs`. Callers never pass tokens, access links or pairing codes.
 public final class EngineLog: @unchecked Sendable {
     public static let shared = EngineLog()
     private let lock = NSLock()
@@ -207,12 +251,13 @@ public enum StringsFile {
         return out
     }
 
-    /// pt-BR when the locale says Portuguese (`LC_ALL`, then `LC_MESSAGES`, then `LANG`, the first one set); else English.
-    public static func language(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
+    /// pt-BR when the locale says Portuguese (`LC_ALL`, then `LC_MESSAGES`, then `LANG`, the first one set), or
+    /// the system's first language does when none is set (launchd sets none); else English.
+    public static func language(env: [String: String] = ProcessInfo.processInfo.environment, system: [String] = Platform.languages) -> String {
         for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
             if let v = env[k], !v.isEmpty { return v.lowercased().hasPrefix("pt") ? "pt-BR" : "en" }
         }
-        return "en"
+        return system.first?.lowercased().hasPrefix("pt") == true ? "pt-BR" : "en"
     }
 
     /// The folder holding `en.lproj` and `pt-BR.lproj`: `$AGENT_BOARD_STRINGS`, `<prefix>/share/agent-board/strings`
