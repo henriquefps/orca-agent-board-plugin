@@ -203,7 +203,7 @@ extension EngineMain {
         func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         guard let chat = value("--tasks-dry-run"), !chat.isEmpty, !chat.hasPrefix("--") else { say("usage: --tasks-dry-run <chat> [--model <id>]\n"); return 2 }
         let model = value("--model")
-        guard model.map(InboxAI.models.contains) ?? true else { say("--model is one of \(InboxAI.models.joined(separator: ", "))\n"); return 2 }
+        guard model.map(Tasks.models.contains) ?? true else { say("--model is one of \(Tasks.models.joined(separator: ", "))\n"); return 2 }
         guard let key = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"], !key.isEmpty else { say("set ANTHROPIC_API_KEY (skv run anthropic -- …)\n"); return 2 }
         await settleLinks(engine, wait: value("--wait").flatMap(Double.init) ?? 10)
         let md = await Tasks.dryRun(engine, chat: chat, reader: ClaudeTaskReader(key: key), model: model, progress: say)

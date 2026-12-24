@@ -14,10 +14,12 @@ file), `TasksDemo.swift` (invented data).
 
 ## A task
 
-- **State:** `todo` (asked, not started), `doing` (an agent owes work on it), `you` (it waits on the person; `expects` says for
-  what), `parked` (put aside unfinished), `done`.
+- **State:** `todo` (asked, not started), `doing` (an agent owes work on it, or another chat its answer), `you` (it waits on the
+  person; `expects` says for what), `parked` (the person put it off, or left it unfinished for another request), `done`. Later
+  proof finishes a task in any state, parked too: a merge, a release that carries it, the other chat's result, the person's word.
 - **Status:** one line on where it stands.
-- **Steps**, for a plan given as a sequence: each done or not, with its proof (a quote, `PR #20`, `v1.2.0`).
+- **Steps**, for a plan given as a sequence: each done or not, with its proof (a quote, `PR #20`, `v1.2.0`). A plan the person
+  asked for is one task named for the work, with its phases as steps; "start with phase 1" starts it, and parking it keeps them.
 - **Chats** it lives in, each with its part: `asked` (the request was typed there), `works` (a worker or a handoff), `consulted`
   (asked something), and since when its answer is awaited (`waiting`).
 - **History:** every change with who or what caused it (`person`, `agent`, `mail` from another agent, `fact`, `app` for a
@@ -50,20 +52,28 @@ Then:
    A turn with nothing of the person's, in a chat with no open task, makes no call.
 3. **The engine applies the answer.** The model only proposes changes, each naming the line that shows it. The engine drops a
    change without such a line, and:
-   - a new task needs a line of the person's (or mail relaying their word): an agent's offer is not a task;
+   - a new task needs a line of the person's (or mail relaying their word): an agent's offer is not a task. When the model names
+     only the agent's report of finished work, the person's request before it opens the task;
+   - what the person puts off without refusing it is a parked task: something only they can do ("I have to find the time"), or
+     work the agent offered to start ("not now, after the holidays");
+   - a new task that is an open step of a listed one changes that one;
+   - an entry that only writes a plan down (`plan`) leaves every phase to do and waits on the person, and a task without steps
+     takes the title that comes with them, unless the person renamed it;
    - evidence older than the state it would change, or than the person's correction, changes nothing;
    - an agent's word does not finish a task that has a step left or a pull request GitHub shows open;
    - a quote that is not in the line is replaced by the line's own start, and a link not written in the turn is dropped;
    - a title the person discarded, or one like it, is not opened again in that chat;
-   - a task the chat was doing and did not mention is parked by the message that sent the agent to another task, unless
-     another chat or an open pull request owes something on it.
+   - a request for something else is not a "not now": a change that parks a task on the same words that ask for another is
+     dropped when another chat or an open pull request owes something on it, or when it was not being done;
+   - a plan the chat was doing and did not mention, with steps left, is parked by the message that sent the agent to another
+     task, with the same exceptions.
 4. The place read is saved after each piece, so a restart, a failed call or the switch goes on from there. A failed call is
    tried once more after 30 s, then with the next turn; an answer that can't be read twice leaves that piece out.
 
 ### Facts
 
 - **Pull requests:** the open tasks' links join the board's own check through `gh` (once a minute). A merge marks the step it
-  delivers; with no step and no other link left, it finishes the task, dated by GitHub. A merge older than the task's state is
+  delivers and is its proof; with no step and no other link left, it finishes the task, dated by GitHub. A merge older than the task's state is
   only recorded: what was said after it counts more.
 - **Releases:** a version a task waits for (`v1.2.0`) is looked for among its repository's releases every 5 minutes, also
   under a prefixed tag (`app-v1.2.0`), and lands the same way.
@@ -76,7 +86,7 @@ Nothing is guessed: Orca's ids link them.
 
 - `worker-start` prints a Dispatch id; the machine that runs it says which chat it is. The worker is `works`, awaited.
 - Mail sent (`orchestration send`, `orca-msg send`) names the chat it goes to and prints a message id. A handoff is `works`,
-  anything else `consulted`; it is awaited unless it is a status or a reply. When only a bot or a Dispatch was named, the chat
+  anything else `consulted`; it is awaited unless it is a reply, or a status the model does not name as handing work over. When only a bot or a Dispatch was named, the chat
   that receives that message id takes its place.
 - Mail that arrives names its sender and Dispatch. From an awaited chat it closes the wait and says so in the history; a worker
   only by its `worker_done`, since its questions leave it working. An answer that never comes leaves `waiting` on that chat.
@@ -172,21 +182,24 @@ chat's new turns wait until it ends.
 
 - **Off** (the default): no chat is read, no call is made and the apps get no task; the ledger stays on disk. It is
   independent of the Inbox. On again, each chat goes on from where it stopped.
-- **Model:** `claude-haiku-5-5` (the default) or `claude-sonnet-5-5`, through the same key (`ANTHROPIC_API_KEY`) and call shape
+- **Model:** `claude-haiku-5-5` (the default), `claude-sonnet-5-5` or `claude-sonnet-5-6` (at low effort; the ledger only), through the same key (`ANTHROPIC_API_KEY`) and call shape
   as the Inbox's briefs ([inbox.md](inbox.md#ai-analysis)).
 - **Costs:** each call is recorded with the Inbox's ([Costs](inbox.md#costs)), marked `feature: "tasks"`; the AI costs page
   splits by feature. **The monthly limit covers both:** reached, both stop. Turned back on by hand, Tasks stays on until next
   month or a new limit.
-- **What it costs:** measured on an invented chat of 13 short turns on 2026-12-23, Haiku took about US$0.0005 a turn read live and
-  US$0.003 for the whole chat from its history; Sonnet US$0.008 and US$0.027.
+- **What it costs:** measured on five invented chats of 3 to 13 short turns on 2026-12-24, three times each, Haiku took about
+  US$0.0006 a turn read live and US$0.002 for a chat from its history; Sonnet 5.6 US$0.012 and US$0.026, about 18 and 14 times
+  as much. Both answer in 3 to 4 seconds.
 
 ### Judged on
 
 `TasksLiveTests` (off unless `TASKS_LIVE=1`) runs a real model over an invented chat in Portuguese: a question, an offer never
 taken, a proposal and "sim", a three-step plan diverted after the first, two requests in one message, a "not now", a worker that
 reports and a chat that never answers. Haiku and Sonnet both end with the right tasks and no invented one. Haiku left the
-diverted plan in progress, so the engine parks it itself. Haiku also splits small tasks into needless steps, now and then marks a
-step done from a sentence that only asks about it, and quotes less exactly than Sonnet.
+diverted plan in progress, so the engine parks it itself. Four shorter chats cover work delivered or handed off before another
+request, a plan in phases stopped after the first, one deliverable under two names, and something the person postponed; Haiku
+and Sonnet 5.6 end with the right tasks and states, turn by turn and from history (2026-12-24). Haiku also splits small tasks into needless steps, now and then marks a
+step done from a sentence that only asks about it, and quotes less exactly than Sonnet; a few of its titles come out in English. Sonnet 5.6 did none of that in the same runs.
 
 ## What leaves the computer
 

@@ -189,7 +189,7 @@ public enum InboxAI {
     static let historyPages = 4
     /// The models Settings offers for the brief and the plan, the default first, with their short names (logs).
     public static let models = ["claude-haiku-5-5", "claude-sonnet-5-5"]
-    static func name(_ model: String) -> String { model.contains("sonnet") ? "Sonnet" : model.contains("haiku") ? "Haiku" : model }
+    static func name(_ model: String) -> String { model == "claude-sonnet-5-6" ? "Sonnet 5.6" : model.contains("sonnet") ? "Sonnet" : model.contains("haiku") ? "Haiku" : model }
 
     /// The models the keys in the environment allow, and the keys missing.
     public static func clients(_ env: [String: String] = ProcessInfo.processInfo.environment)
@@ -349,10 +349,10 @@ struct ClaudeWriter: InboxWriter {
                               session: InboxAI.longSession, sorted: sorted)
     }
 
-    /// Haiku answers with effort low, Sonnet with medium.
+    /// Haiku and Sonnet 5.6 answer with effort low, Sonnet 5.5 with medium.
     static func body(model: String, system: String, content: String, schema: [String: Any], maxTokens: Int) -> [String: Any] {
         ["model": model, "max_tokens": maxTokens, "system": system,
-         "output_config": ["effort": model.contains("haiku") ? "low" : "medium", "format": ["type": "json_schema", "schema": schema]],
+         "output_config": ["effort": model == "claude-sonnet-5-5" ? "medium" : "low", "format": ["type": "json_schema", "schema": schema]],
          "messages": [["role": "user", "content": content]]]
     }
 

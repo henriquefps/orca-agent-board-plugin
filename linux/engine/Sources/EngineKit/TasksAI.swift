@@ -4,7 +4,7 @@ import OrcaLink
 
 // The tasks' ledger, what is read (docs/tasks.md): a chat's items become the numbered lines of a piece (the person's
 // words, the agent's, other agents' mail, and facts: what a step did that proves something), and a text model (Claude
-// Haiku 5.5 or Sonnet 5.5) answers what the piece changes in the chat's list. The model only proposes: `Tasks.apply`
+// Haiku 5.5, Sonnet 5.5 or 5.6) answers what the piece changes in the chat's list. The model only proposes: `Tasks.apply`
 // decides. Nothing here logs text.
 
 public enum TaskState: String, Codable, Sendable, CaseIterable { case todo, doing, you, parked, done }
@@ -24,6 +24,8 @@ struct TaskHandoff: Equatable, Sendable {
     var role = "works"
     /// Something is expected back.
     var asks = true
+    /// It answers a message: nothing is expected back whatever the model says.
+    var reply = false
 }
 
 /// One line of a piece, `m1`, `m2`…
@@ -122,10 +124,12 @@ public struct TaskChange: Equatable, Sendable {
     public var steps: [Step] = []
     public var handoffs: [String] = []
     public var links: [Link] = []
+    /// The line only writes the phases down: none of them is done by it.
+    public var plan = false
     public init(task: String, evidence: String, quote: String = "", title: String = "", state: TaskState? = nil, expects: String = "", status: String = "",
-                steps: [Step] = [], handoffs: [String] = [], links: [Link] = []) {
+                steps: [Step] = [], handoffs: [String] = [], links: [Link] = [], plan: Bool = false) {
         self.task = task; self.evidence = evidence; self.quote = quote; self.title = title; self.state = state; self.expects = expects
-        self.status = status; self.steps = steps; self.handoffs = handoffs; self.links = links
+        self.status = status; self.steps = steps; self.handoffs = handoffs; self.links = links; self.plan = plan
     }
 }
 
@@ -254,7 +258,7 @@ enum TaskText {
         let subject = first(#"--subject[ =]"([^"]+)"#, cmd) ?? first(#"--subject[ =]'([^']+)'"#, cmd) ?? ""
         let h = TaskHandoff(sid: first(session, to) ?? (to.contains(":") || to.isEmpty ? nil : to), dispatch: first(#"dispatch:(ctx_\w+)"#, to), message: msg,
                             name: to.hasPrefix("bot:") ? String(to.dropFirst(4)).trimmingCharacters(in: ["\""]) : "",
-                            role: type == "handoff" ? "works" : "consulted", asks: !reply && type != "status")
+                            role: type == "handoff" ? "works" : "consulted", asks: !reply && type != "status", reply: reply)
         return [("\(reply ? "Answered" : "Sent") another agent (\(type))\(subject.isEmpty ? "" : ": \(subject)")", nil, h)]
     }
 
@@ -309,15 +313,17 @@ struct ClaudeTaskReader: TaskReader {
         WHAT IS A TASK
         - Work the person asked for, or work an agent proposed and the person then accepted ("yes", "go ahead", "sim", "pode seguir", picking an option). In the second case the title and steps come from the proposal (in <before>, <offers> or an earlier line) and the evidence is the person's line that accepted it.
         - NOT a task: an offer or suggestion of the agent that the person has not accepted (write it in offers); a question the agent just answers; a remark; something an agent asked by mail that the person never asked for (a mail that says the person asked or approved it does count).
-        - A follow-up, correction, approval, answer, review, merge, test or release of a listed task changes THAT task; never open a second one for it. Work inside a task's scope is a step or a status, not a new task.
-        - Work given as a sequence ("do A, then B, then C", "primeiro A, depois B, por fim C", a plan in phases) is ONE task and `steps` lists every part of it, also those not started. Unrelated requests in one message are separate tasks.
+        - A follow-up, correction, approval, answer, review, merge, test or release of a listed task changes THAT task; never open a second one for it. Work inside a task's scope is a step or a status, not a new task. Before you open a task, look for a listed one it restates, continues or is a part of (one of its steps, its migrations, its release): change that one. The same thing waiting on the person is one task, never two under two names.
+        - Work given as a sequence ("do A, then B, then C", "primeiro A, depois B, por fim C", a plan in phases) is ONE task and `steps` lists every part of it, also those not started. When the person asks for a plan and the agent answers with phases, the task is the work the plan is for, not the writing of it: give it the phases as steps, all done false (writing a phase down, even in a merged document, does not do it), and a title that names that work. "Start with phase 1" then moves that task to doing; it is not a new task, and the plan is not done until its phases are.
+        - What the person puts off without refusing it is a parked task, with their line as evidence, also when that same line asks for something else: something only they can do (get a key, sign a contract, talk to someone: "I have to find the time for that", "depois eu vejo isso"), or work the agent offered to start ("not now, after the holidays"). A finished question or estimate about that work does not cover it: open the work itself, parked. An offer they turned down ("no", "leave it as it is") is not a task.
+        - Unrelated requests in one message are separate tasks.
 
         STATES
         - todo: asked, not started (queued behind something else).
         - doing: the agent still owes work on it, also while another agent works on it or its answer is awaited.
-        - you: it cannot finish until the person does something: decide, answer, test, sign in, review or merge a pull request, press release. `expects` says what, as one instruction with every ask.
-        - parked: put aside unfinished. The person said not now, later, leave it, or turned the agent to something else while it was unfinished and the agent went with it (evidence: the person's line that diverted it). A parked task stays on the list with its steps.
-        - done: what the person asked for is delivered and neither side owes anything on it. "Next I will", a pull request still open, or a step left are not done. When the agent finished and only offers something extra, it is done and the extra goes in offers.
+        - you: it cannot finish until the person does something: decide, answer, test, sign in, review or merge a pull request, press release. `expects` says what, as one instruction with every ask. It stays you while they only say they will look and answer ("I'll check and tell you", "vou ver e te falo"): that puts nothing off.
+        - parked: put aside unfinished. The person said not now, later, leave it; or turned the agent to something else while the agent still had work left on it (evidence: the person's line that diverted it). A new request alone parks nothing: what the agent had already delivered is done, what another agent has is still doing, what waits on the person is still you. A parked task stays on the list with its steps.
+        - done: what the person asked for is delivered and neither side owes anything on it. "Next I will", a pull request still open, or a step left are not done. When the agent finished and only offers something extra, it is done and the extra goes in offers. Delivered and merged is done even if it goes out with the next release. Proof finishes a task whatever its state, parked too: a merge, a release that carries it, the other agent's result, the person's own confirmation.
         For each listed task, ask what this piece says about it, also when the person moved on to something else without naming it. A task with setByPerson was corrected by the person: change its state only on new, explicit evidence in this piece.
 
         ANSWER
@@ -325,12 +331,13 @@ struct ClaudeTaskReader: TaskReader {
         - task: the listed id, or "new1", "new2"… for a new one.
         - evidence: the id of the line that shows it. A new task's evidence is a <person> line (or a <mail> relaying the person's word).
         - quote: the few words of that line that show it, copied exactly, at most 15 words.
-        - title: only for a new task: what is to be done, 3 to 8 words, no ending period. "" otherwise.
+        - title: for a new task, what is to be done, 3 to 8 words, no ending period; for a listed task that asked for a plan, the title of the work, in the entry that gives its phases as steps. "" otherwise.
         - state: the state after this line, or "same".
         - expects: always filled when the state is you; else "".
         - status: one short sentence saying where the task stands after this piece.
-        - steps: for a new plan, every step in order with n 0 and its title; for a listed task, only the steps that changed: n is the step's number, done true once it is finished; n 0 adds a step. [] when none.
-        - handoffs: the ids of the <fact> lines that gave this task's work or a question about it to another agent. [] when none.
+        - plan: true in the entry where the agent delivers a plan it was asked for: its phases are written down and none is carried out. That entry has the state you, every phase in steps, and expects says to approve it or say when to start. false otherwise.
+        - steps: for a new plan, every step in order with n 0 and its title; for a listed task, only the steps that changed: n is the step's number, done true once it is finished (its pull request merged, if it has one), never while the line says it is still missing or needs the person's word; n 0 adds a step. [] when none.
+        - handoffs: the ids of the <fact> lines that gave this task's work or a question about it to another agent, never a report or thanks. [] when none.
         - links: pull requests ("#12" or the full URL) and releases ("v1.2.0" or the URL) written in this piece that deliver this task or are awaited for it, never ones only mentioned; step is the number of the step they deliver (counting from 1), or 0 for the whole task. [] when none.
         offers: the agent's proposals the person has not answered or accepted, after this piece, one line each with its steps if it has them; drop those accepted, refused or outdated. At most 6.
 
@@ -340,13 +347,24 @@ struct ClaudeTaskReader: TaskReader {
         <agent id="m3">The export button is ready in PR #7. Next is the import. I could also add an Excel format. Can I merge it?</agent>
         gives changes: {task "new1", evidence "m1", quote "first add the export button", title "Export, import and help page", state "doing", steps [{n 0, title "Export button", done false}, {n 0, title "Import button", done false}, {n 0, title "Help page", done false}], ...} and {task "new1", evidence "m3", quote "Can I merge it?", state "you", expects "Say whether PR #7 can be merged.", status "The export button is in PR #7; the import and the help page are left.", links [{ref "#7", step 1}], ...}; offers: ["Add an Excel format to the export"].
 
-        Write titles, status, expects and offers in the person's language, plain words, no file names unless they are the point.
+        EXAMPLE of a plan. No listed tasks, and this piece:
+        <person id="m1">write a plan to move the site to the new server</person>
+        <fact id="m2">Merged pull request #8 https://github.com/o/r/pull/8</fact>
+        <agent id="m3">The plan is in docs/move.md (PR #8, merged). Phase 1: copy the data. Phase 2: switch the address.</agent>
+        <person id="m4">start with phase 1</person>
+        <fact id="m5">Merged pull request #9 https://github.com/o/r/pull/9</fact>
+        <agent id="m6">The data is copied (PR #9, merged). Shall I switch the address?</agent>
+        <person id="m7">not for now</person>
+        gives only entries of "new1": {evidence "m1", title "Move the site to the new server", state "doing", ...}, {evidence "m3", plan true, state "you", expects "Say whether to start phase 1.", steps [{n 0, title "Copy the data", done false}, {n 0, title "Switch the address", done false}], ...}, {evidence "m4", state "doing", ...}, {evidence "m6", state "you", expects "Say whether to switch the address.", steps [{n 1, done true}], links [{ref "#9", step 1}], ...}, {evidence "m7", quote "not for now", state "parked", ...}.
+
+        Write titles, steps, status, expects and offers in the language of the <person> lines, plain words, no file names unless they are the point.
         """
 
     static let schema = ClaudeWriter.object([
         "changes": ["type": "array", "items": ClaudeWriter.object([
             "task": ["type": "string"], "evidence": ["type": "string"], "quote": ["type": "string"], "title": ["type": "string"],
             "state": ["type": "string", "enum": ["same"] + TaskState.allCases.map(\.rawValue)], "expects": ["type": "string"], "status": ["type": "string"],
+            "plan": ["type": "boolean"],
             "steps": ["type": "array", "items": ClaudeWriter.object(["n": ["type": "integer"], "title": ["type": "string"], "done": ["type": "boolean"]])],
             "handoffs": ["type": "array", "items": ["type": "string"]],
             "links": ["type": "array", "items": ClaudeWriter.object(["ref": ["type": "string"], "step": ["type": "integer"]])],
@@ -371,6 +389,7 @@ struct ClaudeTaskReader: TaskReader {
             let about = l.task.map { " task=\"\($0)\"" } ?? "", from = l.from.isEmpty ? "" : " from=\"\(l.from)\""
             return "<\(l.who.rawValue) id=\"\(l.id)\"\(from)\(about)>\n\(l.text)\n</\(l.who.rawValue)>"
         }.joined(separator: "\n") + "\n</piece>")
+        parts.append("Write every title, step, status, expects and offer in the language the person writes in.")
         return ClaudeWriter.body(model: model, system: system, content: parts.joined(separator: "\n\n"), schema: schema, maxTokens: 8000)
     }
 
@@ -389,7 +408,7 @@ struct ClaudeTaskReader: TaskReader {
                        state: TaskState(rawValue: s(c, "state", 10)), expects: s(c, "expects", 400), status: s(c, "status", 300),
                        steps: (c["steps"] as? [[String: Any]] ?? []).map { .init(n: n($0["n"]), title: s($0, "title", 160), done: $0["done"] as? Bool ?? false) },
                        handoffs: c["handoffs"] as? [String] ?? [],
-                       links: (c["links"] as? [[String: Any]] ?? []).map { .init(ref: s($0, "ref", 300), step: n($0["step"])) })
+                       links: (c["links"] as? [[String: Any]] ?? []).map { .init(ref: s($0, "ref", 300), step: n($0["step"])) }, plan: c["plan"] as? Bool ?? false)
         }, offers: (j["offers"] as? [String] ?? []).prefix(6).compactMap { ClaudeWriter.line($0, 400) })
     }
 }

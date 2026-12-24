@@ -35,12 +35,14 @@ public struct InboxUsage: Sendable, Equatable {
 ///   prompts up to 100K tokens, which the inbox's never reach; cache reads 0.1x input, 5-minute cache writes 1.25x).
 /// - `claude-sonnet-5-5`, checked 2026-12-19: https://platform.claude.com/docs/en/about-claude/pricing ($2 input, $10
 ///   output, $0.10 cache reads, $2.50 5-minute cache writes; one price for every prompt size).
+/// - `claude-sonnet-5-6`, checked 2026-12-24: the same page, the same prices as Sonnet 5.5.
 /// A model missing here records its tokens with the cost unknown.
 public enum InboxPrices {
     static let table: [String: (input: Double, output: Double, cacheRead: Double, cacheWrite: Double)] = [
         "jev-1.14.0": (0.042, 0, 0, 0),
         "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
         "claude-sonnet-5-5": (2, 10, 0.10, 2.50),
+        "claude-sonnet-5-6": (2, 10, 0.10, 2.50),
     ]
 
     public static func usd(_ u: InboxUsage) -> Double? {
