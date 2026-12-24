@@ -13,8 +13,14 @@ let testSetup: Void = {
     setenv("TZ", "UTC", 1)
 }()
 
+/// This run's folder in the temporary one, removed when the tests end.
+private let runDir: String = {
+    atexit { try? FileManager.default.removeItem(atPath: runDir) }
+    return NSTemporaryDirectory() + "engine-tests-" + UUID().uuidString
+}()
+
 func tempDir() -> String {
-    let d = NSTemporaryDirectory() + "engine-tests-" + UUID().uuidString
+    let d = "\(runDir)/\(UUID().uuidString)"
     try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
     return d
 }

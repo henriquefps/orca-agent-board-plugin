@@ -93,6 +93,7 @@ struct Failing: RuntimeTransport {
 
     @Test func metadataLoadsUnixTransportAndToken() throws {
         let dir = NSTemporaryDirectory() + "ab-test-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: dir) }
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let path = dir + "/orca-runtime.json"
         try Data(#"{"runtimeId":"r","transports":[{"kind":"websocket","endpoint":"ws://x"},{"kind":"unix","endpoint":"/tmp/s.sock"}],"authToken":"tkn"}"#.utf8)
@@ -105,6 +106,7 @@ struct Failing: RuntimeTransport {
     @Test func realSocketRoundTripAgainstALocalListener() throws {
         // A throw-away Unix-socket server answering one request, to cover the POSIX transport.
         let dir = NSTemporaryDirectory() + "abs-\(Int.random(in: 0..<99999))"
+        defer { try? FileManager.default.removeItem(atPath: dir) }
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let path = dir + "/s.sock"
         #if canImport(Darwin)
