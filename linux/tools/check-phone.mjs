@@ -1282,7 +1282,7 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
 
 // The Tasks tab and a task's page on the demo ledger, as a person would: Recent first, by state and by project, the filters
 // in the three, a fold, the search, no sideways scroll (360 and 390 px, light and dark, also with worst-case tasks); a chat
-// that starts and stops moving its task with the page open; the old ones one at a time; then the corrections, once: a
+// that works moving nothing, and a task changed elsewhere moving with the page open; the old ones one at a time; then the corrections, once: a
 // state, a step, a merge, "not a task", a rename; a chat opened from a task, at a message on an older page too; Resume's
 // draft, which nothing sends; the profile, an empty ledger, a chat that left the board; a long ledger; the saved tasks with
 // the engine stopped; and Settings › Tasks › Old chats. It changes the demo's ledger, so it needs a fresh engine.
@@ -1368,26 +1368,30 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   }
   await ctx.close()
 }
-{ // A chat works and its turn ends, with the page open: its task shows it, goes up, and nothing moves under a reader.
-  const { ctx, page } = await open(browser, { width: 390 }), tag = 'tasks, live'
-  await openTasks(page)
+{ // With the page open: a chat that works changes nothing; a task changed on another phone moves, and nothing moves under a reader.
+  const { ctx, page } = await open(browser, { width: 390 }), second = await open(browser, { width: 360 }), other = second.page, tag = 'tasks, live'
+  await openTasks(page); await openTasks(other)
   ok(await rowWord(page, 'flaky') === await page.evaluate(() => document.documentElement.lang.startsWith('pt') ? 'Parada, sua vez' : 'Stopped, your move') && (await rowIds(page))[0] !== 'flaky', `${tag}: a task whose chat stopped says it is the person's move`)
-  const stopped = await rowWord(page, 'flaky')
+  const stopped = await rowWord(page, 'flaky'), before = (await rowIds(page)).join()
   await page.evaluate(() => { window.sameDocument = true })
-  await demoChat('c-flaky', true); await page.waitForFunction(() => document.querySelector('#tk-body [data-task]').dataset.task === 't-demo-flaky', null, { timeout: 8000 }).catch(() => {})
+  await demoChat('c-flaky', true); await page.waitForTimeout(2000)
+  ok((await rowIds(page)).join() === before && await rowWord(page, 'flaky') === stopped, `${tag}: its chat works: the task says and stays the same`)
+  await demoChat('c-flaky', false)
+  const setFlaky = async (state) => { await openTask(other, 'flaky'); await other.tap('#task [data-act="tk-state"]'); await other.waitForSelector('.sheet [data-act="tk-set"]'); await other.waitForTimeout(300); await other.tap(`.sheet [data-act="tk-set"][data-state="${state}"]`); await other.waitForTimeout(600) }
+  await setFlaky('doing'); await page.waitForFunction(() => document.querySelector('#tk-body [data-task]').dataset.task === 't-demo-flaky', null, { timeout: 8000 }).catch(() => {})
   const doing = await rowWord(page, 'flaky')
-  ok((await rowIds(page))[0] === 'flaky' && doing !== stopped && await page.evaluate(() => !!document.querySelector('[data-task="t-demo-flaky"] .tk-word s')), `${tag}: the chat works: in progress, first on the list, with what it was (${doing})`)
+  ok((await rowIds(page))[0] === 'flaky' && doing !== stopped && await page.evaluate(() => !!document.querySelector('[data-task="t-demo-flaky"] .tk-word s')), `${tag}: set in progress elsewhere: first on the list, with what it was (${doing})`)
   if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: `${shots}/phone-tasks-live-light.png` }) }
-  // Scrolled down: the turn ends, the row being read stays where it is, and a button says something changed above.
+  // Scrolled down: another change, the row being read stays where it is, and a button says something changed above.
   await page.waitForTimeout(6500)
   await page.evaluate(() => scrollTo(0, 700)); await page.waitForTimeout(500)
   const at = () => page.evaluate(() => { const head = document.querySelector('#tk-top').getBoundingClientRect().bottom, el = [...document.querySelectorAll('#tk-body [data-task]')].find((r) => r.getBoundingClientRect().top > head); window.readRow ??= el.dataset.task; return Math.round(document.querySelector(`[data-task="${window.readRow}"]`).getBoundingClientRect().top) })
   const was = await at()
-  await demoChat('c-flaky', false); await page.waitForSelector('#tk-news:not([hidden])', { timeout: 8000 }); await page.waitForTimeout(500)
-  ok(Math.abs(await at() - was) <= 1 && await rowWord(page, 'flaky') === stopped, `${tag}: the turn ends: stopped again, and the row being read stays (${was} → ${await at()})`)
+  await setFlaky('you'); await page.waitForSelector('#tk-news:not([hidden])', { timeout: 8000 }); await page.waitForTimeout(500)
+  ok(Math.abs(await at() - was) <= 1 && await rowWord(page, 'flaky') !== doing, `${tag}: it changes again: the row being read stays (${was} → ${await at()})`)
   await page.tap('#tk-news'); await page.waitForTimeout(900)
   ok(await page.evaluate(() => scrollY < 5 && document.querySelector('#tk-news').hidden && window.sameDocument), `${tag}: the button goes to the top, all with no reload`)
-  await ctx.close()
+  await ctx.close(); await second.ctx.close()
 }
 { // The old ones, one at a time: each of the four answers, Undo, and stopping halfway. Another page follows.
   const { ctx, page } = await open(browser, { width: 390 }), second = await open(browser, { width: 360 }), other = second.page, tag = 'old tasks'

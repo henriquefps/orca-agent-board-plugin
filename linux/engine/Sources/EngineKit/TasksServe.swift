@@ -44,7 +44,7 @@ public struct TaskVM: Encodable, Equatable {
     var links: [TaskLinkVM]
     var askedAt: Int64
     var touchedAt: Int64
-    /// The last change of any kind: `touchedAt`, or when a chat starting or stopping changed its state.
+    /// When something last happened to it (`Tasks.changedAt`).
     var changedAt: Int64
     /// When the person last acted on it.
     var actedAt: Int64?
@@ -66,7 +66,7 @@ extension Tasks {
                                             chat: engine.phoneChat(found), mobile: found.flatMap { ViewModels.mobile($0.1, $0.0, engine.inputs) }, working: found?.0.state == .working,
                                             asking: found.map { isWaiting($0.0) } ?? false)
                       }, history: history, links: t.links.map { TaskLinkVM(kind: $0.kind, ref: $0.ref, url: $0.url, state: $0.state, step: $0.step) },
-                      askedAt: t.askedAt, touchedAt: t.touchedAt, changedAt: max(t.touchedAt, movedAt[t.id] ?? 0), actedAt: t.actedAt,
+                      askedAt: t.askedAt, touchedAt: t.touchedAt, changedAt: changedAt(t), actedAt: t.actedAt,
                       quiet: t.state != .done && clock() - t.touchedAt >= Self.quietMs,
                       suggest: t.suggest.flatMap { tasks[$0]?.discarded == false ? $0 : nil })
     }

@@ -191,7 +191,7 @@ public enum EngineMain {
             engine.onSnapshot = { [unowned s, unowned engine] snap in
                 let notes = opts.demo ? [] : inbox.observe(snap, now: Engine.clock).notes
                 push.observe(snap, profiles: engine.prefs.profiles, inbox: notes)
-                if opts.demo { tasks.place(snap); tasks.track() } else { tasks.observe(snap) }
+                if opts.demo { tasks.place(snap) } else { tasks.observe(snap) }
                 s.chats.boardChanged()
             }
             engine.start()
