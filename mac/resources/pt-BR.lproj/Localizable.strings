@@ -779,8 +779,18 @@
 "Briefs" = "Resumos";
 "Order" = "Ordem";
 "Sonnet 5.5 writes a little better and costs about 20× more than Haiku 5.5." = "O Sonnet 5.5 escreve um pouco melhor e custa cerca de 20× mais que o Haiku 5.5.";
+"Tasks" = "Tarefas";
+"%d call" = "%d chamada";
+"%d calls" = "%d chamadas";
+"Whether the computer keeps a list of what you asked your agents to do, across every chat you type in." = "Se o computador mantém uma lista do que você pediu aos agentes, em todos os chats em que você escreve.";
+"Keeps each task's state, steps and pull requests as your chats go on." = "Mantém o estado, os passos e os pull requests de cada tarefa conforme os chats andam.";
+"Off, no chat is read and nothing is sent to a model. Applies to every phone and browser; the monthly limit covers it and the Inbox." = "Desligadas, nenhum chat é lido e nada é enviado a um modelo. Vale para todos os celulares e navegadores; o limite mensal vale para elas e para a Caixa de entrada.";
+"Haiku 5.5 is enough for most chats; Sonnet 5.5 costs about 20× more." = "O Haiku 5.5 basta para a maioria dos chats; o Sonnet 5.5 custa cerca de 20× mais.";
+"This task is no longer in the list." = "Esta tarefa não está mais na lista.";
+"Turn Tasks on first." = "Ligue as Tarefas primeiro.";
+"A history is already being read." = "Um histórico já está sendo lido.";
 "AI costs" = "Custos de IA";
-"What the Inbox's AI analysis spends on the computer's API keys, from each call's tokens. Amounts in US dollars." = "O que a análise por IA da Caixa de entrada gasta com as chaves de API do computador, pelos tokens de cada chamada. Valores em dólares americanos.";
+"What the Inbox's AI analysis and Tasks spend on the computer's API keys, from each call's tokens. Amounts in US dollars." = "O que a análise por IA da Caixa de entrada e as Tarefas gastam com as chaves de API do computador, pelos tokens de cada chamada. Valores em dólares americanos.";
 "US$%@" = "US$ %@";
 "Today %@" = "Hoje %@";
 "%d analysed" = "%d analisados";
@@ -800,6 +810,7 @@
 "Calls" = "Chamadas";
 "Failed calls" = "Chamadas com falha";
 "By model" = "Por modelo";
+"By feature" = "Por recurso";
 "By project" = "Por projeto";
 "No calls in this period." = "Nenhuma chamada neste período.";
 "%d calls · %@ in · %@ out" = "%d chamadas · %@ entrada · %@ saída";
@@ -811,7 +822,7 @@
 "That is not an amount." = "Isso não é um valor.";
 "Unknown: calls to a model missing from the computer's price table; their tokens are kept, their cost is not guessed." = "Desconhecido: chamadas a um modelo que não está na tabela de preços do computador; os tokens ficam guardados, o custo não é estimado.";
 "Counts the calls the APIs answered. A failed call that got no answer (an error or a timeout) is not billed and is not here." = "Conta as chamadas que as APIs responderam. Uma chamada com falha que não teve resposta (um erro ou tempo esgotado) não é cobrada e não aparece aqui.";
-"When this month's spend reaches it, the computer turns AI analysis off. Turned back on by hand, it stays on until next month or a new limit. Empty: no limit." = "Quando o gasto do mês chega a ele, o computador desliga a análise por IA. Religada à mão, ela fica ligada até o mês seguinte ou um novo limite. Vazio: sem limite.";
+"When this month's spend reaches it, the computer turns AI analysis and Tasks off. Turned back on by hand, each stays on until next month or a new limit. Empty: no limit." = "Quando o gasto do mês chega a ele, o computador desliga a análise por IA e as Tarefas. Religada à mão, cada uma fica ligada até o mês seguinte ou um novo limite. Vazio: sem limite.";
 "1 file edited" = "1 arquivo editado";
 "%d files edited" = "%d arquivos editados";
 "1 file read" = "1 arquivo lido";

@@ -1,6 +1,6 @@
 import Foundation
 
-// What the Inbox's AI analysis (Jev, the briefs and the plan) spends (docs/inbox.md, "Costs"). One record per call the API answered with usage
+// What the Inbox's AI analysis (Jev, the briefs and the plan) and the tasks' ledger (Tasks.swift) spend (docs/inbox.md, "Costs"). One record per call the API answered with usage
 // (successful or not): when, which provider and model, the tokens, the cost in USD (nil when the model is not in the
 // price table: shown as unknown, never guessed), the row's project and whether it worked. Never any text. Kept in
 // `~/.config/agent-board/inbox/costs/` (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`), appended, 13 months.
@@ -64,8 +64,11 @@ public struct InboxCostRecord: Codable, Equatable, Sendable {
     public var ok: Bool
     /// Shared by the calls of one analysis (the average per analysis counts them).
     public var run: String
+    /// `tasks` (Tasks.swift); nil: the Inbox.
+    public var feature: String?
 
-    public init(at: Int64, usage u: InboxUsage, project: String, ok: Bool, run: String) {
+    public init(at: Int64, usage u: InboxUsage, project: String, ok: Bool, run: String, feature: String? = nil) {
+        self.feature = feature
         self.at = at; provider = u.provider; model = u.model; input = u.input; output = u.output
         cacheRead = u.cacheRead > 0 ? u.cacheRead : nil; cacheWrite = u.cacheWrite > 0 ? u.cacheWrite : nil
         usd = InboxPrices.usd(u); self.project = project; self.ok = ok; self.run = run
@@ -155,6 +158,8 @@ public final class InboxCosts {
         public var avg: Double?
         public var byModel: [Group] = []
         public var byProject: [Group] = []
+        /// `inbox` and `tasks`.
+        public var byFeature: [Group] = []
     }
 
     public struct Summary: Encodable, Equatable {
@@ -167,9 +172,10 @@ public final class InboxCosts {
         public var period: Period
     }
 
-    public func total(from: Int64, to: Int64 = .max) -> Total {
+    /// `feature` (`inbox` or `tasks`): its calls alone.
+    public func total(from: Int64, to: Int64 = .max, feature: String? = nil) -> Total {
         var t = Total()
-        for r in records where r.at >= from && r.at < to {
+        for r in records where r.at >= from && r.at < to && (feature == nil || (r.feature ?? "inbox") == feature) {
             t.calls += 1
             if let u = r.usd { t.usd += u } else { t.unknown += 1 }
         }
@@ -193,24 +199,26 @@ public final class InboxCosts {
         default: (month, .max)
         }
         var p = Period(period: ["7d", "lastMonth"].contains(period) ? period : "month")
-        var models: [String: Group] = [:], projects: [String: Group] = [:], runs: Set<String> = []
+        var models: [String: Group] = [:], projects: [String: Group] = [:], features: [String: Group] = [:], runs: Set<String> = []
         for r in records where r.at >= from && r.at < to {
             p.total.calls += 1
             if let u = r.usd { p.total.usd += u } else { p.total.unknown += 1 }
             if !r.ok { p.failed += 1 }
             runs.insert(r.run)
-            for (key, name) in [(0, r.model), (1, r.project.isEmpty ? "—" : r.project)] {
-                var g = (key == 0 ? models[name] : projects[name]) ?? Group(name: name)
+            func count(_ groups: inout [String: Group], _ name: String) {
+                var g = groups[name] ?? Group(name: name)
                 g.calls += 1; g.input += r.input; g.output += r.output
                 if let u = r.usd { g.usd += u } else { g.unknown += 1 }
-                if key == 0 { models[name] = g } else { projects[name] = g }
+                groups[name] = g
             }
+            count(&models, r.model); count(&projects, r.project.isEmpty ? "—" : r.project); count(&features, r.feature ?? "inbox")
         }
         p.analyses = runs.count
         p.avg = runs.isEmpty ? nil : p.total.usd / Double(runs.count)
         let order: (Group, Group) -> Bool = { $0.usd != $1.usd ? $0.usd > $1.usd : $0.name < $1.name }
         p.byModel = models.values.sorted(by: order)
         p.byProject = projects.values.sorted(by: order)
+        p.byFeature = features.values.sorted(by: order)
         return Summary(today: total(from: today), week: total(from: Self.dayStart(now, back: 6)), month: total(from: month),
                        lastMonth: total(from: last, to: month), days: days, period: p)
     }
@@ -255,6 +263,10 @@ extension InboxCosts {
                                            project: project, ok: rnd(60) != 0, run: run))
                 out.append(InboxCostRecord(at: at + 1200, usage: InboxUsage(provider: "anthropic", model: "claude-haiku-5-5", input: 1500 + rnd(6000), output: 150 + rnd(300)),
                                            project: project, ok: rnd(80) != 0, run: run))
+                if i % 3 == 1 {
+                    out.append(InboxCostRecord(at: at + 2000, usage: InboxUsage(provider: "anthropic", model: "claude-haiku-5-5", input: 2500 + rnd(4000), output: 200 + rnd(400)),
+                                               project: project, ok: true, run: "k\(back)-\(i)", feature: "tasks"))
+                }
                 if i % 4 == 3 {
                     out.append(InboxCostRecord(at: at + 61_000, usage: InboxUsage(provider: "anthropic", model: back < 7 ? "claude-sonnet-5-5" : "claude-haiku-5-5",
                                                                                    input: 1500 + rnd(3000), output: 300 + rnd(500)),

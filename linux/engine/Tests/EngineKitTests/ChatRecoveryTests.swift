@@ -56,7 +56,20 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
         return ChatStream(events: events, suggestions: suggests, stop: { [weak self] in self?.lock.withLock { self?._stops += 1 } })
     }
     func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage {
-        lock.withLock { _history += 1; return older[cursor.sequence] ?? Self.page([]) }
+        if let page = journalPage(sessionId, before: cursor.sequence, limit: limit) { return page }
+        return lock.withLock { _history += 1; return older[cursor.sequence] ?? Self.page([]) }
+    }
+    /// Whole chats, by session: journal items, oldest first, read in pages.
+    var journals: [String: [[String: Any]]] = [:]
+    func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage {
+        guard let page = journalPage(sessionId, before: .max, limit: limit) else { throw RPCError(code: "not_found", message: "") }
+        return page
+    }
+    private func journalPage(_ sessionId: String, before: Int64, limit: Int) -> ChatPage? {
+        guard let all = lock.withLock({ journals[sessionId] }) else { return nil }
+        let past = all.filter { Int64($0["sequence"] as? Int ?? 0) < before }, items = Array(past.suffix(limit))
+        return ChatPage(LinkJSON(["items": items, "hasOlder": past.count > items.count, "working": false, "fence": 1, "epoch": "e1",
+                                  "window": ["oldest": ["epoch": "e1", "sequence": items.first?["sequence"] ?? 0]]]))
     }
     /// What the writes carried: each send's `continuing`, each approval's words; the automatic-continue changes asked.
     private var _continuing: [String?] = [], _feedback: [String?] = [], _autoContinue: [Bool] = []

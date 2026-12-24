@@ -8,6 +8,10 @@ import { pushIsOn, pushScreen } from './push.js'
 import { shellApp, shellUpdate } from './shell.js'
 import { inboxAI, inboxBranches } from './inbox.js'
 
+/** The tasks' ledger's settings: an engine `tasks` line without its tasks (docs/tasks.md), or null before the first. */
+let ledger = null
+export function tasksLine({ tasks, removed, ...settings }) { ledger = settings; refreshSettings() }
+
 let ui = null
 let view = null, screen = null, listScroll = 0, pushLabel = ''
 
@@ -24,10 +28,11 @@ const SCREENS = {
   notifications: { group: 'Board', icon: 'bell-simple', title: 'Notifications', lead: 'What this phone is told about while you are away from the board.' },
   'card-tap': { group: 'Board', icon: 'hand-tap', title: 'Tapping a card opens', lead: 'Where a tap on a card takes you.' },
   inbox: { group: 'Board', icon: 'tray', title: 'Inbox', lead: 'Whether there is an Inbox tab, which conversations it gathers and whether AI reads them.' },
+  tasks: { group: 'Board', icon: 'check-circle', title: 'Tasks', lead: 'Whether the computer keeps a list of what you asked your agents to do, across every chat you type in.' },
   machines: { group: 'Devices and apps', icon: 'desktop', title: 'Machines', lead: 'The computers this board reads, and how each one is doing now.' },
   'orca-mobile': { group: 'Devices and apps', icon: 'device-mobile', title: 'Orca mobile ids', lead: 'Lets Open in Orca mobile land on the right computer and workspace.' },
   about: { group: 'Help', icon: 'info', title: 'About', lead: 'What runs this board, and in which language.' },
-  'ai-costs': { under: 'inbox', title: 'AI costs', lead: 'What the Inbox\'s AI analysis spends on the computer\'s API keys, from each call\'s tokens. Amounts in US dollars.' },
+  'ai-costs': { under: 'inbox', title: 'AI costs', lead: 'What the Inbox\'s AI analysis and Tasks spend on the computer\'s API keys, from each call\'s tokens. Amounts in US dollars.' },
 }
 export const isScreen = (id) => Object.hasOwn(SCREENS, id)
 export const settingsOpen = () => !!view && !view.hidden
@@ -44,6 +49,7 @@ function valueOf(id) {
     case 'notifications': return pushLabel
     case 'card-tap': return store.get('tapOpens', 'chat') === 'chat' ? t('Chat') : t('Orca mobile')
     case 'inbox': return store.get('inboxOff', false) ? t('Off') : inboxBranches() ? t('All branches') : t('Main only')
+    case 'tasks': return !ledger ? '' : ledger.on ? t('On') : t('Off')
     case 'machines': return hosts.length ? t(hosts.length === 1 ? '%d machine' : '%d machines', hosts.length) : t('None')
     case 'orca-mobile': {
       const ids = ui.hostIds()
@@ -75,7 +81,18 @@ function aiGroup() {
     models('brief', 'Briefs') + models('plan', 'Order', t('Sonnet 5.5 writes a little better and costs about 20× more than Haiku 5.5.'))
 }
 
-/** The models the computer offers for the brief and the order, the default first. */
+/** Settings › Tasks: the computer's switch, today's spend (it opens AI costs) and the model that reads the turns. */
+function tasksGroups() {
+  const { t, row, group } = ui, l = ledger, none = !!l.missing.length
+  return group([row(t('Tasks'), { on: l.on && !none, act: 'tasks-on', disabled: none,
+    sub: l.offByLimit ? t('Off: monthly limit of %@ reached', usd(l.limit)) : t('Keeps each task\'s state, steps and pull requests as your chats go on.') }),
+  row(t('Today %@', money(l)), { to: 'ai-costs', sub: t(l.calls === 1 ? '%d call' : '%d calls', l.calls) })],
+  { note: none ? t('Missing on the computer: %@', l.missing.join(', ')) : t('Off, no chat is read and nothing is sent to a model. Applies to every phone and browser; the monthly limit covers it and the Inbox.') }) +
+    (l.on ? group(INBOX_MODELS.map(([id, name]) => row(name, { act: 'tasks-model', data: { model: id }, checked: l.model === id })),
+      { title: t('Model'), note: t('Haiku 5.5 is enough for most chats; Sonnet 5.5 costs about 20× more.') }) : '')
+}
+
+/** The models the computer offers, the default first. */
 const INBOX_MODELS = [['claude-haiku-5-5', 'Haiku 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5']]
 
 // MARK: AI costs (`#settings/ai-costs`): the engine's totals for a period (`inbox.costs`), never the records.
@@ -86,13 +103,15 @@ const PROVIDERS = [['typesafe', 'TypeSafe Jev', 's1'], ['anthropic', 'Claude Hai
 /** The bars' height (style.css `.cbars`). */
 const PLOT_PX = 128
 
+const spentToday = () => (inboxAI()?.usd || 0) + (ledger?.usd || 0)
+
 async function loadCosts() {
   const period = costs.period
   costs.stale = false
   const r = await ui.send('inbox.costs', { period })
   if (!r.ok || period !== costs.period) return
   costs.data = r.result
-  costs.usd = inboxAI()?.usd ?? null
+  costs.usd = spentToday()
   if (screen === 'ai-costs') drawScreen()
 }
 
@@ -143,11 +162,12 @@ function costsScreen(lead) {
       row(t('Average per analysis'), { value: p.avg == null ? '—' : usd(p.avg) }),
       row(t('Calls'), { value: String(p.total.calls) }), row(t('Failed calls'), { value: String(p.failed) })],
     { note: t('Counts the calls the APIs answered. A failed call that got no answer (an error or a timeout) is not billed and is not here.') }) +
+    group(groups((p.byFeature || []).map((g) => ({ ...g, name: t(g.name === 'tasks' ? 'Tasks' : 'Inbox') })), 'No calls in this period.'), { title: t('By feature') }) +
     group(groups(p.byModel, 'No calls in this period.'), { title: t('By model') }) +
     group(groups(p.byProject, 'No calls in this period.'), { title: t('By project') }) + '</section>' +
-    (ui.store.get('inboxOff', false) ? '' : `<section aria-label="${esc(t('Monthly limit'))}">` + group(`<div class="field"><label for="costs-limit">${esc(t('Monthly limit (US$)'))}</label>
+    (ui.store.get('inboxOff', false) && !ledger?.on && !ledger?.offByLimit ? '' : `<section aria-label="${esc(t('Monthly limit'))}">` + group(`<div class="field"><label for="costs-limit">${esc(t('Monthly limit (US$)'))}</label>
       <input id="costs-limit" inputmode="decimal" autocomplete="off" placeholder="${esc(t('None'))}" value="${esc(ai?.limit ? ai.limit.toLocaleString(ui.S.locale || 'en', { useGrouping: false, maximumFractionDigits: 6 }) : '')}"></div>`,
-    { title: t('Monthly limit'), note: [t('When this month\'s spend reaches it, the computer turns AI analysis off. Turned back on by hand, it stays on until next month or a new limit. Empty: no limit.'),
+    { title: t('Monthly limit'), note: [t('When this month\'s spend reaches it, the computer turns AI analysis and Tasks off. Turned back on by hand, each stays on until next month or a new limit. Empty: no limit.'),
       ai?.offByLimit ? t('Off: monthly limit of %@ reached', usd(ai.limit)) : ''] }) + '</section>')
 }
 
@@ -217,9 +237,9 @@ export function hideSettings() {
 export function refreshSettings() {
   if (!settingsOpen()) return
   if (!screen) drawList()
-  else if (screen === 'machines' || screen === 'about' || screen === 'inbox') drawScreen()
+  else if (screen === 'tasks' || screen === 'machines' || screen === 'about' || screen === 'inbox') drawScreen()
   else if (screen === 'ai-costs') {
-    if (inboxAI()?.usd !== costs.usd) loadCosts() // a new call: fresh totals
+    if (spentToday() !== costs.usd) loadCosts() // a new call: fresh totals
     else if (document.activeElement?.id !== 'costs-limit') drawScreen()
   }
 }
@@ -294,6 +314,7 @@ function drawScreen() {
         sub: t('Adds the conversations of every workspace. Off, only those on main: main checkouts, the floating workspace and the bots.') }),
       { note: t('The computer keeps the inbox, so this applies to every phone. A conversation shows once it ends a turn.') }) + aiGroup()
       break
+    case 'tasks': body.innerHTML = lead + (ledger ? tasksGroups() : ''); break
     case 'machines':
       body.innerHTML = lead + group(hosts.map((h) => row(h.display || h.label, { lead: `<span class="lead"><span class="dot ${esc(h.state)}"></span></span>`, sub: [h.line, h.statusText].filter(Boolean).join(' · ') })),
         { note: [ui.S.machines?.linked, ui.S.machines?.suggestions] }) + (hosts.length ? '' : note(ui.S.machines?.suggestions)) +

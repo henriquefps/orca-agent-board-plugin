@@ -28,6 +28,12 @@ public enum EngineMain {
         if let i = args.firstIndex(of: "--serve") {
             return await serve(args: args, portArg: i + 1 < args.count ? args[i + 1] : "", opts: opts, paths: paths)
         }
+        if args.contains("--tasks-import") { return await tasksImport(args: args, paths: paths) }
+        if args.contains("--tasks-dry-run") {
+            opts.poll = false
+            let engine = await Engine(storage: storage, send: { _ in }, options: opts)
+            return await tasksDryRun(engine, args: args)
+        }
         if args.contains("--once") {
             // Only the final snapshot goes to stdout.
             opts.poll = false
@@ -165,6 +171,16 @@ public enum EngineMain {
                 log("inbox: \(inbox.on ? "on" : "off"), AI analysis " + (inbox.missingKeys.count == 2 ? "unavailable (no keys)" : "\(inbox.aiSetting ? "on" : "off")"
                     + (inbox.missingKeys.isEmpty ? "" : ", missing \(inbox.missingKeys.joined(separator: ", "))")))
             }
+            // The tasks' ledger: the demo's invented one (memory only, a reader that answers nothing), else the one kept in the
+            // config folder. The key is the Inbox's.
+            let tasks = Tasks(engine: engine, inbox: inbox, dir: opts.demo ? nil : "\(paths.config)/agent-board/tasks",
+                              tasks: opts.demo ? Tasks.demo(Demo.snapshot(now: Engine.clock, titles: [:]), now: Engine.clock) : [])
+            tasks.onChange = { [unowned engine] in engine.changed() }
+            if opts.demo { tasks.reader = DemoTaskReader(); tasks.setOn(true) } else {
+                tasks.reader = env["ANTHROPIC_API_KEY"].flatMap { $0.isEmpty ? nil : ClaudeTaskReader(key: $0) }
+                log("tasks: \(tasks.on ? "on" : "off")")
+            }
+            s.tasks = tasks
             inbox.onNote = { [unowned engine] note in push.notify(note, profiles: engine.prefs.profiles) }
             push.opensChat = { [unowned engine] card in engine.phoneChat(cardId: card) }
             s.inbox = inbox
@@ -175,6 +191,7 @@ public enum EngineMain {
             engine.onSnapshot = { [unowned s, unowned engine] snap in
                 let notes = opts.demo ? [] : inbox.observe(snap, now: Engine.clock).notes
                 push.observe(snap, profiles: engine.prefs.profiles, inbox: notes)
+                if opts.demo { tasks.place(snap) } else { tasks.observe(snap) }
                 s.chats.boardChanged()
             }
             engine.start()
@@ -229,13 +246,9 @@ public enum EngineMain {
         }
     }
 
-    /// One read of every machine after the paired links had a few seconds to connect, printed as one full `state`
-    /// line (the view from `--view`, else the default view). A summary goes to stderr.
-    static func once(_ engine: Engine, args: [String], writer: LineWriter) async -> Int32 {
-        let view = args.firstIndex(of: "--view").flatMap { i in i + 1 < args.count ? ViewName(rawValue: args[i + 1]) : nil }
-        let wait = args.firstIndex(of: "--wait").flatMap { i in i + 1 < args.count ? Double(args[i + 1]) : nil } ?? 10
+    /// A first read lists the machines (and starts their links); then waits for the paired ones to connect and reads again.
+    static func settleLinks(_ engine: Engine, wait: Double) async {
         await MainActor.run { engine.start() }
-        // A first read lists the machines (and starts their links); then wait for the paired ones to connect.
         await engine.refresh()
         let t0 = Date()
         while Date().timeIntervalSince(t0) < wait {
@@ -247,6 +260,14 @@ public enum EngineMain {
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
         await engine.refresh()
+    }
+
+    /// One read of every machine after the paired links had a few seconds to connect, printed as one full `state`
+    /// line (the view from `--view`, else the default view). A summary goes to stderr.
+    static func once(_ engine: Engine, args: [String], writer: LineWriter) async -> Int32 {
+        let view = args.firstIndex(of: "--view").flatMap { i in i + 1 < args.count ? ViewName(rawValue: args[i + 1]) : nil }
+        let wait = args.firstIndex(of: "--wait").flatMap { i in i + 1 < args.count ? Double(args[i + 1]) : nil } ?? 10
+        await settleLinks(engine, wait: wait)
         await engine.refreshPullRequests()
         let line: String? = await MainActor.run {
             if let view { engine.inputs.view = view }

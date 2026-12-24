@@ -779,8 +779,18 @@
 "Briefs" = "Briefs";
 "Order" = "Order";
 "Sonnet 5.5 writes a little better and costs about 20× more than Haiku 5.5." = "Sonnet 5.5 writes a little better and costs about 20× more than Haiku 5.5.";
+"Tasks" = "Tasks";
+"%d call" = "%d call";
+"%d calls" = "%d calls";
+"Whether the computer keeps a list of what you asked your agents to do, across every chat you type in." = "Whether the computer keeps a list of what you asked your agents to do, across every chat you type in.";
+"Keeps each task's state, steps and pull requests as your chats go on." = "Keeps each task's state, steps and pull requests as your chats go on.";
+"Off, no chat is read and nothing is sent to a model. Applies to every phone and browser; the monthly limit covers it and the Inbox." = "Off, no chat is read and nothing is sent to a model. Applies to every phone and browser; the monthly limit covers it and the Inbox.";
+"Haiku 5.5 is enough for most chats; Sonnet 5.5 costs about 20× more." = "Haiku 5.5 is enough for most chats; Sonnet 5.5 costs about 20× more.";
+"This task is no longer in the list." = "This task is no longer in the list.";
+"Turn Tasks on first." = "Turn Tasks on first.";
+"A history is already being read." = "A history is already being read.";
 "AI costs" = "AI costs";
-"What the Inbox's AI analysis spends on the computer's API keys, from each call's tokens. Amounts in US dollars." = "What the Inbox's AI analysis spends on the computer's API keys, from each call's tokens. Amounts in US dollars.";
+"What the Inbox's AI analysis and Tasks spend on the computer's API keys, from each call's tokens. Amounts in US dollars." = "What the Inbox's AI analysis and Tasks spend on the computer's API keys, from each call's tokens. Amounts in US dollars.";
 "US$%@" = "US$%@";
 "Today %@" = "Today %@";
 "%d analysed" = "%d analysed";
@@ -800,6 +810,7 @@
 "Calls" = "Calls";
 "Failed calls" = "Failed calls";
 "By model" = "By model";
+"By feature" = "By feature";
 "By project" = "By project";
 "No calls in this period." = "No calls in this period.";
 "%d calls · %@ in · %@ out" = "%d calls · %@ in · %@ out";
@@ -811,7 +822,7 @@
 "That is not an amount." = "That is not an amount.";
 "Unknown: calls to a model missing from the computer's price table; their tokens are kept, their cost is not guessed." = "Unknown: calls to a model missing from the computer's price table; their tokens are kept, their cost is not guessed.";
 "Counts the calls the APIs answered. A failed call that got no answer (an error or a timeout) is not billed and is not here." = "Counts the calls the APIs answered. A failed call that got no answer (an error or a timeout) is not billed and is not here.";
-"When this month's spend reaches it, the computer turns AI analysis off. Turned back on by hand, it stays on until next month or a new limit. Empty: no limit." = "When this month's spend reaches it, the computer turns AI analysis off. Turned back on by hand, it stays on until next month or a new limit. Empty: no limit.";
+"When this month's spend reaches it, the computer turns AI analysis and Tasks off. Turned back on by hand, each stays on until next month or a new limit. Empty: no limit." = "When this month's spend reaches it, the computer turns AI analysis and Tasks off. Turned back on by hand, each stays on until next month or a new limit. Empty: no limit.";
 "1 file edited" = "1 file edited";
 "%d files edited" = "%d files edited";
 "1 file read" = "1 file read";

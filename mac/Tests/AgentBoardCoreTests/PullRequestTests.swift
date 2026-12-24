@@ -41,6 +41,14 @@ enum GhFixtures {
         #expect(r[9999] == nil)
     }
 
+    /// The tasks' ledger dates a merge by GitHub, and takes a release once it is published, not its draft.
+    @Test func readsWhenAPullRequestMergedAndTheReleases() {
+        let merged = parsePrResponse(json(#"{"data":{"repository":{"p5":{"number":5,"state":"MERGED","mergedAt":"2026-12-13T12:00:00Z"}}}}"#))
+        #expect(merged[5]?.mergedAt == 1_797_163_200_000)
+        let gh = GitHubClient { _ in ShellResult(status: 0, stdout: #"{"data":{"repository":{"releases":{"nodes":[{"tagName":"v2","url":"u2","isDraft":true,"publishedAt":null},{"tagName":"v1","url":"u1","isDraft":false,"publishedAt":"2026-12-13T12:00:00Z"}]}}}}"#, stderr: "") }
+        #expect(gh.releases(owner: "acme", name: "shop") == [GitHubRelease(tag: "v1", url: "u1", at: 1_797_163_200_000)])
+    }
+
     @Test func parsesDraftAndNoRepo() {
         #expect(parsePrResponse(json(GhFixtures.draftNoChecks))[6] == PrStatus(number: 6, state: .draft, ci: .none, review: .none))
         #expect(parsePrResponse(json(GhFixtures.noRepo)).isEmpty)

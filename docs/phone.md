@@ -474,7 +474,14 @@ the current value and a chevron, opening its own screen at `#settings/<screen>`.
 |---|---|
 | ![](screenshots/phone-inbox-settings-light.png) | ![](screenshots/phone-inbox-settings-dark.png) |
 
-- **AI costs** (`#settings/ai-costs`, from Settings › Inbox): what the AI analysis spent, computed by the engine from
+- **Tasks** (`#settings/tasks`): the computer's switch for the list of what you asked your agents to do ([tasks.md](tasks.md)),
+  off by default, today's spend (it opens AI costs) and the model.
+
+| Settings › Tasks (light) | (dark) |
+|---|---|
+| ![](screenshots/phone-tasks-settings-light.png) | ![](screenshots/phone-tasks-settings-dark.png) |
+
+- **AI costs** (`#settings/ai-costs`, from Settings › Inbox or Tasks): what the AI analysis and Tasks spent, computed by the engine from
   each call's tokens, in US dollars with enough decimals for small amounts. Totals for today, the last 7 days, this
   month and last month; the last 30 days as bars stacked by provider (TypeSafe Jev, Anthropic Claude), a tap on a bar
   shows that day's amounts, with the same numbers as a table under it; chips for Last 7 days, This month (the default)

@@ -186,6 +186,8 @@ public final class Engine {
     public var onSnapshot: ((BoardSnapshot) -> Void)?
     /// `--serve`: the person sent a chat a message (the card's id), for the Inbox.
     public var onSent: ((_ cardId: String) -> Void)?
+    /// `--serve`: the tasks' ledger, whose pull requests and releases are asked about too.
+    weak var ledger: Tasks?
     /// Tests: every chat's host is this port.
     var chatPortOverride: ChatPort?
 
@@ -369,8 +371,9 @@ public final class Engine {
             gh = client
         }
         guard let gh else { return }
-        let due = inputs.prs.due(prRefs(inputs.snapshot.workspaces), now: Self.clock)
-        if !due.isEmpty { await fetchPullRequests(due, gh) }
+        let due = inputs.prs.due(prRefs(inputs.snapshot.workspaces) + (ledger?.prRefs ?? []), now: Self.clock)
+        if !due.isEmpty { await fetchPullRequests(due, gh); ledger?.factsChanged() }
+        await refreshReleases(gh)
         // The close candidates' uncommitted check (at most once a minute each).
         await close.refreshDirty()
     }
