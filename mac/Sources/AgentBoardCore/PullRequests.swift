@@ -15,10 +15,21 @@ public struct PrStatus: Sendable, Equatable {
     public var state: PrState
     public var ci: CiRollup
     public var review: ReviewState
-    public init(number: Int, state: PrState, ci: CiRollup = .none, review: ReviewState = .none) {
-        self.number = number; self.state = state; self.ci = ci; self.review = review
+    /// When it was merged (ms), when GitHub said.
+    public var mergedAt: Int64?
+    public init(number: Int, state: PrState, ci: CiRollup = .none, review: ReviewState = .none, mergedAt: Int64? = nil) {
+        self.number = number; self.state = state; self.ci = ci; self.review = review; self.mergedAt = mergedAt
     }
 }
+
+/// One published GitHub release.
+public struct GitHubRelease: Sendable, Equatable {
+    public var tag: String, url: String, at: Int64
+    public init(tag: String, url: String, at: Int64) { self.tag = tag; self.url = url; self.at = at }
+}
+
+/// `2026-12-23T19:52:12Z` as epoch ms, or nil.
+func githubTime(_ s: String) -> Int64? { ISO8601DateFormatter().date(from: s).map { Int64($0.timeIntervalSince1970 * 1000) } }
 
 /// `owner/name#number` of a github.com pull request URL.
 public struct PrRef: Hashable, Sendable, Comparable {
@@ -50,7 +61,7 @@ public let PR_QUERY_CHUNK = 40
 
 /// One query for `numbers` of one repository, each PR under the alias `p<number>`.
 public func prQuery(owner: String, name: String, numbers: [Int]) -> String {
-    let fields = "number state isDraft reviewDecision commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
+    let fields = "number state isDraft mergedAt reviewDecision commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"
     let prs = Set(numbers).sorted().map { "p\($0): pullRequest(number: \($0)) { \(fields) }" }.joined(separator: " ")
     return "query { repository(owner: \(gqlString(owner)), name: \(gqlString(name))) { \(prs) } }"
 }
@@ -96,7 +107,7 @@ public func prStatus(_ p: JSON) -> PrStatus? {
     case "REVIEW_REQUIRED": review = .reviewRequired
     default: review = .none
     }
-    return PrStatus(number: n, state: state, ci: ci, review: review)
+    return PrStatus(number: n, state: state, ci: ci, review: review, mergedAt: githubTime(p["mergedAt"].string))
 }
 
 // MARK: Text
@@ -208,5 +219,15 @@ public final class GitHubClient: @unchecked Sendable {
             out.merge(parsePrResponse(j)) { a, _ in a }
         }
         return any ? out : nil
+    }
+
+    /// A repository's newest published releases, newest first; nil when GitHub did not answer.
+    public func releases(owner: String, name: String) -> [GitHubRelease]? {
+        let q = "query { repository(owner: \(gqlString(owner)), name: \(gqlString(name))) { releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagName url isDraft publishedAt } } } }"
+        guard let j = JSON.parse(Data(gh(["api", "graphql", "-f", "query=\(q)"], timeout: 20).stdout.utf8)), !j["data"]["repository"].isNull else { return nil }
+        return j["data"]["repository"]["releases"]["nodes"].array.compactMap { r in
+            guard !r["isDraft"].isTrue, let at = githubTime(r["publishedAt"].string) else { return nil }
+            return GitHubRelease(tag: r["tagName"].string, url: r["url"].string, at: at)
+        }
     }
 }

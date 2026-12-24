@@ -1,0 +1,253 @@
+# Tasks
+
+What the person asked their agents to do, across every chat they type in, and where each request stands. The board follows
+conversations and the [Inbox](inbox.md) says what needs an answer; the ledger follows the work itself: a plan left half done,
+something parked, a job handed to another chat that never came back. An agent's own list can't do that: it sees one chat and
+forgets what was put aside, so the engine keeps the ledger from outside.
+
+It is kept by the engine that serves the phone (`agent-board-engine --serve`), one per computer that serves, and is **off by
+default** (Settings › Tasks). The screens that show it come next; today the apps receive it and can correct it.
+
+Code, in `linux/engine/Sources/EngineKit/`: `Tasks.swift` (the ledger and everything that changes it), `TasksAI.swift` (what is
+read and the model's call), `TasksServe.swift` (the apps' lines and intents, the dry run), `TasksImport.swift` (a list from a
+file), `TasksDemo.swift` (invented data).
+
+## A task
+
+- **State:** `todo` (asked, not started), `doing` (an agent owes work on it), `you` (it waits on the person; `expects` says for
+  what), `parked` (put aside unfinished), `done`.
+- **Status:** one line on where it stands.
+- **Steps**, for a plan given as a sequence: each done or not, with its proof (a quote, `PR #20`, `v1.2.0`).
+- **Chats** it lives in, each with its part: `asked` (the request was typed there), `works` (a worker or a handoff), `consulted`
+  (asked something), and since when its answer is awaited (`waiting`).
+- **History:** every change with who or what caused it (`person`, `agent`, `mail` from another agent, `fact`, `app` for a
+  correction), the short quote or the fact, when, and the chat and item, so the app opens the chat there.
+- **Links:** the pull requests and releases that deliver it or one of its steps, with their state.
+- When it was asked and last touched, and **quiet**: open and not mentioned for 5 days.
+
+## Which chats
+
+Those the person types in: a chat with at least one message of theirs (not another agent's mail, a Dispatch's task or an
+automation's run). The first time a chat ends a turn its older messages are looked at for one, up to 1,000 items, without a
+model. A chat they never typed in is not read for tasks; it appears on its coordinator's task. Only structured chats on a
+machine connected over OrcaLink can be read.
+
+## How a turn updates the ledger
+
+When the board shows that a chat ended a turn (or waits on a question), the engine reads the chat back to where it last
+stopped and turns what is new into numbered lines:
+
+- `person`: what they typed, or the option they picked on a question or plan card;
+- `agent`: its words, the turn's last message nearly whole and the commentary before it clipped;
+- `mail`: another agent's message;
+- `fact`: what a finished step proves: `gh pr create`, `gh pr merge`, `gh release create`, a worker started, mail sent.
+
+Then:
+
+1. **Ids and facts first**, with no model: who answered whom, what merged ([below](#facts)).
+2. **One model call** with those lines, the agent's message just before them (what a "yes" answers), the chat's open tasks and
+   last 8 finished ones, the titles the person discarded, and the agent's offers still unanswered. Never the chat's history.
+   A turn with nothing of the person's, in a chat with no open task, makes no call.
+3. **The engine applies the answer.** The model only proposes changes, each naming the line that shows it. The engine drops a
+   change without such a line, and:
+   - a new task needs a line of the person's (or mail relaying their word): an agent's offer is not a task;
+   - evidence older than the state it would change, or than the person's correction, changes nothing;
+   - an agent's word does not finish a task that has a step left or a pull request GitHub shows open;
+   - a quote that is not in the line is replaced by the line's own start, and a link not written in the turn is dropped;
+   - a title the person discarded, or one like it, is not opened again in that chat;
+   - a task the chat was doing and did not mention is parked by the message that sent the agent to another task, unless
+     another chat or an open pull request owes something on it.
+4. The place read is saved after each piece, so a restart, a failed call or the switch goes on from there. A failed call is
+   tried once more after 30 s, then with the next turn; an answer that can't be read twice leaves that piece out.
+
+### Facts
+
+- **Pull requests:** the open tasks' links join the board's own check through `gh` (once a minute). A merge marks the step it
+  delivers; with no step and no other link left, it finishes the task, dated by GitHub. A merge older than the task's state is
+  only recorded: what was said after it counts more.
+- **Releases:** a version a task waits for (`v1.2.0`) is looked for among its repository's releases every 5 minutes, also
+  under a prefixed tag (`app-v1.2.0`), and lands the same way.
+
+Without `gh` signed in, links stay `unknown` and only a step seen in the chat moves them.
+
+### Other chats
+
+Nothing is guessed: Orca's ids link them.
+
+- `worker-start` prints a Dispatch id; the machine that runs it says which chat it is. The worker is `works`, awaited.
+- Mail sent (`orchestration send`, `orca-msg send`) names the chat it goes to and prints a message id. A handoff is `works`,
+  anything else `consulted`; it is awaited unless it is a status or a reply. When only a bot or a Dispatch was named, the chat
+  that receives that message id takes its place.
+- Mail that arrives names its sender and Dispatch. From an awaited chat it closes the wait and says so in the history; a worker
+  only by its `worker_done`, since its questions leave it working. An answer that never comes leaves `waiting` on that chat.
+
+Which task a handoff belongs to is the model's choice; when it says nothing and the turn changed one task, or the chat has one
+open, it is that one.
+
+The same request typed in two chats makes two tasks. When their titles nearly match in one project, the newer one carries
+`suggest` with the other's id; joining them is always the person's act.
+
+## The person's corrections
+
+They win. A state, step or title set by hand stays until evidence later than it, which the history shows next to the
+correction. A discarded task leaves the apps and is kept on disk only so that it does not come back.
+
+## Importing a list
+
+The expected way to start: one JSON file of tasks, written outside from the chats' transcripts, goes into the ledger as if the
+engine had built it, with an `imported` line at the end of each history.
+
+```sh
+agent-board-engine --tasks-import list.json
+```
+
+The command checks the file and leaves it in `~/.config/agent-board/tasks/import/` for the running service, the ledger's only
+writer, which takes it in at its next read of the board (also with Tasks off) and answers how many tasks were added, updated and
+kept, and which chats of the file it did not find. A wrong value refuses the whole file and names the place
+(`tasks[3].state: unknown value`).
+
+- **Twice is once.** A task is its `key`. The same file again changes nothing. A newer version of the file updates only tasks
+  nothing happened to since they were imported: those corrected, discarded, joined into another or moved on stay as they are.
+- **Chats** are matched by the Orca session id when given, else by title, project folder and computer, when exactly one chat of
+  the board fits. A chat that is not on the board keeps its title as plain text on its tasks, and is linked if it appears.
+- **`readThrough`** says up to when a chat was read. Once Tasks is on, the turns after it are read (one catch-up, under the
+  monthly limit) and nothing before it. A chat with no such moment starts from the moment Tasks is turned on.
+
+```json
+{
+  "version": 1,
+  "chats": [
+    { "id": "c1", "computer": "Build server", "project": "web-shop", "title": "Checkout redesign",
+      "transcript": "3f2a9c10-0000-4000-8000-000000000001", "session": null,
+      "readThrough": "2026-12-20T18:03:00-03:00" },
+    { "id": "c2", "computer": "Build server", "project": "web-shop-cart", "title": "Cart totals",
+      "transcript": "3f2a9c10-0000-4000-8000-000000000002", "readThrough": "2026-12-20T17:40:00-03:00" }
+  ],
+  "tasks": [
+    { "key": "web-shop/checkout-em-tres-passos",
+      "title": "Refazer o checkout em três passos",
+      "state": "you",
+      "stateAt": "2026-12-20T18:02:00-03:00",
+      "expects": "Revisar o PR #42 e dizer se pode fazer o merge.",
+      "status": "O primeiro passo está no PR #42; os totais estão com outro chat.",
+      "steps": [
+        { "title": "Separar a página em três passos", "done": true, "proof": "PR #42", "at": "2026-12-20T17:00:00-03:00" },
+        { "title": "Totais do carrinho", "done": false } ],
+      "chats": [
+        { "chat": "c1", "role": "asked" },
+        { "chat": "c2", "role": "works", "waiting": "2026-12-20T16:30:00-03:00" } ],
+      "history": [
+        { "at": "2026-12-19T10:00:00-03:00", "by": "person", "text": "pode seguir com os três passos", "chat": "c1", "state": "doing" },
+        { "at": "2026-12-20T17:00:00-03:00", "by": "fact", "text": "PR #42", "chat": "c1", "step": 1 },
+        { "at": "2026-12-20T18:02:00-03:00", "by": "agent", "text": "Posso fazer o merge?", "chat": "c1", "state": "you" } ],
+      "links": [ { "kind": "pr", "repo": "acme/web-shop", "ref": "#42", "state": "open", "step": 1 } ],
+      "asked": "2026-12-19T10:00:00-03:00",
+      "touched": "2026-12-20T18:02:00-03:00" }
+  ]
+}
+```
+
+| Field | |
+|---|---|
+| times | ISO 8601 with an offset or `Z` |
+| `chats[]` | `id`: a name inside the file. `computer`: the machine's name on the board, or the host name or `local` for the one that serves; a name the board does not know narrows nothing. `project`: the folder's name. `title`: as Orca shows it. Optional: `session` (the Orca session id), `transcript` (tells apart two chats not found that share a title), `readThrough` |
+| `tasks[]` | required: `key` (stable, never reused), `title`, `state`, `chats` (the one it was asked in first), `asked`, `touched`. Optional: `stateAt` (else the last history entry with a state, else `touched`), `expects` (for `you`), `status`, `steps`, `history`, `links` |
+| `steps[]` | `title`, `done`, `proof`, `at` |
+| `tasks[].chats[]` | `chat`, `role` (`asked`, `works`, `consulted`), `waiting` (since when its answer is awaited) |
+| `history[]` | `at`, `by` (`person`, `agent`, `mail`, `fact`), `text`, `chat`, and `state` when it changed the state or `step` (from 1) when it finished one; with neither it is a `note` |
+| `links[]` | `kind` (`pr`, `release`), `repo` (`owner/name`), `ref` (`#42`, a tag), `step`, `state` (left out: the engine asks GitHub while the task is open) |
+
+## The history of a chat
+
+Turning Tasks on does not read the past. Without an import, or for a chat it left out, the person asks for one chat's history, or that of the chats active in the last days:
+
+1. `tasks.planHistory` reads the chats, without a model, and says how much there is (messages, pieces, about how much it costs).
+2. `tasks.startHistory` reads each from its start, in pieces of whole turns up to 20,000 characters, through the same steps as
+   a live turn, so each piece gets the list as the one before left it.
+
+It can be stopped, stops at the monthly limit or after a failed call, and goes on from the last piece when started again. That
+chat's new turns wait until it ends.
+
+## The switch, the model and the costs
+
+- **Off** (the default): no chat is read, no call is made and the apps get no task; the ledger stays on disk. It is
+  independent of the Inbox. On again, each chat goes on from where it stopped.
+- **Model:** `claude-haiku-5-5` (the default) or `claude-sonnet-5-5`, through the same key (`ANTHROPIC_API_KEY`) and call shape
+  as the Inbox's briefs ([inbox.md](inbox.md#ai-analysis)).
+- **Costs:** each call is recorded with the Inbox's ([Costs](inbox.md#costs)), marked `feature: "tasks"`; the AI costs page
+  splits by feature. **The monthly limit covers both:** reached, both stop. Turned back on by hand, Tasks stays on until next
+  month or a new limit.
+- **What it costs:** measured on an invented chat of 13 short turns on 2026-12-23, Haiku took about US$0.0005 a turn read live and
+  US$0.003 for the whole chat from its history; Sonnet US$0.008 and US$0.027.
+
+### Judged on
+
+`TasksLiveTests` (off unless `TASKS_LIVE=1`) runs a real model over an invented chat in Portuguese: a question, an offer never
+taken, a proposal and "sim", a three-step plan diverted after the first, two requests in one message, a "not now", a worker that
+reports and a chat that never answers. Haiku and Sonnet both end with the right tasks and no invented one. Haiku left the
+diverted plan in progress, so the engine parks it itself. Haiku also splits small tasks into needless steps, now and then marks a
+step done from a sentence that only asks about it, and quotes less exactly than Sonnet.
+
+## What leaves the computer
+
+To Anthropic: the lines above, the chat's title and project, and its tasks. The log gets counts, timings and errors only,
+never a title, a quote or a message.
+
+## The store
+
+`~/.config/agent-board/tasks/` (0700, files 0600, written atomically): one file per task (`t<id>.json`), `chats.json` (how far
+each chat was read, whether it is followed, its unanswered offers, the ids of the last 1,000 messages between chats, tasks joined into
+others and imported chats not found yet) and
+`settings.json` (`on`, `since`, `model`, `limitOverride`). Finished tasks untouched for 180 days are deleted.
+
+## What the apps get
+
+On the board's WebSocket, a **`tasks` line**: `{full, tasks, removed, on, offByLimit, limit, missing, model, usd, unknown, calls,
+history}`. The first, and the first after each `client.hello`, has every task of the browser's profile (a task is in a profile
+when one of its chats is); then only those that changed and the ids that left. `on` is false while the limit holds it off
+(`offByLimit`). `missing`: the env keys it lacks. `usd`, `unknown` and `calls` are today's. `history`: `{running, chats, pieces,
+done, ended}` or null; `ended` is `stopped`, `limit` or `failed` when it did not reach the end.
+
+A task:
+
+| Field | |
+|---|---|
+| `id`, `title`, `state`, `stateAt`, `project` | `project`: that of the chat it was asked in |
+| `expects`, `status` | "" when there is nothing to say |
+| `steps` | `[{title, done, proof?, at?}]` |
+| `chats` | `[{id, cardId, title, machine, project, role, waiting?, chat, mobile?, working}]`, the one it was asked in first; `chat`: it opens with `chat.open {key: cardId}` |
+| `history` | newest first: `[{at, by, what, state?, step?, text, chat?, item?}]`; `chat` is a `chats[].id`, `item` the message to open it at. `what`: `state`, `step`, `handoff`, `answered`, `merged`, `released`, `renamed`, `joined`, `imported`, `note`. An imported line has no `item` |
+| `links` | `[{kind: "pr"|"release", ref, url, state, step?}]`; `state`: `unknown`, `open`, `draft`, `merged`, `closed`, `pending`, `published`; `step` counts from 1 |
+| `askedAt`, `touchedAt`, `quiet` | |
+| `suggest` | another task that may be the same one |
+
+**Intents**, each answered with a `reply`:
+
+| Intent | |
+|---|---|
+| `tasks.setOn {on}`, `tasks.setModel {model}` | |
+| `tasks.setState {task, state, expects?}` | |
+| `tasks.rename {task, title}` | |
+| `tasks.setStep {task, step, done}` | `step` counts from 1 |
+| `tasks.merge {task, other}` | `other` joins `task` and is gone |
+| `tasks.keepApart {task}` | drops its `suggest` for good |
+| `tasks.discard {task}` | "this is not a task" |
+| `tasks.planHistory {chat}` or `{days}` | `{chats: [{chat, title, messages, pieces, usd}], messages, pieces, usd}`; 7 days by default |
+| `tasks.startHistory {chats}` | the plan's `chat` ids |
+| `tasks.stopHistory` | |
+
+`--demo` serves an invented ledger on the demo board's chats, in memory: several projects, every state, a plan with steps, a task
+in three chats, one awaited, a quiet one and a suggested merge. Corrections work; a history can be started and stopped, and
+changes nothing.
+
+## The dry run
+
+Reads one real chat's whole history as a first start would and prints its list as Markdown, with the cost. Nothing is saved.
+
+```sh
+skv run anthropic -- agent-board-engine --tasks-dry-run <chat> > list.md      # [--model claude-sonnet-5-5] [--wait 20]
+```
+
+`<chat>`: an Orca session id (with or without `orca_session_id:`) or a card id. The size and the estimate go to stderr before the
+first call. The machine that runs the chat must be paired and connected; `--wait` is how long to wait for the connections (10 s).
+It does not look at the switch or the monthly limit.

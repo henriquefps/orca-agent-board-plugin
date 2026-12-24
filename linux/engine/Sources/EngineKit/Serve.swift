@@ -212,6 +212,9 @@ public final class Server {
         /// The Inbox rows last sent (each row's encoding) and its settings (`allBranches`, `ai`), nil before the first.
         var inbox: [String: Data]?
         var inboxSettings: WireValue?
+        /// The ledger's tasks last sent (each one's encoding) and its settings, nil before the first.
+        var tasks: [String: Data]?
+        var tasksSettings: [String: WireValue]?
         init(channel: Channel) { self.channel = channel }
     }
 
@@ -227,6 +230,8 @@ public final class Server {
     let engine: Engine
     /// The phone's Inbox (`inbox` lines, `inbox.*` intents); nil sends none.
     public var inbox: Inbox?
+    /// The tasks' ledger (`tasks` lines, `tasks.*` intents: TasksServe.swift); nil sends none.
+    public var tasks: Tasks? { didSet { engine.ledger = tasks } }
     var clients: [Int: Client] = [:]
     /// The browsers' open chats (`chat.*`).
     public private(set) lazy var chats = ChatHub(engine: engine) { [weak self] id, line in
@@ -270,6 +275,7 @@ public final class Server {
             c.last = [:]
             c.sentView = nil
             c.inbox = nil
+            c.tasks = nil
             send(c, Wire.line(["type": WireValue.string("hello"), "protocol": .int(Int64(PROTOCOL_VERSION)), "engine": .string(ENGINE_VERSION),
                                "locale": .string(StringsFile.language())]))
             engine.prepareInputs()
@@ -278,6 +284,7 @@ public final class Server {
         }
         let rid = msg["id"].flatMap { $0.string ?? $0.int.map(String.init) }
         if c.ready, type.hasPrefix("chat.") { chats.handle(id, msg); return }
+        if c.ready, type.hasPrefix("tasks."), tasks != nil { tasksIntent(id, rid, type, msg); return }
         if c.ready, type.hasPrefix("inbox."), let inbox {
             var reply: [String: WireValue] = ["type": .string("reply"), "id": .string(rid ?? "")]
             if let r = inboxIntent(inbox, type, msg) { reply["ok"] = .bool(true); reply["result"] = r } else {
@@ -365,7 +372,7 @@ public final class Server {
         let removed = first ? [] : (c.inbox ?? [:]).keys.filter { now[$0] == nil }.sorted()
         // The AI analysis: the switch, the keys missing (none: it can't run), today's analyses, failed calls and spend
         // (and calls of unknown cost), and the monthly limit (whether it turned the switch off).
-        let today = inbox.todayCounts, spent = inbox.costs.total(from: InboxCosts.dayStart(inbox.clock(), back: 0))
+        let today = inbox.todayCounts, spent = inbox.costs.total(from: InboxCosts.dayStart(inbox.clock(), back: 0), feature: "inbox")
         let ai = WireValue.object(["on": .bool(inbox.aiSetting), "missing": .array(inbox.missingKeys.map(WireValue.string)),
                                    "analysed": .int(Int64(today.analysed)), "failed": .int(Int64(today.failed)),
                                    "usd": .double(spent.usd), "unknown": .int(Int64(spent.unknown)),
@@ -389,6 +396,7 @@ public final class Server {
         engine.applyView(c.view)
         if let line = engine.stateLine(full: full, last: &c.last, seq: &c.seq) { send(c, line) }
         pushInbox(c, full: full)
+        pushTasks(c, full: full)
         if c.sentView != c.view {
             c.sentView = c.view
             if let d = try? Wire.encoder.encode(c.view), let v = WireValue.parse(d) {

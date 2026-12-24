@@ -99,7 +99,7 @@ value. While off:
   cost is recorded. The rows, the plan and the costs stay on disk, untouched.
 - **Phones get no rows:** the `inbox` line says `on: false`, so there is no bottom bar, no Inbox tab and no card in the chat;
   `#inbox` and the tap of an older notification land on the board. Settings › Inbox shows only the switch and AI costs (the
-  history, without the monthly limit).
+  history, with the monthly limit only while Tasks is on).
 - **Notifications come from the board alone** ([phone.md](phone.md#notifications)), with the message's own words. In the
   Android app, one a row gave before stays, and can be answered, until its card moves on; the live notification counts who
   waits from the board.
@@ -280,7 +280,7 @@ The person pays the calls with their own keys, so the engine records what each o
 - **What is recorded:** one record per call the API answered with usage, successful or not (an answer not in the
   asked shape is billed all the same): the time, the provider (`typesafe` or `anthropic`), the model, the input and
   output tokens (Anthropic's cache read and write tokens when there are any), the cost in USD, the row's project
-  (none for a plan: "—"), whether it worked, and a random id shared by the calls of one analysis (it counts
+  (none for a plan: "—"), whether it worked, the feature when it is not the Inbox (`tasks`: [tasks.md](tasks.md)), and a random id shared by the calls of one analysis (it counts
   analyses; a plan is one of its own). Never any text. A call
   that got no answer (an HTTP error, a timeout) has no usage and is not billed: it counts only in today's failed calls.
 - **Where:** `~/.config/agent-board/inbox/costs/` (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`),
@@ -299,10 +299,10 @@ The person pays the calls with their own keys, so the engine records what each o
   table records its tokens with the cost unknown: the page shows those calls as "unknown", never a guess.
 - **The page's totals** (`inbox.costs {period}`, computed by the engine, never raw records): today, the last 7 days,
   this month and last month (spend and calls of unknown cost); the last 30 days by provider; and for the chosen period
-  (`7d`, `month`, `lastMonth`) its calls, failed calls, analyses, average per analysis, and its split by model and by
-  project. Days and months are the computer's local time.
-- **Monthly limit** (optional, USD, empty by default; `inbox/settings.json`): when this month's spend reaches it, the
-  engine turns the AI analysis off by itself, logs it, and the switch says "Off: monthly limit of US$X reached".
+  (`7d`, `month`, `lastMonth`) its calls, failed calls, analyses, average per analysis, and its split by feature, by model and by
+  project. The `ai.usd` of an `inbox` line is the Inbox's part of today alone. Days and months are the computer's local time.
+- **Monthly limit** (optional, USD, empty by default; `inbox/settings.json`): when this month's spend, the Inbox's and [Tasks](tasks.md)', reaches it, the
+  engine turns the AI analysis off by itself (and Tasks stops), logs it, and the switch says "Off: monthly limit of US$X reached".
   Turned back on by hand, it stays on for the rest of the month, until a new limit is set (a limit the spend has
   already reached turns it off again; a higher one lifts the off). A new month turns back on what the limit turned
   off.

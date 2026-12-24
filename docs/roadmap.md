@@ -83,6 +83,15 @@ Next:
 - The Inbox in the desktop apps, read from the computer that serves it (an "Inbox server" setting with its Tailscale
   address), so the analysis runs, and is paid for, once.
 
+## Tasks (phone first)
+
+What the person asked their agents to do, across every chat they type in, with each task's state: to do, in progress, waiting on
+them, parked, done. Design in [tasks.md](tasks.md). The engine's ledger is done: kept turn by turn, moved by merged pull requests
+and releases, linked across chats by Orca's ids, corrected from the apps, with a switch in Settings (off by default).
+Next:
+
+- The phone's screens: the list by state and by project, and one task with its steps, chats and history.
+
 ## Serve the phone app from any computer (after the Inbox review)
 
 The phone app and the server it talks to become their own modules, apart from the Linux app, so either a Linux

@@ -12,7 +12,7 @@
 // read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's tap
 // opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
-// Inbox's AI switch, models and AI costs, and the whole Inbox off and on, followed by another page; with a shots dir, the Inbox's, the
+// Inbox's AI switch, models and AI costs, and the whole Inbox off and on, followed by another page, with Settings › Tasks' switch; with a shots dir, the Inbox's, the
 // chat card's and AI costs' screenshots), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
 // that fails, nothing sent), and a sent message held at the top while its reply streams, with folded notices. Needs Playwright (`npm i playwright` somewhere, then
@@ -1226,7 +1226,22 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(!await bar(other) && !await onInbox(other) && await onBoard(other), 'inbox off: another page on the Inbox tab lands on the board, no bar, no reload')
   ok(await chat.evaluate(() => document.querySelector('#chat .ib-card').hidden && !document.querySelector('#chat').hidden), 'inbox off: an open chat stays, without the card')
   await page.click('#settings [data-screen="ai-costs"]'); await page.waitForSelector('#settings .cbars')
-  ok(!await page.evaluate(() => document.querySelector('#costs-limit')), 'inbox off: AI costs shows the history, no monthly limit')
+  ok(await page.evaluate(() => !!document.querySelector('#costs-limit')), 'inbox off, Tasks on: AI costs keeps the monthly limit')
+  // Settings › Tasks: the ledger's switch and model; both off, only the history is left.
+  await page.goto(`${base}/#settings/tasks`); await page.waitForSelector('#settings [data-act="tasks-model"]')
+  const tasksOn = () => page.evaluate(() => document.querySelector('#settings [data-act="tasks-on"]').getAttribute('aria-checked'))
+  ok(await tasksOn() === 'true', 'tasks: the demo has it on')
+  await page.click('#settings [data-act="tasks-on"]'); await page.waitForTimeout(600)
+  ok(await tasksOn() === 'false' && !await page.evaluate(() => document.querySelector('#settings [data-act="tasks-model"]')), 'tasks: off, only its switch is offered')
+  await page.click('#settings [data-screen="ai-costs"]'); await page.waitForSelector('#settings .cbars')
+  ok(!await page.evaluate(() => document.querySelector('#costs-limit')), 'inbox and tasks off: AI costs shows the history, no monthly limit')
+  await page.goto(`${base}/#settings/tasks`); await page.waitForSelector('#settings [data-act="tasks-on"]')
+  await page.click('#settings [data-act="tasks-on"]'); await page.waitForTimeout(600)
+  ok(await tasksOn() === 'true', 'tasks: on again')
+  if (shots) for (const m of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: m }); await page.waitForTimeout(400)
+    await page.screenshot({ path: `${shots}/phone-tasks-settings-${m}.png` })
+  }
   await page.goto(`${base}/#settings/inbox`); await page.waitForSelector('#settings [data-act="inbox-on"]')
   if (shots) for (const m of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: m }); await page.waitForTimeout(400)

@@ -8,7 +8,7 @@ import { cardIds, format, machinesLabel, offlineLabel, showsAll, mobileOfWorkspa
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
-import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings } from './settings.js'
+import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings, tasksLine } from './settings.js'
 import { chatAct, chatInboxCard, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
@@ -213,6 +213,7 @@ function onLine(text) {
     case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); refreshSettings(); break
     case 'chat.frame': chatLine(m); break
     case 'inbox': inboxLine(m); followInbox(); chatInboxCard(); schedule(); break
+    case 'tasks': tasksLine(m); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) L[k] = m[k]
       if (m.profiles) syncPushProfile(m.profiles.active) // notifications can follow the board's profile
@@ -864,6 +865,8 @@ document.addEventListener('click', async (e) => {
     case 'inbox-on': return act('inbox.setOn', { on: t0.getAttribute('aria-checked') !== 'true' })
     case 'inbox-branches': return act('inbox.setAllBranches', { on: t0.getAttribute('aria-checked') !== 'true' })
     case 'inbox-ai': return act('inbox.setAI', { on: t0.getAttribute('aria-checked') !== 'true' })
+    case 'tasks-on': return act('tasks.setOn', { on: t0.getAttribute('aria-checked') !== 'true' })
+    case 'tasks-model': return act('tasks.setModel', { model: d.model })
     case 'inbox-model': return act('inbox.setModel', { part: d.part, model: d.model })
     case 'costs-period': return costsPeriod(d.period)
     case 'costs-day': return costsDay(d.i)

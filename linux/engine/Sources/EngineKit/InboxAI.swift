@@ -228,12 +228,12 @@ public enum InboxAI {
         return URLSession(configuration: c)
     }
 
-    static func post(_ url: String, headers: [String: String], body: [String: Any], session: URLSession = session) async throws -> Data {
+    static func post(_ url: String, headers: [String: String], body: [String: Any], session: URLSession = session, sorted: Bool = false) async throws -> Data {
         var r = URLRequest(url: URL(string: url)!)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "content-type")
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        r.httpBody = try JSONSerialization.data(withJSONObject: body)
+        r.httpBody = try JSONSerialization.data(withJSONObject: body, options: sorted ? [.sortedKeys] : [])
         let (data, resp): (Data, URLResponse)
         do { (data, resp) = try await session.data(for: r) } catch { throw InboxAIError(description: (error as? URLError)?.code == .timedOut ? "timeout" : "not reached") }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -343,9 +343,10 @@ struct ClaudeWriter: InboxWriter {
         return try InboxAIError.withUsage(d, provider: "anthropic", model: model, { try Self.parsePlan($0, ids: Set(items.map(\.id))) }) { $0.usage = $1 }
     }
 
-    func call(_ body: [String: Any]) async throws -> Data {
+    /// `sorted`: the body's keys in order, so the model writes the schema's fields in the same one every time.
+    func call(_ body: [String: Any], sorted: Bool = false) async throws -> Data {
         try await InboxAI.post("https://api.anthropic.com/v1/messages", headers: ["x-api-key": key, "anthropic-version": "2026-10-21"], body: body,
-                              session: InboxAI.longSession)
+                              session: InboxAI.longSession, sorted: sorted)
     }
 
     /// Haiku answers with effort low, Sonnet with medium.
