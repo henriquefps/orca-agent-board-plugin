@@ -4,7 +4,7 @@
 // the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).
 import { paths } from './phosphor.js'
-import { cardIds, format, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash } from './lib.js'
+import { cardIds, format, mascotHtml, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
@@ -538,6 +538,7 @@ function cardHtml(c) {
 
 function avatarHtml(a) {
   if (a.kind === 'image' && a.path) return `<img class="avatar" alt="" src="/avatars/${esc(a.path.split('/').pop())}">`
+  if (a.mascot) return mascotHtml(a, 'avatar')
   if (a.kind === 'emoji') return `<span class="avatar">${esc(a.text)}</span>`
   return `<span class="avatar avatar-${AVATAR_TINT[(a.color || 0) % 6]}">${esc(a.text)}</span>`
 }

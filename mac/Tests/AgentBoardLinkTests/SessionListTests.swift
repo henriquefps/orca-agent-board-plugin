@@ -85,7 +85,7 @@ import Testing
                 #expect(!b.id.isEmpty && !b.name.isEmpty && !b.folderWorkspaceId.isEmpty)
                 #expect(b.homeSessionId != nil, "every recorded bot has a Home Chat")
                 #expect(b.avatar?.hasPrefix("mascot:") == true)
-                #expect(b.uploadVersion == nil && b.boardAvatar(host: "H") == .initial, "mascots draw as the initial circle")
+                #expect(b.uploadVersion == nil && b.boardAvatar(host: "H") != .initial, "we have every recorded mascot")
             }
         }
         #expect(total == 7)

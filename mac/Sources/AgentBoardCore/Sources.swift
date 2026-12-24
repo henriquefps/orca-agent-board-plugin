@@ -97,17 +97,22 @@ public struct CliHostData {
 // MARK: Bots
 
 /// One bot from `bots.list`: `{id, name, folderWorkspaceId, avatar, chatSessionId, …}`. `avatar` is
-/// `mascot:<id>`, `upload:<version>` (a picture read with `bots.avatar.read {botId}`), an emoji, or null;
+/// `mascot:<id>` (with its tile's `avatarColor` and its `avatarOutfit`, both optional), `upload:<version>` (a picture
+/// read with `bots.avatar.read {botId}`), an emoji, or null;
 /// `chatSessionId` is the bot's Home Chat (one per bot; a new home replaces it).
 public struct BotInfo: Equatable, Sendable {
     public var id: String
     public var name: String
     public var folderWorkspaceId: String
     public var avatar: String?
+    public var avatarColor: String?
+    public var avatarOutfit: String?
     public var homeSessionId: String?
     /// The uploaded picture's PNG, once read (`bots.avatar.read`).
     public var png: Data?
-    public init(id: String, name: String, folderWorkspaceId: String = "", avatar: String? = nil, homeSessionId: String? = nil, png: Data? = nil) {
+    public init(id: String, name: String, folderWorkspaceId: String = "", avatar: String? = nil, avatarColor: String? = nil, avatarOutfit: String? = nil,
+                homeSessionId: String? = nil, png: Data? = nil) {
+        self.avatarColor = avatarColor; self.avatarOutfit = avatarOutfit
         self.id = id; self.name = name; self.folderWorkspaceId = folderWorkspaceId; self.avatar = avatar
         self.homeSessionId = homeSessionId; self.png = png
     }
@@ -117,11 +122,17 @@ public struct BotInfo: Equatable, Sendable {
         let v = String(a.dropFirst("upload:".count))
         return v.isEmpty ? nil : v
     }
-    /// What the board draws: the uploaded picture once read, the emoji, else the initial (mascots included: Orca
-    /// draws them in JavaScript and the board does not copy its artwork).
+    /// What the board draws: the uploaded picture once read, the mascot, the emoji, else the initial (also for a mascot
+    /// we have no picture of).
     public func boardAvatar(host: String) -> BotAvatar {
         if let v = uploadVersion, let png, !png.isEmpty { return .image(key: "\(host)|\(id)|\(v)", png: png) }
-        guard let a = avatar?.trimmingCharacters(in: .whitespaces), !a.isEmpty, !a.hasPrefix("mascot:"), !a.hasPrefix("upload:") else { return .initial }
+        guard let a = avatar?.trimmingCharacters(in: .whitespaces), !a.isEmpty, !a.hasPrefix("upload:") else { return .initial }
+        if a.hasPrefix("mascot:") {
+            let mascot = String(a.dropFirst("mascot:".count))
+            guard MASCOT_IDS.contains(mascot) else { return .initial }
+            let color = avatarColor.flatMap { $0.range(of: "^#[0-9a-f]{6}$", options: .regularExpression) == nil ? nil : $0 }
+            return .mascot(id: mascot, color: color ?? MASCOT_COLOR, outfit: avatarOutfit)
+        }
         return a.count <= 4 ? .emoji(a) : .initial
     }
 }
@@ -146,7 +157,7 @@ public func botsFromList(_ j: JSON) -> [BotInfo] {
     return j["bots"].array.compactMap { b in
         guard let id = b["id"].optString, let name = b["name"].optString else { return nil }
         return BotInfo(id: id, name: name, folderWorkspaceId: b["folderWorkspaceId"].string, avatar: b["avatar"].optString,
-                       homeSessionId: b["chatSessionId"].optString)
+                       avatarColor: b["avatarColor"].optString, avatarOutfit: b["avatarOutfit"].optString, homeSessionId: b["chatSessionId"].optString)
     }
 }
 

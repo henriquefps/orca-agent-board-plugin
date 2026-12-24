@@ -1605,6 +1605,9 @@ for (const dark of [false, true]) {
   const m0 = await menu()
   ok(m0.shown && m0.groups.length === 3, `${tag}: @ lists Agents, Bots and Files (${m0.groups.join(', ')})`)
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${tag}: no sideways scroll with the list open`)
+  const faces = await page.evaluate(async () => Promise.all([...document.querySelectorAll('#chat svg.amark')].map(async (s) => ({ tile: s.querySelector('rect').getAttribute('fill'),
+    loaded: (await Promise.all([...s.querySelectorAll('image')].map((i) => { const p = new Image(); p.src = i.getAttribute('href'); return p.decode().then(() => 1, () => 0) }))).join('') }))))
+  ok(faces.map((f) => f.tile + f.loaded).join() === '#1f212611,#c9b8e81,#1f212611', `${tag}: a bot's message and the @ list show its mascot on its tile, with the rim on a dark one (${JSON.stringify(faces)})`)
   if (shots) await page.screenshot({ path: `${shots}/phone-chat-mentions-${m}.png` })
   await page.keyboard.type('cart tot'); await page.waitForTimeout(300)
   const m1 = await menu()

@@ -190,7 +190,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | ![](screenshots/phone-chat-sent-light.png) | ![](screenshots/phone-chat-sent-dark.png) | ![](screenshots/phone-chat-notices-light.png) | ![](screenshots/phone-chat-notices-dark.png) |
 - **Messages from other agents:** what another agent sent the chat through Orca (a worker's report, a question, a
   status, a handoff, a Dispatch's task, an automation's run) is one row, not your bubble: the sender's mark (a bot's
-  avatar or initial, the agent's initial, else a generic agent), the subject or first line as the title, the type
+  mascot, emoji or initial, the agent's initial, else a generic agent), the subject or first line as the title, the type
   (done, question, status, handoff, task…) and the sender under it, the time and a chevron. A tap opens the whole
   message below the row as Markdown; another closes it. Several mails delivered together are one row ("+1 message").
 - **Steps:** each turn's tool calls, thinking and intermediate replies fold into one row. A finished turn says what it
@@ -786,7 +786,26 @@ browser's app keeps working without it. Android 12 or newer.
 Linux app's: the same read cycle, OrcaLink links and Core rules, without stdio.
 
 - **HTTP on 127.0.0.1 only:** the PWA's files (`linux/web`, installed to `~/.local/share/agent-board/web`), bot
-  pictures (`/avatars/<hash>.png`) and `/strings.json` (the shared strings table in the computer's language).
+  pictures (`/avatars/<hash>.png` for uploads, `/mascots/<id>.webp`) and `/strings.json` (the shared strings table in the computer's language).
+- **Bot pictures:** Orca's `bots.list` gives a bot `avatar` (`mascot:<id>`, `upload:<version>`, an emoji or nothing), `avatarColor`
+  (the mascot's tile) and `avatarOutfit` (read, not drawn). `BotInfo.boardAvatar` picks what to draw; a mascot goes out as its id,
+  `tile` and `rim` (true on a dark tile), and each app draws `mac/resources/mascots/<id>.webp` over the tile, with `<id>-rim.webp` under it on
+  a dark one. An id we have no picture of shows the initial. A message's sender carries no colour in Orca: the tile is the one its bot has on the
+  board, else Orca's sky blue.
+
+  | Bots on the board (light) | (dark) | In the `@` list (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-bots-light.png) | ![](screenshots/phone-bots-dark.png) | ![](screenshots/phone-bots-mention-light.png) | ![](screenshots/phone-bots-mention-dark.png) |
+
+- **The mascots' pictures** are Orca's (MIT, `mac/resources/mascots/ORCA-LICENSE.txt`), copied from its repository's `mobile/assets/bot-mascots/*.webp`
+  and `src/shared/bot-mascots/*-rim.webp` and shipped with the apps. To refresh them, run this, make `MASCOT_IDS` (`Model.swift`) list the same ids, and
+  raise `CACHE` in `linux/web/sw.js`:
+
+  ```sh
+  d=$(mktemp -d) && git -C ~/orca/projects/orca archive upstream/main LICENSE mobile/assets/bot-mascots src/shared/bot-mascots | tar x -C "$d"
+  cp "$d"/mobile/assets/bot-mascots/*.webp "$d"/src/shared/bot-mascots/*-rim.webp mac/resources/mascots/
+  cp "$d"/LICENSE mac/resources/mascots/ORCA-LICENSE.txt && rm -r "$d"
+  ```
 - **WebSocket `/ws`:** the stdio protocol's messages (`linux/docs/engine-protocol.md`) and a subset of its intents:
   the board's view and pills, profiles.set, replies, mark read, close merged, refresh, and the Inbox's (`inbox` lines,
   `inbox.*` intents; [inbox.md](inbox.md#the-phone)). Never pairing, settings, profile editing, renaming, opening on
@@ -861,8 +880,8 @@ outside, downloads go through Android's download manager, Back walks the page's 
 - The token for Firebase comes from a service account (an RS256 JWT, `CryptoExtras`), kept until it expires. A 404
   `UNREGISTERED` drops the phone.
 - Each note also says where the chat belongs (`AndroidCenter.about`): `project` and `group` (a hash of the project's key),
-  `floating` for a chat of no project, `bot` (its name) with `img` (a file under `/avatars/`) or `emoji` for its own
-  picture, and `chat`: whether a bubble can open it.
+  `floating` for a chat of no project, `bot` (its name) with `img` (a file under `/avatars/`), `mascot` (with
+  `tile` and `rim`; the app has the pictures) or `emoji` for its own picture, and `chat`: whether a bubble can open it.
 - The engine remembers each phone's open notifications (ids and the chat's position, no text). When a turn moves on (its
   Inbox row answered, archived or on a newer turn end; else, or with the Inbox off, its card out of that state), it sends `{clear: <card id>}`. When a card
   stays *needs you* with another prompt, a new notification replaces the old one.

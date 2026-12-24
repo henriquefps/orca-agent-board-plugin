@@ -37,13 +37,41 @@ extension ChatHub {
         let port = target.port, host = target.header.machine
         let bots = port.supports(ChatCapability.bots) ? (try? await port.chatMentionBots()) ?? [] : []
         let botVMs = bots.map { b -> MentionBotVM in
-            // The board's picture of the bot when it has its home, else its emoji or initial.
+            // The board's picture of the bot when it has its home, else its mascot, emoji or initial.
             var w = snap.workspaces.first { $0.host == host && $0.botId == b.id } ?? BoardWorkspace(id: "", bot: b.name)
-            if w.botId == nil, let a = b.avatar, !a.hasPrefix("mascot:"), !a.hasPrefix("upload:"), a.count <= 4 { w.avatar = .emoji(a) }
+            if w.botId == nil { w.avatar = BotInfo(id: b.id, name: b.name, avatar: b.avatar, avatarColor: b.avatarColor).boardAvatar(host: host) }
             return MentionBotVM(id: b.id, name: b.name, purpose: b.purpose, avatar: ViewModels.avatar(w, inputs))
         }
         return .object(["agents": wire(Array(agents.prefix(Self.maxMentionAgents))), "bots": wire(botVMs),
                         "chats": .bool(port.supports(ChatCapability.botChatMentions))])
+    }
+
+    /// The items with their bot senders' mascots: as the sender's home on the board has it now, else the one the message
+    /// was sent with, on the plain tile (a bot the board does not see).
+    func withMascots(_ items: [ChatItem]) -> [ChatItem] {
+        guard items.contains(where: { $0.from?.senders.contains { $0.bot == true } == true }) else { return items }
+        let snap = engine.inputs.snapshot
+        return items.map { item in
+            var item = item
+            for (n, s) in (item.from?.senders ?? []).enumerated() where s.bot == true {
+                let w = findAgent(orcaSession: s.address, in: snap)?.1
+                let name = w?.bot ?? w?.workBot ?? s.name
+                let home = name.flatMap { b in snap.workspaces.first { $0.bot == b && (w == nil || $0.host == w?.host) } }
+                var face = home?.avatar ?? .initial
+                if face == .initial { face = BotInfo(id: "", name: "", avatar: s.avatar).boardAvatar(host: "") }
+                guard case .mascot(let id, let color, _) = face else { continue }
+                item.from?.senders[n].mascot = id
+                item.from?.senders[n].tile = color
+                item.from?.senders[n].rim = isDarkTile(color) ? true : nil
+            }
+            return item
+        }
+    }
+
+    func withMascots(_ page: ChatPage) -> ChatPage {
+        var page = page
+        page.items = withMascots(page.items)
+        return page
     }
 
     /// `chat.mentionChats {key, botId}`: the bot's chats a pick can name.

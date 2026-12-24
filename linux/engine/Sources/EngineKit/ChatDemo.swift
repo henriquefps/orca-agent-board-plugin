@@ -204,7 +204,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             Self.item("m1", 10, 34 * m, turn: nil, Self.mail(from: ["address": "orca_session_id:demo-worker", "name": "Profile tests", "agent": "codex", "relation": "worker"],
                                                           type: "worker_done", subject: "Tests: empty and removed profiles covered",
                                                           body: "Added three cases to `ProfileListTests`:\n\n- an empty list shows the empty state\n- one profile is selected\n- a removed selection falls back to the first\n\nAll pass on macOS and Linux.")),
-            Self.item("m2", 11, 36 * m, turn: nil, Self.mail(from: ["address": "ci-gate"], type: "status", subject: "CI: build and tests green on fix/empty-profiles",
+            Self.item("m2", 11, 36 * m, turn: nil, Self.mail(from: ["address": "orca_session_id:b-rel-home", "name": "Release Watcher", "bot": true, "botAvatar": "mascot:A1"], type: "status", subject: "CI: build and tests green on fix/empty-profiles",
                                                           body: "macOS 2 min 10 s, Linux 3 min 4 s.")),
             Self.item("u2", 12, 40 * m, turn: nil, Self.text("user", "Yes, open a pull request with a short description.")),
         ]
@@ -466,8 +466,8 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
 
     // `@`: the demo board's two bots (their chats are the board's), and a few of the workspace's paths.
     public func chatMentionBots() async throws -> [ChatMentionBot] {
-        [ChatMentionBot(id: "bot-researcher", name: "Researcher", purpose: "Looks things up and writes short, sourced summaries"),
-         ChatMentionBot(id: "bot-release", name: "Release Watcher", purpose: "Follows releases and drafts their notes", avatar: "🚀")]
+        [ChatMentionBot(id: "bot-researcher", name: "Researcher", purpose: "Looks things up and writes short, sourced summaries", avatar: "mascot:K2", avatarColor: "#c9b8e8"),
+         ChatMentionBot(id: "bot-release", name: "Release Watcher", purpose: "Follows releases and drafts their notes", avatar: "mascot:A1", avatarColor: "#1f2126")]
     }
     public func chatMentionBotChats(botId: String, callerSessionId: String) async throws -> [ChatMentionChat] {
         let now = Self.now(), min: Int64 = 60_000
