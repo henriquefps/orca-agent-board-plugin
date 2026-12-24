@@ -1070,21 +1070,51 @@ for (const dark of [false, true]) {
 engineDown = false
 
 // The floating tabs on a long list: gone after scrolling down, back after scrolling up, and at the end of the list the
-// last row is above them.
+// last row is above them, also when the list gets shorter and ends where the reader is.
 {
   const { ctx, page } = await open(browser, { width: 390 })
   await page.tap('#tabs [data-tab="tasks"]'); await page.waitForSelector('#tk-body .card')
   await page.mouse.move(195, 500)
-  const wheel = async (by) => { await page.mouse.wheel(0, by); await page.waitForTimeout(500) }
-  const at = () => page.evaluate(() => { const top = Math.round(document.querySelector('#tabs').getBoundingClientRect().top)
-    return { top, gone: top >= innerHeight, last: Math.round([...document.querySelectorAll('#tk-body .card')].pop().getBoundingClientRect().bottom), left: document.documentElement.scrollHeight - innerHeight - Math.round(scrollY) } })
-  const first = await at(); await wheel(400)
-  const down = await at(); await wheel(-60)
-  const up = await at()
-  for (let i = 0; i < 20 && (await at()).left > 1; i++) await wheel(1500)
-  const end = await at()
-  ok(!first.gone && down.gone && !up.gone && down.left > 0, `tabs: on screen at the top, gone reading down, back scrolling up (${[first, down, up].map((x) => x.top)})`)
-  ok(end.left <= 1 && !end.gone && end.last <= end.top, `tabs: at the end of the list the last row is above them (${end.last} <= ${end.top})`)
+  /** Waits for the scroll and the slide to get there; false when they never do. */
+  const until = (what, timeout = 5000) => page.waitForFunction((what) => {
+    const r = document.querySelector('#tabs').getBoundingClientRect(), left = document.documentElement.scrollHeight - innerHeight - scrollY
+    return { gone: r.top >= innerHeight && left > 1, shown: Math.round(r.bottom) === innerHeight - 8, end: left <= 1 }[what]
+  }, what, { timeout }).then(() => true, () => false)
+  const wheel = (by) => page.mouse.wheel(0, by)
+  const first = await until('shown'); await wheel(400)
+  const down = await until('gone'); await wheel(-60)
+  const up = await until('shown')
+  ok(first && down && up, `tabs: on screen at the top, gone reading down, back scrolling up (${[first, down, up]})`)
+  let end = false
+  for (let i = 0; i < 10 && !end; i++) { await wheel(1500); end = await until('end', 1000) }
+  const shown = await until('shown')
+  const at = await page.evaluate(() => ({ top: Math.round(document.querySelector('#tabs').getBoundingClientRect().top), last: Math.round([...document.querySelectorAll('#tk-body .card')].pop().getBoundingClientRect().bottom) }))
+  ok(end && shown && at.last <= at.top, `tabs: at the end of the list the last row is above them (${at.last} <= ${at.top})`)
+  await wheel(-300); await page.waitForTimeout(300); await wheel(100)
+  const away = await until('gone')
+  await page.evaluate(() => { Object.assign(document.querySelector('#tasks').style, { height: `${scrollY + innerHeight}px`, overflow: 'clip' }) })
+  ok(away && await until('end') && await until('shown'), `tabs: back when the list gets shorter and ends where the reader is`)
+  await ctx.close()
+}
+
+// A chat opened at a message while its workers, which the engine reads apart, come before its first page: still there.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }), page = await ctx.newPage()
+  let early = 0
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer(); ws.onMessage((m) => server.send(m))
+    server.onMessage((m) => {
+      const j = JSON.parse(m)
+      if (j.type !== 'chat.frame' || !j.page) return ws.send(m)
+      early++; ws.send(JSON.stringify({ type: 'chat.frame', key: j.key, workers: [] })); setTimeout(() => ws.send(m), 300)
+    })
+  })
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.tap('#tabs [data-tab="inbox"]'); await page.tap('#ib-body [data-act="ib-fold"]')
+  await page.locator('#ib-body .irow .ititle:text-is("Checkout redesign")').click()
+  await page.waitForSelector('#chat [data-row="a1"]', { timeout: 10000 }); await page.waitForTimeout(500)
+  const top = await page.evaluate(() => Math.round(document.querySelector('#chat [data-row="a1"]').getBoundingClientRect().top - document.querySelector('#chat .chat-scroll').getBoundingClientRect().top))
+  ok(early > 0 && top >= 0 && top < 40, `inbox: a row's tap opens the chat at its message when the workers come first (${top})`)
   await ctx.close()
 }
 

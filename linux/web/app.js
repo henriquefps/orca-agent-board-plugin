@@ -528,6 +528,8 @@ addEventListener('resize', () => {
   if (innerWidth !== navWidth || atListEnd()) showTabs()
   navWidth = innerWidth
 })
+// Rows that go or shrink can put the end where the page already is, with no scroll to say so.
+new ResizeObserver(() => { if (atListEnd()) setNav({ hidden: false, travel: 0 }) }).observe(document.body)
 addEventListener('focusout', () => setTimeout(placeTabs, 300)) // the keyboard has gone by then
 
 // MARK: Cards
