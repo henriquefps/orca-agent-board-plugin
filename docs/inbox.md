@@ -286,13 +286,14 @@ The person pays the calls with their own keys, so the engine records what each o
 - **Where:** `~/.config/agent-board/inbox/costs/` (0700), one 0600 JSON-lines file per month (`2026-12.jsonl`),
   appended; files older than 13 months are deleted. The engine keeps this month's and last month's records in memory.
 - **Prices** (`InboxPrices`, one table with the date and the source in a comment), USD per million tokens, checked
-  2026-12-16 (Sonnet 2026-12-19):
+  2026-12-16 (Sonnet 5.5 2026-12-19, Sonnet 5.6 2026-12-24):
 
   | Model | Input | Output | Cache read | Cache write | Source |
   |---|---|---|---|---|---|
   | `jev-1.14.0` | 0.042 | free | | | https://docs.typesafe.ai/models |
   | `claude-haiku-5-5` | 0.10 | 0.50 | 0.01 | 0.125 | https://platform.claude.com/docs/en/about-claude/pricing |
   | `claude-sonnet-5-5` | 2 | 10 | 0.10 | 2.50 | https://platform.claude.com/docs/en/about-claude/pricing |
+  | `claude-sonnet-5-6` (Tasks only) | 2 | 10 | 0.10 | 2.50 | https://platform.claude.com/docs/en/about-claude/pricing |
 
   Haiku's prices are those for prompts up to 100K tokens, which the inbox's never reach; Sonnet has one price for
   every prompt size. Cache writes are the 5-minute ones. A model missing from the

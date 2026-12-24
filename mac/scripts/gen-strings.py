@@ -551,7 +551,7 @@ PT.update({
     "Mantém o estado, os passos e os pull requests de cada tarefa conforme os chats andam.",
 "Off, no chat is read and nothing is sent to a model. Applies to every phone and browser; the monthly limit covers it and the Inbox.":
     "Desligadas, nenhum chat é lido e nada é enviado a um modelo. Vale para todos os celulares e navegadores; o limite mensal vale para elas e para a Caixa de entrada.",
-"Haiku 5.5 is enough for most chats; Sonnet 5.5 costs about 20× more.": "O Haiku 5.5 basta para a maioria dos chats; o Sonnet 5.5 custa cerca de 20× mais.",
+"Haiku 5.5 is enough for most chats; either Sonnet costs about 20× more.": "O Haiku 5.5 basta para a maioria dos chats; qualquer um dos Sonnet custa cerca de 20× mais.",
 "Turn Tasks on first.": "Ligue as Tarefas primeiro.",
 "A history is already being read.": "Um histórico já está sendo lido.",
 })

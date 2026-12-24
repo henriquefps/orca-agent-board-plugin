@@ -88,8 +88,8 @@ function tasksGroups() {
     sub: l.offByLimit ? t('Off: monthly limit of %@ reached', usd(l.limit)) : t('Keeps each task\'s state, steps and pull requests as your chats go on.') }),
   row(t('Today %@', money(l)), { to: 'ai-costs', sub: t(l.calls === 1 ? '%d call' : '%d calls', l.calls) })],
   { note: none ? t('Missing on the computer: %@', l.missing.join(', ')) : t('Off, no chat is read and nothing is sent to a model. Applies to every phone and browser; the monthly limit covers it and the Inbox.') }) +
-    (l.on ? group(INBOX_MODELS.map(([id, name]) => row(name, { act: 'tasks-model', data: { model: id }, checked: l.model === id })),
-      { title: t('Model'), note: t('Haiku 5.5 is enough for most chats; Sonnet 5.5 costs about 20× more.') }) + oldChats() : '')
+    (l.on ? group(TASKS_MODELS.map(([id, name]) => row(name, { act: 'tasks-model', data: { model: id }, checked: l.model === id })),
+      { title: t('Model'), note: t('Haiku 5.5 is enough for most chats; either Sonnet costs about 20× more.') }) + oldChats() : '')
 }
 
 /** Settings › Tasks › Old chats: how much there is to read (the engine's plan), then the reading, started and stopped by
@@ -130,6 +130,7 @@ export async function tasksHistory(what, d) {
 
 /** The models the computer offers, the default first. */
 const INBOX_MODELS = [['claude-haiku-5-5', 'Haiku 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5']]
+const TASKS_MODELS = [...INBOX_MODELS, ['claude-sonnet-5-6', 'Sonnet 5.6']]
 
 // MARK: AI costs (`#settings/ai-costs`): the engine's totals for a period (`inbox.costs`), never the records.
 

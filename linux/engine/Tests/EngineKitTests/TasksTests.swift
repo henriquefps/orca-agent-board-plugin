@@ -318,6 +318,93 @@ final class TaskWorld {
         #expect(w.state("Empty cart text") == "doing")
     }
 
+    /// The model parks what the chat had delivered or passed on, quoting the request that came next: neither was put aside.
+    @Test func aNewRequestDoesNotParkWhatWasDeliveredOrHandedOff() async throws {
+        let w = await TaskWorld()
+        w.board["app"] = ("App", w.now)
+        w.model.rules = [
+            ("Add the search", { l, _ in [TaskChange(task: "new", evidence: l, title: "Search", state: .doing)] }),
+            ("pass the search to the app chat", { l, _ in [TaskChange(task: "new", evidence: l, title: "Search in the app", state: .doing)] }),
+            ("Sent another agent", { l, _ in [TaskChange(task: "=Search in the app", evidence: l, handoffs: [l])] }),
+            ("fix the footer", { l, _ in [TaskChange(task: "new", evidence: l, quote: "fix the footer", title: "Footer", state: .doing),
+                                          TaskChange(task: "=Search in the app", evidence: l, quote: "Now fix the footer", state: .parked)] }),
+            ("not now, leave the footer", { l, _ in [TaskChange(task: "=Footer", evidence: l, quote: "not now, leave the footer", state: .parked),
+                                                     TaskChange(task: "new", evidence: l, quote: "check the prices", title: "Prices", state: .doing)] }),
+            ("carries the search and the footer", { l, _ in ["=Search", "=Footer"].map { TaskChange(task: $0, evidence: l, state: .done) } }),
+            ("The app has it", { l, _ in [TaskChange(task: "=Search in the app", evidence: l, state: .done)] }),
+        ]
+        await w.read()
+        w.turn("a", "Add the search", "It is in and merged.")
+        await w.read()
+        w.turn("a", "pass the search to the app chat", steps: [(#"orca orchestration send --to orca_session_id:app --subject "Search""#, "Sent msg_7a")], "Passed on.")
+        await w.read()
+        w.turn("a", "Now fix the footer", "Half of it is done.")
+        await w.read()
+        #expect(w.summary == ["Footer: doing ", "Search in the app: doing ", "Search: doing "])
+        #expect(w.task("Search in the app")?["chats"]?.array?.last?["waiting"]?.int != nil, "it waits on the app's chat")
+        // His own "not now" parks, also next to another request; the release then finishes what it carries, parked or not.
+        w.turn("a", "not now, leave the footer. check the prices", "Looking.")
+        await w.read()
+        #expect(w.state("Footer") == "parked")
+        w.turn("a", "thanks", "v2 is out and carries the search and the footer.")
+        w.turn("a", mail: TaskWorld.mail(from: "app", type: "status", id: "msg_7b", "Search", body: "The app has it."), "The app chat finished.")
+        await w.read()
+        #expect(w.summary == ["Footer: done ", "Prices: doing ", "Search in the app: done ", "Search: done "])
+    }
+
+    /// The model calls a plan done once it is written, with every phase ticked: it is the work, and none of it is done yet.
+    @Test func aPlanIsTheWorkWithItsPhasesAsSteps() async throws {
+        let w = await TaskWorld()
+        w.model.rules = [
+            ("write a plan to change the payments", { l, _ in [TaskChange(task: "new", evidence: l, title: "Write a payments plan", state: .doing)] }),
+            ("Phase 1: wrap", { l, _ in [TaskChange(task: "=Write a payments plan", evidence: l, title: "Change the payments", state: .done, expects: "Say when to start.",
+                                                    steps: [.init(title: "Phase 1", done: true), .init(title: "Phase 2", done: true), .init(title: "Phase 3", done: true)], plan: true)] }),
+            ("start with phase 1", { l, _ in [TaskChange(task: "new", evidence: l, title: "Phase 1", state: .doing)] }),
+            ("Phase 1 is merged", { l, _ in [TaskChange(task: "=Change the payments", evidence: l, links: [.init(ref: "#21", step: 1)])] }),
+            ("stop there for now", { l, _ in [TaskChange(task: "=Change the payments", evidence: l, quote: "stop there for now", state: .parked)] }),
+        ]
+        await w.read()
+        w.turn("a", "write a plan to change the payments", "Phase 1: wrap the old code. Phase 2: connect the new one. Phase 3: move everyone.")
+        await w.read()
+        #expect(w.summary == ["Change the payments: you ---"] && w.task("Change the payments")?["expects"]?.string == "Say when to start.")
+        w.turn("a", "start with phase 1", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/21\n"), ("gh pr merge 21 --squash", "Merged")], "Phase 1 is merged (#21).")
+        await w.read()
+        #expect(w.summary == ["Change the payments: doing x--"])
+        w.turn("a", "stop there for now", "Ok.")
+        await w.read()
+        #expect(w.summary == ["Change the payments: parked x--"])
+        #expect(w.task("Change the payments")?["steps"]?.array?.first?["proof"]?.string == "PR #21")
+    }
+
+    /// The model opens a second task for one step of the plan: it stays one task, waiting once.
+    @Test func aStepOfAnOpenTaskIsNotASecondTask() async throws {
+        let w = await TaskWorld()
+        w.model.rules = [
+            ("Build the sales page", { l, _ in [TaskChange(task: "new", evidence: l, title: "Sales page", state: .doing,
+                                                           steps: [.init(title: "The page"), .init(title: "Run the database migrations"), .init(title: "Publish")])] }),
+            ("Shall I publish?", { l, _ in [TaskChange(task: "=Sales page", evidence: l, state: .you, expects: "Say whether to publish.", steps: [.init(n: 1, done: true)])] }),
+            ("get the migrations ready", { l, _ in [TaskChange(task: "new", evidence: l, title: "Run the migrations", state: .you, expects: "Say whether to run them and publish.")] }),
+        ]
+        await w.read()
+        w.turn("a", "Build the sales page", "It is ready. Shall I publish?")
+        await w.read()
+        w.turn("a", "get the migrations ready", "They are. I only need your word.")
+        await w.read()
+        #expect(w.summary == ["Sales page: you x--"])
+        #expect(w.task("Sales page")?["expects"]?.string == "Say whether to run them and publish.")
+    }
+
+    /// The model names only the agent's report of a finished request: the request still opens it.
+    @Test func aRequestFinishedInItsTurnIsKept() async throws {
+        let w = await TaskWorld()
+        w.model.rules = [("The link is fixed", { l, _ in [TaskChange(task: "new", evidence: l, quote: "The link is fixed", title: "Footer link", state: .done)] })]
+        await w.read()
+        w.turn("a", "Fix the footer link", "The link is fixed.")
+        await w.read()
+        #expect(w.state("Footer link") == "done")
+        #expect(w.task("Footer link")?["history"]?.array?.map { $0["text"]?.string } == ["The link is fixed", "Fix the footer link"])
+    }
+
     @Test func aMergedPullRequestAndAReleaseFinishWithNoMessage() async throws {
         let w = await TaskWorld()
         w.model.rules = [
@@ -395,6 +482,21 @@ final class TaskWorld {
         await w.read()
         #expect(w.state("Export button") == "doing" && w.task("Export button")?["expects"]?.string == "")
         #expect(w.task("Export button")?["history"]?.array?.first?["text"]?.string == "CSV, for Excel")
+    }
+
+    /// Sonnet 5.6 is the ledger's alone: picked, it reads the next turn, and its calls have a price.
+    @Test func sonnet56ReadsTheLedgerAndHasAPrice() async throws {
+        let w = await TaskWorld()
+        await w.send("tasks.setModel", ["model": "claude-sonnet-5-6"])
+        #expect(w.settings["model"]?.string == "claude-sonnet-5-6")
+        w.model.usage = InboxUsage(provider: "anthropic", model: "claude-sonnet-5-6", input: 10_000, output: 1000)
+        await Self.asked(w)
+        #expect(w.settings["usd"]?.double == 0.03 && w.settings["unknown"]?.int == 0)
+        #expect(Tasks(engine: w.engine, inbox: w.inbox, dir: w.dir).model == "claude-sonnet-5-6", "kept for the next start")
+        let body = ClaudeTaskReader.body(try #require(w.model.inputs.last), model: "claude-sonnet-5-6")
+        #expect((body["output_config"] as? [String: Any])?["effort"] as? String == "low")
+        w.inbox.setModel(part: "brief", model: "claude-sonnet-5-6")
+        #expect(w.inbox.models.brief == "claude-haiku-5-5", "the Inbox keeps its own")
     }
 
     @Test func aDiscardedTaskStaysAway() async throws {

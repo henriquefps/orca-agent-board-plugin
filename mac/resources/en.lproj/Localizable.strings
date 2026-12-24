@@ -785,7 +785,7 @@
 "Whether the computer keeps a list of what you asked your agents to do, across every chat you type in." = "Whether the computer keeps a list of what you asked your agents to do, across every chat you type in.";
 "Keeps each task's state, steps and pull requests as your chats go on." = "Keeps each task's state, steps and pull requests as your chats go on.";
 "Off, no chat is read and nothing is sent to a model. Applies to every phone and browser; the monthly limit covers it and the Inbox." = "Off, no chat is read and nothing is sent to a model. Applies to every phone and browser; the monthly limit covers it and the Inbox.";
-"Haiku 5.5 is enough for most chats; Sonnet 5.5 costs about 20× more." = "Haiku 5.5 is enough for most chats; Sonnet 5.5 costs about 20× more.";
+"Haiku 5.5 is enough for most chats; either Sonnet costs about 20× more." = "Haiku 5.5 is enough for most chats; either Sonnet costs about 20× more.";
 "Turn Tasks on first." = "Turn Tasks on first.";
 "A history is already being read." = "A history is already being read.";
 "By state" = "By state";

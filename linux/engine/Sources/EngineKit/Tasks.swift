@@ -166,7 +166,9 @@ public final class Tasks {
     var mail: [String: TaskMail] = [:]
     /// Settings › Tasks, off by default: off, no chat is read and nothing is sent to a model.
     public private(set) var on = false
-    public private(set) var model = InboxAI.models[0]
+    /// The Inbox's models and Sonnet 5.6, the default first.
+    public static let models = InboxAI.models + ["claude-sonnet-5-6"]
+    public private(set) var model = models[0]
     /// The limit the person turned the ledger back on past, with its month.
     var limitOverride: String?
     public var reader: TaskReader?
@@ -210,7 +212,7 @@ public final class Tasks {
             on = s["on"] as? Bool ?? false
             onSince = (s["since"] as? NSNumber)?.int64Value ?? 0
             limitOverride = s["limitOverride"] as? String
-            if let m = s["model"] as? String, InboxAI.models.contains(m) { model = m }
+            if let m = s["model"] as? String, Self.models.contains(m) { model = m }
         }
     }
 
@@ -238,7 +240,7 @@ public final class Tasks {
     }
 
     public func setModel(_ m: String) {
-        guard InboxAI.models.contains(m), m != model else { return }
+        guard Self.models.contains(m), m != model else { return }
         model = m
         saveSettings()
         log("tasks: model \(InboxAI.name(m))")
@@ -577,6 +579,8 @@ public final class Tasks {
         let l = t.links[i]
         guard l.landed else { tasks[id] = t; return save([id]) }
         t.history.append(TaskEvent(at: at, by: "fact", what: l.kind == "pr" ? "merged" : "released", text: l.proof, chat: chat, item: item))
+        // A merge proves a step better than the words that already marked it.
+        if let s = l.step, t.steps.indices.contains(s - 1), t.steps[s - 1].done, t.steps[s - 1].personAt == nil { t.steps[s - 1].proof = l.proof }
         if let s = l.step, t.steps.indices.contains(s - 1), !t.steps[s - 1].done, at > t.steps[s - 1].personAt ?? .min {
             t.steps[s - 1].done = true; t.steps[s - 1].proof = l.proof; t.steps[s - 1].at = at
             t.history.append(TaskEvent(at: at, by: "fact", what: "step", step: t.steps[s - 1].title, text: l.proof, chat: chat, item: item))
@@ -643,14 +647,26 @@ public final class Tasks {
 
     /// Applies the answer: each change names a line of the piece as its evidence, or it is dropped.
     func apply(_ a: TaskAnswer, _ piece: TaskPiece, _ sid: String, _ known: [String: String]) {
-        var labels = known, dropped = 0, touched: [String] = [], handed: Set<String> = []
+        var labels = known, part: [String: Int] = [:], dropped = 0, touched: [String] = [], handed: Set<String> = []
         let lines = Dictionary(piece.lines.map { ($0.id, $0) }) { a, _ in a }
         let words = piece.lines.map(\.text).joined(separator: "\n")
-        for c in a.changes.prefix(40) {
+        for var c in a.changes.prefix(40) {
             guard var l = lines[c.evidence] else { dropped += 1; continue }
             if labels[c.task] == nil {
-                guard c.task.hasPrefix("new"), let id = open(c, l, sid) else { dropped += 1; continue }
-                labels[c.task] = id
+                guard c.task.hasPrefix("new") else { dropped += 1; continue }
+                if let s = step(c, l, sid) { labels[c.task] = s.task; part[c.task] = s.n }
+                else if let id = open(c, Self.asked(c, l, piece), sid) { labels[c.task] = id } else { dropped += 1; continue }
+            }
+            // A step the model took for a task: what finishes it finishes the step.
+            if let n = part[c.task] {
+                c.steps = c.state == .done ? [.init(n: n, done: true)] : []
+                c.links = c.links.map { .init(ref: $0.ref, step: n) }
+                if c.state != .you, c.state != .doing { c.state = nil } // one step put off does not park the plan
+            }
+            // A plan just written: its phases are still to do, and it waits for the person's word.
+            if c.plan, c.steps.count > 1 {
+                for i in c.steps.indices { c.steps[i].done = false }
+                if c.state == .done { c.state = .you }
             }
             guard let id = labels[c.task].map({ joined[$0] ?? $0 }), var t = tasks[id], !t.discarded else { dropped += 1; continue }
             // The line that asked for it can't show it finished or waiting: the turn's answer does.
@@ -665,6 +681,12 @@ public final class Tasks {
                 link.step = ref.step > 0 && !lone ? ref.step : nil
                 if let i = t.links.firstIndex(where: { $0.url == link.url }) { t.links[i].step = t.links[i].step ?? link.step } else { t.links.append(link) }
             }
+            // A request for a plan takes the name of the work once its phases are known, unless the person named it.
+            let name = c.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if t.steps.isEmpty, c.steps.count > 1, !name.isEmpty, name != t.title, !t.history.contains(where: { $0.by == "app" && $0.what == "renamed" }) {
+                t.history.append(TaskEvent(at: l.at, by: by, what: "renamed", text: t.title, chat: sid, item: l.item))
+                t.title = name
+            }
             for s in lone ? [] : c.steps.prefix(30) {
                 let title = s.title.trimmingCharacters(in: .whitespaces)
                 var n = s.n - 1
@@ -677,7 +699,9 @@ public final class Tasks {
                 t.steps[n].done = true; t.steps[n].proof = quote; t.steps[n].at = l.at
                 t.history.append(TaskEvent(at: l.at, by: by, what: "step", step: t.steps[n].title, text: quote, chat: sid, item: l.item))
             }
-            for m in c.handoffs { if let h = lines[m]?.handoff, let line = lines[m], handed.insert(m).inserted { hand(&t, h, line, sid) } }
+            // Work the model says went to another chat is awaited, even sent as a plain note.
+            for m in c.handoffs { if var h = lines[m]?.handoff, let line = lines[m], handed.insert(m).inserted { h.asks = !h.reply; hand(&t, h, line, sid) } }
+            if c.state == .parked, l.who == .person, Self.turned(c, a.changes), t.state != .doing || Self.owed(t) { c.state = nil }
             if let s = c.state, s != t.state, l.at >= t.stateAt, l.at > t.personAt ?? .min, s != .done || Self.finishes(t, l) {
                 move(&t, s, TaskEvent(at: l.at, by: by, what: "state", text: quote, chat: sid, item: l.item))
             }
@@ -703,12 +727,28 @@ public final class Tasks {
         save(touched)
     }
 
-    /// The chat ended its turn, so what it was doing and did not mention stands still: when the person sent it to another
-    /// task meanwhile, and no other chat or open pull request owes anything, that parked it.
+    /// The change parks a task on the very words that ask for another one: the person moved on, they did not put it aside.
+    static func turned(_ c: TaskChange, _ all: [TaskChange]) -> Bool {
+        let q = words(c.quote)
+        return all.contains { o in
+            guard o.task != c.task, o.evidence == c.evidence, o.state == .doing || o.state == .todo else { return false }
+            let w = words(o.quote)
+            return !q.isEmpty && !w.isEmpty && (q.isSubset(of: w) || w.isSubset(of: q))
+        }
+    }
+
+    /// Another chat's answer or an open pull request is still due on it.
+    static func owed(_ t: LedgerTask) -> Bool {
+        t.chats.contains { $0.waiting != nil } || !t.links.allSatisfy { $0.final || $0.state == "pending" }
+    }
+
+    /// The chat ended its turn, so a plan it was doing and did not mention stands still: when the person sent it to another
+    /// task meanwhile, steps are left and nothing is due from elsewhere, that parked it. Without steps nothing shows that
+    /// work was left, so only the model's reading parks it.
     func divert(_ piece: TaskPiece, _ sid: String) -> [String] {
         let here = listed(sid)
         var out: [String] = []
-        for var t in here where t.state == .doing && !t.chats.contains(where: { $0.waiting != nil }) && t.links.allSatisfy({ $0.final || $0.state == "pending" }) {
+        for var t in here where t.state == .doing && t.steps.contains(where: { !$0.done }) && !Self.owed(t) {
             let turned = here.filter { $0.id != t.id }.flatMap(\.history).filter { e in
                 e.what == "state" && e.state == .doing && e.by == "person" && e.chat == sid && e.at > t.touchedAt && piece.lines.contains { $0.item == e.item }
             }.min { $0.at < $1.at }
@@ -718,6 +758,15 @@ public final class Tasks {
             out.append(t.id)
         }
         return out
+    }
+
+    /// The open plan of this chat that already has this "new" task as a step.
+    func step(_ c: TaskChange, _ l: TaskLine, _ sid: String) -> (task: String, n: Int)? {
+        guard l.who == .person || l.who == .mail else { return nil }
+        for t in listed(sid) where t.state != .done {
+            if let i = t.steps.firstIndex(where: { !$0.done && Self.alike($0.title, c.title) >= 0.6 }) { return (t.id, i + 1) }
+        }
+        return nil
     }
 
     /// A new task, or the listed one it repeats; nil when nothing the person said opens it, or the person already said it is
@@ -744,6 +793,14 @@ public final class Tasks {
         l.who == .person || (t.steps.allSatisfy(\.done) && !t.links.contains { ["open", "draft"].contains($0.state) })
     }
 
+    /// The line that opens the new task of `c`: the person's request before it, when `l` shows that work finished (or a step's
+    /// pull request or release) and the model skipped the request itself. An offer is neither.
+    static func asked(_ c: TaskChange, _ l: TaskLine, _ piece: TaskPiece) -> TaskLine {
+        guard l.who == .agent || l.who == .fact, let i = piece.lines.firstIndex(where: { $0.id == l.id }),
+              c.state == .done || c.links.contains(where: { r in piece.lines.contains { $0.link.map { $0.ref == r.ref || $0.url == r.ref } ?? false } }) else { return l }
+        return piece.lines[..<i].last { $0.who == .person || $0.who == .mail }.flatMap { $0.who == .person ? $0 : nil } ?? l
+    }
+
     /// The agent's last line of the turn `l` opened.
     static func answer(to l: TaskLine, in piece: TaskPiece) -> TaskLine? {
         guard let i = piece.lines.firstIndex(where: { $0.id == l.id }) else { return nil }
@@ -758,7 +815,7 @@ public final class Tasks {
     }
 
     static func words(_ s: String) -> Set<String> {
-        Set(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.filter { $0.count > 2 }.map(String.init))
+        Set(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.filter { $0.count > 2 || $0.first!.isNumber }.map(String.init))
     }
 
     /// How much two titles share, 0 to 1.
