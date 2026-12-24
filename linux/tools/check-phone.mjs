@@ -9,7 +9,7 @@
 // the chat's images, the ↑ under a reply, lists and code blocks on Return, hidden characters leaving pasted text, /plan,
 // the sign-in request card and a swipe right taking the suggested reply; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
-// read offline, Settings › Clear saved data), and the bottom bar with the Inbox (its rows, chips, badge, a row's tap
+// read offline, Settings › Clear saved data), and the floating tabs (hidden while reading down, over no last row) with the Inbox (its rows, chips, badge, a row's tap
 // opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
 // Inbox's AI switch, models and AI costs, and the whole Inbox and Tasks off and on, followed by another page; with a shots dir, the Inbox's, the
@@ -1069,7 +1069,26 @@ for (const dark of [false, true]) {
 }
 engineDown = false
 
-// The bottom bar and the Inbox (the demo's rows: every state, an answered and an archived one): no sideways scroll on
+// The floating tabs on a long list: gone after scrolling down, back after scrolling up, and at the end of the list the
+// last row is above them.
+{
+  const { ctx, page } = await open(browser, { width: 390 })
+  await page.tap('#tabs [data-tab="tasks"]'); await page.waitForSelector('#tk-body .card')
+  await page.mouse.move(195, 500)
+  const wheel = async (by) => { await page.mouse.wheel(0, by); await page.waitForTimeout(500) }
+  const at = () => page.evaluate(() => { const top = Math.round(document.querySelector('#tabs').getBoundingClientRect().top)
+    return { top, gone: top >= innerHeight, last: Math.round([...document.querySelectorAll('#tk-body .card')].pop().getBoundingClientRect().bottom), left: document.documentElement.scrollHeight - innerHeight - Math.round(scrollY) } })
+  const first = await at(); await wheel(400)
+  const down = await at(); await wheel(-60)
+  const up = await at()
+  for (let i = 0; i < 20 && (await at()).left > 1; i++) await wheel(1500)
+  const end = await at()
+  ok(!first.gone && down.gone && !up.gone && down.left > 0, `tabs: on screen at the top, gone reading down, back scrolling up (${[first, down, up].map((x) => x.top)})`)
+  ok(end.left <= 1 && !end.gone && end.last <= end.top, `tabs: at the end of the list the last row is above them (${end.last} <= ${end.top})`)
+  await ctx.close()
+}
+
+// The tabs and the Inbox (the demo's rows: every state, an answered and an archived one): no sideways scroll on
 // the list (360 and 390 px, light and dark); the tab stays per phone; the badge counts what waits on you; there is no
 // detail screen: a row's tap opens the chat at the message and Back returns to the Inbox, a row whose agent is gone opens
 // its whole message in place; the chat shows the row's AI card after its last message (the whole summary, Go ahead), and Go ahead
@@ -1077,7 +1096,7 @@ engineDown = false
 for (const dark of [false, true]) for (const width of [360, 390]) {
   const { ctx, page } = await open(browser, { width, dark })
   const tag = `inbox ${width}px ${dark ? 'dark' : 'light'}`
-  ok(await page.evaluate(() => { const b = document.querySelector('#tabs'), r = b.getBoundingClientRect(); return !!b && Math.round(r.bottom) === innerHeight && b.querySelectorAll('button:not([hidden])').length === 3 }), `${tag}: the bottom bar sits at the bottom with three tabs`)
+  ok(await page.evaluate(() => { const b = document.querySelector('#tabs'), r = b.getBoundingClientRect(); return !!b && Math.round(r.bottom) === innerHeight - 8 && Math.abs(r.left + r.right - innerWidth) <= 1 && b.querySelectorAll('button:not([hidden])').length === 3 }), `${tag}: the tabs float centred above the bottom, three of them`)
   await page.tap('#tabs [data-tab="inbox"]'); await page.waitForTimeout(500)
   const list = await page.evaluate(() => ({
     shown: getComputedStyle(document.querySelector('#inbox')).display !== 'none' && getComputedStyle(document.querySelector('#board')).display === 'none',

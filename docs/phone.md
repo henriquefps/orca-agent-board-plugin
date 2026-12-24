@@ -3,7 +3,7 @@
 The board on an Android phone, as an installed web app (PWA). A Linux computer that runs Orca Agents' engine
 serves it over Tailscale; it shows every machine the Linux board reads. Tapping a card opens its chat in the app
 itself (Orca's structured chats) or in Orca mobile (agents in a terminal). Replies, Orca's suggested replies and
-closing merged worktrees work from the cards, as on the Mac and Linux apps. A bottom bar has up to three tabs: **Agents**,
+closing merged worktrees work from the cards, as on the Mac and Linux apps. Floating tabs at the bottom, up to three: **Agents**,
 the board; **Tasks**, what you asked your agents to do; and **Inbox**, what waits on you across every conversation on main.
 
 | List (light) | Projects (dark) | Inbox (light) | A chat (light) |
@@ -106,13 +106,14 @@ last list stays on the phone and reads offline.
 |---|---|---|---|
 | ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-card-light.png) | ![](screenshots/phone-inbox-card-dark.png) |
 
-The bottom bar's last tab (design and the engine's side: [inbox.md](inbox.md)). The bar sits at the bottom of the
-screen, over every tab, with an icon and a label each; the Inbox's badge counts the rows waiting on you. The open tab
-is kept on this phone, and each tab comes back where it was scrolled; a tap on the open tab scrolls it to the top. A
-chat and Settings cover the whole screen, without the bar.
+The last tab (design and the engine's side: [inbox.md](inbox.md)). The tabs are a pill floating over the bottom of the
+list, with an icon and a label each; the Inbox's badge counts the rows waiting on you. The pill leaves while you scroll
+down a list and comes back when you scroll up, at the top and at the end. In a wide or short window (a tablet, a phone on
+its side) the tabs are a rail on the left. The open tab is kept on this phone, and each tab comes back where it was
+scrolled; a tap on the open tab scrolls it to the top. A chat and Settings cover the whole screen, without the tabs.
 
 Settings › Inbox turns the Inbox off for every phone and browser of the computer: the tab and the card in the chat
-go (and the bar, with Tasks off too: the board takes the whole screen), and a link or an older notification to the Inbox lands on the board. The rest of this
+go (and the pill, with Tasks off too: the board takes the whole screen), and a link or an older notification to the Inbox lands on the board. The rest of this
 section is the Inbox on.
 
 | The board with the Inbox and Tasks off (light) | (dark) | Settings › Inbox, off (light) | (dark) |
@@ -1260,7 +1261,7 @@ node --test linux/web                                                           
   whole, a bot's chats one level down, Copy all and the draft keep the tokens, the sent message shows the chips), and
   what the phone keeps (its proxy can answer 502 as `tailscale
   serve` does with the engine stopped: the saved board shows with Updating… and then Offline, a chat opened before
-  reads offline and Send says it needs a connection, Clear saved data empties both), and the bottom bar and the
+  reads offline and Send says it needs a connection, Clear saved data empties both), and the floating tabs (gone reading down, back scrolling up, over no last row) and the
   Inbox (no sideways scroll on the list and in the chat with its card, the chips with rows, the badge, no finished row
   under Waiting on you, the tab kept after a reload, no detail screen route, a row's tap opening the chat at the
   message and Back to the Inbox, a row with no chat opening in place, the plan's groups with No pending ask folded and
@@ -1273,6 +1274,10 @@ node --test linux/web                                                           
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.
+- The tabs follow the hfps kit's "Main navigation": `app.js` `placeTabs` picks the pill or the rail (`html.rail`: 600px wide
+  or more, or 500px tall or less with no field in use, as the keyboard also makes a phone's window short), fits the
+  labels and measures `--tabs-cover`, which each list adds to its end; `lib.js` `navHiding` decides when the pill leaves.
+  Something new at the bottom of a tab sits above `--tabs-cover` and follows `html.nav-hidden`.
 - `linux/tools/check-contrast.mjs` prints the WCAG contrast of the grouped surfaces' colours (`--group-back`, the
   sheet's body and Settings' page; `--group`; `--hairline`) and of the text on them, light and dark, from `style.css`;
   it fails when text is under AA.

@@ -1,6 +1,6 @@
 # Inbox
 
-The phone has the Inbox as a tab in its bottom bar, next to **Agents** (the board) and **Tasks** ([tasks.md](tasks.md)). The board answers "where does
+The phone has the Inbox as a tab, next to **Agents** (the board) and **Tasks** ([tasks.md](tasks.md)). The board answers "where does
 each piece of work stand"; the inbox answers "what needs me now", so moving between many projects costs less
 attention. Phone first; the desktop apps get it later, from the same engine.
 
@@ -310,7 +310,7 @@ The person pays the calls with their own keys, so the engine records what each o
 
 ## Stages
 
-1. **Inbox without AI** (done): the bottom bar, the store, one row per conversation, the states from Orca, answered
+1. **Inbox without AI** (done): the tabs, the store, one row per conversation, the states from Orca, answered
    by itself, profiles and chips, the link to the chat, notifications.
 2. **AI analysis** (done): Jev's states and go-ahead, the AI card in the chat, the switch, and each call's cost with
    the AI costs page and a monthly limit.
