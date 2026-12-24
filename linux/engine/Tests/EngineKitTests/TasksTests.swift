@@ -52,6 +52,8 @@ final class TaskWorld {
     var board: [String: (title: String, at: Int64)] = [:] { didSet { psText.text = ps() } }
     /// The chats that work now, and those that wait on an approval.
     var working: Set<String> = [] { didSet { host.working = working; psText.text = ps() } }
+    /// The chats with a background command still running, whatever their turn does.
+    var background: Set<String> = [] { didSet { psText.text = ps() } }
     /// What the board says each chat was last sent.
     var prompts: [String: String] = [:] { didSet { psText.text = ps() } }
     var waiting: Set<String> = [] { didSet { psText.text = ps() } }
@@ -116,7 +118,8 @@ final class TaskWorld {
     /// What `orca worktree ps` says of the board now.
     func ps() -> String {
         let agents: [[String: Any]] = board.map { sid, c in
-            ["paneKey": "structured-agent-session-\(sid):leaf", "orcaSessionId": sid, "agentType": "claude", "state": working.contains(sid) ? "working" : waiting.contains(sid) ? "waiting" : "done", "conversationName": c.title, "prompt": prompts[sid] ?? "", "updatedAt": c.at, "children": []]
+            let turn = working.contains(sid) ? "working" : waiting.contains(sid) ? "waiting" : "done"
+            return ["paneKey": "structured-agent-session-\(sid):leaf", "orcaSessionId": sid, "agentType": "claude", "state": turn == "done" && background.contains(sid) ? "working" : turn, "mainAgent": ["state": turn, "stateStartedAt": c.at], "conversationName": c.title, "prompt": prompts[sid] ?? "", "updatedAt": c.at, "children": []]
         }
         let w: [String: Any] = ["worktreeId": "r1::/src/shop", "repoId": "r1", "repo": "shop", "path": "/src/shop", "branch": "refs/heads/main", "displayName": "main", "isMainWorktree": true, "agents": agents]
         return String(decoding: try! JSONSerialization.data(withJSONObject: ["worktrees": [w]]), as: UTF8.self)

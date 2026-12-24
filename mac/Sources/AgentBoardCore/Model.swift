@@ -27,6 +27,8 @@ public struct BoardAgent: Identifiable, Equatable, Sendable {
     public var background: [String]
     /// Milliseconds since 1970.
     public var updatedAt: Int64
+    /// When its turn ended, while background work (a command, a subagent) keeps `state` working; else nil.
+    public var turnEndedAt: Int64?
     public var unread: Bool
     /// The Orca session this chat was forked from (`forkedFrom.sessionId` in OrcaLink's chat status). Nil when it
     /// is not a fork, or when the host is read through the CLI, which does not say.
@@ -37,11 +39,11 @@ public struct BoardAgent: Identifiable, Equatable, Sendable {
     public init(id: String, sessionId: String? = nil, orcaSessionId: String? = nil, paneKey: String? = nil, terminal: String? = nil,
                 kind: AgentKind = .chat, agent: String? = nil, state: AgentState = .done, outcome: String? = nil,
                 interrupted: Bool = false, title: String? = nil, prompt: String? = nil, last: String? = nil,
-                background: [String] = [], updatedAt: Int64 = 0, unread: Bool = false, forkedFrom: String? = nil, home: Bool = false) {
+                background: [String] = [], updatedAt: Int64 = 0, turnEndedAt: Int64? = nil, unread: Bool = false, forkedFrom: String? = nil, home: Bool = false) {
         self.id = id; self.sessionId = sessionId; self.orcaSessionId = orcaSessionId; self.paneKey = paneKey
         self.terminal = terminal; self.kind = kind; self.agent = agent; self.state = state; self.outcome = outcome
         self.interrupted = interrupted; self.title = title; self.prompt = prompt; self.last = last
-        self.background = background; self.updatedAt = updatedAt; self.unread = unread; self.forkedFrom = forkedFrom; self.home = home
+        self.background = background; self.updatedAt = updatedAt; self.turnEndedAt = turnEndedAt; self.unread = unread; self.forkedFrom = forkedFrom; self.home = home
     }
 }
 

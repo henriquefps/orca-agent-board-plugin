@@ -9,6 +9,7 @@ What Orca Agents needs, and where Orca exposes it. Checked against Orca 1.4.278 
 | Workspaces on every host | `worktree ps --environment <env>` per host (`environment list` names the paired servers) | `workspace.list` (with `includeStatus`): this computer's worktrees and folder workspaces (`local`, `ssh:…`), at most 500. **Paired Orca servers are left out** (see Hosts) |
 | Agents and their state (`working`, `waiting`, `blocked`, `done`), title, last prompt and reply | `worktree ps` (`agents[]`), `agent list`, `agent show <id>` | `agents.list({ workspaceId })` (state, title, terminal, session; no prompt or reply), `agent.status.changed` event |
 | Unread (finished turn not seen) | `worktree ps`: `unread`, `agents[].activity.unread` | `workspace.list` status `unread` (per workspace) |
+| When the turn ended, while background work keeps `state` at `working` | `agents[].mainAgent.state` (`done`), `mainAgent.stateStartedAt` | not used |
 | Last turn outcome (`success`, `failure`, `interruption`…) | `agents[].mainAgent.outcome`, `interrupted` | `agent.status.changed` `mainAgent.outcome` (only as it changes) |
 | Parent / child workspaces | `worktree ps`: `parent`, `parentWorktreeId`, `childWorktreeIds` (also across hosts) | **missing** |
 | Project identity (Git remote), display name | `repo list`: `gitRemoteIdentity.canonicalKey`, `displayName` | `project.list` (no remote) |
