@@ -1,6 +1,6 @@
 # Inbox
 
-The phone has two tabs in a bottom bar: **Agents** (the board as it is) and **Inbox**. The board answers "where does
+The phone has the Inbox as a tab in its bottom bar, next to **Agents** (the board) and **Tasks** ([tasks.md](tasks.md)). The board answers "where does
 each piece of work stand"; the inbox answers "what needs me now", so moving between many projects costs less
 attention. Phone first; the desktop apps get it later, from the same engine.
 
@@ -97,7 +97,7 @@ value. While off:
 - **The engine does no inbox work:** `Inbox.observe` follows no turn end, no chat is read for a whole message or a
   transcript, and no brief, plan or Jev call starts, not even one already queued. A call already on its way ends, and its
   cost is recorded. The rows, the plan and the costs stay on disk, untouched.
-- **Phones get no rows:** the `inbox` line says `on: false`, so there is no bottom bar, no Inbox tab and no card in the chat;
+- **Phones get no rows:** the `inbox` line says `on: false`, so there is no Inbox tab and no card in the chat;
   `#inbox` and the tap of an older notification land on the board. Settings › Inbox shows only the switch and AI costs (the
   history, with the monthly limit only while Tasks is on).
 - **Notifications come from the board alone** ([phone.md](phone.md#notifications)), with the message's own words. In the

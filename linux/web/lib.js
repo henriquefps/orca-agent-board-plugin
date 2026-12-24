@@ -1586,6 +1586,96 @@ export function inboxAge(t, at, now = Date.now()) {
   return s < 60 ? t('now') : s < 3600 ? t('%dm', Math.floor(s / 60)) : s < 86400 ? t('%dh', Math.floor(s / 3600)) : t('%dd', Math.floor(s / 86400))
 }
 
+// MARK: Tasks (tasks.js; docs/tasks.md, docs/phone.md "Tasks")
+
+/** The states in the list's order: what waits on the person first. */
+export const TASK_STATES = ['you', 'doing', 'todo', 'parked', 'done']
+/** Finished tasks stay in the list this long; a search finds the older ones too. */
+export const TASKS_DONE_DAYS = 7
+const FOLDED = ['todo', 'parked', 'done']
+
+/** `#task=<id>` → the task's id, else null. */
+export const taskOfHash = (hash) => { try { return String(hash || '').startsWith('#task=') ? decodeURIComponent(hash.slice(6)) || null : null } catch { return null } }
+
+/** The tasks after a `tasks` line: `full` replaces them all, else `tasks` replace theirs and `removed` go. */
+export function applyTasks(tasks, m) {
+  if (m.full) tasks.clear()
+  for (const x of m.tasks || []) tasks.set(x.id, x)
+  for (const id of m.removed || []) tasks.delete(id)
+  return tasks
+}
+
+/** What the Tasks tab shows of the engine's tasks (already the board's profile's).
+ *  - `chips`: `open` and each state with a task, with its count (`on` the picked one). A picked state left without a
+ *    task gives way to `open`.
+ *  - `groups`: by state, a section each (`fold`: it can fold, `shut`: it is; `folds` is what the person chose per
+ *    state); `byProject`, the open tasks (or the picked state's) under each project, the last touched first.
+ *  - Within a section the last touched comes first; in Waiting on you those gone quiet lead.
+ *  - `query`: every word in the title, the project, what is expected or the status, in any state, nothing folded.
+ *  - `waiting`: the tab's badge, whatever is picked or searched. */
+export function tasksView(tasks, { chip = null, byProject = false, query = '', folds = {}, now = Date.now() } = {}) {
+  const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  const words = plain(query).split(/\s+/).filter(Boolean)
+  const all = [...tasks].sort((a, b) => b.touchedAt - a.touchedAt)
+  const found = words.length ? all.filter((x) => { const s = plain([x.title, x.project, x.expects, x.status].join(' ')); return words.every((w) => s.includes(w)) })
+    : all.filter((x) => x.state !== 'done' || now - x.stateAt < TASKS_DONE_DAYS * 86_400_000)
+  const of = Object.fromEntries(TASK_STATES.map((s) => [s, found.filter((x) => x.state === s)]))
+  of.you.sort((a, b) => b.quiet - a.quiet)
+  const on = of[chip]?.length ? chip : 'open'
+  const chips = [{ key: 'open', count: found.length - of.done.length, on: on === 'open' },
+    ...TASK_STATES.filter((s) => of[s].length).map((s) => ({ key: s, count: of[s].length, on: s === on }))]
+  let groups
+  if (byProject) {
+    // A search looks in every state; else finished tasks show under their own chip.
+    const rows = on !== 'open' ? of[on] : TASK_STATES.flatMap((s) => (s === 'done' && !words.length ? [] : of[s]))
+    const by = new Map()
+    for (const x of rows) by.set(x.project, [...(by.get(x.project) || []), x])
+    const last = (g) => Math.max(...g.rows.map((x) => x.touchedAt))
+    groups = [...by].map(([project, rows]) => ({ project, rows })).sort((a, b) => last(b) - last(a))
+  } else {
+    const fold = on === 'open' && !words.length
+    groups = TASK_STATES.filter((s) => of[s].length && (on === 'open' || s === on)).map((s) => ({ state: s, rows: of[s], fold, shut: fold && (folds[s] ?? FOLDED.includes(s)) }))
+  }
+  return { chips, groups, chip: on, waiting: all.filter((x) => x.state === 'you').length }
+}
+
+/** The task that may be the same as `x`: the engine marks the newer of the two. `{task, on}`: the other one, and the id
+ *  of the one that carries the mark (`tasks.keepApart` takes it). */
+export function taskTwin(tasks, x) {
+  const all = [...tasks], other = all.find((o) => o.id === x.suggest)
+  if (other) return { task: other, on: x.id }
+  const from = all.find((o) => o.suggest === x.id)
+  return from ? { task: from, on: from.id } : null
+}
+
+/** The tasks another can be merged with: its project's first, then the rest, open before finished, last touched first. */
+export function mergeTargets(tasks, x) {
+  const rank = (o) => (o.project === x.project ? 0 : 2) + (o.state === 'done' ? 1 : 0)
+  return [...tasks].filter((o) => o.id !== x.id).sort((a, b) => rank(a) - rank(b) || b.touchedAt - a.touchedAt)
+}
+
+/** Each state's name, as one task's state. */
+export const TASK_STATE_NAME = { you: 'Waiting on you', doing: 'In progress', todo: 'To do', parked: 'Parked', done: 'All done' }
+const TASK_MOVED = { you: 'Moved to Waiting on you', doing: 'Moved to In progress', todo: 'Moved to To do', parked: 'Moved to Parked', done: 'Moved to Done' }
+
+/** One history line in words: `main` (the quote, or the fact) and `sub` (who, and what it changed). */
+export function taskEventWords(e, t) {
+  const who = { person: 'You', agent: 'Agent', mail: 'Another agent', app: 'You, by hand', import: 'Imported' }[e.by]
+  const quoted = ['person', 'agent', 'mail'].includes(e.by) && e.text ? `“${e.text}”` : ''
+  const own = { merged: '%@ merged', released: '%@ released', handoff: 'Handed to “%@”', answered: '“%@” answered', renamed: 'Renamed; it was “%@”', joined: '“%@” joined this task' }[e.what]
+  const did = e.what === 'state' && e.state ? t(TASK_MOVED[e.state])
+    : e.what === 'step' && e.step ? t(e.state === 'todo' ? 'Step reopened: %@' : 'Step done: %@', e.step) : ''
+  const main = own && e.text ? t(own, e.text) : quoted || (e.by !== 'app' && e.text) || did || (e.what === 'imported' ? t('Added from a list') : '')
+  return { main, quote: !own && !!quoted, sub: [who && t(who), main === did ? '' : did].filter(Boolean).join(' · ') }
+}
+
+/** When something happened, short: the time today, else the day ("21 Dec"). */
+export function shortWhen(at, locale = 'en', now = Date.now()) {
+  const d = new Date(at)
+  return new Intl.DateTimeFormat(locale, d.toDateString() === new Date(now).toDateString() ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' }).format(d)
+    .replace(' de ', ' ').replace(/\.$/, '') // Portuguese's "21 de dez."
+}
+
 // MARK: AI costs (settings.js; docs/inbox.md "Costs")
 
 /** A USD amount with enough decimals to mean something when small: 2 from a dollar up, else 3 significant digits (at

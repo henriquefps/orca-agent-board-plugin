@@ -44,7 +44,7 @@ export const chatKey = () => C?.key ?? null
 
 // MARK: Opening and closing
 
-/** Shows `key`'s chat (building the view once) and asks the engine for it. From the Inbox: `at` the message (an item
+/** Shows `key`'s chat (building the view once) and asks the engine for it. From the Inbox or a task: `at` the message (an item
  *  id) to show instead of the latest. */
 export function showChat(key, { at = null } = {}) {
   if (C?.key === key) return
@@ -413,8 +413,11 @@ function render(scrollTo) {
   if (C.pin?.held) scroll.scrollTop = top
   else if (scrollTo === 'bottom' || (!C.pin && (atBottom || held) && scrollTo !== 'keep')) scroll.scrollTop = scroll.scrollHeight
   // Opened at a message (the Inbox's Open): there once it is drawn, until the live page has come.
-  const at = C.at && $(`.rows [data-row="${CSS.escape(C.at)}"]`, v)
+  // One folded into its turn's steps shows at that row; one on an older page brings the pages up to it.
+  const row = C.at && (rows.find((r) => r.id === C.at) || rows.find((r) => r.items?.some((it) => it.id === C.at)))
+  const at = row && $(`.rows [data-row="${CSS.escape(row.id)}"]`, v)
   if (at) { scroll.scrollTop = rowScrollTop(scroll.scrollTop, at.getBoundingClientRect().top, scroll.getBoundingClientRect().top); if (C.live) C.at = null }
+  else if (C.at && C.live) { if (C.hasOlder && !C.items.has(C.at)) loadOlder(); else C.at = null }
   drawJump(scroll)
 }
 
@@ -1451,7 +1454,10 @@ function keepUploaded(key, a) {
   if (a.share) sharedLanded(a.share)
 }
 
-/** What another app shared goes into `key`'s draft, after what it holds; nothing is sent. `files`: `attach`'s. */
+/** Whether `key`'s draft already says `text`. */
+export const draftHas = (key, text) => draftOf(loadDrafts(), key).includes(text)
+
+/** What another app shared (or Resume, on a task) goes into `key`'s draft, after what it holds; nothing is sent. `files`: `attach`'s. */
 export function addToDraft(key, { text = '', files = [] }) {
   if (text) {
     const open = C?.key === key, d = loadDrafts()
@@ -1472,12 +1478,13 @@ async function loadOlder() {
   const r = await ui.send('chat.older', { key, cursor: C.oldest })
   if (C?.key !== key) return
   C.loadingOlder = false
-  if (!r.ok) return
+  if (!r.ok) { C.at = null; return }
   const scroll = $('#chat .chat-scroll')
   const before = scroll.scrollHeight - scroll.scrollTop
   addOlder(C, r.result)
+  const looking = C.at
   render('keep')
-  scroll.scrollTop = scroll.scrollHeight - before
+  if (!looking || C.at) scroll.scrollTop = scroll.scrollHeight - before // else it is at the message it was opened at
 }
 
 // MARK: Sheets

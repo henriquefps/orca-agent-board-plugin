@@ -80,3 +80,6 @@ flow-arrow
 pencil-simple
 arrow-elbow-down-left
 arrow-clockwise
+list-checks
+pause-circle
+circle
