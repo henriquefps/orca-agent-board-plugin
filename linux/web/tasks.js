@@ -5,7 +5,7 @@
 // sheet from its pill (chat.js). Each correction is an intent, and shows when the engine sends the task back. The
 // phone keeps the last tasks (saved.js) to read without a connection, and what the person picked: the view, the filters
 // and what is folded.
-import { TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskContext, taskEventWords, taskOld, taskShown, taskTwin, tasksView } from './lib.js'
+import { linkState as linkWords, recordMark, taskRecord, TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskEventWords, taskOld, taskShown, taskTwin, tasksView } from './lib.js'
 import { keepTasks, loadTasks } from './saved.js'
 import { addToDraft, chatKey, draftHas, keepReading } from './chat.js'
 
@@ -66,7 +66,7 @@ const progress = (x) => x.steps.length ? ui.t('%d of %d steps', x.steps.filter((
 const quietFor = (x) => x.quiet ? ui.t('Quiet for %d days', Math.floor((Date.now() - x.touchedAt) / 86_400_000)) : ''
 const PR_ICON = { draft: 'circle-dashed', merged: 'git-merge' }
 const prMark = (l) => `<span class="pr c-${l.state === 'closed' ? 'failed' : l.state} ${l.state}">${ui.icon(PR_ICON[l.state] || 'git-pull-request')}<span class="n">${ui.esc(l.ref)}</span><span class="sr-only"> ${ui.esc(linkState(l))}</span></span>`
-const linkState = (l) => ui.t({ open: 'open pull request', draft: 'draft', merged: 'merged', closed: 'closed', pending: 'not released yet', published: 'released' }[l.state] || 'unknown')
+const linkState = (l) => linkWords(l, ui.t)
 
 // MARK: The list
 
@@ -387,7 +387,7 @@ function commentRow(e, chats, x, locale) {
   const { t, esc, icon } = ui, c = e.comment, o = taskCommentWords(e, t, chats.get(c.chat)?.title), bad = COMMENT_ICON[c.outcome] === 'warning-circle'
   const newest = x.history.find((h) => h.comment) === e
   const button = ['unread', 'unsent'].includes(c.outcome) ? `<button class="btn" data-act="tk-retry" data-comment-ref="${esc(c.ref)}">${esc(t('Retry'))}</button>`
-    : newest && x.newChat ? `<button class="btn" data-act="tk-new-chat" data-comment-ref="${esc(c.ref)}">${esc(t('New chat in this project with the task\'s context'))}</button>` : ''
+    : newest && x.newChat ? `<button class="btn" data-act="tk-new-chat">${esc(t('New chat in this project with the task\'s context'))}</button>` : ''
   return `<div class="opt has-icon tk-row tk-event tk-comment" data-comment="${esc(c.outcome)}"><span class="lead">${icon('chat-circle')}</span>
     <span class="grow"><span class="label">${esc(e.text)}</span><span class="sub">${esc(t('You'))}</span>
       <span class="tk-became ${bad ? 'c-waiting' : ''}" role="status">${icon(COMMENT_ICON[c.outcome], ['reading', 'sending'].includes(c.outcome) ? 'spin' : '')}<span>${o.map((l) => `<span>${esc(l)}</span>`).join('')}</span></span>${button}</span>
@@ -530,7 +530,7 @@ export async function tasksAct(act, d) {
     case 'tk-new-chat': {
       const r = await ui.act('chat.create', { workspaceId: x.newChat })
       if (!r.ok) return true
-      addToDraft(r.result.key, { text: taskContext(x, x.history.find((h) => h.comment?.ref === d.commentRef)?.text, t) })
+      addToDraft(r.result.key, { text: taskRecord(x, t, { locale: ui.S.locale, fresh: true }) })
       ui.openChat(r.result.key, {})
       return true
     }
@@ -549,8 +549,9 @@ export async function tasksAct(act, d) {
       if ((await ui.act('tasks.discard', { task: x.id })).ok) ui.whenSettled(leave)
       return true
     case 'tk-resume': {
-      const key = x.chats[0].cardId, text = t('Let\'s go back to the task “%@”. Where does it stand, and what is the next step?', x.title)
-      if (!draftHas(key, text)) addToDraft(key, { text })
+      const key = x.chats[0].cardId
+      // Once: he may have edited the one that is there.
+      if (!draftHas(key, recordMark(x, t))) addToDraft(key, { text: taskRecord(x, t, { locale: ui.S.locale }) })
       ui.openChat(key, {})
       return true
     }

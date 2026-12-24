@@ -120,6 +120,53 @@ final class FakePromptJudge: PromptJudge, @unchecked Sendable {
         #expect(shows(w, "Export button") == "you, stopped" && w.model.inputs.count == read + 1)
     }
 
+    /// What the phone's Resume puts in the chat (lib.js `taskRecord`), cut short.
+    func record(_ w: TaskWorld, _ title: String) -> String {
+        "[Tasks · tr-\(w.id(title))]\n\nLet's go back to this task.\n\nTask: \(title)\n\nWhat I asked:\n- Me: “Add the export button”\n\nLast events:\n- Agent: “Which page should it open?”\n\n[tr-\(w.id(title))]"
+    }
+
+    /// Caught: a task he resumes stays "your move" while the agent works on it, or its answer moves another task or opens one;
+    /// a model is paid to guess a task that the message names; without that model's key nothing shows.
+    @Test func aResumedTaskIsTheOnlyOneItsTurnIsAbout() async throws {
+        let w = await world(), footer = rows(w)["Footer link"]
+        w.tasks.judge = nil
+        jev.about = ["Footer link": 1]
+        await send(w, record(w, "Export button"))
+        #expect(shows(w, "Export button") == "doing" && at(w, "Export button", "actedAt") == Int(w.now) && rows(w)["Footer link"] == footer)
+        w.model.rules.append(("Only the CSV", { l, i in [TaskChange(task: "=Export button", evidence: l, state: .you, expects: "Pick the columns."),
+                                                          TaskChange(task: "=Footer link", evidence: l, state: .done), TaskChange(task: "new", evidence: i.lines[0].id, title: "CSV columns", state: .doing)] }))
+        w.tasks.judge = jev
+        await end(w, "The list is right. Only the CSV is left: which columns?")
+        #expect(jev.inputs.isEmpty && w.task("Export button")?["expects"]?.string == "Pick the columns." && rows(w)["Footer link"] == footer && w.list.count == 2)
+        // The model gets the task, not its old quotes as if he had just said them.
+        #expect(w.model.inputs.last?.tasks.map(\.title) == ["Export button"] && w.model.inputs.last?.lines.first?.text == "Let's go back to the task “Export button”.")
+        // With a request of its own around it, that one is still read.
+        w.model.rules.append(("the help page", { l, _ in [TaskChange(task: "=Footer link", evidence: l, state: .doing, status: "Opens the help page.")] }))
+        await send(w, "the link opens the help page\n\n" + record(w, "Export button"))
+        #expect(jev.inputs.map(\.prompt) == ["the link opens the help page"] && jev.inputs[0].tasks.map(\.title) == ["Footer link"])
+        #expect(shows(w, "Export button") == "doing" && shows(w, "Footer link") == "doing")
+        await end(w, "Both done.")
+        #expect(w.task("Footer link")?["status"]?.string == "Opens the help page.")
+    }
+
+    /// Caught: a new chat that goes on with a task makes a second one, and the first never hears of it.
+    @Test func aNewChatWithTheRecordWorksOnThatTask() async throws {
+        let w = await world()
+        w.model.rules.append(("The CSV is in", { l, _ in [TaskChange(task: "=Export button", evidence: l, state: .done, status: "The CSV is in.")] }))
+        w.now += 60_000
+        w.board["n"] = ("New chat", w.now)
+        w.prompts["n"] = record(w, "Export button")
+        w.step("n", nil, DemoChat.text("user", record(w, "Export button")))
+        w.working = ["n"]
+        await w.read()
+        #expect(shows(w, "Export button") == "doing" && w.task("Export button")?["chats"]?.array?.last?["id"]?.string == "n" && jev.inputs.isEmpty)
+        w.step("n", "n-end", DemoChat.text("assistant", "The CSV is in."))
+        w.working = []
+        w.board["n"]?.at = w.now
+        await w.read()
+        #expect(shows(w, "Export button") == "done" && w.list.count == 2)
+    }
+
     /// Caught: another agent's mail counts as something the person did.
     @Test func mailMovesItsTaskButIsNotThePersonsAct() async throws {
         let w = await world()

@@ -1773,10 +1773,62 @@ export function taskCommentWords(e, t, chat) {
   return did.length ? did : [c.why ? t('Nothing changed: %@', c.why) : t('Nothing changed.')]
 }
 
-/** The draft of a new chat about task `x`: what the list knows of it, then the person's comment. */
-export function taskContext(x, comment, t) {
-  return [t('Let\'s pick up the task “%@”, from a chat that is closed now.', x.title), x.status && t('Where it stands: %@', x.status), x.expects && t('Expected of me: %@', x.expects),
-    x.steps.length && x.steps.map((s) => `- [${s.done ? 'x' : ' '}] ${s.title}`).join('\n'), x.links.length && x.links.map((l) => `- ${l.url}`).join('\n'), comment].filter(Boolean).join('\n\n')
+/** A link's state, in words. */
+export const linkState = (l, t) => t({ open: 'open pull request', draft: 'draft', merged: 'merged', closed: 'closed', pending: 'not released yet', published: 'released' }[l.state] || 'unknown')
+
+/** The longest record: a screen or two on the phone, under 1,000 tokens for the agent. */
+export const RECORD_MAX = 3000
+/** The states as the person tells them to an agent. */
+const RECORD_STATE = { ask: 'Waiting on me', stopped: 'Stopped', you: 'Waiting on me', doing: 'In progress', todo: 'To do', parked: 'Parked', done: 'All done' }
+/** The first line of task `x`'s record; the engine ties the turn to the task by it (`isTaskRecord`, TasksComment.swift). */
+export const recordMark = (x, t) => `[${t('Tasks')} · tr-${x.id}]`
+
+/** At most `max` characters, cut between words; a quote the engine had cut loses the piece of a word it ended in. */
+export function cutWords(s, max) {
+  const one = String(s ?? '').replace(/\s+/g, ' ').trim(), was = one.endsWith('…')
+  if (!was && one.length <= max) return one
+  const head = one.slice(0, max - 1).replace(/…$/, '')
+  const whole = one.length > max && one[max - 1] === ' ' ? head : head.replace(/\s\S*$/, '')
+  return `${whole.replace(/[\s,;:.]+$/, '')}…`
+}
+
+/** What the list has of task `x`, for the agent that goes on with it: the draft of Resume, or (`fresh`) of a new chat, which
+ *  also names the task's chats. Only data on its page; over `RECORD_MAX` the older events, then his lines, the steps
+ *  and the links between the first and the last are left out, and it says how many steps and links. */
+export function taskRecord(x, t, { locale = 'en', fresh = false } = {}) {
+  const when = (at) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
+  const quote = (s, max) => `“${cutWords(s, max)}”`
+  const past = [...x.history].reverse(), his = past.filter((e) => e.text && (e.by === 'person' || e.comment)), first = his[0] ?? past.find((e) => e.text)
+  const line = (e) => {
+    const who = { person: 'Me', app: 'Me', agent: 'Agent', mail: 'Another agent' }[e.by], state = e.comment ? e.comment.state : e.what === 'state' && e.state
+    const said = e.comment || ['state', 'note', 'reply'].includes(e.what) ? e.text && quote(e.text, 300)
+      : e.what === 'step' ? t(e.state === 'todo' ? 'Step reopened: %@' : 'Step done: %@', cutWords(e.step, 120)) + (e.text ? ` (${cutWords(e.text, 80)})` : '')
+      : taskEventWords({ ...e, text: cutWords(e.text, 120) }, t).main
+    return `- ${[when(e.at), who && t(who)].filter(Boolean).join(' · ')}${state ? ` → ${t(RECORD_STATE[state])}` : ''}${said ? `: ${said}` : ''}`
+  }
+  const more = (n) => (n > 0 ? [`- ${t('and %d more', n)}`] : [])
+  const part = (title, rows) => (rows.length ? `${title}\n${rows.join('\n')}` : '')
+  const open = x.steps.filter((s) => !s.done), done = x.steps.filter((s) => s.done), rest = past.filter((e) => e !== first && !his.includes(e))
+  const build = (n) => {
+    const keep = new Set([...done.slice(done.length - n.done), ...open.slice(0, n.open)])
+    return [
+      recordMark(x, t),
+      `${t(fresh ? 'Let\'s go on with this task in a new chat.' : 'Let\'s go back to this task.')} ${t('Below is what my Tasks list has about it. The list is kept from outside the chats and may be wrong or old: first tell me whether it is right and what is really left. Then continue, and only with this task.')}`,
+      `${t('Task: %@', cutWords(x.title, 200))}\n${t('State: %@', t(RECORD_STATE[taskShown(x)]))}`,
+      part(t('What I asked:'), [first, ...his.slice(1).slice(Math.max(0, his.length - 1 - n.his))].filter(Boolean).map(line)),
+      part(t('Steps, %d of %d done:', done.length, x.steps.length), [...x.steps.filter((s) => keep.has(s)).map((s) => `- [${s.done ? 'x' : ' '}] ${cutWords(s.title, 120)}${s.done && s.proof ? ` (${cutWords(s.proof, 80)})` : ''}`), ...more(x.steps.length - keep.size)]),
+      part(t('Links:'), [...x.links.slice(x.links.length - n.links).map((l) => `- ${[l.ref, linkState(l, t), l.step && t('step %d', l.step)].filter(Boolean).join(', ')}${safeHref(l.url) && l.url.length <= 160 ? `: ${l.url}` : ''}`.slice(0, 260)), ...more(x.links.length - n.links)]),
+      [x.status && t('Where it stands: %@', cutWords(x.status, 300)), x.expects && t('Expected of me: %@', cutWords(x.expects, 400))].filter(Boolean).join('\n'),
+      part(t('Last events:'), rest.slice(Math.max(0, rest.length - n.events)).map(line)),
+      fresh && part(t('Its chats, which may be closed:'), [...x.chats.slice(0, 4).map((c) => `- ${[cutWords(c.title || t('Chat'), 80), cutWords(c.machine, 40)].filter(Boolean).join(' · ')}`), ...more(x.chats.length - 4)]),
+      `[tr-${x.id}]`,
+    ].filter(Boolean).join('\n\n')
+  }
+  const n = { events: 4, his: 3, done: Math.min(8, done.length), open: Math.min(12, open.length), links: Math.min(5, x.links.length) }
+  const least = [['events', 2], ['done', 3], ['his', 1], ['links', 2], ['open', 4], ['events', 0], ['done', 0], ['his', 0], ['links', 1], ['open', 2]]
+  let text = build(n)
+  for (const [k, min] of least) while (text.length > RECORD_MAX && n[k] > min) { n[k]--; text = build(n) }
+  return text
 }
 
 /** When something happened, short: the time today, else the day ("21 Dec"). */
