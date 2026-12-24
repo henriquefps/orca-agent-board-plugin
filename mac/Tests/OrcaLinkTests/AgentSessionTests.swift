@@ -237,6 +237,39 @@ import Testing
         #expect(ChatOptions(LinkJSON(["current": ["model": "a"], "models": [["id": "a", "efforts": levels, "defaultEffort": "low"]]]), permissionModes: false).effort == "low")
     }
 
+    /// Without this the model sheet is a long flat list with every model twice ("Opus" and "Opus 5.6").
+    @Test func olderClaudeModelsFold() {
+        func listed(_ current: String, _ rows: [(id: String, runs: String?, isDefault: Bool)]) -> [String] {
+            ChatOptions(LinkJSON(["current": ["model": current], "models": rows.map { ["id": $0.id, "resolvedModel": $0.runs ?? NSNull(), "isDefault": $0.isDefault] as [String: Any] }]),
+                        permissionModes: false).models.map { ($0.older == true ? "-" : "") + $0.value }
+        }
+        let rows: [(id: String, runs: String?, isDefault: Bool)] = [
+            ("claude-opus-5-6", "claude-opus-5-6", true), ("claude-haiku-5-5", "claude-haiku-5-5", false), ("claude-opus-5", "claude-opus-5", false),
+            ("claude-haiku-4-5-20251001", "claude-haiku-4-5-20251001", false), ("claude-opus-5[1m]", "claude-opus-5", false),
+            ("opus", "claude-opus-5-6", false), ("opusplan", "claude-opus-5-6", false), ("vendor/claude-opus-4", nil, false)]
+        #expect(listed("claude-opus-5-6", rows) == ["claude-opus-5-6", "claude-haiku-5-5", "-claude-opus-5", "-claude-haiku-4-5-20251001", "claude-opus-5[1m]",
+                                                    "-opusplan", "vendor/claude-opus-4"])
+        #expect(listed("opus", rows).contains("-opus")) // the chat's own model stays listed
+        // The default stays, however old; a host that doesn't say what its rows run keeps its whole list.
+        #expect(listed("x", [("claude-opus-5-6", "claude-opus-5-6", false), ("claude-opus-5", "claude-opus-5", true)]) == ["claude-opus-5-6", "claude-opus-5"])
+        #expect(listed("x", [("claude-opus-5-6", nil, false), ("claude-opus-5", nil, false), ("opus", nil, false)]) == ["claude-opus-5-6", "claude-opus-5", "opus"])
+    }
+
+    /// The copy a read returned, for when the file is gone: in its own field, or (older hosts) with the tool's images.
+    @Test func aReadImageCarriesItsCopy() {
+        func read(_ extra: [String: Any], input: [String: Any] = ["file_path": "/tmp/a.png"]) -> ChatItem {
+            ChatItem(LinkJSON(["itemId": "r", "body": ["kind": "tool-call", "name": "Read", "state": "completed", "input": input].merging(extra) { $1 }]))
+        }
+        let copy = "/s/agent-session-attachments/u/a.png"
+        for field in ["readImagePaths", "outputImagePaths"] {
+            let r = read([field: [copy]])
+            #expect(r.images == ["/tmp/a.png"] && r.imageCopy == copy, "\(field)")
+        }
+        #expect(read([:]).imageCopy == nil)
+        let shown = read(["outputImagePaths": [copy]], input: ["command": "shot"])
+        #expect(shown.images == [copy] && shown.imageCopy == nil)
+    }
+
     // `agentSession.accountUsage` results in the shapes Orca's host answers (`AgentSessionAccountUsage`).
     @Test func accountUsageReadsTheAccountAndWindowsInOrcasOrder() throws {
         let f = Self.fixture("chat-account-usage")

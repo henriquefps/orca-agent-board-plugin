@@ -591,7 +591,7 @@ const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|svg|heic|avif)$/i
 const AGENT_TYPE = { worker_done: () => t('done'), question: () => t('question'), status: () => t('status'), handoff: () => t('handoff'),
   escalation: () => t('escalation'), decision_gate: () => t('decision'), merge_ready: () => t('merge ready'), dispatch: () => t('dispatch'),
   task: () => t('task'), automation: () => t('automation') }
-const AGENT_KIND = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', amp: 'Amp' }
+const AGENT_KIND = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', amp: 'Amp', muse: 'Muse' }
 
 /** The sender's mark: a bot's emoji avatar or initial, an agent's initial in its tile, else a generic agent. */
 function senderMark(a) {
@@ -638,7 +638,7 @@ function replyHtml(it, live) {
     ? `<figure class="visual off">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="dim small">${icon('image')}${esc(t('Shows once the chat is connected.'))}</div></figure>`
     : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<iframe sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
         src="/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(p.visual)}&dark=${dark}"></iframe></figure>`
-    : `<div class="md">${markdown(p.text, { files: C.files, copy: copyOpt() })}</div>`).join('')
+    : `<div class="md">${markdown(p.text, { files: C.files, copy: copyOpt(), live })}</div>`).join('')
   return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}
     ${!live && (it.text || '').trim() ? `<div class="reply-acts"><button class="icon-btn" data-c="copy-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Copy'))}">${icon('copy')}</button><button class="icon-btn" data-c="reply-top" aria-label="${esc(t('Scroll this message to top'))}">${icon('arrow-up')}</button><span class="time">${esc(clock(it.at))}</span></div>` : ''}`
 }
@@ -678,10 +678,11 @@ function stepsHtml(r) {
 
 /** The images a turn's steps showed the agent (a screenshot it read), under the steps as Orca shows them: a fixed-size
  *  thumbnail that loads when scrolled near and opens full screen. One that can't load becomes the image placeholder. */
-const imagesHtml = (r) => `<div class="viewed">${r.images.map((p) => `<button class="thumb" data-c="img" data-path="${esc(p)}" aria-label="${esc(t('Image'))}">
-  <img alt="" loading="lazy" decoding="async" src="${esc(imageUrl(p))}"></button>`).join('')}</div>`
+const imagesHtml = (r) => `<div class="viewed">${r.images.map((p) => `<button class="thumb" data-c="img" data-path="${esc(p)}" data-copy="${esc(r.copies[p] || '')}" aria-label="${esc(t('Image'))}">
+  <img alt="" loading="lazy" decoding="async" src="${esc(imageUrl(p, r.copies[p]))}"></button>`).join('')}</div>`
 
-const imageUrl = (path) => `/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(path)}`
+/** `copy`: the picture as the agent got it, which the engine sends when the file can't be read. */
+const imageUrl = (path, copy) => `/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(path)}${copy ? `&copy=${encodeURIComponent(copy)}` : ''}`
 
 /** The option a decline's words go with (the one refusing just this request), unless the approval is of a kind a newer
  *  Orca wrote, which this phone can't show. */
@@ -1502,6 +1503,8 @@ function attachSheet() {
   })
 }
 
+const commandLine = (c) => `/${c.name}${c.hint ? ` ${c.hint}` : ''}`
+
 async function commandsSheet() {
   const key = C.key
   const s = ui.openSheet(t('Commands and skills'), (box) => box.insertAdjacentHTML('beforeend', `<div class="empty">${icon('circle-notch', 'spin')}</div>`), null, t('A tap puts it in the message field.'))
@@ -1509,7 +1512,7 @@ async function commandsSheet() {
   if (C?.key !== key || ui.currentSheet() !== s) return
   const list = withUsageCommand(r.ok ? r.result : [], usageOffered(C), t('Show account and usage for this chat'))
   s.box.querySelector('.empty')?.remove()
-  s.box.insertAdjacentHTML('beforeend', list.length ? ui.group(list.map((c) => ui.row(`/${c.name}${c.hint ? ` ${c.hint}` : ''}`, { act: 'chat-command', data: { name: c.name }, sub: [c.kind === 'skill' ? t('Skill') : '', c.description].filter(Boolean).join(' · ') })))
+  s.box.insertAdjacentHTML('beforeend', list.length ? ui.group(list.map((c) => ui.row(c.displayName || commandLine(c), { act: 'chat-command', data: { name: c.name }, sub: [c.kind === 'skill' ? t('Skill') : '', c.displayName && commandLine(c), c.description].filter(Boolean).join(' · ') })))
     : ui.note(r.ok ? t('This chat has no commands.') : r.error?.message || ''))
 }
 
@@ -1538,11 +1541,15 @@ async function usageSheet() {
     }), { title: t('Usage'), note }) + (!u.windows.length && note ? ui.note(note) : '') + (u.state === 'error' ? retry : ''))
 }
 
+const modelRows = (models) => models.map((m) => ui.row(m.label, { act: 'chat-set', data: { k: 'model', v: m.value }, checked: m.value === C.options.model }))
+
 function modelSheet() {
   const o = C.options
   if (!o) return
   ui.openSheet(t('Model and mode'), (box) => {
-    box.insertAdjacentHTML('beforeend', (o.models?.length ? ui.group(o.models.map((m) => ui.row(m.label, { act: 'chat-set', data: { k: 'model', v: m.value }, checked: m.value === o.model })), { title: t('Model') }) : '') +
+    const older = (o.models || []).filter((m) => m.older), fold = older.length > 0 && !older.some((m) => m.value === o.model)
+    box.insertAdjacentHTML('beforeend', (o.models?.length ? ui.group([...modelRows(o.models.filter((m) => !m.older)),
+      ...(fold ? [ui.row(t('More models'), { act: 'chat-more-models', value: older.length })] : modelRows(older))], { title: t('Model') }) : '') +
       (o.efforts?.length ? ui.group(o.efforts.map((e) => ui.row(e.label, { act: 'chat-set', data: { k: 'effort', v: e.value }, checked: e.value === o.effort })), { title: t('Reasoning effort') }) : '') +
       (o.permissionModes?.length ? ui.group(o.permissionModes.map((m) => ui.row(modeLabel(m), { act: 'chat-set', data: { k: 'permissionMode', v: m }, checked: m === o.permissionMode })), { title: t('Permissions') }) : '') +
       (o.plan != null ? ui.group(ui.row(t('Plan first'), { act: 'chat-plan', on: o.plan, sub: t('The agent proposes a plan and waits for you before it changes anything.') })) : ''))
@@ -1586,6 +1593,12 @@ export async function chatAct(act, d) {
       return true
     }
     case 'chat-plan': ui.closeSheet(); await setOption('interactionMode', C.options?.plan ? 'default' : 'plan'); return true
+    case 'chat-more-models': {
+      const more = ui.currentSheet()?.box.querySelector('[data-act="chat-more-models"]'), last = more?.previousElementSibling
+      if (more) more.outerHTML = modelRows((C.options?.models || []).filter((m) => m.older)).join('')
+      last?.nextElementSibling?.focus()
+      return true
+    }
     case 'chat-set': ui.closeSheet(); await setOption(d.k, d.v); return true
     case 'chat-orca': ui.closeSheet(); ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile); return true
     case 'chat-rewind-files': { const s = ui.currentSheet(); C.rewindAsk.on = !C.rewindAsk.on; if (s) fillRewind(s.box, C.rewindAsk); return true }
@@ -1691,7 +1704,7 @@ async function onClick(e) {
     case 'img': {
       // The chat's images in reading order, so a swipe steps to the next one or the one before.
       const all = [...document.querySelectorAll('#chat .rows [data-c="img"]')], at = all.indexOf(b)
-      const set = all.map((x) => ({ kind: 'image', name: x.dataset.path.split(/[\\/]/).pop(), path: x.dataset.path, url: imageUrl(x.dataset.path) }))
+      const set = all.map((x) => ({ kind: 'image', name: x.dataset.path.split(/[\\/]/).pop(), path: x.dataset.path, url: imageUrl(x.dataset.path, x.dataset.copy) }))
       return openViewer({ ...set[at], set, index: at })
     }
     case 'signin-again': return openSignIn(C.items.get(d.item))

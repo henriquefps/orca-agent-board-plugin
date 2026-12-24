@@ -8,9 +8,10 @@ import OrcaLink
 //   the Origin must be the board's own page.
 // - `GET /chat/visual?key=<card>&file=<name.html>&dark=1`: a `::orca-visual` page, its local images inlined, for a
 //   sandboxed iframe (`sandbox` in its own CSP too, so it never runs with the board's origin).
-// - `GET /chat/image?key=<card>&path=<host path>`: an image a message carries or a step showed the agent (a screenshot
-//   it read), read as Orca mobile reads it: from the attachment store (`agentSessionAttachment.read`), any other path
-//   with `files.readChatImage` in the chat's workspace (the host's chat-image rule decides). Two reads at a time; a type
+// - `GET /chat/image?key=<card>&path=<host path>[&copy=<stored path>]`: an image a message carries or a step showed the
+//   agent (a screenshot it read), read as Orca mobile reads it: from the attachment store (`agentSessionAttachment.read`), any other path
+//   with `files.readChatImage` in the chat's workspace (the host's chat-image rule decides); `copy`, what the agent's read
+//   returned (in the attachment store), when that file can't be read. Two reads at a time; a type
 //   from a fixed list (never SVG), `no-store`. A host without the method answers 404 and the phone shows no image.
 // - `GET /chat/file?t=<token>[&dl=1]`: a file the chat cites, by the token `chat.files` gave (ChatFiles.swift).
 // The GETs refuse requests another site starts (`Sec-Fetch-Site`), so a page elsewhere can't make the owner's browser
@@ -143,14 +144,17 @@ extension Server {
             case (.GET, "/chat/image"), (.HEAD, "/chat/image"):
                 guard let p = q["path"], !p.isEmpty, p.utf8.count <= 4096 else { return text(.badRequest, "bad path") }
                 let worktree = target.worktree
-                var img: (data: Data, mime: String)?
-                do {
-                    img = try await ChatRoutes.imageReads.run {
-                        ChatImages.isStored(p) ? try await port.chatAttachment(path: p) : try await port.chatHostImage(worktree: worktree, path: p)
-                    }
-                } catch let e as RPCError where ChatRoutes.unreachable.contains(e.code) { throw e } catch {} // the host's own refusal: not found
-                guard let img, let r = ChatRoutes.image(img.data, mime: img.mime) else { return text(.notFound, "Not found") }
-                return r
+                func read(_ p: String) async throws -> Site.Response? {
+                    do {
+                        let img = try await ChatRoutes.imageReads.run {
+                            ChatImages.isStored(p) ? try await port.chatAttachment(path: p) : try await port.chatHostImage(worktree: worktree, path: p)
+                        }
+                        return img.flatMap { ChatRoutes.image($0.data, mime: $0.mime) }
+                    } catch let e as RPCError where ChatRoutes.unreachable.contains(e.code) { throw e } catch { return nil } // the host's own refusal: not found
+                }
+                if let r = try await read(p) { return r }
+                if let copy = q["copy"], copy.utf8.count <= 4096, ChatImages.isStored(copy), let r = try await read(copy) { return r }
+                return text(.notFound, "Not found")
             default:
                 return Site.Response(status: .methodNotAllowed, type: "text/plain; charset=utf-8", body: Data())
             }

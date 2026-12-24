@@ -368,6 +368,7 @@ button.chip-file { cursor: pointer; }
 .md code { font: 0.8125rem var(--mono); background: var(--muted); border-radius: 5px; padding: 1px 5px; }
 .bubble .md code { background: var(--card); }
 .md blockquote { color: var(--muted-fg); padding-left: 12px; border-left: 3px solid var(--accent); }
+.md blockquote.insight { color: inherit; border-left-color: var(--unread); } .md .insight > .h:first-child { color: var(--unread); }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
 pre.code {
   background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 0; overflow-x: auto;

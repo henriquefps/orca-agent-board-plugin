@@ -120,7 +120,7 @@ import Testing
         let more = try await lines(ch) { ls in ["3", "4", "5", "6", "7", "8"].allSatisfy { self.reply(ls, $0) != nil } }
         #expect(reply(more, "3")?["ok"] == .bool(true) && reply(more, "4")?["ok"] == .bool(true))
         #expect(reply(more, "5")?["result"]?["output"]?.string?.contains("3 tests passed") == true)
-        #expect(reply(more, "6")?["result"]?["models"]?.array?.count == 3)
+        #expect(reply(more, "6")?["result"]?["models"]?.array?.count == 4)
         #expect(reply(more, "6")?["result"]?["effort"]?.string == "high")
         #expect(reply(more, "6")?["result"]?["efforts"]?.array?.compactMap { $0["value"]?.string } == ["low", "medium", "high", "xhigh", "max"])
         #expect(reply(more, "7")?["ok"] == .bool(false))

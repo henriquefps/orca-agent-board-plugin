@@ -127,6 +127,18 @@ test('markdown renders what agents write', () => {
   assert.equal(markdown('snake_case_name and *it*'), '<p>snake_case_name and <em>it</em></p>')
 })
 
+test('markdown: a Claude Code insight is a titled quote, not two lines of dashes', () => {
+  const open = `\`★ Insight ${'─'.repeat(37)}\``, close = `\`${'─'.repeat(49)}\``
+  const box = (html) => `<blockquote class="insight"><p class="h">Insight</p>${html}</blockquote>`
+  assert.equal(markdown(`Before\n${open}\n- one\n- two\n${close}\nAfter`), `<p>Before</p>${box('<ul><li>one</li><li>two</li></ul>')}<p>After</p>`)
+  // A fence inside may show the closing rule.
+  assert.equal(markdown(`${open}\n\`\`\`\n${close}\n\`\`\`\n${close}`), box(`<pre class="code"><code>${close}</code></pre>`))
+  // Still being written, it is one from its first line, and the closing rule never flashes; once settled, only a closed one is.
+  assert.equal(markdown(`${open}\none\n\`──`, { live: true }), box('<p>one</p>'))
+  assert.ok(!markdown(`${open}\none`).includes('insight'))
+  assert.ok(!markdown(`\`\`\`\n${open}\none\n${close}\n\`\`\``).includes('insight'))
+})
+
 test('splitVisuals', () => {
   assert.deepEqual(splitVisuals('Here:\n::orca-visual{file="chart.html" title="Usage"}\nDone'),
     [{ text: 'Here:' }, { visual: 'chart.html', title: 'Usage' }, { text: 'Done' }])
@@ -266,6 +278,9 @@ test('chatRows: the images a turn\'s steps showed, once each, in a row under the
   assert.deepEqual(rows.map((r) => r.kind), ['user', 'steps', 'images', 'reply'])
   assert.deepEqual(rows[2].images, [shot, stored])
   assert.equal(rows[2].id, 'T:images')
+  // The copy its read returned goes with the file, for when it is gone.
+  assert.deepEqual(chatRows([{ ...items[2], imageCopy: '/s/agent-session-attachments/u/copy.png' }, ...items.filter((it) => it.id !== 'r1')], 10).find((r) => r.kind === 'images').copies,
+    { [shot]: '/s/agent-session-attachments/u/copy.png' })
   assert.ok(!chatRows(items.filter((it) => !it.images), 10).some((r) => r.kind === 'images'))
 })
 
@@ -1043,6 +1058,11 @@ test('usage limit: the cut is the latest root turn a limit failed, with nothing 
   assert.ok(usageLimitCut([user, turn, row, { id: 's', kind: 'message', role: 'user', turn: 't', seq: 4 }], false), 'a steered message is no new request')
   assert.equal(usageLimitCut([user, turn, { ...row, limit: null }], false), null)
   assert.deepEqual(usageLimitCut([user, turn, { ...row, limit: {} }], false), { turnItemId: 't', row: 'l', resetsAt: null, window: null })
+  // A background task's notice may open a turn that ends at once: nothing was answered, so Continue stays. One with work ends it.
+  const wake = { id: 'w', kind: 'turn', state: 'completed', outcome: 'success', opener: 'w', seq: 4 }, notice = { id: 'n', kind: 'message', role: 'system', turn: 'w', text: 'Task done', seq: 5 }
+  assert.equal(usageLimitCut([user, turn, row, wake, notice], false)?.turnItemId, 't')
+  assert.equal(usageLimitCut([user, turn, row, wake, notice, { id: 'r', kind: 'message', role: 'assistant', turn: 'w', text: 'Done', seq: 6 }], false), null)
+  assert.equal(usageLimitCut([user, turn, row, { ...wake, outcome: 'failure' }, notice], false), null)
   // Rows: the limit's card and the compaction's divider instead of notes.
   const rows = chatRows([user, turn, row, { id: 'c', kind: 'status', turn: 't', text: 'Context compacted', compaction: { before: 1, after: 2 }, seq: 4 }])
   assert.deepEqual(rows.map((r) => r.kind), ['user', 'limit', 'compaction'])
@@ -1303,6 +1323,7 @@ test('retry: Orca turn status words for a provider retry', () => {
   assert.equal(retryLabel({ kind: 'temporary_error', httpStatus: 502, retryAt: now + 65_000 }, now, tw), 'Temporary error · retrying in 1m 5s (HTTP 502)')
   assert.equal(retryLabel({ kind: 'temporary_error' }, now, tw), 'Temporary error · retrying')
   assert.equal(retryLabel({ kind: 'rate_limited', httpStatus: 429, attempt: 3, maxAttempts: 2 }, now, tw), 'Rate limited · retrying')
+  assert.equal(retryLabel({ kind: 'connection_error', attempt: 3 }, now, tw), 'Connection problem · retrying (#3)') // nobody says out of how many
   assert.equal(retryLabel({ kind: 'quota_gone' }, now, tw), 'Server busy · retrying')
 })
 
