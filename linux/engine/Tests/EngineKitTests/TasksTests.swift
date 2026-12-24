@@ -638,7 +638,7 @@ final class TaskWorld {
         // Its pull request's checks start and end: each is a change.
         w.turn("a", "open it", steps: [("gh pr create --fill", "https://github.com/acme/shop/pull/12\n")], "Opened #12.")
         await w.read()
-        for (ci, shown) in [(PrStatus.CI.pending, "doing"), (.success, "you, stopped")] {
+        for (ci, shown) in [(CiRollup.pending, "doing"), (.passing, "you, stopped")] {
             w.now += 60_000
             w.engine.inputs.prs.store(owner: "acme", name: "shop", asked: [12], answer: [12: PrStatus(number: 12, state: .open, ci: ci)], at: w.now)
             await again()
