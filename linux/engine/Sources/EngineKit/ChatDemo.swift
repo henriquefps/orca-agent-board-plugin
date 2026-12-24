@@ -142,7 +142,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             ? ["state": "resolved", "selectedOptionId": l.pick, "answers": [["questionId": "q1", "optionIds": [Any](), "other": l.pick]]]
             : ["state": "pending", "selectedOptionId": NSNull()]
         if l.from == .working {
-            return base + [Self.item("live-ask", 14, 42 * m, turn: nil, Self.text("user", "Go on with the next step")),
+            return base + [Self.item("live-ask", 14, l.at - Self.t0, turn: nil, Self.text("user", "Go on with the next step")),
                            Self.item("live-turn", 15, 42 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-3", "state": "running", "startedAt": l.at])]
         }
         if l.from == .message {
