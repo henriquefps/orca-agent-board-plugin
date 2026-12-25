@@ -144,20 +144,24 @@ public func isTaskComment(_ s: String?) -> Bool { s?.range(of: #"^\[[^\]\n]{1,40
 /// Orca's board has a message on one line, cut at 200 characters.
 let ORCA_PROMPT_MAX = 200
 
+private let RECORD_PATTERN = try! NSRegularExpression(pattern: #"(?:^|\s)\[[^\]\n]{1,40} · tr-([A-Za-z0-9-]{1,60})\](?:\s[\s\S]*?\s\[tr-\1\](?=\s|$)|[\s\S]*$)"#)
+
 /// What a message says without the records of tasks it carries (docs/tasks.md, "Resuming a task"), and those tasks' ids, from a
 /// message whole or as Orca's board has it. nil when it carries none.
 public func taskRecords(_ s: String) -> (words: String, ids: [String])? {
+    guard s.utf8.contains(UInt8(ascii: "[")) else { return nil }
     var s = s, cut = false
     // Cut inside the first line of one.
     if s.utf16.count >= ORCA_PROMPT_MAX - 1, let at = s.lastIndex(of: "[") {
         let tail = s[at...], mark = "[\(L("Tasks")) · tr-"
         if tail.count > 1, !tail.contains("]"), mark.hasPrefix(tail) || tail.hasPrefix(mark) { s = String(s[..<at]); cut = true }
     }
-    guard let re = try? NSRegularExpression(pattern: #"(?:^|\s)\[[^\]\n]{1,40} · tr-([A-Za-z0-9-]{1,60})\](?:\s[\s\S]*?\s\[tr-\1\](?=\s|$)|[\s\S]*$)"#) else { return nil }
+    // The board asks this of every chat, on every read: most messages end here, before the pattern.
+    guard cut || s.contains(" · tr-") else { return nil }
     let all = NSRange(s.startIndex..., in: s)
-    let ids = re.matches(in: s, range: all).compactMap { Range($0.range(at: 1), in: s).map { String(s[$0]) } }
+    let ids = RECORD_PATTERN.matches(in: s, range: all).compactMap { Range($0.range(at: 1), in: s).map { String(s[$0]) } }
     guard cut || !ids.isEmpty else { return nil }
-    return (re.stringByReplacingMatches(in: s, range: all, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines), ids)
+    return (RECORD_PATTERN.stringByReplacingMatches(in: s, range: all, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines), ids)
 }
 
 /// The message on the board carries tasks' records, or was cut where one may follow his words.
