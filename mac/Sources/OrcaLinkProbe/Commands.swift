@@ -6,9 +6,9 @@ import OrcaLink
 enum Commands {
     static let store = CredentialStore()
 
-    static func connect(_ name: String) async throws -> (OrcaLinkConnection, Double) {
+    static func connect(_ name: String, capabilities: [String] = ClientCapabilities.reader) async throws -> (OrcaLinkConnection, Double) {
         let t0 = Date()
-        let c = try await Pairing.connect(name, store: store)
+        let c = try await Pairing.connect(name, store: store, options: .init(clientCapabilities: capabilities))
         Out.secrets.append(c.credential.deviceToken)
         return (c, Date().timeIntervalSince(t0) * 1000)
     }
@@ -363,7 +363,7 @@ extension Commands {
     static func chat(_ o: Options) async throws {
         let name = try o.arg(0, "<host>")
         let action = try o.arg(1, "<action>")
-        let (c, _) = try await connect(name)
+        let (c, _) = try await connect(name, capabilities: ClientCapabilities.chat)
         defer { c.close() }
         func fence(_ sid: String) async throws -> Int64? {
             let r = try await c.call(ChatMethod.history, params: ["sessionId": sid, "direction": "tail", "limit": 1])

@@ -609,6 +609,16 @@
 "%@ waiting" = "%@ waiting";
 "%@ blocked" = "%@ blocked";
 "%@ done" = "%@ done";
+"%@ failed" = "%@ failed";
+"Workflows" = "Workflows";
+"Finished work" = "Finished work";
+"not run" = "not run";
+"run failed" = "run failed";
+"Phase %d/%d" = "Phase %d/%d";
+"Phase %d" = "Phase %d";
+"%d of %d agents done" = "%d of %d agents done";
+"%d more not listed" = "%d more not listed";
+"%@ tokens" = "%@ tokens";
 "%@ stopped" = "%@ stopped";
 "%@ with status unavailable" = "%@ with status unavailable";
 "Done recently" = "Done recently";

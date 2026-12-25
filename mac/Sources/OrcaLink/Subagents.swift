@@ -80,6 +80,15 @@ public struct ChatTask: Codable, Equatable, Sendable {
     public var state: String?
     /// Host epoch ms when it was first seen.
     public var startedAt: Int64?
+    /// Finished work only: how it ended (`succeeded`, `failed`, `cancelled`, `unknown`), when, and what it said last (a
+    /// failed workflow: why).
+    public var outcome: String?
+    public var endedAt: Int64?
+    public var message: String?
+    /// The person sent something since it ended: its failures are no longer news.
+    public var seen: Bool?
+    /// A workflow's phases and agents.
+    public var run: ChatRun?
 
     public init(_ j: LinkJSON) {
         id = j["id"].string
@@ -88,25 +97,102 @@ public struct ChatTask: Codable, Equatable, Sendable {
         state = j["state"].optString
         startedAt = j["startedAt"].isNull ? nil : j["startedAt"].int
     }
+
+    /// A child-work view (`AgentChildWorkView`), of `children` or `finishedRuns`. `lastSendAt`: the host's time of the
+    /// person's latest message.
+    init(view j: LinkJSON, lastSendAt: Int64?) {
+        self.init(j)
+        startedAt = j["firstObservedAt"].isNull ? nil : j["firstObservedAt"].int
+        run = ChatRun(j["workflow"])
+        guard j["membership"].string == "settled" else { return }
+        state = "done"
+        outcome = j["outcome"].optString ?? "unknown"
+        endedAt = j["settledAt"].isNull ? j["observedAt"].int : j["settledAt"].int
+        message = j["lastMessage"].optString.map { String($0.prefix(600)) }
+        seen = lastSendAt.map { (endedAt ?? 0) <= $0 } ?? false
+    }
 }
 
-/// A chat's background roster as its stream last said (`backgroundTasks`): the live tasks, and the revision of its
-/// worker dock (it changes when a worker starts, settles or changes state, so the workers are read again). Finished
-/// tasks (`settledTasks`) are left out, as Orca mobile does. `tasks` holds every live one: hosts that also send their
-/// child-work views (`children`) derive `tasks` from them for every reader.
+/// What a workflow does, as its host counts it (`AgentChildWorkWorkflow`). lib.js reads it against how the run stands.
+public struct ChatRun: Codable, Equatable, Sendable {
+    /// Counts of every agent dispatched, those the list leaves out included; `queued` have not started.
+    public struct Counts: Codable, Equatable, Sendable {
+        public var total, done, failed, queued: Int64
+        init(_ j: LinkJSON) { total = j["total"].int; done = j["done"].int; failed = j["failed"].int; queued = j["queued"].int }
+    }
+    public struct Phase: Codable, Equatable, Sendable {
+        public var index: Int64
+        /// Empty when the agent named none.
+        public var title: String
+        public var counts: Counts
+    }
+    public struct Agent: Codable, Equatable, Sendable {
+        public var index: Int64
+        public var label: String
+        /// Its phase's `index`; nil outside every phase.
+        public var phase: Int64?
+        /// `queued`, `running`, `done`, `failed`.
+        public var state: String
+        public var model: String?
+        /// While it runs: the tool it ran last, and what that call said it does.
+        public var tool: String?
+        public var activity: String?
+        public var tokens: Int64?
+        /// Host epoch ms.
+        public var startedAt: Int64?
+        /// Once it ended.
+        public var durationMs: Int64?
+        public var error: String?
+    }
+    public var phases: [Phase]
+    public var agents: [Agent]
+    /// The agents outside every phase; nil from a host that doesn't count them.
+    public var unphased: Counts?
+
+    init?(_ j: LinkJSON) {
+        guard !j.isNull else { return nil }
+        func int(_ v: LinkJSON) -> Int64? { v.isNull ? nil : v.int }
+        phases = j["phases"].array.map { Phase(index: $0["index"].int, title: $0["title"].string, counts: Counts($0)) }
+        agents = j["agents"].array.map { a in
+            Agent(index: a["index"].int, label: a["label"].string, phase: int(a["phaseIndex"]), state: a["state"].string, model: a["model"].optString,
+                  tool: a["toolName"].optString, activity: a["activity"].optString, tokens: int(a["tokens"]), startedAt: int(a["startedAt"]),
+                  durationMs: int(a["durationMs"]), error: a["error"].optString)
+        }
+        unphased = j["unphased"].isNull ? nil : Counts(j["unphased"])
+    }
+}
+
+/// A chat's background roster as its stream last said (`backgroundTasks`): the live tasks, the finished work still worth
+/// reaching, and the revision of its worker dock (it changes when a worker starts, settles or changes state, so the
+/// workers are read again). `tasks` holds every live one: hosts that also send their child-work views (`children`) derive
+/// `tasks` from them for every reader; a workflow's view, with its phases, stands for its task.
 public struct ChatTasks: Codable, Equatable, Sendable {
     public var tasks: [ChatTask]
+    /// Subagents that ended well, until the person's next message, and ended workflows, kept past it (`finishedRuns`). Empty
+    /// from a host without them: its `settledTasks` are left out, as Orca mobile does.
+    public var finished: [ChatTask]
     public var dockRevision: String?
 
-    public init(tasks: [ChatTask] = [], dockRevision: String? = nil) { self.tasks = tasks; self.dockRevision = dockRevision }
+    public init(tasks: [ChatTask] = [], finished: [ChatTask] = [], dockRevision: String? = nil) {
+        self.tasks = tasks; self.finished = finished; self.dockRevision = dockRevision
+    }
 
     /// `j` holds `backgroundTasks`: nil when it is absent (unchanged); empty when it is null (none).
     public init?(frame j: LinkJSON) {
         guard j.object.keys.contains("backgroundTasks") else { return nil }
-        let b = j["backgroundTasks"]
-        tasks = b["state"].string == "monitoring" ? b["tasks"].array.map(ChatTask.init) : []
+        let b = j["backgroundTasks"], monitoring = b["state"].string == "monitoring"
+        let lastSendAt = b["lastSendAt"].isNull ? nil : b["lastSendAt"].int
+        let runs = monitoring ? b["children"].array.filter { !$0["workflow"].isNull } : []
+        let drawn = Set(runs.compactMap { $0["providerId"].optString })
+        let views = runs.map { ChatTask(view: $0, lastSendAt: lastSendAt) }
+        tasks = views.filter { $0.outcome == nil } + (monitoring ? b["tasks"].array.map(ChatTask.init).filter { !drawn.contains($0.id) } : [])
         // The host says work runs that it doesn't list (`incomplete`): one task of unknown kind stands for it.
-        if tasks.isEmpty, b["state"].string == "monitoring", b["incomplete"].isTrue { tasks = [ChatTask(LinkJSON(["id": "unlisted", "kind": "unknown"]))] }
+        if tasks.isEmpty, monitoring, b["incomplete"].isTrue { tasks = [ChatTask(LinkJSON(["id": "unlisted", "kind": "unknown"]))] }
+        // A subagent that finished under a workflow is counted by the workflow, as in Orca.
+        let ended = monitoring ? b["finishedRuns"].array : []
+        let agents = Set(ended.filter { $0["workflow"].isNull }.map { $0["id"].string })
+        finished = views.filter { $0.outcome != nil } + ended.filter { v in !v["workflow"].isNull || v["parentChildWorkId"].optString.map(agents.contains) ?? true }
+            .map { ChatTask(view: $0, lastSendAt: lastSendAt) }.filter { $0.outcome != nil }
         dockRevision = b["workerDock"]["revision"].optString
     }
 }

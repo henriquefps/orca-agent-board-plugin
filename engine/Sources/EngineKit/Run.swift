@@ -19,7 +19,7 @@ public enum EngineMain {
         let env = ProcessInfo.processInfo.environment
         opts.demo = args.contains("--demo") || env["AGENT_BOARD_DEMO"] == "1"
         // `AGENT_BOARD_NO_LINK=1` (checks only): every machine through the CLI.
-        opts.links = env["AGENT_BOARD_NO_LINK"] == "1" || opts.demo ? nil : LinkManager(store: CredentialStore(service: "dev.hfps.\(Platform.name).link"))
+        opts.links = env["AGENT_BOARD_NO_LINK"] == "1" || opts.demo ? nil : LinkManager(store: CredentialStore(service: "dev.hfps.\(Platform.name).link"), options: .init(clientCapabilities: ClientCapabilities.chat))
         let writer = LineWriter()
         let storage = settings(demo: opts.demo, paths, writes: nil)
         if args.contains("--fcm-account") { return fcmAccount() }
