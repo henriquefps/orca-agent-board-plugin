@@ -5,9 +5,9 @@
 // sheet from its pill (chat.js). Each correction is an intent, and shows when the engine sends the task back. The
 // phone keeps the last tasks (saved.js) to read without a connection, and what the person picked: the view, the filters
 // and what is folded.
-import { linkState as linkWords, recordMark, resumeChat, taskRecord, TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskEventWords, taskOld, taskShown, taskIn, taskTwin, tasksView } from './lib.js'
+import { cutRecord, linkState as linkWords, resumeChat, taskRecord, TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskEventWords, taskOld, taskShown, taskIn, taskTwin, tasksView } from './lib.js'
 import { keepTasks, loadTasks } from './saved.js'
-import { addToDraft, chatKey, draftHas, keepReading } from './chat.js'
+import { addTaskCard, chatKey, chatTakes, keepReading, removeTaskCard, tasksOnMessage } from './chat.js'
 
 let ui = null
 const tasks = new Map()
@@ -52,6 +52,8 @@ export async function showSavedTasks() {
 
 /** The computer's switch (Settings › Tasks); null before the first line. Off, no task comes. */
 export const tasksOn = () => T.on
+/** Tasks shows, also before the first line, as it was the last time. */
+export const tasksShow = () => T.on ?? ui.store.get('tasksOn', false)
 /** The badge: the tasks that wait on the person (the board's profile). */
 export const tasksWaiting = () => tasksView(listed()).waiting
 
@@ -292,6 +294,7 @@ export function showTask(id) {
     $('.tk-say textarea', v).addEventListener('input', (e) => { T.drafts.set(T.page, e.target.value); fitComment() })
   }
   T.page = id
+  T.from = history.state?.from ? { key: history.state.from, under: !history.state.moved } : null
   T.history = false
   v.hidden = false
   document.documentElement.classList.add('in-task')
@@ -345,7 +348,7 @@ export function renderTask() {
     return set($('.set-body', v), ui.offlineLine(T.live, T.savedAt) + `<div class="empty">${T.live || ui.offline() ? `${icon('list-checks')}<span>${esc(t('This task is no longer in the list.'))}</span>` : icon('circle-notch', 'spin')}</div>`)
   }
   const twin = taskTwin(listed(), x), quiet = quietFor(x)
-  const resume = x.state !== 'done' && resumeChat(x)
+  const resume = x.state !== 'done' && (T.from || resumeChat(x))
   const chats = new Map(x.chats.map((c) => [c.id, c]))
   const events = T.history ? x.history : x.history.slice(0, 12)
   const section = (title, rows) => rows.length ? `<section aria-label="${esc(title)}">${group(rows, { title })}</section>` : ''
@@ -409,19 +412,32 @@ function eventRow(e, chats, locale) {
 // MARK: Sheets
 
 /** The open chat's tasks, for its pill (chat.js); none with Tasks off. */
-export const tasksOfChat = (key) => chatTasks((T.on ?? ui.store.get('tasksOn', false)) ? tasks.values() : [], key)
+export const tasksOfChat = (key) => chatTasks(tasksShow() ? tasks.values() : [], key)
+
+// A task on a message (chat.js; docs/phone.md, "Tasks on a message"): what goes is its record as the list has it now.
+const cardFor = (x, fresh = false) => ({ task: x.id, name: x.title, text: taskRecord(x, ui.t, { locale: ui.S.locale, fresh }), ...(fresh ? { fresh } : {}) })
+/** The record of `a`, a task on a message; of one that left the list, the text it had. `o`: lib.js `taskRecord`'s. */
+export const cardRecord = (a, o) => { const x = tasks.get(a.task); return x ? taskRecord(x, ui.t, { locale: ui.S.locale, fresh: a.fresh, ...o }) : cutRecord(a.text, o.max) }
+/** A task as a card shows it: its title and state now, else (`known` false) the title and state its record says. */
+export function taskCard({ task, name, state = '' }) {
+  const x = tasks.get(task), { t, icon } = ui, kind = x && taskShown(x)
+  return { known: !!x, title: x?.title || name || t('Task'), word: x ? t(TASK_STATE_NAME[kind]) : state, icon: x ? stateIcon(kind) : icon('list-checks'), tone: x ? STATE[kind][1] : '' }
+}
 
 let chatSheet = null, chatDone = false
 export function chatTasksSheet(key) {
   chatDone = false
+  const takes = chatTakes()
   const fill = (box) => {
     const { t, esc, icon, note } = ui, { open, done } = tasksOfChat(key), gone = done.filter((x) => x.dropped).length
     const over = [done.length > gone && t('%d done', done.length - gone), gone && t('%d dropped', gone)].filter(Boolean).join(' · ')
-    const cards = (rows) => `<div class="tk-cards">${rows.map((x) => cardHtml(x, true)).join('')}</div>`
+    const on = tasksOnMessage(key), label = (x) => esc(`${t(on.has(x.id) ? 'On your message' : 'Add to your message')}: ${x.title}`)
+    const add = (x) => (takes ? `<button class="icon-btn tk-add" data-act="tk-add" data-task="${esc(x.id)}" aria-pressed="${on.has(x.id)}" aria-label="${label(x)}">${icon(on.has(x.id) ? 'check' : 'plus')}</button>` : '')
+    const cards = (rows) => `<div class="tk-cards">${rows.map((x) => `<div class="tk-pickable">${cardHtml(x, true)}${add(x)}</div>`).join('')}</div>`
     set($('.tk-chat', box), (open.length ? cards(open) : note(t('Nothing open.'))) + (done.length
       ? `<button class="ifold" data-act="tk-chat-done" aria-expanded="${chatDone}">${icon(chatDone ? 'caret-down' : 'caret-right')}<span>${esc(over)}</span></button>${chatDone ? cards(done) : ''}` : ''))
   }
-  chatSheet = ui.openSheet(ui.t('Tasks of this chat'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="tk-chat"></div>'); fill(box) }, fill)
+  chatSheet = ui.openSheet(ui.t('Tasks of this chat'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="tk-chat"></div>'); fill(box) }, fill, takes ? ui.t('A tap opens a task; + adds it to your message.') : '')
 }
 export function redrawChatTasks() { if (chatSheet && ui.currentSheet() === chatSheet) chatSheet.refresh() }
 
@@ -517,10 +533,20 @@ export async function tasksAct(act, d) {
       if (T.searching) input.focus()
       return true
     }
-    case 'tk-open':
+    case 'tk-open': {
+      const from = chatTakes() ? chatKey() : null
       if (chatKey()) { keepReading(); ui.closeSheet() }
-      ui.whenSettled(() => { location.hash = `#task=${encodeURIComponent(d.task)}` })
+      ui.whenSettled(() => ui.goTask(d.task, from))
       return true
+    }
+    case 'tk-add': {
+      const key = chatKey(), it = tasks.get(d.task)
+      if (!key || !it) return true
+      if (tasksOnMessage(key).has(it.id)) removeTaskCard(key, it.id); else addTaskCard(key, cardFor(it))
+      redrawChatTasks();
+      [...document.querySelectorAll('.sheet .tk-add')].find((b) => b.dataset.task === it.id)?.focus({ preventScroll: true })
+      return true
+    }
     case 'tk-chat-done': chatDone = !chatDone; redrawChatTasks(); return true
     case 'tk-back': leave(); return true
     case 'tk-more': T.history = true; renderTask(); return true
@@ -535,7 +561,7 @@ export async function tasksAct(act, d) {
     case 'tk-new-chat': {
       const r = await ui.act('chat.create', { workspaceId: x.newChat })
       if (!r.ok) return true
-      addToDraft(r.result.key, { text: taskRecord(x, t, { locale: ui.S.locale, fresh: true }) })
+      addTaskCard(r.result.key, cardFor(x, true))
       ui.openChat(r.result.key, {})
       return true
     }
@@ -554,11 +580,10 @@ export async function tasksAct(act, d) {
       if ((await ui.act('tasks.discard', { task: x.id })).ok) ui.whenSettled(leave)
       return true
     case 'tk-resume': {
-      const key = resumeChat(x)?.cardId
+      const from = T.from, key = from?.key ?? resumeChat(x)?.cardId
       if (!key) return true // it left the board meanwhile
-      // Once: he may have edited the one that is there.
-      if (!draftHas(key, recordMark(x, t))) addToDraft(key, { text: taskRecord(x, t, { locale: ui.S.locale }) })
-      ui.openChat(key, {})
+      if (!addTaskCard(key, cardFor(x))) return true
+      if (from?.under) history.back(); else if (from) ui.goChat(key, true); else ui.openChat(key, {})
       return true
     }
     case 'tk-chat': case 'tk-at': {

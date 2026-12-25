@@ -84,6 +84,8 @@ function goChat(key, replace = false) {
 }
 /** From the Inbox or a task: the chat at a message (`showChat`'s options, taken by the route). */
 let chatIntent = null
+/** A task's page; `from`: the chat under it, where Resume returns (kept in the entry, so a reload knows it too). */
+function goTask(id, from) { history.pushState(from ? { from } : null, '', `#task=${encodeURIComponent(id)}`); route() }
 function openChat(key, opts) { chatIntent = { key, ...opts }; goChat(key) }
 
 /** `#inbox`: the Inbox tab (a notification whose chat does not open on the phone); the address goes back to the tab's. */
@@ -1136,7 +1138,7 @@ async function start() {
     offline: () => down || live === 'offline' })
   initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
   initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: lostBanner })
-  initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, currentSheet: () => sheet, whenSettled, openOrca, openChat, banner: lostBanner, offlineLine, offline: () => down || live === 'offline' })
+  initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, currentSheet: () => sheet, whenSettled, openOrca, openChat, goChat, goTask, banner: lostBanner, offlineLine, offline: () => down || live === 'offline' })
   initBots({ S, t, esc, icon, store, sync, avatar: avatarHtml, openCard, banner: lostBanner, offlineLine })
   initShare({ send, t, esc, icon, toast, store, row, group, goChat, avatar: avatarHtml, statusIcon: (s) => icon(STATUS_ICON[s] || 'check-circle', s === 'working' ? 'spin' : ''),
     connected: () => ws?.readyState === 1, atShare: () => location.hash === SHARE_HASH, leaveShare: () => history.back(),
@@ -1154,9 +1156,9 @@ async function start() {
   // Opened at a chat (a notification), a task or a share: the tab sits under it, so back leaves it, not the app. Opened at a Settings
   // screen: the list and the board sit under it.
   if (location.hash.startsWith(CHAT_HASH) || taskOfHash(location.hash) || location.hash === SHARE_HASH) {
-    const h = location.hash
+    const h = location.hash, from = history.state?.from
     history.replaceState(null, '', location.pathname + location.search)
-    history.pushState(null, '', h)
+    history.pushState(from ? { from, moved: true } : null, '', h)
   } else if (settingsOfHash(location.hash)) {
     const set = settingsOfHash(location.hash)
     history.replaceState(null, '', location.pathname + location.search)

@@ -96,7 +96,7 @@ When a turn starts in a chat with open tasks (not done, dropped or discarded), t
 - **The turn ends, the mark ends**, also when a background command goes on ([below](#how-a-turn-updates-the-ledger)): the task
   shows what the reading and the rules above give. An approval pauses the turn, and the mark comes back with it. A message sent
   into a running turn is asked about too, and adds its tasks to that turn's.
-- A message that carries a [comment](#comments) or [a task's record](#resuming-a-task) is not asked about: its task is known. Sent together with other words, only
+- A message that carries a [comment](#comments) or [tasks' records](#resuming-a-task) is not asked about: its tasks are known. Sent together with other words, only
   those are.
 - An engine that starts during a turn asks again. A chat whose last turn is still being read is asked right after that.
 - A chat of a worker counts as any other when a task has it: its coordinator's mail is its prompt.
@@ -281,8 +281,9 @@ events, and says what it changes and whether the agent has to be asked. A task's
 ## Resuming a task
 
 Agents have no access to the list. What it knows of a task goes to one in the message with which the person resumes it: the
-draft of **Resume in the chat**, or of a new chat of the project. The page builds it from the task it already has
-(`taskRecord`, `web/lib.js`), with no model, and nothing is sent until the person sends the draft.
+card of **Resume in the chat**, of a new chat of the project, or added from the chat's own tasks ([Tasks on a
+message](phone.md#the-chat)). The phone builds it from the task it already has (`taskRecord`, `web/lib.js`), with no model, when the
+person sends the message: their words first, then the record of each card.
 
 - **What it says, in this order:** that it comes from the Tasks list, which is kept from outside and may be wrong or old, so the agent
   first tells whether it is right and what is really left, then goes on with this task only; the title and state; what the
@@ -291,10 +292,17 @@ draft of **Resume in the chat**, or of a new chat of the project. The page build
   In a new chat, also the task's chats, by title and machine, which may be closed. The words are those the history has: a quote, not the whole message.
 - **At most 3,000 characters** (`RECORD_MAX`, under 1,000 tokens), so a long task gives its first line, its last lines and events, the first steps
   left and the last links, and says how many steps, links and chats are not there. A quote has up to 300 characters and is cut between words.
-- **Its turn is that task's.** The first and last lines carry the task's id (`tr-<id>`), so with no model's guess the task shows In progress
-  while the chat works, and the turn is read with that task alone, as [a comment's](#comments). The list reads the record as "Let's go back to the task", never
-  its old quotes. Words written before or after those two lines are read as any message, for every task of the chat; words changed
-  between them reach only the agent. Without the first line, it is a message as any other.
+- **Several in one message** share 9,000 characters (`TASKS_MESSAGE_MAX`, about 3,000 tokens), the person's words included: three whole
+  records, and from there each gets shorter, what a short one leaves going to the others. A record is not worth sending under 1,000 characters
+  (`RECORD_MIN`), so eight tasks fit with a few words; past that the phone refuses. The first record says for all of them that the list may be
+  wrong and to go on only with those tasks. One alone goes with any number of words.
+- **Its turn is that task's.** The first and last lines carry the task's id (`tr-<id>`), so with no model's guess each task whose record the
+  message has shows In progress while the chat works, and the turn is read with those tasks alone, as [a comment's](#comments). The list
+  reads each record as "Let's go back to the task", never its old quotes. Words written around the records are read as any
+  message, for every task of the chat; words changed between a record's two lines reach only the agent. Without the first line, it is a message as any other.
+- **On the board** Orca has the start of the message, 200 characters on one line. The engine shows the person's words and the titles of the
+  tasks it can name there (`withoutTaskRecords`), in the chat's card, a notification and wherever a chat without a title goes by its
+  message. A message cut there may have a record further on, so the chat is read to know, with no model.
 - A chat that gets the record of a task it is not part of joins it as one that works on it.
 
 ## Importing a list

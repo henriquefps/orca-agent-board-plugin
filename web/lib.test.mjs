@@ -1711,6 +1711,37 @@ test('taskRecord: what was asked, the steps with proof, the links and the last e
   assert.equal(cutWords('the shipping alo…', 300), 'the shipping…', 'a quote the list had cut in a word')
 })
 
+// Caught: a message with several tasks grows past its limit, loses the lines that tie it to one, or is sent with a record of nothing;
+// what was sent, or lay in an old draft, no longer comes back as his words and the tasks.
+import { RECORD_MIN, TASKS_MESSAGE_MAX, cutRecord, joinMessages, fitRecords, splitRecords } from './lib.js'
+test('several tasks on a message: the records share its size, and it reads back as his words and the tasks', () => {
+  const words = 'refunds '.repeat(300), say = (k, ...a) => format(k, a)
+  const task = (id, w) => aTask(id, 'doing', 1, { title: `${id}: ${w}`, status: w, expects: w, steps: [{ title: w, done: false }, { title: w, done: true, proof: w }], links: [{ ref: w, url: `https://a.b/${id}`, state: 'open' }],
+    chats: Array.from({ length: 9 }, () => ({ title: words, machine: words })), history: Array.from({ length: 20 }, () => ({ at: 1, by: 'person', what: 'state', state: 'doing', text: w })) })
+  const make = (said, tasks) => fitRecords(said, tasks.length, (i, max) => taskRecord(tasks[i], say, { max, n: i, of: tasks.length, fresh: true }))
+  for (const n of [2, 3, 5, 8]) {
+    const tasks = Array.from({ length: n }, (_, i) => task(`t${i}`, words)), text = ['two  words\n\n```\n  code\n```', ...make('two  words\n\n```\n  code\n```', tasks)].join('\n\n'), back = splitRecords(text)
+    assert.ok(text.length <= TASKS_MESSAGE_MAX, `${n}: ${text.length}`)
+    assert.equal(back.text, 'two  words\n\n```\n  code\n```')
+    assert.deepEqual(back.records.map((r) => [r.id, r.title.startsWith(r.id), r.state]), tasks.map((x) => [x.id, true, 'In progress']))
+  }
+  // A short one leaves its room to the long ones.
+  const [a, b, c] = make('', [task('a', 'x'), task('b', words), task('c', words)])
+  assert.ok(a.length < 1500 && b.length > 2500 && c.length > 2500, `${[a, b, c].map((r) => r.length)}`)
+  assert.equal(make('x'.repeat(TASKS_MESSAGE_MAX - 2 * RECORD_MIN), [task('a', words), task('b', words)]), null)
+  assert.equal(make('x'.repeat(20000), [task('a', words)]).length, 1, 'one alone goes whatever the words')
+  // His words around one, as an old draft has them; a message cut on its way; one with none is left as it is.
+  assert.deepEqual(splitRecords(`before\n\n${a}\n\nafter`).text, 'before\n\nafter')
+  assert.equal(splitRecords(a.slice(0, 400)).records[0].id, 'a')
+  assert.deepEqual(splitRecords(' no [Tasks · tr-x] here '), { text: ' no [Tasks · tr-x] here ', records: [] })
+  // Saved messages sent as one: in order, and a task or a file on two of them once, also when one has the record in its words.
+  const card = (task) => ({ task, name: task, text: '' }), file = { path: '/s/a.png', name: 'a.png', image: true }
+  assert.deepEqual(joinMessages([{ text: '> quoted\n\nfirst\n', attach: [card('a'), file, card('b')] }, { text: '', attach: [card('b')] }, { text: `second\n\n${a}`, attach: [file] }, { text: a, attach: [] }]),
+    { text: `> quoted\n\nfirst\n\nsecond\n\n${a}`, attach: [file, card('b')] })
+  const cut = cutRecord(b, 1000)
+  assert.ok(cut.length <= 1000 && splitRecords(cut).records[0].text === cut && cut.endsWith('\n[tr-b]'))
+})
+
 // Caught: a task that went on in a new chat can't be resumed once its first chat is closed, or Resume goes back to the wrong one.
 test('resumeChat: the chat at work, else the one that last moved the task, else the one it was asked in', () => {
   const chat = (id, role, more = {}) => ({ id, role, chat: true, ...more }), of = (chats, moved = []) => resumeChat({ chats, history: moved.map((chat) => ({ chat })) })?.id

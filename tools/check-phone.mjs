@@ -1653,8 +1653,11 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await page.fill('#chat-text', kept); await page.waitForTimeout(400); await page.goBack(); await page.waitForTimeout(400)
   for (let i = 0; i < 2; i++) {
     await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .row')
-    const text = await page.evaluate(() => document.querySelector('#chat-text').value)
-    ok(text.startsWith(kept) && text.split('tr-t-demo-checkout]').length === 3 && ['Redesign the checkout in three steps', 'go ahead with the three steps', '[x] Split the page into cart, shipping and payment (PR #42)', '[ ] Payment step on the new provider', 'https://github.com/acme/web-shop/pull/42', 'Cart totals'].every((s) => text.includes(s)) && /may be wrong or old|pode estar errada ou velha/.test(text) && await page.evaluate(() => decodeURIComponent(location.hash).endsWith('c-main-new')), `${tag}: Resume adds the task's record, once, after what the draft held (${text.length} characters)`)
+    const [field, held] = await page.evaluate(() => [document.querySelector('#chat-text').value, document.querySelectorAll('#chat .att.task').length])
+    await page.tap('#chat .att.task .at-open'); await page.waitForSelector('.sheet .tk-record')
+    const text = await page.evaluate(() => document.querySelector('.sheet .tk-record').textContent)
+    await page.goBack(); await page.waitForTimeout(400)
+    ok(field === kept && held === 1 && text.split('tr-t-demo-checkout]').length === 3 && ['Redesign the checkout in three steps', 'go ahead with the three steps', '[x] Split the page into cart, shipping and payment (PR #42)', '[ ] Payment step on the new provider', 'https://github.com/acme/web-shop/pull/42', 'Cart totals'].every((s) => text.includes(s)) && /may be wrong or old|pode estar errada ou velha/.test(text) && await page.evaluate(() => decodeURIComponent(location.hash).endsWith('c-main-new')), `${tag}: Resume adds the task's card, once, beside what the draft held, and its record (${text.length} characters)`)
     await page.goBack(); await page.waitForTimeout(400)
   }
   ok(!wire.some((x) => /^chat\.(send|steer|answer|approve)|^reply\.send/.test(x)), `${tag}: Resume sends nothing (${[...new Set(wire)].join()})`)
@@ -1728,7 +1731,7 @@ for (const dark of [false, true]) {
   ok(p && !p.subs && !p.asks && p.n === String(of('c-price').length), `${tag}: an idle chat has it alone, and nothing asks (${JSON.stringify(p)})`)
   await shot('idle')
   await go('c-flaky'); p = await pill()
-  const open0 = of('c-flaky'), shown = () => page.evaluate(() => [...document.querySelectorAll('.sheet .tk-chat [data-task]')].map((x) => x.dataset.task))
+  const open0 = of('c-flaky'), shown = () => page.evaluate(() => [...document.querySelectorAll('.sheet .tk-chat .card[data-task]')].map((x) => x.dataset.task))
   ok(p?.asks && p.n === String(open0.length) && open0.length > 1 && /, (Asks you something|Pede algo a você)$/.test(p.label), `${tag}: a task that asks something marks it, in words too (${p?.label})`)
   await shot('waiting')
   // Reading back in the transcript, with a draft.
@@ -1826,6 +1829,10 @@ for (const dark of [false, true]) {
   const dropped = (await rows()).length
   await page.tap('#toast button'); await settle()
   ok(dropped === 1 && (await rows())[0][0] === 'something newer', `${tag}: Remove takes one off, and Undo puts it back`)
+  // Send all: where no tap on the pill, or meant for a row, lands; refused, the list stays; taken, it is empty.
+  await shot('all')
+  const room = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = r('.sheet [data-act="chat-later-send"]'), p = r('#chat .later-pill'), rows = [...document.querySelectorAll('.sheet .later-row')].map((e) => e.getBoundingClientRect().bottom); return { gap: b.top - Math.max(...rows), pill: b.top >= p.bottom || b.bottom <= p.top || b.left >= p.right || b.right <= p.left } })
+  ok(room.gap >= 12 && room.pill, `${tag}: Send all is apart from the rows and from the pill under it (${JSON.stringify(room)})`)
   await page.goBack(); await settle()
   ok(!wire.some((x) => /^chat\.(send|steer|answer|approve|queue)|^reply\.send/.test(x)), `${tag}: nothing was sent (${[...new Set(wire)].join()})`)
   await ctx.close()
@@ -1850,13 +1857,15 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
     ['Did you find which services use the old keys?', 'We still have to pick the vault', 'Two services fail with the new keys', 'One shared vault, and it is done', 'Did it show in every country?'],
     ['Does it work with two brands at once?', 'I have not reviewed the PR yet', 'The filters fail on my phone', 'Reviewed and merged, it is done', 'When does it come down?'],
   ][i]
-  // The record of a task with steps and links, as it lies in the chat's draft and in its editor.
+  // The record of a task with steps and links, as its card shows it.
   await openTask(page, 'checkout'); await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .row')
-  await page.evaluate(() => { document.querySelector('#chat-text').scrollTop = 0 })
-  ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${tag}: the record in the draft has no sideways scroll`)
   await shot('record-chat')
-  if (shots) { await page.tap('#chat [data-c="expand"]'); await page.waitForTimeout(400); await page.evaluate(() => { document.querySelector('.editor textarea').scrollTop = 0 }); await shot('record-whole'); await page.goBack(); await page.waitForTimeout(400) }
-  await page.fill('#chat-text', ''); await page.goBack(); await page.waitForTimeout(300)
+  await page.tap('#chat .att.task .at-open'); await page.waitForSelector('.sheet .tk-record'); await page.waitForTimeout(400)
+  ok(await fitsAll(page), `${tag}: the record has no sideways scroll`)
+  await shot('record-whole')
+  await page.tap('.sheet [data-act="chat-untask"]'); await page.waitForTimeout(400)
+  ok(!await page.evaluate(() => document.querySelector('#chat .att.task')), `${tag}: and is taken off the message there`)
+  await page.goBack(); await page.waitForTimeout(300)
   await openTask(page, ['webhooks', 'keys', 'filters'][i])
   await page.evaluate(() => { document.querySelector('#task .set-scroll').scrollTop = 0 })
   if (i < 2) await shot('comment-field')
@@ -1879,10 +1888,13 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
   await say(up, 'closed')
   ok(await page.evaluate(() => /not on the board|fora do quadro/.test(document.querySelector('#task').textContent)), `${tag}: the closed chat says it is not on the board`)
   await shot('comment-closed')
-  await page.tap('#task [data-act="tk-new-chat"]'); await page.waitForSelector('#chat-text')
-  const draft = await page.inputValue('#chat-text')
-  ok(draft.includes('Holiday notice in the footer') && draft.includes(up) && /Holiday hours · /.test(draft) && draft.endsWith('[tr-t-demo-holiday]'), `${tag}: a new chat opens with the task's record and its chats in the draft (${draft.length} characters)`)
-  await shot('record-new')
+  await page.tap('#task [data-act="tk-new-chat"]'); await page.waitForSelector('#chat .att.task')
+  await page.waitForTimeout(400); await shot('record-new')
+  ok(await page.inputValue('#chat-text') === '', `${tag}: a new chat's field is empty`)
+  await page.tap('#chat .att.task .at-open'); await page.waitForSelector('.sheet .tk-record')
+  const draft = await page.evaluate(() => document.querySelector('.sheet .tk-record').textContent)
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(draft.includes('Holiday notice in the footer') && draft.includes(up) && /Holiday hours · /.test(draft) && draft.endsWith('[tr-t-demo-holiday]'), `${tag}: a new chat opens with the task's record and its chats on a card (${draft.length} characters)`)
   await page.goBack(); await page.waitForTimeout(400)
   ok(await page.evaluate(() => !document.querySelector('#task').hidden), `${tag}: Back returns to the task`)
   await ctx.close()
@@ -1923,8 +1935,8 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
   ok(await page.evaluate(() => { const v = document.querySelector('#task'); return /A chat that was closed/.test(v.textContent) && !v.querySelector('[data-chat="gone"]') && !v.querySelector('a[href^="javascript"]') && !!v.querySelector('[data-act="tk-more"]') }),
     `${tag}: a chat that left the board is its title alone; a link that is not a web address does not open`)
   await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .row')
-  ok(await page.evaluate(() => decodeURIComponent(location.hash).endsWith('c-main-new') && document.querySelector('#chat-text').value.includes('tr-t-demo-worst]')), `${tag}: with the chat it was asked in closed, Resume goes to the one still on the board`)
-  await page.fill('#chat-text', ''); await page.goBack(); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => decodeURIComponent(location.hash).endsWith('c-main-new') && !!document.querySelector('#chat .att.task[data-task="t-demo-worst"]')), `${tag}: with the chat it was asked in closed, Resume goes to the one still on the board`)
+  await page.tap('#chat .att.task [data-c="unattach"]'); await page.goBack(); await page.waitForTimeout(300)
   await openTask(page, 'keys')
   await page.tap('#task [data-act="tk-at"][data-item="u1"]'); await page.waitForSelector('#chat [data-row="u1"]', { timeout: 8000 }); await page.waitForTimeout(600)
   const top = await page.evaluate(() => Math.round(document.querySelector('#chat [data-row="u1"]').getBoundingClientRect().top - document.querySelector('#chat .chat-scroll').getBoundingClientRect().top))
@@ -1939,6 +1951,132 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
   await page.goto(`${base}/?empty`); await page.waitForSelector('#tk-body .empty')
   await page.tap('#tk-body .empty [data-act="set-go"]'); await page.waitForSelector('#settings [data-do="plan"]')
   ok(true, `${tag}: an empty ledger says so and leads to Old chats`)
+  await ctx.close()
+}
+
+{ // The checks before these finished some of the demo's tasks: those used from here on are open again.
+  const { ctx, page } = await open(browser, { width: 390 })
+  await openTasks(page)
+  for (const id of ['flaky', 'webhooks', 'filters']) {
+    await openTask(page, id); await page.tap('#task [data-act="tk-state"]'); await page.waitForSelector('.sheet [data-act="tk-set"]'); await page.waitForTimeout(300)
+    await page.tap('.sheet [data-act="tk-set"][data-state="doing"]'); await page.waitForSelector('#task [data-act="tk-resume"]'); await page.waitForTimeout(400)
+  }
+  await ctx.close()
+}
+// Tasks on a message: a task is a card among the attachments, and the field stays his. Resume from a task opened inside a chat returns
+// to that chat with it; the chat's Tasks sheet adds and takes off with a tap each; a card shows what it sends, survives Save for later and a
+// reload, and is refused past the limit; sent, the chat shows his words and the cards, one opens its task, and an older message that carries a record
+// shows one too. With Tasks off none of it shows. It sends one message to one of the demo's chats.
+for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }]) {
+  const { ctx, page } = await open(browser, look), tag = `tasks on a message ${look.width}px ${look.dark ? 'dark' : 'light'}`, wire = []
+  const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-chat-cards-${name}-${look.width === 390 ? '' : `${look.width}-`}${look.dark ? 'dark' : 'light'}.png` }) } }
+  page.on('websocket', (w) => w.on('framesent', (f) => { try { wire.push(JSON.parse(f.payload)) } catch { /* not ours */ } }))
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  const cardId = (sid) => page.evaluate((sid) => [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith(sid))?.dataset.id, sid)
+  const go = async (id) => { await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id); await page.waitForSelector('#chat:not([hidden]) .row'); await page.waitForTimeout(500) }
+  const field = () => page.inputValue('#chat-text'), settle = () => page.waitForTimeout(400)
+  const cards = () => page.evaluate(() => [...document.querySelectorAll('#chat .att.task')].map((e) => e.dataset.task.replace('t-demo-', '')))
+  const at = () => page.evaluate(() => decodeURIComponent(location.hash))
+  const sheet = async () => { await page.tap('#chat .tasks-pill'); await page.waitForSelector('.sheet .tk-chat .card'); await settle() }
+  const add = (id) => page.tap(`.sheet [data-act="tk-add"][data-task="t-demo-${id}"]`)
+  await demoChat('c-flaky', false); await settle() // its agent asks, which takes one message
+  const flaky = await cardId('c-flaky')
+  await go(flaky)
+  // "webhooks" was asked in another chat: that is where Resume takes it from the Tasks tab.
+  await sheet(); await page.tap('.sheet .card[data-task="t-demo-webhooks"]'); await page.waitForSelector('#task:not([hidden]) .tk-title'); await settle()
+  await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat:not([hidden]) .att.task'); await settle()
+  ok(await at() === `#chat=${flaky}` && await field() === '' && (await cards()).join() === 'webhooks', `${tag}: Resume from a task opened in a chat stays there, with a card and an empty field (${await at()}, ${await cards()})`)
+  await page.goBack(); await page.waitForTimeout(500)
+  ok(!(await at()).startsWith('#task'), `${tag}: and Back from the chat does not go to the task again`)
+  await go(flaky)
+  await page.fill('#chat-text', look.width === 320 ? 'Esta já terminou?' : 'Is this one finished?'); await settle(); await shot('one')
+  await sheet()
+  ok(await page.evaluate(() => [...document.querySelectorAll('.sheet .tk-add')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.task).join()) === 't-demo-webhooks' && await fitsAll(page), `${tag}: the chat's sheet says which task is on the message`)
+  await shot('sheet')
+  await add('flaky'); await settle()
+  ok((await cards()).join() === 'webhooks,flaky' && !await page.evaluate(() => document.querySelector('#sheet-layer').hidden), `${tag}: a tap adds another without leaving (${await cards()})`)
+  await add('webhooks'); await settle(); ok((await cards()).join() === 'flaky', `${tag}: a second tap takes it off`)
+  await add('webhooks'); await settle(); await page.goBack(); await settle()
+  // What a card sends, before sending.
+  await page.tap('#chat .att.task .at-open'); await page.waitForSelector('.sheet .tk-record'); await settle()
+  const peek = await page.evaluate(() => document.querySelector('.sheet .tk-record').textContent)
+  ok(/ · tr-t-demo-flaky\]\n/.test(peek) && peek.endsWith('[tr-t-demo-flaky]') && await fitsAll(page), `${tag}: a tap on a card shows its record`)
+  await shot('record'); await page.goBack(); await settle()
+  // Kept: saved for later and back, then a reload, and in the full-screen editor.
+  await page.tap('#chat [data-c="save-later"]'); await settle()
+  ok(!(await cards()).length && await field() === '', `${tag}: Save for later takes the cards with the words`)
+  await page.tap('#chat .later-pill'); await page.waitForSelector('.sheet .later-row'); await settle(); await page.tap('.sheet [data-act="chat-later-back"]'); await settle()
+  ok((await cards()).join() === 'flaky,webhooks', `${tag}: and brings them back`)
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#chat .att.task'); await settle()
+  ok((await cards()).join() === 'flaky,webhooks' && (await field()).length > 5, `${tag}: a reload keeps them`)
+  // A task that is not this chat's, resumed from the Tasks tab, goes where it always did.
+  await openTask(page, 'filters'); await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .att.task'); await settle()
+  ok((await at()).endsWith('c-filters') && (await cards()).join() === 'filters', `${tag}: from the Tasks tab, Resume goes to the task's own chat`)
+  await page.tap('#chat .att.task [data-c="unattach"]'); await settle()
+  ok(!(await cards()).length && !await page.evaluate(() => (localStorage.getItem('ab.chat-drafts') || '').includes('t-demo-filters')), `${tag}: ✕ takes it off the draft too`)
+  // Too long: said plainly, and nothing leaves the field.
+  await go(flaky)
+  const words = await field()
+  await page.fill('#chat-text', 'x'.repeat(8000)); await settle(); await page.tap('#chat .cfield [data-c="send"]'); await settle()
+  ok(/9000/.test(await page.evaluate(() => document.querySelector('#toast').textContent)) && (await field()).length === 8000 && !wire.some((m) => m.type === 'chat.send'), `${tag}: past the limit it says so and sends nothing`)
+  await page.fill('#chat-text', words); await page.evaluate(() => { document.querySelector('#toast').hidden = true }); await settle()
+  if (look.width === 390 && shots) { // three of them, for the picture
+    await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('ab.chat-drafts')), k = Object.keys(d).find((x) => x.endsWith('c-flaky')); d[k].attach.push({ task: 't-demo-checkout', name: 'Redesign the checkout in three steps', text: '' }); window._d = JSON.stringify(d) })
+    const was = await page.evaluate(() => localStorage.getItem('ab.chat-drafts')), three = await page.evaluate(() => window._d)
+    const put = async (v) => { await page.evaluate(([a, b]) => { localStorage.setItem('ab.chat-drafts', b); dispatchEvent(new StorageEvent('storage', { key: 'ab.chat-drafts', oldValue: a, newValue: b })) }, [await page.evaluate(() => localStorage.getItem('ab.chat-drafts')), v]); await settle() }
+    await put(three); await shot('three'); await put(was)
+  }
+  // Sent: his words, then a record for each card on the wire; on screen, his words and the cards.
+  await page.tap('#chat .cfield [data-c="send"]'); await page.waitForTimeout(1500)
+  const sent = wire.find((m) => m.type === 'chat.send')?.text || ''
+  ok(sent.startsWith(`${words}\n\n[`) && ['flaky', 'webhooks'].every((id) => sent.split(`tr-t-demo-${id}]`).length === 3) && sent.length <= 9000, `${tag}: the agent gets his words and both records (${sent.length} characters)`)
+  const bubble = await page.evaluate(() => { const b = [...document.querySelectorAll('#chat .row.r-user .bubble')].at(-1); return { words: b.querySelector('.md')?.textContent.trim(), cards: [...b.querySelectorAll('.chip-task')].map((c) => c.dataset.task), raw: b.textContent.includes('tr-t-demo'), wide: b.scrollWidth > b.clientWidth } })
+  ok(bubble.words === words && bubble.cards.join() === 't-demo-flaky,t-demo-webhooks' && !bubble.raw && !bubble.wide && !(await cards()).length && await field() === '', `${tag}: the chat shows his words and two cards (${JSON.stringify(bubble)})`)
+  await shot('sent')
+  await page.tap('#chat .chip-task[data-task="t-demo-webhooks"]'); await page.waitForSelector('#task:not([hidden]) .tk-title'); await settle()
+  ok((await at()) === '#task=t-demo-webhooks', `${tag}: a card opens its task`)
+  await page.goBack(); await page.waitForSelector('#chat:not([hidden]) .row'); await settle()
+  await ctx.close()
+}
+{ // Tasks off: the cards leave the message and the chat, and come back with it.
+  const { ctx, page } = await open(browser, { width: 390 }), tag = 'tasks on a message, off'
+  const flip = async () => { await page.goto(`${base}/#settings/tasks`); await page.waitForSelector('#settings [data-act="tasks-on"]'); await page.waitForTimeout(400); await page.click('#settings [data-act="tasks-on"]'); await page.waitForTimeout(700); await page.goto(`${base}/`); await page.waitForSelector('#items .card') }
+  const seen = async () => { await page.evaluate(() => { const c = [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-flaky')); location.hash = `#chat=${encodeURIComponent(c.dataset.id)}` }); await page.waitForSelector('#chat:not([hidden]) .row'); await page.waitForTimeout(600); return page.evaluate(() => ({ cards: document.querySelectorAll('#chat .att.task').length, sent: document.querySelectorAll('#chat .chip-task').length, send: !!document.querySelector('#chat .cfield [data-c="send"]:not(:disabled)') })) }
+  await openTasks(page); await openTask(page, 'flaky'); await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .att.task'); await page.waitForTimeout(500)
+  await flip(); const off = await seen()
+  await flip(); const on = await seen()
+  ok(off.cards + off.sent === 0 && !off.send && on.cards === 1 && on.sent > 0 && on.send, `${tag}: no card, and nothing to send, until it is on again (${JSON.stringify([off, on])})`)
+  await ctx.close()
+}
+// All saved messages as one: the oldest first, a task on two of them once, and the field keeps what it holds. Refused, the list stays whole.
+for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }]) {
+  const { ctx, page } = await open(browser, look), tag = `send all saved ${look.width}px ${look.dark ? 'dark' : 'light'}`, wire = []
+  let refuse = false
+  await page.routeWebSocket(/\/ws$/, (ws) => { const server = ws.connectToServer(); server.onMessage((m) => ws.send(m)); ws.onMessage((m) => { const j = JSON.parse(m); wire.push(j); if (refuse && j.type === 'chat.send') return ws.send(JSON.stringify({ type: 'reply', id: j.id, ok: false, error: { code: 'x', message: 'refused here' } })); server.send(m) }) })
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  await demoChat('c-flaky', false)
+  const settle = () => page.waitForTimeout(400), pill = () => page.evaluate(() => { const e = document.querySelector('#chat .later-pill'); return e.hidden ? null : e.textContent.trim() })
+  await page.evaluate(() => { location.hash = `#chat=${encodeURIComponent([...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-flaky')).dataset.id)}` }); await page.waitForSelector('#chat .tasks-pill:not([hidden])'); await settle()
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt')), [one, two, kept] = pt ? ['Veja os limites de reembolso antes de mexer nos totais', 'E avise quando os testes passarem', 'ainda pensando'] : ['Check the refund limits before touching the totals', 'And tell me when the tests pass', 'still thinking']
+  const save = async (text, ids) => {
+    await page.fill('#chat-text', text); await page.tap('#chat .tasks-pill'); await page.waitForSelector('.sheet .tk-add'); await settle()
+    for (const id of ids) await page.tap(`.sheet .tk-add[data-task="t-demo-${id}"]`)
+    await page.goBack(); await settle(); await page.tap('#chat [data-c="save-later"]'); await settle()
+  }
+  const sheet = async () => { await page.tap('#chat .later-pill'); await page.waitForSelector('.sheet .later-row'); await settle() }
+  await save(one, ['flaky']); await sheet()
+  ok(!await page.$('.sheet [data-act="chat-later-send"]'), `${tag}: no button with one saved`)
+  await page.goBack(); await settle()
+  await save(two, ['flaky', 'webhooks']); await page.fill('#chat-text', kept); await sheet()
+  await page.evaluate(() => { document.querySelector('#toast').hidden = true }); ok(await fitsAll(page), `${tag}: the sheet fits`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-later-send-${look.width === 390 ? '' : '320-'}${look.dark ? 'dark' : 'light'}.png` })
+  refuse = true; await page.tap('.sheet [data-act="chat-later-send"]'); await page.waitForTimeout(700)
+  ok(await pill() === '2' && await page.evaluate(() => document.querySelector('#toast').textContent.includes('refused here') && !document.querySelector('#chat .bubble.pending')), `${tag}: refused, he is told and the list stays whole`)
+  refuse = false; await sheet(); await page.tap('.sheet [data-act="chat-later-send"]'); await page.waitForTimeout(1500)
+  const sent = wire.filter((m) => m.type === 'chat.send').at(-1).text
+  const last = await page.evaluate(() => { const b = [...document.querySelectorAll('#chat .row.r-user .bubble')].at(-1); return { words: [...b.querySelectorAll('.md p')].map((p) => p.textContent), cards: b.querySelectorAll('.chip-task').length } })
+  ok(sent.startsWith(`${one}\n\n${two}\n\n[`) && sent.split('tr-t-demo-flaky]').length === 3 && last.words.join('|') === `${one}|${two}` && last.cards === 2, `${tag}: one message with both, the oldest first, and each task once (${JSON.stringify(last)})`)
+  ok(await pill() === null && await page.inputValue('#chat-text') === kept, `${tag}: the list is empty, the pill gone, and the field as it was`)
   await ctx.close()
 }
 

@@ -167,6 +167,49 @@ final class FakePromptJudge: PromptJudge, @unchecked Sendable {
         #expect(shows(w, "Export button") == "done" && w.list.count == 2)
     }
 
+    /// What Orca's board keeps of a message: one line, 200 characters.
+    func board(_ s: String) -> String { String(s.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200)) }
+
+    /// Caught: of two tasks he asks about at once only the first shows In progress, or their turn moves a third or opens one; the chat
+    /// stays out of a task it was asked about.
+    @Test func twoRecordsInOneMessageTieTheTurnToBothTasksAndNoOther() async throws {
+        let w = await world()
+        w.model.rules.append(("Add the search box", { l, _ in [TaskChange(task: "new", evidence: l, title: "Search box", state: .doing)] }))
+        w.turn("b", "Add the search box", "It is in.")
+        await w.read()
+        let footer = rows(w)["Footer link"]
+        w.tasks.judge = nil
+        let text = record(w, "Export button") + "\n\n" + record(w, "Search box")
+        w.step("a", nil, DemoChat.text("user", text))
+        w.prompts["a"] = board(text); w.working = ["a"]
+        await w.read()
+        #expect(shows(w, "Export button") == "doing" && shows(w, "Search box") == "doing" && rows(w)["Footer link"] == footer)
+        #expect(w.task("Search box")?["chats"]?.array?.map { $0["id"]?.string } == ["b", "a"])
+        w.model.rules.append(("Both are finished", { l, i in [TaskChange(task: "=Export button", evidence: l, state: .done), TaskChange(task: "=Search box", evidence: l, state: .done),
+                                                             TaskChange(task: "=Footer link", evidence: l, state: .done), TaskChange(task: "new", evidence: i.lines[0].id, title: "Another", state: .doing)] }))
+        await end(w, "Both are finished.")
+        #expect(shows(w, "Export button") == "done" && shows(w, "Search box") == "done" && rows(w)["Footer link"] == footer && w.list.count == 3)
+        #expect(w.model.inputs.last?.tasks.map(\.title) == ["Export button", "Search box"])
+        #expect(w.model.inputs.last?.lines.prefix(2).map(\.text) == ["Let's go back to the task “Export button”.", "Let's go back to the task “Search box”."])
+    }
+
+    /// Caught: his words before a record hide it from the board, so nothing shows In progress; or a card and a notification show the
+    /// record's raw text.
+    @Test func theBoardSaysHisWordsAndTheTask() async throws {
+        let w = await world()
+        w.tasks.judge = nil
+        func prompt() -> String? { w.engine.inputs.snapshot.workspaces[0].agents.first { $0.orcaSessionId == "a" }?.prompt }
+        for (words, shown) in [("is it finished?", "is it finished? · Export button"), ("", "Export button"), (String(repeating: "word ", count: 36) + "x", String(repeating: "word ", count: 36) + "x"),
+                               (String(repeating: "long words ", count: 30), nil)] {
+            let text = (words.isEmpty ? "" : words + "\n\n") + record(w, "Export button")
+            w.step("a", nil, DemoChat.text("user", text))
+            w.prompts["a"] = board(text); w.working = ["a"]
+            await w.read()
+            #expect(prompt() == shown ?? board(text) && shows(w, "Export button") == "doing", "\(words.prefix(20))")
+            await end(w, "Yes.")
+        }
+    }
+
     /// Caught: another agent's mail counts as something the person did.
     @Test func mailMovesItsTaskButIsNotThePersonsAct() async throws {
         let w = await world()

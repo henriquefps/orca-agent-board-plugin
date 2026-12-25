@@ -96,6 +96,7 @@ final class TaskWorld {
         e.chatPortOverride = host
         e.fanout = { [unowned server] in server.fanout(full: $0) }
         e.onSnapshot = { [unowned tasks] in tasks.observe($0) }
+        e.taskTitle = { [unowned tasks] in tasks.title($0) }
         tasks.onChange = { [unowned e] in e.changed() }
         tasks.clock = { [unowned self] in self.now }
         inbox.clock = tasks.clock
