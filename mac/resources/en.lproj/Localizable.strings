@@ -876,6 +876,14 @@
 "Let's go back to this task." = "Let's go back to this task.";
 "Let's go on with this task in a new chat." = "Let's go on with this task in a new chat.";
 "Below is what my Tasks list has about it. The list is kept from outside the chats and may be wrong or old: first tell me whether it is right and what is really left. Then continue, and only with this task." = "Below is what my Tasks list has about it. The list is kept from outside the chats and may be wrong or old: first tell me whether it is right and what is really left. Then continue, and only with this task.";
+"This message has what my Tasks list knows of each of %d tasks. The list is kept from outside the chats and may be wrong or old: first tell me, task by task, whether it is right and what is really left. Then continue, and only with these tasks." = "This message has what my Tasks list knows of each of %d tasks. The list is kept from outside the chats and may be wrong or old: first tell me, task by task, whether it is right and what is really left. Then continue, and only with these tasks.";
+"Task" = "Task";
+"On your message" = "On your message";
+"Add to your message" = "Add to your message";
+"Take off the message" = "Take off the message";
+"A tap opens a task; + adds it to your message." = "A tap opens a task; + adds it to your message.";
+"This goes after your words, for the agent to read." = "This goes after your words, for the agent to read.";
+"A message with several tasks has at most %d characters. Shorten it or take a task off." = "A message with several tasks has at most %d characters. Shorten it or take a task off.";
 "Task: %@" = "Task: %@";
 "State: %@" = "State: %@";
 "What I asked:" = "What I asked:";

@@ -65,7 +65,7 @@ Only your own Tailscale login gets in. Anyone else on the tailnet gets "Forbidde
 |---|---|
 | ![](screenshots/phone-task-comment-closed-light.png) | ![](screenshots/phone-task-comment-closed-dark.png) |
 
-| Resume: the record in the draft (light) | (dark) | In the editor | In a new chat |
+| Resume: the task on the message (light) | (dark) | What it sends | In a new chat |
 |---|---|---|---|
 | ![](screenshots/phone-task-record-chat-light.png) | ![](screenshots/phone-task-record-chat-dark.png) | ![](screenshots/phone-task-record-whole-light.png) | ![](screenshots/phone-task-record-new-light.png) |
 
@@ -110,14 +110,15 @@ with that switch on every open phone. Its badge counts the tasks that ask you so
   then shows why, where it says where a task stands, and the steps as they were. Next to it the project; under it what is
   expected of you and where it stands.
 - **Resume in the chat** (while it is not done or dropped) opens a chat of the task that is on the board: the one other chat at work on it, else
-  the one that last moved it, else the one it was asked in. With none there is no Resume. [The task's record](tasks.md#resuming-a-task) comes in the draft, after what the draft already held: what you asked and when, the steps, the links, where it stands and the last events, with the
-  request to check it before going on. You edit and send: nothing is sent by itself. A record still in the draft is not added again.
+  the one that last moved it, else the one it was asked in. With none there is no Resume. From a task opened in a chat (its Tasks sheet, a card on a message), it returns to
+  that chat instead. The task goes [on the message](#the-chat) as a card, beside what the draft already held, and once; the field stays
+  yours. Nothing is sent by itself.
 - **A comment field** stays at the bottom, whatever the task's state. What you write there is about this task: it corrects the list
   as your word, and when the list can't answer it, the computer asks the chat for you ([how](tasks.md#comments)). It shows in the
   history with its outcome right under it: what changed, "Asked “chat”" with the question, or that nothing changed and why. While
   the chat's answer is on its way the task shows In progress; the answer enters the history. **Retry** is there when the comment
   was not read or not sent. When the task's chats are closed, **New chat in this project with the task's context** opens one with
-  the same record and the chats the task had, in a draft you edit and send (on a machine connected over OrcaLink). Words not sent yet stay in the field until the page reloads.
+  the same card, whose record also has the chats the task had (on a machine connected over OrcaLink). Words not sent yet stay in the field until the page reloads.
 - **Steps**, each with its proof; a tap marks or unmarks one.
 - **Chats:** each one's part (asked here, works on it, was asked about it), its machine, how it is doing now (working, waiting
   on you, idle) and since when its answer is awaited. A tap opens it, in Orca mobile when it has no chat here. A chat that is
@@ -418,6 +419,31 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | 320 px, pt-BR | A chat with no open task |
   |---|---|
   | ![](screenshots/phone-chat-tasks-320-light.png) | ![](screenshots/phone-chat-tasks-none-light.png) |
+- **Tasks on a message:** a task goes with a message as a card above the field, in the row of the photos and files: its state's
+  icon, its title and its state, and ✕ to take it off. **Resume in the chat** puts one there, and so does the **+** beside each task
+  in *Tasks of this chat*, one tap each without leaving the sheet; a check marks those already on the message, and a tap on it
+  takes one off. A tap on a card shows, word for word, what it sends: [the task's record](tasks.md#resuming-a-task), written when the message
+  goes, after your words. A message with one task is as long as you like; one with several has at most 9,000 characters, words
+  included, and each record shortens to fit. Past that the app says so, and adds or sends nothing. Cards stay with the
+  draft, with a message saved for later and through a reload; Clear leaves them, as it leaves files. The full-screen editor counts them with the attachments.
+
+  On a sent message the record is a card too, on every device and on messages sent before there were cards: the title and
+  the state the task has now, and a tap opens it. A task that left the list keeps the title and state it was sent with, and
+  opens nothing. The Queued list, the chat's card on the board and notifications say your words and the tasks' titles; Copy copies your
+  words, and Edit gives both back. A record that lies in the field as text is sent as it is. With Tasks off there are no cards: those
+  in a draft wait unseen and unsent, and a sent record is its text.
+
+  | One task (light) | (dark) | Three (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-cards-one-light.png) | ![](screenshots/phone-chat-cards-one-dark.png) | ![](screenshots/phone-chat-cards-three-light.png) | ![](screenshots/phone-chat-cards-three-dark.png) |
+
+  | Sent (light) | (dark) | The chat's tasks (light) | (dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-cards-sent-light.png) | ![](screenshots/phone-chat-cards-sent-dark.png) | ![](screenshots/phone-chat-cards-sheet-light.png) | ![](screenshots/phone-chat-cards-sheet-dark.png) |
+
+  | 320 px, pt-BR: one | Sent | The chat's tasks |
+  |---|---|---|
+  | ![](screenshots/phone-chat-cards-one-320-pt.png) | ![](screenshots/phone-chat-cards-sent-320-pt.png) | ![](screenshots/phone-chat-cards-sheet-320-pt.png) |
 - **Saved for later:** the bookmark in the open composer's toolbar, before Copy all, shows while the field has text or an attachment.
   One tap moves the whole message (text, quotes, mentions, attachments) to this chat's list and empties the field, with **Undo** in
   the toast. It waits while an attachment is uploading; one that failed to upload stays in the field. A pill at the right of the

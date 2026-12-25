@@ -312,7 +312,7 @@ public final class AndroidCenter {
                     if !isWaiting(a) { turns[a.id] = nil } // a prompt does not end the turn
                     continue
                 }
-                let id = a.id, prompt = inboxHash(a.prompt ?? "")
+                let id = a.id, prompt = inboxHash(a.promptSent ?? "")
                 guard turns[id]?.prompt != prompt else { continue }
                 turns[id] = (prompt, first ? nil : clock())
                 guard opensChat(id) else { continue }

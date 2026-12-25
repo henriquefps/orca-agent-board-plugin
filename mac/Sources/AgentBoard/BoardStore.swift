@@ -334,7 +334,8 @@ final class BoardStore: ObservableObject {
 
     private static let renderTiming = ProcessInfo.processInfo.environment["AGENTBOARD_RENDER_TIMING"] == "1"
 
-    private func apply(_ s: BoardSnapshot) {
+    private func apply(_ read: BoardSnapshot) {
+        let s = read.withoutTaskRecords { _ in nil } // the list is the phone's
         if Self.renderTiming { logRenderTime(cards: s.workspaces.reduce(0) { $0 + $1.agents.count }) }
         snapshot = s
         fam = family(s.workspaces)

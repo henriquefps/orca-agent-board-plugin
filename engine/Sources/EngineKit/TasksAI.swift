@@ -83,10 +83,10 @@ struct TaskPiece: Sendable {
     var before: TaskLine?
     var lines: [TaskLine]
     var end: TaskMark
-    /// The comment or the record that opened this turn, and its task, which alone the turn is about.
+    /// The comment or the records that opened this turn, and their tasks, which alone the turn is about.
     var comment: String?
-    var record: String?
-    var task: String?
+    var records: [String] = []
+    var only: [String] = []
     var chars: Int { lines.reduce(before?.text.count ?? 0) { $0 + $1.text.count } }
 }
 
@@ -204,8 +204,8 @@ enum TaskText {
             case "message" where i.role == "user":
                 if i.from == nil, case let (refs, rest) = TaskCommentFrame.split(i.text ?? ""), !refs.isEmpty {
                     let joined = i.turn != nil && items[..<n].contains { $0.turn == i.turn && $0.role != "user" }
-                    for r in refs { add(.person, i.text ?? "") {
-                        if r.hasPrefix("tr-") { $0.record = String(r.dropFirst(3)) } else { $0.comment = r }
+                    for r in refs { add(.person, r.id.hasPrefix("tr-") ? r.text : i.text ?? "") {
+                        if r.id.hasPrefix("tr-") { $0.record = String(r.id.dropFirst(3)) } else { $0.comment = r.id }
                         $0.joined = joined
                     } }
                     if !rest.isEmpty { add(.person, middle(rest, personChars)) }
@@ -299,19 +299,20 @@ enum TaskText {
             if turns.isEmpty || (opens && turns[turns.count - 1].contains { $0.who == .agent || $0.who == .fact }) { turns.append([]) }
             turns[turns.count - 1].append(l)
         }
-        var out: [TaskPiece] = [], cur: [TaskLine] = [], size = 0, last = before, alone: TaskLine?
+        var out: [TaskPiece] = [], cur: [TaskLine] = [], size = 0, last = before, alone: [TaskLine] = []
         func close() {
             guard !cur.isEmpty else { return }
             for i in cur.indices { cur[i].id = "m\(i + 1)" }
-            out.append(TaskPiece(before: last, lines: cur, end: cur[cur.count - 1].mark, comment: alone?.comment, record: alone?.record))
+            out.append(TaskPiece(before: last, lines: cur, end: cur[cur.count - 1].mark, comment: alone.first?.comment, records: alone.compactMap(\.record)))
             if var a = cur.last(where: { $0.who == .agent }) { a.id = "m0"; last = a }
             cur = []; size = 0
         }
         for t in turns {
             let n = t.reduce(0) { $0 + $1.text.count }
-            // A turn that only a comment or a record opened is a piece of its own.
-            let own = t.filter { $0.who == .person || $0.who == .mail }.count == 1 && !t[0].joined && (t[0].comment ?? t[0].record) != nil ? t[0] : nil
-            if size + n > max || own != nil || alone != nil { close() }
+            // A turn that only a comment or the records of one message opened is a piece of its own.
+            let opened = t.filter { $0.who == .person || $0.who == .mail }, records = opened.allSatisfy { $0.record != nil && $0.item == t[0].item }
+            let own = opened.first?.item == t[0].item && !t[0].joined && (records || opened.count == 1 && t[0].comment != nil) ? opened : []
+            if size + n > max || !own.isEmpty || !alone.isEmpty { close() }
             alone = own
             for l in t {
                 if size + l.text.count > max { close() }

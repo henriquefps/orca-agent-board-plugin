@@ -244,6 +244,9 @@ public final class Tasks {
         loadComments()
     }
 
+    /// The title the board shows for a task whose record a message carries.
+    public func title(_ id: String) -> String? { resumed(id).flatMap { tasks[$0]?.title } }
+
     struct Kept: Codable { var chats: [String: TaskChatRecord]; var mail: [String: TaskMail]; var joined: [String: String]; var imports: [String: TaskImportChat] }
 
     // MARK: Settings
@@ -334,7 +337,7 @@ public final class Tasks {
                                     member: profileMemberKey(w), repo: w.project.hasPrefix("github.com/") ? String(w.project.dropFirst("github.com/".count)) : nil,
                                     seen: working ? 0 : a.turnEndedAt ?? a.updatedAt,
                                     folders: [w.path.split(separator: "/").last.map(String.init) ?? "", w.repo, w.name, Inbox.project(w, snap)],
-                                    working: working, waiting: isWaiting(a), prompt: inboxHash(a.prompt ?? ""), record: isTaskRecord(a.prompt))
+                                    working: working, waiting: isWaiting(a), prompt: inboxHash(a.promptSent ?? ""), record: mayCarryTasks(a.promptSent))
             }
         }
         if !imports.isEmpty { matchImports() }
@@ -478,10 +481,10 @@ public final class Tasks {
             piece.lines[i].text = L("Let's go back to the task “%@”.", t.title)
             resume(id, in: sid)
         } }
-        if piece.comment.map({ find($0) != nil }) ?? piece.record.map({ tasks[joined[$0] ?? $0] != nil }) ?? false {
+        if piece.comment.map({ find($0) != nil }) ?? piece.records.contains(where: { tasks[joined[$0] ?? $0] != nil }) {
             // A task he said is not one takes nothing, and neither does any other.
-            guard let id = piece.comment.flatMap(commented) ?? piece.record.flatMap(resumed) else { return nil }
-            piece.task = id
+            piece.only = piece.comment.map { [$0].compactMap(commented) } ?? piece.records.compactMap(resumed)
+            guard !piece.only.isEmpty else { return nil }
         }
         settle(&piece, sid)
         let listed = listed(sid, piece)
@@ -518,7 +521,7 @@ public final class Tasks {
         guard on, let answer else { return "failed" }
         apply(answer, piece, sid, labels)
         settle(&piece, sid)
-        save(waits(piece, sid) + (piece.task == nil ? once(sid) + divert(piece, sid) : []))
+        save(waits(piece, sid) + (piece.only.isEmpty ? once(sid) + divert(piece, sid) : []))
         return nil
     }
 
@@ -528,8 +531,10 @@ public final class Tasks {
         inbox.checkLimit()
     }
 
-    /// The tasks a piece may move: one alone in a turn that its comment or its record opened, else the chat's.
-    func listed(_ sid: String, _ piece: TaskPiece) -> [LedgerTask] { piece.task.map { [tasks[$0]].compactMap { $0 } } ?? listed(sid) }
+    /// The tasks a piece may move: those of the comment or the records that opened its turn, else the chat's.
+    func listed(_ sid: String, _ piece: TaskPiece) -> [LedgerTask] {
+        piece.only.isEmpty ? listed(sid) : Set(piece.only).compactMap { tasks[$0] }.sorted { ($0.askedAt, $0.id) < ($1.askedAt, $1.id) }
+    }
 
     /// The chat's tasks as the model sees them: the open ones and the last finished, oldest first.
     func listed(_ sid: String) -> [LedgerTask] {
@@ -725,7 +730,7 @@ public final class Tasks {
             if c.state == .done, l.who != .person, !c.expects.isEmpty { c.state = .you }
             let new = labels[c.task] == nil
             if labels[c.task] == nil {
-                guard c.task.hasPrefix("new"), piece.task == nil else { dropped += 1; continue }
+                guard c.task.hasPrefix("new"), piece.only.isEmpty else { dropped += 1; continue }
                 if let s = step(c, l, sid) { labels[c.task] = s.task; part[c.task] = s.n }
                 else if let id = open(c, Self.asked(c, l, piece), sid, expects: a.changes.last { $0.task == c.task && $0.state == .you }?.expects ?? "") { labels[c.task] = id } else { dropped += 1; continue }
             }
@@ -818,7 +823,7 @@ public final class Tasks {
             if t != tasks[only] { tasks[only] = t; if touched.isEmpty { touched.append(only) } }
         }
         for id in touched { suggest(id) }
-        if piece.task == nil { chats[sid, default: TaskChatRecord()].offers = a.offers }
+        if piece.only.isEmpty { chats[sid, default: TaskChatRecord()].offers = a.offers }
         compare(piece, sid, about)
         if dropped > 0 { log("tasks: \(dropped) changes left out (no evidence in the turn)") }
         save(touched)

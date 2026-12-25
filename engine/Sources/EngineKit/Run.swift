@@ -188,6 +188,7 @@ public enum EngineMain {
                 log("tasks: \(tasks.on ? "on" : "off")")
             }
             s.tasks = tasks
+            engine.taskTitle = { [unowned tasks] in tasks.title($0) }
             inbox.onNote = { [unowned engine] note in push.notify(note, profiles: engine.prefs.profiles) }
             push.opensChat = { [unowned engine] card in engine.phoneChat(cardId: card) }
             s.inbox = inbox

@@ -1093,11 +1093,15 @@ export function switchLabel(sw, t, clock) {
 export const DRAFT_MAX_AGE = 30 * 24 * 3600 * 1000 // ms
 export const DRAFT_MAX = 50
 
-/** What a draft keeps of an attachment: its host reference (the file is already on the chat's computer), never bytes. */
-const draftAttachment = (a) => (a && typeof a.path === 'string' && a.path && typeof a.name === 'string' ? { path: a.path, name: a.name, image: !!a.image } : null)
+/** What a draft keeps of an attachment: its host reference (the file is already on the chat's computer), never bytes; of a task
+ *  put on the message, its id, title and record. */
+const draftAttachment = (a) => (typeof a?.task === 'string' && a.task ? { task: a.task, name: String(a.name ?? ''), text: String(a.text ?? ''), ...(a.fresh ? { fresh: true } : {}) } : a && typeof a.path === 'string' && a.path && typeof a.name === 'string' ? { path: a.path, name: a.name, image: !!a.image } : null)
 
 /** The attachments a draft keeps from the composer's: the ones uploaded (`state` 'ready'); one still uploading is dropped. */
 export const draftAttachments = (attach) => (attach || []).filter((a) => a?.state === 'ready').map(draftAttachment).filter(Boolean)
+
+/** Two attachments are the same one: one task, or one file. */
+export const sameAttach = (a, b) => (a.task || b.task ? a.task === b.task : a.path === b.path)
 
 /** `drafts` ({ [chat key]: { text, at, attach? } }) without the entries older than 30 days or holding nothing, and
  *  without the oldest beyond 50. */
@@ -1565,10 +1569,11 @@ export function returnedText(draft, text) {
 }
 
 /** What a sent message gives back: its words without the marks and paths of its attachments, and those as the composer
- *  holds them (already on the chat's computer). */
-export function returnedMessage(it, pasted) {
-  const { text, attachments } = splitAttachments(it.text, pasted, it.images?.length)
-  return { text, attach: [...(it.images || []).map((path) => ({ path, name: path.split(/[\\/]/).at(-1), image: true })), ...attachments.map((a) => ({ ...a, image: false }))] }
+ *  holds them (already on the chat's computer). `cards`: the tasks whose records it carries are attachments too. */
+export function returnedMessage(it, pasted, cards = false) {
+  const { text: said, records } = cards ? splitRecords(it.text) : { text: it.text, records: [] }
+  const { text, attachments } = splitAttachments(said, pasted, it.images?.length)
+  return { text, attach: [...records.map((r) => ({ task: r.id, name: r.title, text: r.text })), ...(it.images || []).map((path) => ({ path, name: path.split(/[\\/]/).at(-1), image: true })), ...attachments.map((a) => ({ ...a, image: false }))] }
 }
 
 // MARK: The Inbox (inbox.js; docs/inbox.md)
@@ -1843,18 +1848,21 @@ export function cutWords(s, max) {
   return `${whole.replace(/[\s,;:.]+$/, '')}…`
 }
 
-/** What the list has of task `x`, for the agent that goes on with it: the draft of Resume, or (`fresh`) of a new chat, which
- *  also names the task's chats. Only data on its page; over `RECORD_MAX` the older events, then his lines, the steps
- *  and the links between the first and the last are left out, and it says how many steps and links. */
-export function taskRecord(x, t, { locale = 'en', fresh = false } = {}) {
+/** What the list has of task `x`, for the agent that goes on with it: the card of Resume, or (`fresh`) of a new chat, which
+ *  also names the task's chats. Only data on its page; over `max` the older events, then his lines, the steps
+ *  and the links between the first and the last are left out, and it says how many steps and links; then what is left is cut
+ *  shorter. `n` of `of`: its place among the message's tasks; the first says what the records are, for all. */
+export function taskRecord(x, t, { locale = 'en', fresh = false, max: most = RECORD_MAX, n: nth = 0, of = 1 } = {}) {
+  let wide = 1
+  const cut = (s, max) => cutWords(s, Math.round(max * wide))
   const when = (at) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
-  const quote = (s, max) => `“${cutWords(s, max)}”`
+  const quote = (s, max) => `“${cut(s, max)}”`
   const past = [...x.history].reverse(), his = past.filter((e) => e.text && (e.by === 'person' || e.comment)), first = his[0] ?? past.find((e) => e.text)
   const line = (e) => {
     const who = { person: 'Me', app: 'Me', agent: 'Agent', mail: 'Another agent' }[e.by], state = e.comment ? taskIn(e.comment) : e.what === 'state' && taskIn(e)
     const said = e.comment || ['state', 'note', 'reply'].includes(e.what) ? e.text && quote(e.text, 300)
-      : e.what === 'step' ? t(e.state === 'todo' ? 'Step reopened: %@' : 'Step done: %@', cutWords(e.step, 120)) + (e.text ? ` (${cutWords(e.text, 80)})` : '')
-      : taskEventWords({ ...e, text: cutWords(e.text, 120) }, t).main
+      : e.what === 'step' ? t(e.state === 'todo' ? 'Step reopened: %@' : 'Step done: %@', cut(e.step, 120)) + (e.text ? ` (${cut(e.text, 80)})` : '')
+      : taskEventWords({ ...e, text: cut(e.text, 120) }, t).main
     return `- ${[when(e.at), who && t(who)].filter(Boolean).join(' · ')}${state ? ` → ${t(RECORD_STATE[state])}` : ''}${said ? `: ${said}` : ''}`
   }
   const more = (n) => (n > 0 ? [`- ${t('and %d more', n)}`] : [])
@@ -1864,22 +1872,68 @@ export function taskRecord(x, t, { locale = 'en', fresh = false } = {}) {
     const keep = new Set([...done.slice(done.length - n.done), ...open.slice(0, n.open)])
     return [
       recordMark(x, t),
-      `${t(fresh ? 'Let\'s go on with this task in a new chat.' : 'Let\'s go back to this task.')} ${t('Below is what my Tasks list has about it. The list is kept from outside the chats and may be wrong or old: first tell me whether it is right and what is really left. Then continue, and only with this task.')}`,
-      `${t('Task: %@', cutWords(x.title, 200))}\n${t('State: %@', t(RECORD_STATE[taskShown(x)]))}`,
+      `${t(fresh ? 'Let\'s go on with this task in a new chat.' : 'Let\'s go back to this task.')} ${nth ? '' : of > 1 ? t('This message has what my Tasks list knows of each of %d tasks. The list is kept from outside the chats and may be wrong or old: first tell me, task by task, whether it is right and what is really left. Then continue, and only with these tasks.', of) : t('Below is what my Tasks list has about it. The list is kept from outside the chats and may be wrong or old: first tell me whether it is right and what is really left. Then continue, and only with this task.')}`.trim(),
+      `${t('Task: %@', cut(x.title, 200))}\n${t('State: %@', t(RECORD_STATE[taskShown(x)]))}`,
       part(t('What I asked:'), [first, ...his.slice(1).slice(Math.max(0, his.length - 1 - n.his))].filter(Boolean).map(line)),
-      part(t('Steps, %d of %d done:', done.length, x.steps.length), [...x.steps.filter((s) => keep.has(s)).map((s) => `- [${s.done ? 'x' : ' '}] ${cutWords(s.title, 120)}${s.done && s.proof ? ` (${cutWords(s.proof, 80)})` : ''}`), ...more(x.steps.length - keep.size)]),
-      part(t('Links:'), [...x.links.slice(x.links.length - n.links).map((l) => `- ${[l.ref, linkState(l, t), l.step && t('step %d', l.step)].filter(Boolean).join(', ')}${safeHref(l.url) && l.url.length <= 160 ? `: ${l.url}` : ''}`.slice(0, 260)), ...more(x.links.length - n.links)]),
-      [x.status && t('Where it stands: %@', cutWords(x.status, 300)), x.expects && t('Expected of me: %@', cutWords(x.expects, 400))].filter(Boolean).join('\n'),
+      part(t('Steps, %d of %d done:', done.length, x.steps.length), [...x.steps.filter((s) => keep.has(s)).map((s) => `- [${s.done ? 'x' : ' '}] ${cut(s.title, 120)}${s.done && s.proof ? ` (${cut(s.proof, 80)})` : ''}`), ...more(x.steps.length - keep.size)]),
+      part(t('Links:'), [...x.links.slice(x.links.length - n.links).map((l) => `- ${[l.ref, linkState(l, t), l.step && t('step %d', l.step)].filter(Boolean).join(', ')}${safeHref(l.url) && l.url.length <= 160 * wide ? `: ${l.url}` : ''}`.slice(0, Math.round(260 * wide))), ...more(x.links.length - n.links)]),
+      [x.status && t('Where it stands: %@', cut(x.status, 300)), x.expects && t('Expected of me: %@', cut(x.expects, 400))].filter(Boolean).join('\n'),
       part(t('Last events:'), rest.slice(Math.max(0, rest.length - n.events)).map(line)),
-      fresh && part(t('Its chats, which may be closed:'), [...x.chats.slice(0, 4).map((c) => `- ${[cutWords(c.title || t('Chat'), 80), cutWords(c.machine, 40)].filter(Boolean).join(' · ')}`), ...more(x.chats.length - 4)]),
+      fresh && part(t('Its chats, which may be closed:'), [...x.chats.slice(0, 4).map((c) => `- ${[cut(c.title || t('Chat'), 80), cut(c.machine, 40)].filter(Boolean).join(' · ')}`), ...more(x.chats.length - 4)]),
       `[tr-${x.id}]`,
     ].filter(Boolean).join('\n\n')
   }
   const n = { events: 4, his: 3, done: Math.min(8, done.length), open: Math.min(12, open.length), links: Math.min(5, x.links.length) }
   const least = [['events', 2], ['done', 3], ['his', 1], ['links', 2], ['open', 4], ['events', 0], ['done', 0], ['his', 0], ['links', 1], ['open', 2]]
   let text = build(n)
-  for (const [k, min] of least) while (text.length > RECORD_MAX && n[k] > min) { n[k]--; text = build(n) }
+  for (const [k, min] of least) while (text.length > most && n[k] > min) { n[k]--; text = build(n) }
+  for (const w of [0.6, 0.35, 0.2]) if (text.length > most) { wide = w; text = build(n) }
+  for (const k of ['links', 'open']) while (text.length > most && n[k] > 0) { n[k]--; text = build(n) }
   return text
+}
+
+// MARK: Tasks on a message (docs/phone.md, "Tasks on a message"): his words, then each task's record. On screen a record is a
+// card: its two marked lines say which task it is, and its third paragraph the title and the state.
+
+/** The most characters of a message with several tasks, and the least each record is worth sending with. */
+export const TASKS_MESSAGE_MAX = 9000, RECORD_MIN = 1000
+
+const RECORD_PART = /(?:^|\n)(\[[^\]\n]{1,40} · tr-([A-Za-z0-9-]{1,60})\]\n(?:[\s\S]*?\n\[tr-\2\](?=\n|$)|[\s\S]*$))/g
+
+/** A message's own words and the records it carries: `{text, records: [{id, title, state, text}]}`. */
+export function splitRecords(text) {
+  const src = String(text ?? ''), records = [], said = []
+  let at = 0
+  for (const m of src.includes(' · tr-') ? src.matchAll(RECORD_PART) : []) {
+    const [title, state] = (m[1].split('\n\n')[2] ?? '').split('\n').map((l) => l.replace(/^.*?: /, '').trim())
+    records.push({ id: m[2], title: title || '', state: state || '', text: m[1] })
+    said.push(src.slice(at, m.index))
+    at = m.index + m[0].length
+  }
+  if (!records.length) return { text: src, records }
+  return { text: [...said, src.slice(at)].map((s) => s.replace(/^\s*\n|\s+$/g, '')).filter(Boolean).join('\n\n'), records }
+}
+
+/** The records of `n` tasks that go with `words` in one message, or null when they do not fit. `record(i, max)`: the i-th's, in
+ *  at most `max` characters. One alone has all of its room, whatever the words; several share what the words leave, and what
+ *  a short one does not use goes to the others. */
+export function fitRecords(words, n, record) {
+  if (n < 2) return n ? [record(0, RECORD_MAX)] : []
+  let room = TASKS_MESSAGE_MAX - words.trimEnd().length - 2 * n
+  if (room < n * RECORD_MIN) return null
+  const out = [], order = Array.from({ length: n }, (_, i) => ({ i, long: record(i, RECORD_MAX).length })).sort((a, b) => a.long - b.long)
+  order.forEach(({ i }, k) => {
+    out[i] = record(i, Math.min(RECORD_MAX, Math.floor(room / (n - k))))
+    room -= out[i].length
+  })
+  return room < 0 ? null : out
+}
+
+/** A record kept as text (its task left the list), in at most `max` characters, its last line kept. */
+export function cutRecord(text, max) {
+  if (text.length <= max) return text
+  const end = `\n\n${text.slice(text.lastIndexOf('\n') + 1)}`
+  return `${text.slice(0, max - end.length - 1).trimEnd()}…${end}`
 }
 
 /** When something happened, short: the time today, else the day ("21 Dec"). */

@@ -5,9 +5,9 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
-import { chatTasksSheet, tasksOfChat } from './tasks.js'
+import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 import { sharedFile, sharedLanded, sharedRemoved, suggestTarget } from './share.js'
@@ -317,7 +317,7 @@ const grow = (ta) => {
 function syncOpen() {
   const box = $('#chat .cfield'), ta = $('#chat-text')
   if (!box || !C) return
-  const open = composerOpen({ focused: document.activeElement === ta, text: ta.value, attachments: C.attach.length, quoting: !!quoting() })
+  const open = composerOpen({ focused: document.activeElement === ta, text: ta.value, attachments: onMessage().length, quoting: !!quoting() })
   if (box.classList.contains('open') === open) return
   box.classList.toggle('open', open)
   grow(ta)
@@ -581,20 +581,20 @@ function limitTimer() {
 
 function userHtml(it) {
   const imgs = (it.images || []).map((p) => /^https?:/i.test(p) ? '' : `<img alt="" loading="lazy" src="/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(p)}">`).join('')
-  const { text, attachments } = userParts(it)
+  const { text, attachments, records } = userParts(it)
   const mark = it.pending === 'failed' ? `<div class="unsent c-failed">${icon('warning-circle')}<span>${esc(t('Not sent'))}</span><button class="btn" data-c="restore" data-id="${esc(it.id)}">${esc(t('Restore'))}</button><button class="icon-btn" data-c="dismiss" data-id="${esc(it.id)}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></div>`
     : it.pending ? `<span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span>` : ''
   // Under a sent message, as under a reply: Copy, its words as written (none for an image-only message, none while
   // sending), and Edit where the chat can go back to it, dimmed while it can't right now (a tap says why).
   const edit = !it.pending && C.targets?.has(it.id) ? `<button class="icon-btn" data-c="rewind" data-item="${esc(it.id)}"${C.targetsWait ? ' aria-disabled="true"' : ''} aria-label="${esc(t('Edit'))}">${icon('pencil-simple')}</button>` : ''
-  const words = !it.pending && (it.text || '').trim() ? `<button class="icon-btn" data-c="copy-msg" data-item="${esc(it.id)}" aria-label="${esc(t('Copy message'))}">${icon('copy')}</button>` : ''
+  const words = !it.pending && ownText(it.text).trim() ? `<button class="icon-btn" data-c="copy-msg" data-item="${esc(it.id)}" aria-label="${esc(t('Copy message'))}">${icon('copy')}</button>` : ''
   const copy = edit || words ? `<div class="user-acts">${edit}${words}</div>` : ''
-  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text, { chatTitle })}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
+  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text, { chatTitle })}</div>` : ''}${records.length ? `<div class="sent-tasks">${records.map(sentCard).join('')}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
 }
 
 /** A bot's chat a mention names, by its title in the `@` list when it was read. */
 const chatTitle = (id) => C?.mentions?.agents?.find((a) => a.ref === `orca_session_id:${id}`)?.name
-const userParts = (it) => splitAttachments(it.text, t('Pasted text'), it.images?.length)
+const userParts = (it) => { const { text, records } = messageParts(it.text); return { ...splitAttachments(text, t('Pasted text'), it.images?.length), records } }
 
 /** One attached file: its icon and name. A button (tap opens, long press offers Download and Copy path) once the chat's
  *  computer has said it has the file; until then, or when it hasn't, a plain chip. */
@@ -797,13 +797,13 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
     // Delete on the far side from Send now, and it takes two taps (an armed one stays armed through redraws).
     const on = armed?.sel === deleteSel(q.id), dl = esc(t(on ? 'Tap again to delete' : 'Delete'))
     return `<div class="q"><button class="icon-btn${on ? ' armed' : ''}" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${dl}"${on ? ` title="${dl}"` : ''}>${icon('trash')}</button>
-    <span class="grow">${esc(collapseMentions(q.text, chatTitle).text)}</span>
+    <span class="grow">${esc(oneLine(q.text))}</span>
     ${member ? '' : `<button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${l}" title="${l}">${icon(stop ? 'stop' : 'paper-plane-right')}</button>`}</div>` }).join('') : ''
   // A send the host has not taken yet, while the agent is busy: in the list at once, dimmed, with a clock.
   const waiting = C.pending.filter((p) => p.queued && p.state === 'sending')
   if (waiting.length) $('.queued', v).innerHTML = (queued.length ? $('.queued', v).innerHTML : `<div class="eyebrow">${esc(t('Queued'))}</div>`) +
-    waiting.map((p) => `<div class="q sending"><span class="grow">${esc(collapseMentions(p.text, chatTitle).text.trim() || p.files.map((f) => f.split(/[\\/]/).at(-1)).join(', '))}</span><span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span></div>`).join('')
-  $('.attached', v).innerHTML = C.attach.map((a, i) => `<span class="att ${a.state}" data-i="${i}">${a.url ? `<img alt="" src="${a.url}">` : icon(a.image ? 'image' : 'file-text')}<span class="nm">${esc(a.name)}</span>
+    waiting.map((p) => `<div class="q sending"><span class="grow">${esc(oneLine(p.text) || p.files.map((f) => f.split(/[\\/]/).at(-1)).join(', '))}</span><span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span></div>`).join('')
+  $('.attached', v).innerHTML = C.attach.map((a, i) => a.task ? tasksShow() ? cardHtml(a, i) : '' : `<span class="att ${a.state}" data-i="${i}">${a.url ? `<img alt="" src="${a.url}">` : icon(a.image ? 'image' : 'file-text')}<span class="nm">${esc(a.name)}</span>
     ${a.state === 'uploading' ? icon('circle-notch', 'spin') : a.state !== 'failed' ? '' : a.final ? icon('warning-circle', 'c-failed')
       : `<button class="icon-btn c-failed" data-c="reattach" data-i="${i}" aria-label="${esc(t('Retry'))}">${icon('arrow-clockwise')}</button>`}<button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`).join('')
   const qr = $('.quote-row', v), qh = quoting() ? `<button class="quote-bar" data-c="quote" data-keep aria-label="${esc(t('Quote'))}">${icon('quotes')}<span class="qt">${esc(quoting().replace(/\s+/g, ' '))}</span><span class="pill">${esc(t('Quote'))}</span></button>` : ''
@@ -825,11 +825,11 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   syncOpen()
   const uploading = C.attach.some((a) => a.state === 'uploading')
   const later = $('[data-c="save-later"]', v)
-  later.hidden = member || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
+  later.hidden = member || !(ta.value.trim() || onMessage().some((a) => a.state === 'ready'))
   later.disabled = uploading // an attachment still on its way has nowhere to be kept
-  const off = member || uploading || !C.header || !(ta.value.trim() || C.attach.some((a) => a.state === 'ready'))
+  const off = member || uploading || !C.header || !(ta.value.trim() || onMessage().some((a) => a.state === 'ready'))
   // Working with nothing to send, the composer's Send is Stop (same size and place), as in Orca mobile.
-  const stop = status === 'working' && (member || (!ta.value.trim() && !C.attach.length))
+  const stop = status === 'working' && (member || (!ta.value.trim() && !onMessage().length))
   const sb = $('.cfield .send', v)
   if (sb.dataset.c !== (stop ? 'stop' : 'send')) {
     sb.dataset.c = stop ? 'stop' : 'send'
@@ -861,11 +861,12 @@ async function sendMessage(text = null, { continuing = null } = {}) {
   if (groupMember(C.header)) return ui.toast(t('Send messages in the group chat.'), 'danger')
   if (C.rewinding) return ui.toast(rewindWords('pending', t))
   const ta = $('#chat-text'), typed = text == null
-  const ready = typed ? C.attach.filter((a) => a.state === 'ready') : []
+  const ready = typed ? onMessage().filter((a) => a.state === 'ready') : [], cards = ready.filter((a) => a.task)
   let body = typed ? expandMentions(ta.value, C.picks) : text
   if (!body.trim() && !ready.length) return
+  if (!recordsFor(body, cards)) return tooLong()
   // Orca's own `/usage` runs here, as in Orca mobile: it opens the chat's usage and never reaches the agent.
-  if (typed && !C.attach.length && isUsageCommand(ta.value, usageOffered(C))) {
+  if (typed && !onMessage().length && isUsageCommand(ta.value, usageOffered(C))) {
     ta.value = ''; $('#editor-text').value = ''; closeEditor(); grow(ta); keepDraft(C.key, '', true); drawComposer()
     return usageSheet()
   }
@@ -873,7 +874,7 @@ async function sendMessage(text = null, { continuing = null } = {}) {
   // `/plan` (Codex: `/default` too) switches the chat's mode, as in Orca; with words after it, they go once the mode
   // has switched, and stay in the field when it didn't.
   const mode = typed ? interactionCommand(body, C.header?.agent, C.options?.plan != null) : null
-  if (mode && (mode.prompt.trim() || !C.attach.length)) {
+  if (mode && (mode.prompt.trim() || !onMessage().length)) {
     if (C.switching) return
     C.switching = true
     const r = await ui.send('chat.setOption', { key, optionKey: 'interactionMode', value: mode.mode })
@@ -884,7 +885,8 @@ async function sendMessage(text = null, { continuing = null } = {}) {
     if (!mode.prompt.trim()) { ta.value = ''; C.picks = []; $('#editor-text').value = ''; closeEditor(); grow(ta); keepDraft(key, '', true); drawComposer(); return }
     body = mode.prompt
   }
-  const p = newPending(`pending:${++C.pendingN}`, C, { text: body, files: ready.filter((a) => !a.image).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
+  const p = newPending(`pending:${++C.pendingN}`, C, { text: cards.length ? [body.trimEnd(), ...recordsFor(body, cards)].filter(Boolean).join('\n\n') : body, files: ready.filter((a) => !a.image && !a.task).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
+  p.words = body
   p.queued = chatStatus([...C.items.values()], C.working) !== 'done'
   C.pending.push(p)
   C.suggestion = null // it answers the turn before; the stream's next frame says so too
@@ -900,7 +902,7 @@ async function sendMessage(text = null, { continuing = null } = {}) {
   }
   if (p.queued) render('bottom'); else pinSent(p.id)
   const r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}) })
-  if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) keepDraft(key, p.text, true); return }
+  if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) storeDraft(saveDraft(loadDrafts(), key, p.words, Date.now(), draftAttachments(p.attach))); return }
   if (r.ok) {
     p.ok = true
     for (const a of p.attach) if (a.url) URL.revokeObjectURL(a.url)
@@ -921,10 +923,10 @@ function restorePending(id) {
   if (!p) return
   C.pending = C.pending.filter((x) => x !== p)
   const ta = $('#chat-text')
-  const back = collapseMentions(p.text, chatTitle)
+  const back = collapseMentions(p.words, chatTitle)
   ta.value = restoredText(back.text, ta.value)
   C.picks = [...back.picks, ...C.picks]
-  C.attach.unshift(...p.attach)
+  C.attach.unshift(...p.attach.filter((a) => !C.attach.some((h) => sameAttach(h, a))))
   keepDraft(C.key, ta.value, true)
   grow(ta)
 }
@@ -997,11 +999,11 @@ function rewindSettled() {
 
 /** Puts a discarded message back: into the field, or into the chat's draft when the person has left it. */
 function takeBack(chat, it) {
-  const { text, attach } = returnedMessage(it, t('Pasted text'))
+  const { text, attach } = returnedMessage(it, t('Pasted text'), tasksShow())
   if (C !== chat) {
     if (C?.key === chat.key) return takeBack(C, it)
     const d = loadDrafts(), held = draftAttachOf(d, chat.key)
-    const all = [...held, ...attach.filter((a) => !held.some((h) => h.path === a.path))]
+    const all = [...held, ...attach.filter((a) => !held.some((h) => sameAttach(h, a)))]
     storeDraft(saveDraft(d, chat.key, returnedText(draftOf(d, chat.key), text), Date.now(), all))
     return
   }
@@ -1009,7 +1011,7 @@ function takeBack(chat, it) {
   if (next !== ta.value) C.picks = [...livePicks(ta.value, C.picks), ...back.picks]
   ta.value = next
   if (!$('#chat .editor').hidden) { $('#editor-text').value = next; marks($('#editor-text')) }
-  for (const a of attach) if (!C.attach.some((h) => h.path === a.path)) C.attach.push(restored(a))
+  for (const a of attach) if (!C.attach.some((h) => sameAttach(h, a))) C.attach.push(restored(a))
   keepDraft(C.key, ta.value, true)
   grow(ta)
   drawComposer()
@@ -1053,8 +1055,8 @@ function drawTasksPill(v) {
   pill.setAttribute('aria-label', [t('Tasks of this chat'), t('Open · %d', n), asks && t('Asks you something')].filter(Boolean).join(', '))
 }
 
-/** A `tasks` line: the open chat's pill follows. */
-export const chatTasksPill = () => keepBottom(drawTasksPill)
+/** A `tasks` line: the open chat's pill follows, and so do the tasks on its messages. */
+export const chatTasksPill = () => (C?.attach.some((a) => a.task) || [...(C?.items.values() ?? [])].some((it) => it.role === 'user' && it.text?.includes(' · tr-')) ? render() : keepBottom(drawTasksPill))
 
 /** Draws a pill that may come or go, the transcript kept at the latest when it was there. */
 function keepBottom(drawPill) {
@@ -1148,9 +1150,9 @@ function drawEditorMeta() {
   if (!ed || ed.hidden || !C) return
   const o = C.options
   const model = o?.models?.length ? esc([o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'), effortLabel(o)].filter(Boolean).join(' · ')) : ''
-  const att = C.attach.length ? `${icon('paperclip')}${C.attach.length}` : ''
+  const n = onMessage().length, att = n ? `${icon('paperclip')}${n}` : ''
   const meta = $('.meta', ed)
-  meta.innerHTML = `${att ? `<span class="chip" aria-label="${esc(t('Attachments: %d', C.attach.length))}">${att}</span>` : ''}${model ? `<span class="chip">${model}</span>` : ''}`
+  meta.innerHTML = `${att ? `<span class="chip" aria-label="${esc(t('Attachments: %d', n))}">${att}</span>` : ''}${model ? `<span class="chip">${model}</span>` : ''}`
   for (const c of [...meta.children].reverse()) if (meta.scrollWidth > meta.clientWidth) c.remove()
 }
 
@@ -1417,7 +1419,7 @@ addEventListener('storage', (e) => {
   if (JSON.stringify(now) === JSON.stringify(of(e.oldValue))) return
   clearTimeout(draftTimer)
   const kept = C.attach.filter((a) => a.state === 'ready')
-  C.attach = [...now.attach.map((a) => kept.find((k) => k.path === a.path) || restored(a)), ...C.attach.filter((a) => a.state !== 'ready')]
+  C.attach = [...now.attach.map((a) => kept.find((k) => sameAttach(k, a)) || restored(a)), ...C.attach.filter((a) => a.state !== 'ready')]
   setText(now.text)
 })
 
@@ -1512,8 +1514,8 @@ function laterChanged() {
 const aside = new Map()
 let uploads = Promise.resolve()
 
-/** One kept with the draft: already on the chat's computer, its thumbnail read from there. */
-const restored = (a) => ({ name: a.name, image: a.image, state: 'ready', path: a.path, url: a.image ? imageUrl(a.path) : null, restored: true })
+/** One kept with the draft: already on the chat's computer, its thumbnail read from there; or a task. */
+const restored = (a) => a.task ? { ...a, state: 'ready' } : ({ name: a.name, image: a.image, state: 'ready', path: a.path, url: a.image ? imageUrl(a.path) : null, restored: true })
 
 /** The person leaves the chat: its attachments still on the way go on without it. */
 function setAside() {
@@ -1593,10 +1595,69 @@ function keepUploaded(key, a) {
   if (a.share) sharedLanded(a.share)
 }
 
-/** Whether `key`'s draft already says `text`. */
-export const draftHas = (key, text) => draftOf(loadDrafts(), key).includes(text)
+// MARK: Tasks on a message (docs/phone.md): each is one of the attachments, `{task, name, text, fresh?}`, and goes after his words as
+// its record (lib.js `taskRecord`), written when the message is sent. With Tasks off they stay in the draft, unseen and unsent.
 
-/** What another app shared (or Resume, on a task) goes into `key`'s draft, after what it holds; nothing is sent. `files`: `attach`'s. */
+/** What goes with the message: all that is attached, but the tasks while Tasks is off. */
+const onMessage = () => C.attach.filter((a) => !a.task || tasksShow())
+/** The records of `cards` that go with `words`, or null when they are too much for one message. */
+const recordsFor = (words, cards) => fitRecords(words, cards.length, (i, max) => cardRecord(cards[i], { max, n: i, of: cards.length }))
+const tooLong = () => ui.toast(t('A message with several tasks has at most %d characters. Shorten it or take a task off.', TASKS_MESSAGE_MAX), 'danger', 6)
+const heldBy = (key) => { const open = C?.key === key, d = loadDrafts(); return { open, d, words: open ? expandMentions($('#chat-text').value, C.picks) : draftOf(d, key), attach: open ? C.attach : draftAttachOf(d, key) } }
+
+/** The open chat takes the person's messages (a bot's seat in a group does not). */
+export const chatTakes = () => !!C && !groupMember(C.header)
+/** The tasks `key`'s message carries, as cards or as text. */
+export const tasksOnMessage = (key) => { const { words, attach } = heldBy(key); return new Set([...attach.flatMap((a) => a.task ?? []), ...splitRecords(words).records.map((r) => r.id)]) }
+
+/** Puts a task on `key`'s message, once, after what it holds; nothing is sent. False, and says so, when it does not fit. */
+export function addTaskCard(key, card) {
+  const { open, d, words, attach } = heldBy(key)
+  if (tasksOnMessage(key).has(card.task)) return true
+  if (!recordsFor(words, [...attach.filter((a) => a.task), card])) { tooLong(); return false }
+  if (!open) { storeDraft(saveDraft(d, key, words, Date.now(), [...attach, card])); return true }
+  C.attach.push(restored(card))
+  keepDraft(key, $('#chat-text').value, true)
+  drawComposer()
+  const row = $('#chat .attached')
+  row.scrollLeft = row.scrollWidth
+  return true
+}
+
+/** Takes it off the open chat's message; one that lies there as text is his to edit. */
+export function removeTaskCard(key, id) {
+  if (C?.key !== key || !C.attach.some((a) => a.task === id)) return
+  C.attach = C.attach.filter((a) => a.task !== id)
+  keepDraft(key, $('#chat-text').value, true)
+  drawComposer()
+}
+
+const cardWords = (c) => `<span class="tw"><span class="tt">${esc(c.title)}</span>${c.word ? `<span class="ts ${c.tone}">${esc(c.word)}</span>` : ''}</span>`
+/** A task among the attachments: a tap shows what it sends. */
+function cardHtml(a, i) {
+  const c = taskCard(a)
+  return `<span class="att task" data-i="${i}" data-task="${esc(a.task)}"><button class="at-open" data-c="card" data-i="${i}" aria-haspopup="dialog" aria-label="${esc([t('Task'), c.title, c.word].filter(Boolean).join(', '))}">${c.icon}${cardWords(c)}</button><button class="icon-btn" data-c="unattach" data-i="${i}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></span>`
+}
+/** A task on a sent message; it opens the task's page while the list has it. */
+function sentCard(r) {
+  const c = taskCard({ task: r.id, name: r.title, state: r.state })
+  return c.known ? `<button type="button" class="chip-task" data-act="tk-open" data-task="${esc(r.id)}">${c.icon}${cardWords(c)}${icon('caret-right', 'mark')}</button>` : `<span class="chip-task">${c.icon}${cardWords(c)}</span>`
+}
+/** What a card sends, word for word. */
+function cardSheet(a) {
+  const cards = onMessage().filter((x) => x.task), all = recordsFor(expandMentions($('#chat-text').value, C.picks), cards)
+  const text = all ? all[cards.indexOf(a)] : cardRecord(a, { max: Infinity }), c = taskCard(a)
+  ui.openSheet(c.title, (box) => box.insertAdjacentHTML('beforeend', `<pre class="tk-record">${esc(text)}</pre><div class="acts"><button class="btn" data-act="chat-untask" data-task="${esc(a.task)}">${esc(t('Take off the message'))}</button>${c.known ? `<button class="btn primary" data-act="tk-open" data-task="${esc(a.task)}">${esc(t('Open the task'))}</button>` : ''}</div>`),
+    null, t('This goes after your words, for the agent to read.'))
+}
+
+/** A message in his words and the tasks it carries; with Tasks off, all of it is words. */
+const messageParts = (text) => (tasksShow() ? splitRecords(text) : { text: String(text ?? ''), records: [] })
+const ownText = (text) => messageParts(text).text
+/** A message on one line: his words, then the tasks' titles. */
+const oneLine = (text) => { const p = messageParts(text); return [collapseMentions(p.text, chatTitle).text.trim(), ...p.records.map((r) => taskCard({ task: r.id, name: r.title }).title)].filter(Boolean).join(' · ') }
+
+/** What another app shared goes into `key`'s draft, after what it holds; nothing is sent. `files`: `attach`'s. */
 export function addToDraft(key, { text = '', files = [] }) {
   if (text) {
     const open = C?.key === key, d = loadDrafts()
@@ -1743,6 +1804,7 @@ export async function chatAct(act, d) {
     case 'chat-rewind-go': ui.closeSheet(); rewind(C.rewindAsk); return true
     case 'chat-later-back': ui.closeSheet(); putBack(C.key, d.id); return true
     case 'chat-later-drop': dropLater(C.key, d.id); return true
+    case 'chat-untask': ui.closeSheet(); removeTaskCard(C.key, d.task); return true
     case 'chat-file-dl': ui.closeSheet(); await downloadFile(d.path); return true
   }
   return false
@@ -1808,7 +1870,7 @@ async function onClick(e) {
         const r = await ui.send('chat.item', { key: C.key, itemId: d.item })
         if (r.ok && r.result.kind === 'message') { it = withoutCards({ ...r.result, truncated: false }); C.items.set(it.id, it) }
       }
-      return copyText(b, !it?.text || it.truncated ? null : it.text)
+      return copyText(b, !it?.text || it.truncated ? null : ownText(it.text))
     }
     case 'decline': {
       // With an approval that takes words, they go with the decline; else the decline goes, then the words as the next message.
@@ -1915,6 +1977,7 @@ async function onClick(e) {
       return
     }
     case 'unattach': { const [a] = C.attach.splice(+d.i, 1); if (a) dropped(a); keepDraft(C.key, $('#chat-text').value); return drawComposer() }
+    case 'card': return cardSheet(C.attach[+d.i])
     case 'reattach': { const a = C.attach[+d.i]; if (a?.state === 'failed') upload(C.key, a); return }
     case 'sugg': return fillSuggestion($('#chat-text'), d.text)
     case 'mention': return pickMention(C.menuRows[+d.i])

@@ -319,7 +319,7 @@ public final class Inbox {
         let preview = inboxHash(text)
         if let top = row.turns.first, top.preview == preview, top.state == state { return nil }
         return InboxTurn(id: inboxHash(seen), text: text, at: a.updatedAt, state: state,
-                         onPrompt: isWaiting(a), prompt: a.prompt.map(inboxHash), preview: preview, taskComment: isTaskComment(a.prompt) ? true : nil)
+                         onPrompt: isWaiting(a), prompt: a.promptSent.map(inboxHash), preview: preview, taskComment: isTaskComment(a.prompt) ? true : nil)
     }
 
     /// Marks the turns a newer message of the person's answers: leaving a prompt answers it; else a new prompt that is
@@ -327,7 +327,7 @@ public final class Inbox {
     func answer(_ row: inout InboxRow, _ a: BoardAgent, now: Int64) -> Bool {
         guard let top = row.turns.first, top.answeredAt == nil else { return false }
         guard a.state == .working || a.updatedAt > top.at else { return false }
-        let p = a.prompt.map(inboxHash)
+        let p = a.promptSent.map(inboxHash)
         let answered: Bool
         if top.onPrompt { answered = !isWaiting(a) }
         else if p == nil && top.prompt == nil { answered = a.state == .working }

@@ -141,12 +141,51 @@ public struct PushWatch: Equatable, Sendable {
 /// The message the phone's engine sends for a comment on a task (docs/tasks.md): its first line names the comment.
 public func isTaskComment(_ s: String?) -> Bool { s?.range(of: #"^\[[^\]\n]{1,40} · tc-[0-9a-f]{8}\]"#, options: .regularExpression) != nil }
 
-/// The message that resumes a task carries its record from the Tasks list (docs/tasks.md): its first line names the task.
-public func isTaskRecord(_ s: String?) -> Bool { s?.range(of: #"^\[[^\]\n]{1,40} · tr-[A-Za-z0-9-]{1,60}\]"#, options: .regularExpression) != nil }
+/// Orca's board has a message on one line, cut at 200 characters.
+let ORCA_PROMPT_MAX = 200
+
+/// What a message says without the records of tasks it carries (docs/tasks.md, "Resuming a task"), and those tasks' ids, from a
+/// message whole or as Orca's board has it. nil when it carries none.
+public func taskRecords(_ s: String) -> (words: String, ids: [String])? {
+    var s = s, cut = false
+    // Cut inside the first line of one.
+    if s.utf16.count >= ORCA_PROMPT_MAX - 1, let at = s.lastIndex(of: "[") {
+        let tail = s[at...], mark = "[\(L("Tasks")) · tr-"
+        if tail.count > 1, !tail.contains("]"), mark.hasPrefix(tail) || tail.hasPrefix(mark) { s = String(s[..<at]); cut = true }
+    }
+    guard let re = try? NSRegularExpression(pattern: #"(?:^|\s)\[[^\]\n]{1,40} · tr-([A-Za-z0-9-]{1,60})\](?:\s[\s\S]*?\s\[tr-\1\](?=\s|$)|[\s\S]*$)"#) else { return nil }
+    let all = NSRange(s.startIndex..., in: s)
+    let ids = re.matches(in: s, range: all).compactMap { Range($0.range(at: 1), in: s).map { String(s[$0]) } }
+    guard cut || !ids.isEmpty else { return nil }
+    return (re.stringByReplacingMatches(in: s, range: all, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines), ids)
+}
+
+/// The message on the board carries tasks' records, or was cut where one may follow his words.
+public func mayCarryTasks(_ s: String?) -> Bool { s.map { $0.utf16.count >= ORCA_PROMPT_MAX - 1 || taskRecords($0) != nil } ?? false }
 
 extension BoardAgent {
-    /// The chat's name for a notification: never a comment on a task, nor a task's record.
-    public var noteTitle: String { title ?? (isTaskComment(prompt) || isTaskRecord(prompt) ? nil : prompt) ?? L("(untitled)") }
+    /// The prompt as Orca has it.
+    public var promptSent: String? { promptWhole ?? prompt }
+    /// The chat's name for a notification: never a comment on a task.
+    public var noteTitle: String { title ?? (isTaskComment(prompt) ? nil : prompt) ?? L("(untitled)") }
+}
+
+extension BoardSnapshot {
+    /// What the board shows of a message that carries tasks' records: his words and the tasks' titles (`title`: by id). A chat Orca
+    /// named after such a message, the same.
+    public func withoutTaskRecords(_ title: (String) -> String?) -> BoardSnapshot {
+        func said(_ s: String?) -> String?? {
+            guard let s, let r = taskRecords(s) else { return nil }
+            let all = ([r.words] + r.ids.compactMap(title)).filter { !$0.isEmpty }
+            return .some(all.isEmpty ? nil : all.joined(separator: " · "))
+        }
+        var s = self
+        for w in s.workspaces.indices { for a in s.workspaces[w].agents.indices {
+            if let p = said(s.workspaces[w].agents[a].prompt) { s.workspaces[w].agents[a].promptWhole = s.workspaces[w].agents[a].prompt; s.workspaces[w].agents[a].prompt = p }
+            if let t = said(s.workspaces[w].agents[a].title) { s.workspaces[w].agents[a].title = t }
+        } }
+        return s
+    }
 }
 
 /// Title: the card's title. Body: what happened and where (machine), then the question or last message, shortened; in a
@@ -159,7 +198,7 @@ public func pushNote(_ a: BoardAgent, _ w: BoardWorkspace, _ k: PushKind, _ snap
     }
     let project = w.floating ? L("Floating workspace") : snap.projects[w.project].flatMap { $0.isEmpty ? nil : $0 } ?? w.repo
     var body = "\(what) · \(project) · \(w.host)"
-    if !isTaskComment(a.prompt), let m = (a.last ?? (isTaskRecord(a.prompt) ? nil : a.prompt)).map { pushShorten($0) }, !m.isEmpty { body += "\n" + m }
+    if !isTaskComment(a.prompt), let m = (a.last ?? a.prompt).map { pushShorten($0) }, !m.isEmpty { body += "\n" + m }
     return PushNote(cardId: a.id, kind: k, title: pushShorten(a.noteTitle, 80), body: body,
                     group: pushGroup(w), member: profileMemberKey(w))
 }
