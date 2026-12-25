@@ -573,7 +573,11 @@ public struct ChatEdit: Codable, Equatable, Sendable {
             e.added = rows.count { $0.hasPrefix("+") }
             e.removed = rows.count { $0.hasPrefix("-") }
         }
-        if !whole.isNull { e.added = Int(whole["added"].int); e.removed = Int(whole["removed"].int); e.cut = true }
+        if !whole.isNull {
+            e.added = Int(whole["added"].int); e.removed = Int(whole["removed"].int)
+            // Without the diff's rows the input shows the change whole, unless it replaced many places and names one.
+            e.cut = !hunks.isEmpty || b["input"]["replace_all"].isTrue ? true : nil
+        }
         return e
     }
 

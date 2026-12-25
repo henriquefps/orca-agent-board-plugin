@@ -227,7 +227,7 @@ import Testing
         let cut = edit(["hunks": [hunk], "cut": ["added": 900, "removed": 4]])
         #expect(cut?.path == "a.md" && cut?.added == 900 && cut?.removed == 4 && cut?.cut == true)
         let bare = edit(["hunks": [], "cut": ["added": 7, "removed": 2]])
-        #expect(bare?.patch == "+one\n+two\n+three" && bare?.added == 7 && bare?.removed == 2)
+        #expect(bare?.patch == "+one\n+two\n+three" && bare?.added == 7 && bare?.removed == 2 && bare?.cut == nil)
         #expect(edit(nil)?.added == 3)
     }
 
