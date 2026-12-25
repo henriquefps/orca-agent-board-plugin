@@ -389,16 +389,37 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   another machine), which count as agents. Several kinds give one segment each, in Orca's order ("3 agents · 1 shell ·
   1 monitor"; past three kinds, "5 background tasks"); one kind adds its states in grey ("3 shells — 2 working,
   1 waiting"), the reason when they all need you ("2 agents waiting — needs approval"), and for a lone shell command
-  how long it has run ("1 shell command — 4m 12s", ticking). A tap opens the *Running* sheet: *In the background*,
+  how long it has run ("1 shell command — 4m 12s", ticking). Once nothing of it runs, the pill counts what the chat's
+  subagents and workflows did ("7 done"), by Orca's rules: a subagent that ended well is one, until your next message; a
+  workflow counts the agents it finished, and stays past it. Failed workflow agents are beside it in red ("1 failed"), also
+  while other work runs, until your next message; those of a workflow that still runs stay as long as it does.
+  A tap opens the *Running* sheet (*Finished work* when nothing runs): *Workflows*, *In the background*,
   each task with its kind's icon, its description, its kind ("Background command", "Background monitor"…), Orca's
   word for its state (working, monitoring, waiting, blocked, done, stopped, status unavailable) and how long it has
   run; *Workers*, the running workers (waiting for you first, then the longest running); and *Done recently*, the
   workers that ended in the last 30 minutes, each worker with its state, machine and how long it has run or when it
-  ended. A worker whose chat the phone can open is a tap away (Back returns here). No pill when nothing runs.
+  ended, and the finished subagents, each with how long it took and what it said last. A worker whose chat the phone can
+  open is a tap away (Back returns here). No pill when nothing runs and nothing finished.
+
+  A workflow says where it is as Orca mobile does ("Phase 2/3 · Review · 3/6", the agents done of those dispatched in that
+  phase), its failures in red and its time; one that ended, its whole count. A tap opens it into its phases, each with
+  its state and count (a phase where something runs or failed is open already), and a phase into its agents: the failed ones first,
+  each with its state, the tool it runs now, its model, tokens and time, and its error. A phase shows five agents and
+  **Show more** the rest; "2 more not listed" are agents the computer counts but did not send. An agent still open when its
+  workflow failed counts as failed if it had started, else as not run; stopping a workflow fails nothing. A computer
+  whose Orca doesn't send phases or finished work shows the workflow as any other task, and no finished ones.
 
   | The pill (light) | (dark) | The sheet (light) | (dark) |
   |---|---|---|---|
   | ![](screenshots/phone-chat-subagents-light.png) | ![](screenshots/phone-chat-subagents-dark.png) | ![](screenshots/phone-chat-subagents-sheet-light.png) | ![](screenshots/phone-chat-subagents-sheet-dark.png) |
+
+  | Finished work (light) | (dark) | A running workflow (light) | (dark) | Its phases and agents (light) | (dark) |
+  |---|---|---|---|---|---|
+  | ![](screenshots/phone-workflow-done-light.png) | ![](screenshots/phone-workflow-done-dark.png) | ![](screenshots/phone-workflow-sheet-light.png) | ![](screenshots/phone-workflow-sheet-dark.png) | ![](screenshots/phone-workflow-phase-light.png) | ![](screenshots/phone-workflow-phase-dark.png) |
+
+  | 320 px, pt-BR: finished work | A running workflow | Its phases and agents |
+  |---|---|---|
+  | ![](screenshots/phone-workflow-done-320-light.png) | ![](screenshots/phone-workflow-sheet-320-light.png) | ![](screenshots/phone-workflow-phase-320-light.png) |
 - **The chat's tasks:** with [Tasks](#tasks) on, a small pill at the left of that same row has the Tasks icon and how many
   open tasks have this chat (not done), whether they were asked here, are worked on here or only asked this chat something, in any
   profile. It is there whether the agent works or not, and leaves the pill above where it is; with no open task there is none. In
@@ -1306,11 +1327,19 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
     chat, as the board's children summary does.
   - The chat's own background tasks: the stream's `backgroundTasks` roster (snapshot, reset and batch frames; absent
     keeps it, null clears it). Every one of its live `tasks` counts, whatever its kind (`agent`, `workflow`,
-    `command`, `monitor`, `unknown`) or state; its finished ones (`settledTasks`) don't, as in Orca mobile. A host
+    `command`, `monitor`, `unknown`) or state; an older host's finished ones (`settledTasks`) don't, as in Orca mobile. A host
     that sends its child-work views (`children`) also derives `tasks` from them for every reader, so `tasks` alone
     holds all the live work; when the host says work runs that it doesn't list (`incomplete`) and lists none, one
     task of unknown kind stands for it. A task without a state is working (a monitor: monitoring), Orca's default.
-  - The browser gets `chat.frame {key, tasks}` and `{key, workers}` (each only when it changed) and `lib.js`
+  - Workflows and finished work, from a host with `agent-session.background-task-finished-runs.v1`: the engine declares it
+    and `agent-session.background-task-child-views.v1` when it connects (`ClientCapabilities.chat`), and the roster then
+    carries `children` (a view with a `workflow`: its phases' counts and agents; it stands for its task), `finishedRuns` and
+    `lastSendAt`, the host's time of your latest message (what ended before it is `seen`). They change only the chat's
+    stream: the board's rows come from other calls, and the Mac app, which has its own connection, declares neither.
+    The host sends a phone's connection every failed agent and five others of each phase. `workflowRun()` in `lib.js` reads the
+    counts against how the run stands.
+  - The browser gets `chat.frame {key, tasks, finished}` and `{key, workers}` (each only when it changed; `finished` is
+    left out when there is none) and `lib.js`
     counts, sorts and keeps the ended ones 30 minutes.
 - `--demo`'s `@` list: the demo board's sessions, two bots (Researcher with three chats, Release Watcher) and a few
   invented paths. Its board has three more bots, in a group (`Demo.swift`): one with two chats that wait, one idle, one paused.
@@ -1319,7 +1348,9 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   the switch turns that off and on), "Coupon codes" waits on a plan, "Search filters" is compacting its context, and
   "Price check for the promo" works with nothing to answer and two queued messages (Send all joins them to the running
   turn as one message), after a model switch made from the command line, while its provider retries a dropped
-  connection and its plan shows a running step (and a step's output carries colour codes the chat leaves out). Other writes are accepted and go nowhere.
+  connection and its plan shows a running step (and a step's output carries colour codes the chat leaves out).
+  "Checkout copy, shorter variant" runs a workflow of three phases, one agent failed, after a subagent that finished; in "Promo banner", idle, a workflow
+  and two subagents have finished, and a message sent there clears them as Orca's host does. Other writes are accepted and go nowhere.
 
 ### Why the host ids can't be found
 

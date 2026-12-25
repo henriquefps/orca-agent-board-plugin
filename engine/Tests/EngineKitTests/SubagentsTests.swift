@@ -90,6 +90,53 @@ extension ChatTests {
         s.closed(id)
     }
 
+    // A host with workflows' phases and finished work, as Orca sends them to a client that declares both capabilities: the
+    // phone gets the workflow once with its phases, what finished beside it, and whether the person wrote since. A host
+    // without them sends what it always did.
+    @Test func theBrowserGetsWorkflowsAndFinishedWork() async throws {
+        func view(_ id: String, _ kind: String, _ more: [String: Any]) -> [String: Any] {
+            ["id": "child-\(id)", "providerId": id, "kind": kind, "description": id, "state": "working", "membership": "live", "firstObservedAt": 10, "observedAt": 20,
+             "stoppable": true, "invocation": ["invocationId": id, "generation": 1]].merging(more) { $1 }
+        }
+        let ended: [String: Any] = ["state": "done", "membership": "settled", "settledAt": 90]
+        let tree: [String: Any] = ["phases": [["index": 1, "title": "Review", "total": 7, "done": 3, "failed": 1, "queued": 2]],
+                                   "agents": [["index": 4, "label": "Tone", "phaseIndex": 1, "state": "running", "model": "claude-sonnet-5-5", "toolName": "Read", "activity": "a.ts",
+                                               "tokens": 900, "startedAt": 15, "agentId": "a4"],
+                                              ["index": 5, "label": "Prices", "phaseIndex": 1, "state": "failed", "durationMs": 7, "error": "Overloaded"]]]
+        func roster(_ more: [String: Any]) -> ChatTasks? {
+            ChatTasks(frame: LinkJSON(["backgroundTasks": ["state": "monitoring", "tasks": [["id": "run", "kind": "workflow", "description": "run", "state": "working"],
+                                                                                           ["id": "sh", "kind": "command", "description": "npm test"]]].merging(more) { $1 }]))
+        }
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"])]
+        let (s, ch, id, _) = try await openOnFake(host)
+        host.emit(0, .batch(items: [], removed: [], fence: 2, queued: nil, working: nil, tasks: roster([:])))
+        let old = try #require(frames(try await lines(ch) { ls in self.frames(ls).contains { $0["tasks"] != nil } }).first { $0["tasks"] != nil })
+        #expect(old["finished"] == nil && old["tasks"]?.array?.allSatisfy { $0["run"] == nil } == true, "an older host: today's rows, nothing new")
+
+        let finished = [view("audit", "workflow", ended.merging(["outcome": "failed", "lastMessage": "Error: no pages", "workflow": tree]) { $1 }),
+                        view("sub", "agent", ended.merging(["outcome": "succeeded"]) { $1 }),
+                        // A subagent of the finished workflow: the workflow counts it.
+                        view("inner", "agent", ended.merging(["outcome": "succeeded", "parentChildWorkId": "child-audit"]) { $1 })]
+        func sent(_ lastSendAt: Int) async throws -> WireValue {
+            host.emit(0, .batch(items: [], removed: [], fence: 2, queued: nil, working: nil,
+                                tasks: roster(["children": [view("run", "workflow", ["workflow": tree]), view("sh", "command", [:])], "finishedRuns": finished, "lastSendAt": lastSendAt])))
+            let got = try await lines(ch) { ls in self.frames(ls).contains { $0["finished"] != nil } }
+            return try #require(frames(got).first { $0["finished"] != nil })
+        }
+        let f = try await sent(50)
+        #expect(f["tasks"]?.array?.compactMap { $0["title"]?.string } == ["run", "npm test"], "the workflow is there once")
+        let run = try #require(f["tasks"]?.array?.first?["run"])
+        #expect(run["phases"]?.array?.first?["title"]?.string == "Review" && run["phases"]?.array?.first?["counts"]?["done"]?.int == 3)
+        #expect(run["agents"]?.array?.first?["tool"]?.string == "Read" && run["agents"]?.array?.last?["error"]?.string == "Overloaded")
+        #expect(f["finished"]?.array?.compactMap { $0["title"]?.string } == ["audit", "sub"])
+        #expect(f["finished"]?.array?.first?["outcome"]?.string == "failed" && f["finished"]?.array?.first?["message"]?.string == "Error: no pages")
+        #expect(f["finished"]?.array?.first?["seen"]?.bool == false)
+        let after = try await sent(91)
+        #expect(after["finished"]?.array?.first?["seen"]?.bool == true, "the person wrote after it ended")
+        s.closed(id)
+    }
+
     @Test func aHostWithoutDispatchesFallsBackOnce() async throws {
         let host = FakeChatHost()
         host.snapshots = [FakeChatHost.page(["m1"])]

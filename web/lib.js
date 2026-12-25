@@ -489,7 +489,7 @@ export function applyFrame(chat, f) {
   if (f.reconnecting || f.ended) return chat
   // The engine sends the chat's current suggested reply on every frame when the host carries it in the stream.
   if ('suggestion' in f) { chat.suggests = true; chat.suggestion = f.suggestion?.text ? f.suggestion : null }
-  if (f.tasks) chat.tasks = f.tasks
+  if (f.tasks) { chat.tasks = f.tasks; chat.finished = f.finished || [] }
   if (f.workers) chat.workers = f.workers
   // The agent compacting its context or waiting on a provider retry, and the host's word on a usage limit (its automatic
   // continue, an account switch).
@@ -533,20 +533,77 @@ export const taskState = (t) => t.state || (t.kind === 'monitor' ? 'monitoring' 
 const taskKind = (k) => (TASK_KINDS.includes(k) ? k : 'unknown')
 
 /** What the chat started that runs elsewhere, for its pill and sheet: every live background task its stream lists (the
- *  engine's `tasks`: subagents, workflows, shell commands, monitors, as Orca's roster) and its workers (the engine's
- *  `workers`: dispatches, or child workspaces on older hosts). A task row has `kind: 'task'`, its Orca `task` kind and
- *  `taskState`. `running` counts the tasks and the workers working or waiting for you; `rows` are those and the
- *  workers that ended in the last 30 minutes, the ones waiting first, then working (longest running first), then ended
- *  (newest first). */
-export function backgroundWork(tasks = [], workers = [], now = Date.now()) {
+ *  engine's `tasks`: subagents, workflows, shell commands, monitors, as Orca's roster), its workers (the engine's
+ *  `workers`: dispatches, or child workspaces on older hosts) and the subagents and workflows that `finished`. A task row has
+ *  `kind: 'task'`, its Orca `task` kind and `taskState`; a workflow's `run` is its `workflowRun`; a finished one has `ended`.
+ *  `running` counts the tasks and the workers working or waiting for you; `rows` are those, the workers that ended in the
+ *  last 30 minutes and what the host still lists as finished, the ones waiting first, then working (longest running
+ *  first), then ended (newest first). */
+export function backgroundWork(tasks = [], workers = [], now = Date.now(), finished = []) {
+  const row = (t) => ({ id: `task:${t.id}`, kind: 'task', task: taskKind(t.kind), title: t.title, taskState: taskState(t), run: workflowRun(t),
+    state: t.outcome ? 'done' : t.state === 'waiting' ? 'waiting' : 'working', startedAt: t.startedAt ?? null })
   const rows = [
-    ...tasks.map((t) => ({ id: `task:${t.id}`, kind: 'task', task: taskKind(t.kind), title: t.title, taskState: taskState(t),
-      state: t.state === 'waiting' ? 'waiting' : 'working', startedAt: t.startedAt ?? null })),
+    ...tasks.map(row),
+    ...finished.map((t) => ({ ...row(t), ended: true, endedAt: t.endedAt, message: t.message || '', seen: !!t.seen })),
     ...workers.map((w) => ({ ...w, id: `${w.kind}:${w.id}` })),
-  ].filter((r) => SUBAGENT_ORDER[r.state] < 2 || (r.endedAt && now - r.endedAt <= SUBAGENT_RECENT_MS))
+  ].filter((r) => r.ended || SUBAGENT_ORDER[r.state] < 2 || (r.endedAt && now - r.endedAt <= SUBAGENT_RECENT_MS))
   rows.sort((a, b) => (SUBAGENT_ORDER[a.state] - SUBAGENT_ORDER[b.state]) ||
     (SUBAGENT_ORDER[a.state] < 2 ? (a.startedAt ?? now) - (b.startedAt ?? now) : (b.endedAt || 0) - (a.endedAt || 0)))
   return { running: rows.filter((r) => SUBAGENT_ORDER[r.state] < 2).length, rows }
+}
+
+const RUN_ENDED = { succeeded: 'done', failed: 'failed', cancelled: 'stopped' }
+const AGENT_ORDER = ['failed', 'skipped', 'running', 'queued', 'stopped', 'unknown', 'done']
+const total = (list, f) => list.reduce((n, x) => n + f(x), 0)
+
+/** A workflow task as its sheet draws it, or null for a task without phases: the host's counts read against how the run
+ *  stands, by Orca's rules. An agent still open when its run ended failed (it had started) or never ran; stopping a run
+ *  fails what ran, which is no failure. `state`: `running`, `done`, `failed`, `stopped`, `unknown`. `phases`: each with its
+ *  counts, state, `agents` (failed first, done last), `hidden` (counted, not listed) and whether it opens by itself. `current`:
+ *  the phase a running one is at. */
+export function workflowRun(task) {
+  if (!task.run) return null
+  const { phases, agents, unphased } = task.run
+  const state = task.outcome ? RUN_ENDED[task.outcome] || 'unknown' : task.state === 'unverifiable' ? 'unknown' : 'running'
+  const live = state === 'running', over = state === 'done' || state === 'failed'
+  const stopped = (a) => state === 'stopped' && a.state === 'failed' && !!a.error?.startsWith('Stopped because the workflow was stopped')
+  const agentState = (a) => stopped(a) ? 'stopped' : a.state === 'done' || a.state === 'failed' ? a.state
+    : live ? (a.state === 'running' ? 'running' : 'queued') : !over ? state : a.state === 'running' ? 'failed' : 'skipped'
+  const loose = agents.filter((a) => a.phase == null), count = (st) => loose.filter((a) => a.state === st).length
+  const outside = unphased || { total: loose.length, done: count('done'), failed: count('failed'), queued: count('queued') }
+  const groups = [...phases.map((p) => ({ ...p, of: agents.filter((a) => a.phase === p.index) })),
+    ...(outside.total ? [{ index: null, title: '', counts: outside, of: loose }] : [])]
+  const out = groups.map(({ index, title, counts: c, of }) => {
+    const failed = over ? c.total - c.done - c.queued : c.failed - of.filter(stopped).length
+    const working = live ? c.total - c.done - c.failed - c.queued : 0
+    const st = failed > 0 && !working ? 'failed'
+      : live ? (working ? 'running' : c.total && c.done === c.total ? 'done' : c.done ? 'running' : 'queued')
+      : !c.total || (over && c.queued === c.total) ? 'skipped' : over || c.done === c.total ? 'done' : state
+    const listed = of.map((a) => ({ ...a, state: agentState(a), error: stopped(a) ? null : a.error }))
+      .sort((a, b) => AGENT_ORDER.indexOf(a.state) - AGENT_ORDER.indexOf(b.state))
+    return { index, title, done: c.done, total: c.total, failed, working, state: st, agents: listed, hidden: c.total - listed.length, opens: failed > 0 || working > 0 }
+  })
+  const named = out.slice(0, phases.length)
+  let at = named.findLastIndex((p) => p.working > 0)
+  if (at < 0) at = named.findLastIndex((p) => p.total > 0)
+  return { state, phases: out, done: total(out, (p) => p.done), total: total(out, (p) => p.total), failed: total(out, (p) => p.failed),
+    current: live && at >= 0 ? { ...named[at], position: at + 1, count: phases.length } : null }
+}
+
+/** Why a workflow failed, without its own name before the reason or the script's stack after it. */
+export function runReason(text) {
+  return text.replace(/^Dynamic workflow "[^"]*" failed:\s*/, '').replace(/^Error:\s*/, '').replace(/(\s+at \S[^\n]*:\d+:\d+\)?)+\s*$/, '').trim() || text
+}
+
+/** What the pill says of finished work, by Orca's rules: `done` agents (a subagent is one, a workflow those it finished) once
+ *  no workflow runs and no other task does, or while a failure is news; `failed` until the person's next message (`seen`), a
+ *  running workflow's always; `runs`: the workflows that ended with nothing done. */
+function finishedWork(rows) {
+  const tasks = rows.filter((r) => r.kind === 'task'), ended = tasks.filter((r) => r.ended), open = tasks.filter((r) => !r.ended)
+  const failed = total(tasks.filter((r) => r.run && !r.seen && r.run.state !== 'stopped'), ({ run }) => run.failed || (run.state === 'failed' ? 1 : 0))
+  if (open.some((r) => r.run) || (open.length && !failed)) return { done: 0, failed, runs: 0 }
+  const done = total(ended, ({ run }) => !run || (!run.total && run.state === 'done') ? 1 : run.done)
+  return { done, failed, runs: done ? 0 : ended.length }
 }
 
 /** "Background command": a task's kind as its sheet row names it. */
@@ -560,7 +617,7 @@ export function taskKindLabel(kind, t) {
   }
 }
 
-/** "working": a task's state in Orca's words. */
+/** "working": a task's state, or a workflow's, its phases' and agents' (`workflowRun`), in Orca's words. */
 export function taskStateWord(state, t) {
   switch (state) {
     case 'monitoring': return t('monitoring')
@@ -569,6 +626,11 @@ export function taskStateWord(state, t) {
     case 'done': return t('done')
     case 'idle': return t('stopped')
     case 'unverifiable': return t('status unavailable')
+    case 'failed': return t('failed')
+    case 'queued': return t('queued')
+    case 'skipped': return t('not run')
+    case 'stopped': return t('stopped')
+    case 'unknown': return t('status unavailable')
     default: return t('working')
   }
 }
@@ -602,8 +664,17 @@ const ATTENTION = ['waiting', 'blocked', 'unverifiable']
 /** The pill's words for the running `rows` of `backgroundWork`, by Orca's background-task summary: one segment per
  *  kind ("2 agents · 1 shell · 1 monitor"; workers count as agents), a total past three kinds ("5 background tasks").
  *  One kind adds a muted `detail`: its states ("2 working, 1 waiting"), the reason when all need you ("2 agents
- *  waiting" — "needs approval", tasks only), and for one shell command its time running (`ticks`: it changes every second). */
+ *  waiting" — "needs approval", tasks only), and for one shell command its time running (`ticks`: it changes every second).
+ *  Finished work adds "7 done", alone once nothing runs, and its failures apart (`failed`: "1 failed", drawn in red). */
 export function backgroundSummary(rows, t, now = Date.now()) {
+  const live = liveSummary(rows, t, now), end = finishedWork(rows)
+  const said = end.done ? t('%@ done', String(end.done)) : end.runs ? kindCount('workflow', end.runs, t) : null
+  if (!live && !said) return null
+  const sum = said ? { words: [live?.words, said].filter(Boolean).join(' · '), detail: null, ticks: false } : live
+  return end.failed ? { ...sum, failed: t('%@ failed', String(end.failed)) } : sum
+}
+
+function liveSummary(rows, t, now) {
   const live = rows.filter((r) => SUBAGENT_ORDER[r.state] < 2)
     .map((r) => r.kind === 'task' ? { kind: r.task, state: r.taskState, startedAt: r.startedAt, task: true } : { kind: 'agent', state: r.state, startedAt: r.startedAt })
   if (!live.length) return null

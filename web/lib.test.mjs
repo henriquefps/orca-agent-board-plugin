@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { closeOpen, withoutForming, withoutCards, noticeLabel, groupMember, sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName, viewerSwipe, viewerStep, interactionCommand, listReturn, markdownReturn, stripHidden, hiddenEdit, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
+import { closeOpen, withoutForming, withoutCards, noticeLabel, groupMember, sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, workflowRun, runReason, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName, viewerSwipe, viewerStep, interactionCommand, listReturn, markdownReturn, stripHidden, hiddenEdit, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -680,6 +680,60 @@ test('backgroundSummary: Orca\'s roster summary', () => {
   assert.equal(taskStateWord('idle', t), 'stopped')
 })
 
+// Orca's shape, through the engine: a workflow of three phases, its second at work with one failure, its third not begun.
+const RUN = {
+  phases: [{ index: 1, title: 'Read', counts: { total: 3, done: 3, failed: 0, queued: 0 } }, { index: 2, title: 'Review', counts: { total: 6, done: 3, failed: 1, queued: 1 } },
+    { index: 3, title: 'Report', counts: { total: 0, done: 0, failed: 0, queued: 0 } }],
+  agents: [{ index: 1, label: 'Tone', phase: 2, state: 'done' }, { index: 2, label: 'Labels', phase: 2, state: 'queued' }, { index: 3, label: 'Errors', phase: 2, state: 'running' },
+    { index: 4, label: 'Prices', phase: 2, state: 'failed', error: 'Overloaded' }],
+}
+const phases = (r) => r.phases.map((p) => `${p.title} ${p.done}/${p.total} ${p.state}${p.failed ? ` ${p.failed} failed` : ''}`)
+
+test('workflowRun: where a running workflow is, and how one that ended reads', () => {
+  const live = workflowRun({ kind: 'workflow', state: 'working', run: RUN })
+  assert.deepEqual([live.state, live.current.position, live.current.count, live.current.title, live.current.done, live.current.total], ['running', 2, 3, 'Review', 3, 6])
+  assert.deepEqual(phases(live), ['Read 3/3 done', 'Review 3/6 running 1 failed', 'Report 0/0 queued'])
+  assert.deepEqual(live.phases.map((p) => p.opens), [false, true, false], 'where something runs or failed opens by itself')
+  assert.deepEqual(live.phases[1].agents.map((a) => a.label), ['Prices', 'Errors', 'Labels', 'Tone'], 'failed first, done last')
+  assert.equal(live.phases[1].hidden, 2, 'counted by the host, not listed')
+  // It failed: what had started failed with it, the rest never ran.
+  const failed = workflowRun({ outcome: 'failed', run: RUN })
+  assert.deepEqual(phases(failed), ['Read 3/3 done', 'Review 3/6 failed 2 failed', 'Report 0/0 skipped'])
+  assert.deepEqual([failed.current, failed.phases[1].agents.map((a) => a.state)], [null, ['failed', 'failed', 'skipped', 'done']])
+  // Stopped by the person: Claude fails what ran, which is no failure.
+  const cut = { ...RUN, agents: [{ index: 4, label: 'Prices', phase: 2, state: 'failed', error: 'Stopped because the workflow was stopped.' }] }
+  const stopped = workflowRun({ outcome: 'cancelled', run: cut })
+  assert.deepEqual([stopped.state, stopped.failed, stopped.phases[1].state, stopped.phases[1].agents[0].state, stopped.phases[1].agents[0].error], ['stopped', 0, 'stopped', 'stopped', null])
+  // A script's agents outside every phase are a group of their own.
+  const loose = workflowRun({ state: 'working', run: { phases: [], agents: [{ index: 1, label: 'A', state: 'running' }] } })
+  assert.deepEqual([loose.phases.length, loose.phases[0].index, loose.total, loose.current], [1, null, 1, null])
+  assert.equal(workflowRun({ kind: 'workflow', state: 'working' }), null, 'a host that sends no phases')
+  assert.equal(runReason('Dynamic workflow "Review" failed: Error: no pages\n    at run (/tmp/w.js:3:9)\n    at main (/tmp/w.js:9:1)'), 'no pages')
+})
+
+test('backgroundSummary: "N done" and its failures, by Orca\'s counting', () => {
+  const now = 1_000_000_000, t = (k, ...a) => format(k, a)
+  const sum = (tasks, finished, workers = []) => backgroundSummary(backgroundWork(tasks, workers, now, finished).rows, t, now)
+  const ended = { id: 'r', kind: 'workflow', title: 'Audit', outcome: 'succeeded', endedAt: now - 9e6, run: { phases: [{ index: 1, title: 'Check', counts: { total: 6, done: 5, failed: 1, queued: 0 } }], agents: [] } }
+  const sub = (id) => ({ id, kind: 'agent', title: id, outcome: 'succeeded', endedAt: now - 9e6 })
+  assert.deepEqual(sum([], [ended, sub('a'), sub('b')]), { words: '7 done', detail: null, ticks: false, failed: '1 failed' })
+  assert.deepEqual(sum([], [{ ...ended, seen: true }]), { words: '5 done', detail: null, ticks: false }, 'the next message clears the failures, not the workflow')
+  // Something else runs: finished work waits its turn, unless a failure is news.
+  const shell = { id: 's', kind: 'command', title: 'npm test', startedAt: now - 5000 }
+  assert.deepEqual(sum([shell], [sub('a')]), { words: '1 shell command', detail: '5s', ticks: true })
+  assert.deepEqual(sum([shell], [ended]), { words: '1 shell command · 5 done', detail: null, ticks: false, failed: '1 failed' })
+  assert.equal(sum([], [sub('a')], [{ id: 'w', kind: 'worker', state: 'working' }]).words, '1 agent · 1 done')
+  // A workflow that runs speaks for the finished ones, and its failures always do.
+  assert.deepEqual(sum([{ id: 'w', kind: 'workflow', state: 'working', run: RUN }], [ended, sub('a')]), { words: '1 workflow', detail: 'working', ticks: false, failed: '2 failed' })
+  // Ended with nothing done; a stop is no failure.
+  const none = { ...ended, run: { phases: [{ index: 1, title: 'Check', counts: { total: 2, done: 0, failed: 0, queued: 1 } }], agents: [] } }
+  assert.deepEqual(sum([], [{ ...none, outcome: 'cancelled' }]), { words: '1 workflow', detail: null, ticks: false })
+  assert.deepEqual(sum([], [{ ...none, outcome: 'failed' }]), { words: '1 workflow', detail: null, ticks: false, failed: '1 failed' })
+  // A finished one stays in the sheet past the workers' 30 minutes; it is no running work.
+  const s = backgroundWork([], [], now, [ended])
+  assert.deepEqual([s.running, s.rows.length, s.rows[0].ended], [0, 1, true])
+})
+
 test('backgroundWork: frames keep the last tasks and workers', () => {
   const c = { items: new Map(), tasks: [], workers: [] }
   applyFrame(c, { page: { items: [] }, tasks: [{ id: 't', title: 'T' }] })
@@ -687,8 +741,10 @@ test('backgroundWork: frames keep the last tasks and workers', () => {
   applyFrame(c, { workers: [{ id: 'w' }] })
   assert.equal(c.tasks.length, 1)
   assert.equal(c.workers.length, 1)
+  applyFrame(c, { items: [], tasks: [], finished: [{ id: 'f' }] })
+  assert.deepEqual([c.tasks.length, c.finished.length], [0, 1])
   applyFrame(c, { items: [], tasks: [] })
-  assert.equal(c.tasks.length, 0)
+  assert.equal(c.finished.length, 0, 'a roster without finished work has none')
   applyFrame(c, { reconnecting: true, workers: [] })
   assert.equal(c.workers.length, 1, 'a reconnecting line changes nothing')
 })

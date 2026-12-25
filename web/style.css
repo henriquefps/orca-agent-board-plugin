@@ -234,6 +234,22 @@ button.opt:active, label.opt:active { background: var(--muted); }
 .opt > .lead { width: 1.25rem; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .opt > .i.lead, .opt > .lead .i { font-size: 1.25rem; color: var(--muted-fg); }
 .opt > .lead[class*="c-"] .i { color: inherit; }
+/* A workflow in the Running sheet: its row, then its phases, each opening into its agents. */
+.opt.run .label, .agent-row .label { white-space: normal; overflow-wrap: anywhere; }
+.phases { padding: 0 14px 10px 46px; }
+.phase { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 2.75rem; text-align: left; font-size: 0.875rem; color: var(--fg); background: none; }
+.phase .label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.phase .meta { flex: 1 0 auto; color: var(--muted-fg); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.phase .mark { color: var(--muted-fg); }
+.phase.more { color: var(--unread); padding-left: 24px; }
+.phase .lead, .agent-row .lead { flex: none; display: inline-flex; font-size: 1rem; }
+.agent-row { display: flex; gap: 8px; padding: 5px 0 5px 24px; font-size: 0.875rem; margin: 0; }
+.agent-row .lead { margin-top: 0.15rem; }
+.agent-row .grow { flex: 1 1 auto; min-width: 0; }
+.agent-row .label, .agent-row .sub { display: block; }
+.agent-row .sub { font-size: 0.8125rem; color: var(--muted-fg); overflow-wrap: anywhere; }
+.agent-row .sub.c-failed { color: var(--failed); user-select: text; }
+.run-error { font-size: 0.8125rem; margin: 0 0 6px; overflow-wrap: anywhere; user-select: text; }
 .opt .val { flex: 1 1 0; text-align: right; min-width: 0; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .opt .mark { color: var(--muted-fg); font-size: 1rem; }
 .opt .check { width: 1.15rem; height: 1.15rem; color: var(--fg); flex: none; }
@@ -349,7 +365,8 @@ html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #bots, 
   background: var(--card); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 0.8125rem; font-weight: 500; white-space: nowrap;
 }
 .subs-pill[hidden] { display: none; }
-.subs-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.subs-pill .said { overflow: hidden; text-overflow: ellipsis; }
+.subs-pill > .said + .c-failed { flex: none; margin-left: -4px; white-space: pre; }
 .subs-pill .lead { display: inline-flex; }
 .subs-pill .detail { color: var(--muted-fg); font-weight: 400; }
 /* The chat's open tasks at the left of that row and its messages saved for later at the right, each inside the 4rem the pill
