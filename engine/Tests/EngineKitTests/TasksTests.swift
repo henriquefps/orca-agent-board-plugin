@@ -485,6 +485,45 @@ final class TaskWorld {
         #expect(w.task("Sales page")?["expects"]?.string == "Say whether to run them and publish.")
     }
 
+    /// Other agents' mail asks for things, and the model takes each for a request: only what the person typed opens a task.
+    @Test func onlyHisOwnWordsCreateATask() async throws {
+        let w = await TaskWorld()
+        let asks: ScriptedTasks.Rule = ("Answer the questions", { l, _ in [TaskChange(task: "new", evidence: l, title: "Answer the proposal questions", state: .doing)] })
+        w.model.rules = [
+            asks,
+            ("Add the export button", { l, _ in [TaskChange(task: "new", evidence: l, title: "Export button", state: .doing)] }),
+            ("Which format", { l, _ in [TaskChange(task: "=Export button", evidence: l, state: .you, expects: "Say which format the button exports.")] }),
+            ("yes, do the proposal", { l, _ in [TaskChange(task: "new", evidence: l, title: "Proposal answers", state: .doing)] }),
+        ]
+        await w.read()
+        // A chat with no task: not even a call.
+        w.turn("c", mail: TaskWorld.mail(from: "b", type: "question", id: "msg_q0", "Answer the questions"), "Answering.")
+        await w.read()
+        #expect(w.list.isEmpty && w.model.inputs.isEmpty)
+        w.turn("a", "Add the export button, with a worker", steps: [("orca orchestration worker-start --spec x --task-title Button", #"{"dispatchId":"ctx_aa1","runId":"run_1"}"#)], "A worker has it.")
+        await w.read()
+        // Beside a listed task, with an answer sent back: nothing is added, and the sender does not join that task.
+        w.turn("a", mail: TaskWorld.mail(from: "b", type: "question", id: "msg_q1", "Answer the questions"), steps: [("orca orchestration reply --id msg_q1 --body x", "Sent msg_r1")], "Answered.")
+        await w.read()
+        #expect(w.summary == ["Export button: doing "])
+        #expect(w.task("Export button")?["chats"]?.array?.count == 2)
+        // Mail about the listed task still moves it.
+        w.turn("a", mail: TaskWorld.mail(from: "worker", type: "question", id: "msg_q2", "Which format?"), "Asking you.")
+        await w.read()
+        #expect(w.summary == ["Export button: you "])
+        w.turn("a", "yes, do the proposal", "On it.")
+        w.turn("a", mail: TaskWorld.mail(from: "worker", type: "worker_done", id: "msg_d", "Button done", body: #"{"dispatchId":"ctx_aa1"}"#), "The worker finished.")
+        await w.read()
+        #expect(w.summary.count == 2 && w.task("Proposal answers")?["history"]?.array?.last?["by"]?.string == "person")
+        #expect(w.task("Export button")?["chats"]?.array?.last?["waiting"] == nil)
+        // Only finished tasks in the chat: mail about none of them is not read.
+        for t in ["Export button", "Proposal answers"] { await w.send("tasks.setState", ["task": w.id(t), "state": "done"]) }
+        let calls = w.model.inputs.count
+        w.turn("a", mail: TaskWorld.mail(from: "b", type: "status", id: "msg_n", "News"), "Noted.")
+        await w.read()
+        #expect(w.model.inputs.count == calls && w.list.count == 2)
+    }
+
     /// The model names only the agent's report of a finished request: the request still opens it.
     @Test func aRequestFinishedInItsTurnIsKept() async throws {
         let w = await TaskWorld()

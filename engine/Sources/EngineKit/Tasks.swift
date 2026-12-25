@@ -489,8 +489,7 @@ public final class Tasks {
         settle(&piece, sid)
         let listed = listed(sid, piece)
         // Without the person's words nothing opens, and without a task nothing moves.
-        guard piece.lines.contains(where: { $0.who == .person }) || listed.contains(where: { !$0.state.ended })
-            || piece.lines.contains(where: { $0.who == .mail && $0.task == nil }) && !listed.isEmpty else { return nil }
+        guard piece.lines.contains(where: { $0.who == .person }) || listed.contains(where: { !$0.state.ended }) else { return nil }
         guard allowed, let reader else { return on && offByLimit ? "limit" : "failed" }
         var labels: [String: String] = [:]
         let briefs = listed.enumerated().map { n, t in
@@ -819,7 +818,12 @@ public final class Tasks {
         // Work handed over that the model left out: it is the piece's only task's, or the chat's only open one's.
         let open = listed(sid, piece).filter { !$0.state.ended }.map(\.id)
         if let only = touched.count == 1 ? touched[0] : touched.isEmpty && open.count == 1 ? open[0] : nil, var t = tasks[only] {
-            for l in piece.lines { if let h = l.handoff, handed.insert(l.id).inserted { hand(&t, h, l, sid) } }
+            // What is sent after a mail that belongs to no task here is that mail's business.
+            var foreign = false
+            for l in piece.lines {
+                if l.who == .person || l.who == .mail { foreign = l.who == .mail && l.task == nil }
+                if !foreign, let h = l.handoff, handed.insert(l.id).inserted { hand(&t, h, l, sid) }
+            }
             if t != tasks[only] { tasks[only] = t; if touched.isEmpty { touched.append(only) } }
         }
         for id in touched { suggest(id) }
@@ -881,8 +885,8 @@ public final class Tasks {
         return nil
     }
 
-    /// A new task, or the listed one it repeats; nil when nothing the person said opens it, or the person already said it is
-    /// not a task.
+    /// A new task, or the listed one it repeats; nil when the person's own line does not open it (another agent's mail never
+    /// does), or the person already said it is not a task.
     func open(_ c: TaskChange, _ l: TaskLine, _ sid: String, expects: String) -> String? {
         if l.who == .mail, let t = l.task { return t }
         let title = c.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -893,7 +897,7 @@ public final class Tasks {
             else if t.state == .you, !expects.isEmpty, Self.same(t, c, expects: expects) { return t.id }
         }
         // Given up without ever being on the list: nothing to keep.
-        guard c.state != .dropped else { return nil }
+        guard l.who == .person, c.state != .dropped else { return nil }
         let s = c.state ?? .doing
         let id = "t" + String(UInt64.random(in: 0...UInt64.max), radix: 16)
         var t = LedgerTask(id: id, title: title, state: s == .done || s == .you ? .doing : s, stateAt: l.at, askedAt: l.at, touchedAt: l.at)
