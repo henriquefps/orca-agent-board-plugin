@@ -195,8 +195,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 /* Sheets */
 #sheet-layer { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; }
 /* A sheet's body is the colour behind the groups; its content sits in groups (hfps kit, "Surfaces and contrast"). */
+/* A gradient of one colour: over a plain one, Chrome 157 and 159 draw nothing behind the round corners (a white or black strip) while a
+   sheet that scrolls has a spinner in it. */
 .sheet {
-  background: var(--group-back); width: 100%; max-width: 640px; max-height: 88dvh; overflow: auto; border-radius: 16px 16px 0 0;
+  background: linear-gradient(var(--group-back), var(--group-back)); width: 100%; max-width: 640px; max-height: 88dvh; overflow: auto; border-radius: 16px 16px 0 0;
   padding: 8px 16px calc(env(safe-area-inset-bottom) + 16px); display: grid; gap: 0; align-content: start;
   overscroll-behavior: contain; will-change: transform;
 }
