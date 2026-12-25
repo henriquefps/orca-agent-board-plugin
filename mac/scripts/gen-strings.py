@@ -433,6 +433,8 @@ PT.update({
 "Background monitor": "Monitor em segundo plano", "Background workflow": "Fluxo de trabalho em segundo plano", "Background task": "Tarefa em segundo plano",
 "working": "trabalhando", "monitoring": "monitorando", "waiting": "aguardando", "status unavailable": "não verificável", "needs approval": "precisa de aprovação",
 "%@ working": "Trabalhando: %@", "%@ monitoring": "Monitorando: %@", "%@ waiting": "Aguardando: %@", "%@ blocked": "Bloqueado: %@", "%@ done": "Concluído: %@",
+"%@ failed": "Falhas: %@", "Workflows": "Fluxos de trabalho", "Finished work": "Trabalho terminado", "not run": "não executado", "run failed": "a execução falhou",
+"Phase %d/%d": "Fase %d/%d", "Phase %d": "Fase %d", "%d of %d agents done": "%d de %d agentes concluídos", "%d more not listed": "Mais %d fora da lista", "%@ tokens": "%@ tokens",
 "%@ stopped": "Parado: %@", "%@ with status unavailable": "Status indisponível: %@", "Done recently": "Terminados há pouco",
 "Nothing running now.": "Nada em execução agora.", "Try again": "Tentar de novo", "Thinking": "Pensando", "This chat has no commands.": "Este chat não tem comandos.",
 "This chat is no longer on the board.": "Este chat não está mais no quadro.", "This chat is not open.": "Este chat não está aberto.",

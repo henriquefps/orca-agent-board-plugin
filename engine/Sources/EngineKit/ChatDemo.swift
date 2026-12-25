@@ -9,7 +9,8 @@ import OrcaLink
 /// session limit (Orca continues it at the reset; the switch turns that off and on), "Coupon codes" waits on a plan
 /// and "Search filters" is compacting its context and waits on a sign-in too; "Price check for the promo" works with nothing
 /// to answer and two queued messages, which Send all joins to the running turn, after a model switch made from the
-/// command line, while its provider retries a dropped connection and its plan shows a running step. "Webhook retries" is idle, so it
+/// command line, while its provider retries a dropped connection and its plan shows a running step. "Checkout copy, shorter
+/// variant" runs a workflow, and in "Promo banner", idle, a workflow and two subagents have finished. "Webhook retries" is idle, so it
 /// can be rewound: to its last message, files too; to its first, the demo refuses. Writes are accepted and a sent message joins the
 /// transcript; nothing leaves the engine.
 public final class DemoChat: ChatPort, @unchecked Sendable {
@@ -35,6 +36,9 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     /// The chat that works with nothing to answer and two messages queued: Send all joins them to the running turn.
     static let batching = "c-price"
     static let batchText = "And add a test for a price of zero."
+    /// The chat whose workflow runs, and the idle one whose workflow and subagents finished; when the person last wrote there.
+    static let workflow = "c-checkout-copy", finished = "c-promo"
+    private var wroteAt: Int64?
     /// When the limited chat's session limit resets: two hours after the engine started, on the minute.
     static let limitReset = Double((now() + 2 * 3_600_000) / 60_000 * 60_000)
     /// A chat brought to life for the Android app's check (`Demo.live`): what it waits on now, and what was picked.
@@ -211,6 +215,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
             Self.item("u2", 12, 40 * m, turn: nil, Self.text("user", "Yes, open a pull request with a short description.")),
         ]
         if let live = liveItems(sessionId, base) { return live }
+        if sessionId == Self.finished { return base.dropLast() + lock.withLock { sent } }
         if sessionId == Self.limited, let n = lock.withLock({ rewoundAt }) { return base.dropLast() + lock.withLock { sent.dropFirst(n) } }
         if sessionId == Self.limited {
             return base + [
@@ -265,14 +270,14 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
 
     func page(_ sessionId: String) -> [String: Any] {
         let limited = sessionId == Self.limited
-        var queued: [[String: Any]] = lock.withLock { steered } || limited || sessionId == Self.planning ? [] : [["messageId": "qm1", "body": Self.text("user", Self.queuedText)]]
+        var queued: [[String: Any]] = lock.withLock { steered } || limited || [Self.planning, Self.finished].contains(sessionId) ? [] : [["messageId": "qm1", "body": Self.text("user", Self.queuedText)]]
         if sessionId == Self.batching {
             queued = lock.withLock { batched } != nil ? [] : [["messageId": "qb1", "batchRevision": "demo-queue-1", "body": Self.text("user", Self.queuedText)],
                                                        ["messageId": "qb2", "body": Self.text("user", Self.batchText)]]
         }
         let live = lock.withLock { self.live[sessionId] }
         if live != nil { queued = [] }
-        var p: [String: Any] = ["items": items(sessionId), "fence": 1, "hasOlder": false, "working": live.map { $0.phase != .message } ?? !limited, "queuedMessages": queued,
+        var p: [String: Any] = ["items": items(sessionId), "fence": 1, "hasOlder": false, "working": live.map { $0.phase != .message } ?? !(limited || sessionId == Self.finished), "queuedMessages": queued,
                                 "epoch": limited && lock.withLock({ rewoundAt }) != nil ? "demo-2" : "demo-1"]
         if sessionId == Self.coordinator {
             p["backgroundTasks"] = ["state": "monitoring", "workerDock": ["revision": "1", "open": true],
@@ -284,7 +289,51 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                                "state": "monitoring", "startedAt": Self.now() - 9 * 60_000]],
                                     "settledTasks": [["id": "demo-task-0", "kind": "command", "description": "npm test", "state": "done"]]]
         }
+        if let w = childWork(sessionId) { p["backgroundTasks"] = w }
         return p
+    }
+
+    /// The two chats' workflows and finished subagents, as Orca's child-work views (`children`, `finishedRuns`).
+    func childWork(_ sessionId: String) -> [String: Any]? {
+        guard [Self.workflow, Self.finished].contains(sessionId) else { return nil }
+        let now = Self.now(), m: Int64 = 60_000
+        func view(_ id: String, _ kind: String, _ what: String, from: Int64, to: Int64? = nil, _ more: [String: Any] = [:]) -> [String: Any] {
+            var v: [String: Any] = ["id": "child-\(id)", "providerId": id, "kind": kind, "description": what, "state": to == nil ? "working" : "done",
+                                    "membership": to == nil ? "live" : "settled", "firstObservedAt": now - from * m, "observedAt": now, "stoppable": to == nil,
+                                    "invocation": ["invocationId": id, "generation": 1]]
+            if let to { v["settledAt"] = now - to * m; v["outcome"] = "succeeded" }
+            return v.merging(more) { $1 }
+        }
+        func phase(_ i: Int, _ title: String, _ total: Int, done: Int, failed: Int = 0, queued: Int = 0) -> [String: Any] {
+            ["index": i, "title": title, "total": total, "done": done, "failed": failed, "queued": queued]
+        }
+        func agent(_ i: Int, _ phase: Int, _ label: String, _ state: String, _ more: [String: Any] = [:]) -> [String: Any] {
+            ["index": i, "label": label, "phaseIndex": phase, "state": state].merging(state == "queued" ? [:] : ["model": "claude-sonnet-5-5"]) { $1 }.merging(more) { $1 }
+        }
+        if sessionId == Self.workflow {
+            let run = view("demo-run", "workflow", "Review the checkout copy", from: 6, ["workflow": [
+                "phases": [phase(1, "Read the pages", 3, done: 3), phase(2, "Review", 6, done: 3, failed: 1, queued: 1), phase(3, "Write the report", 0, done: 0)],
+                "agents": [agent(1, 1, "Cart page", "done", ["tokens": 18_600, "durationMs": 48_000]), agent(2, 1, "Payment page", "done", ["tokens": 22_100, "durationMs": 61_000]),
+                           agent(3, 1, "Receipt page", "done", ["tokens": 9_400, "durationMs": 35_000]),
+                           agent(4, 2, "Tone of voice", "done", ["tokens": 31_200, "durationMs": 95_000]), agent(5, 2, "Button labels", "done", ["tokens": 12_800, "durationMs": 52_000]),
+                           agent(6, 2, "Error messages", "running", ["tokens": 27_300, "startedAt": now - 2 * m, "toolName": "Read", "activity": "src/checkout/errors.ts"]),
+                           agent(7, 2, "Prices and currencies", "failed", ["tokens": 4_200, "durationMs": 12_000, "error": "API Error: 529 Overloaded. The model did not answer after 10 tries."]),
+                           agent(8, 2, "Screen reader labels", "queued"), agent(9, 2, "Legal lines", "done", ["tokens": 8_100, "durationMs": 41_000])]]])
+            return ["state": "monitoring", "tasks": [["id": "demo-run", "kind": "workflow", "description": "Review the checkout copy", "state": "working", "startedAt": now - 6 * m]],
+                    "children": [run], "finishedRuns": [view("demo-sub", "agent", "Find where the copy lives", from: 11, to: 8, ["lastMessage": "All of it is in `src/checkout/copy.ts`."])]]
+        }
+        let wrote = lock.withLock { wroteAt }
+        let run = view("demo-audit", "workflow", "Check the banner on every page", from: 40, to: 31, ["workflow": [
+            "phases": [phase(1, "Screenshots", 4, done: 3, failed: 1), phase(2, "Compare", 2, done: 2)],
+            "agents": [agent(1, 1, "Home", "done", ["durationMs": 44_000]), agent(2, 1, "Search", "done", ["durationMs": 39_000]), agent(3, 1, "Cart", "done", ["durationMs": 51_000]),
+                       agent(4, 1, "Receipt", "failed", ["durationMs": 90_000, "error": "The page did not load in 90 seconds."]),
+                       agent(5, 2, "Phone widths", "done", ["durationMs": 72_000]), agent(6, 2, "Desktop widths", "done", ["durationMs": 66_000])]]])
+        // The host lets the finished subagents go with the person's next message; the workflow stays.
+        let agents = wrote != nil ? [] : [view("demo-a", "agent", "Compress the banner images", from: 30, to: 27, ["lastMessage": "Four images, 312 KB less."]),
+                                          view("demo-b", "agent", "Look for other banners", from: 30, to: 25, ["lastMessage": "None besides the one on the home page."])]
+        var out: [String: Any] = ["state": "monitoring", "tasks": [Any](), "children": [Any](), "finishedRuns": [run] + agents]
+        out["lastSendAt"] = wrote ?? now - 50 * m
+        return out
     }
 
     /// The demo chat that coordinates workers: "Checkout redesign", whose children are on both machines.
@@ -365,10 +414,12 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         let item = lock.withLock { () -> [String: Any] in
             let it = Self.item("s\(sent.count)", 100 + sent.count, 50 * 60_000 + Int64(sent.count) * 1000, turn: nil, Self.text("user", text))
             sent.append(it)
+            if sessionId == Self.finished { wroteAt = Self.now() }
             return it
         }
-        let conts = lock.withLock { Array(sinks.values) }
-        for c in conts { c.yield(.batch(items: [ChatItem(LinkJSON(item))], removed: [], fence: 1, queued: nil, working: true)) }
+        let roster = sessionId == Self.finished ? childWork(sessionId).flatMap { ChatTasks(frame: LinkJSON(["backgroundTasks": $0])) } : nil
+        let conts = lock.withLock { sinks.map { ($1, sinkChats[$0] == Self.finished ? roster : nil) } }
+        for (c, tasks) in conts { c.yield(.batch(items: [ChatItem(LinkJSON(item))], removed: [], fence: 1, queued: nil, working: true, tasks: tasks)) }
         return .accepted(LinkJSON([:]))
     }
 

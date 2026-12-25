@@ -76,11 +76,11 @@ protocol SocketTransport: AnyObject {
 public final class OrcaLinkConnection: @unchecked Sendable {
     public struct Options: Sendable {
         /// Declared to the host at auth; it shapes what the host sends (see ClientCapabilities).
-        public var clientCapabilities: [String] = ClientCapabilities.reader
+        public var clientCapabilities: [String]
         public var connectTimeout: TimeInterval = 10
         /// WebSocket pings keep NAT/Tailscale paths warm and detect a dead host; 0 turns them off.
         public var pingInterval: TimeInterval = 20
-        public init() {}
+        public init(clientCapabilities: [String] = ClientCapabilities.reader) { self.clientCapabilities = clientCapabilities }
     }
 
     public struct Stats: Sendable {

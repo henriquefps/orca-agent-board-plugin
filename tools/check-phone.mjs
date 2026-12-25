@@ -3,7 +3,7 @@
 // of the demo board), Settings (its list and screens: overflow, Back order, the list's scroll), the grouped sheets (group
 // and body colours differ), the bottom sheet's drag to close, and the chat (overflow, Back, the reasoning effort, the
 // toast under the header and its swipe, other agents' messages as rows that open, the suggested reply filling the field,
-// cited files as links that open in the viewer, the subagents pill and its sheet, quoting a selection, quote lines in
+// cited files as links that open in the viewer, the subagents pill and its sheet (a workflow into its phases and agents, finished work), quoting a selection, quote lines in
 // the field, Copy all and Clear, the composer's two states and an empty chat's blank slate, the Queued list's Delete and
 // Send now, @ mentions (Agents, Bots and their chats, Files; chips in the field and in the sent message), swiping between
 // the chat's images, the ↑ under a reply, lists and code blocks on Return, hidden characters leaving pasted text, /plan,
@@ -479,6 +479,66 @@ for (const dark of [false, true]) {
   ok(await page.evaluate(() => document.querySelector('#chat .subs-pill').hidden), `${tag}: a chat without subagents has no pill`)
   await page.goBack(); await page.waitForTimeout(800)
   ok(await page.evaluate(() => location.hash.endsWith('c-main-new') && !document.querySelector('#chat .subs-pill').hidden), `${tag}: Back returns to the chat that started it, pill and all`)
+  await ctx.close()
+}
+// Workflows and finished work in the Running sheet (the demo's "Checkout copy, shorter variant" runs a workflow; in "Promo
+// banner" a workflow and two subagents have finished): the pill's words, a workflow opening into its phases and a phase into
+// its agents, and the red failures gone with the person's next message (sent in the last round, as it stays sent).
+for (const [width, dark] of [[390, false], [390, true], [320, false]]) {
+  const { ctx, page } = await open(browser, { width, dark }), tag = `workflows ${width}px ${dark ? 'dark' : 'light'}`
+  const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-workflow-${name}-${width === 320 ? '320-' : ''}${dark ? 'dark' : 'light'}.png` }) } }
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt'))
+  const w = pt ? { live: '1 fluxo de trabalho — trabalhando · Falhas: 1', done: 'Concluído: 7 · Falhas: 1', after: 'Concluído: 5', head: 'Em execução', ended: 'Trabalho terminado', at: 'Fase 2/3 · Review · 3/6 · ', groups: 'Fluxos de trabalho|Terminados há pouco' }
+    : { live: '1 workflow — working · 1 failed', done: '7 done · 1 failed', after: '5 done', head: 'Running', ended: 'Finished work', at: 'Phase 2/3 · Review · 3/6 · ', groups: 'Workflows|Done recently' }
+  const go = async (end) => {
+    const id = await page.evaluate((end) => [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith(end))?.dataset.id, end)
+    ok(!!id, `${tag}: the demo's ${end} is on the board`)
+    await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id)
+    await page.waitForSelector('#chat .subs-pill:not([hidden])', { timeout: 10000 }); await page.waitForTimeout(400)
+  }
+  const pill = () => page.evaluate(() => { const p = document.querySelector('#chat .subs-pill'), red = p.querySelector('.said + .c-failed'), r = p.getBoundingClientRect(), f = red?.getBoundingClientRect()
+    return { text: p.textContent.trim(), label: p.getAttribute('aria-label'), spin: !!p.querySelector('.spin'), red: red?.textContent || '', whole: r.left >= 0 && r.right <= innerWidth && (!f || (f.right <= r.right && red.scrollWidth <= red.clientWidth + 1)) } })
+  const sheet = () => page.evaluate(() => { const b = document.querySelector('.sheet'), q = (s) => [...b.querySelectorAll(s)]
+    return { head: b.querySelector('h2').textContent, groups: q('.eyebrow').map((e) => e.textContent).join('|'), runs: q('.run').map((e) => [e.querySelector('.label').textContent, e.querySelector('.sub').textContent, e.getAttribute('aria-expanded')]),
+      phases: q('.phase:not(.more)').map((e) => [e.querySelector('.label').textContent, e.querySelector('.meta').textContent, e.getAttribute('aria-expanded')].join(' ')),
+      agents: q('.agent-row').map((e) => e.textContent), titles: q('.list > .opt .label').map((e) => e.textContent), fits: b.scrollWidth <= b.clientWidth && q('.run, .phase').every((e) => e.scrollWidth <= e.clientWidth), tall: q('button.run, button.phase').every((e) => e.offsetHeight >= 44) } })
+  await go('c-checkout-copy')
+  let p = await pill()
+  ok(p.text === w.live && p.label === w.live && p.spin && p.whole, `${tag}: the pill of a running workflow, its failure in red: "${p.text}"`)
+  await page.tap('#chat .subs-pill'); await page.waitForTimeout(500)
+  let s = await sheet()
+  ok(s.head === w.head && s.groups === w.groups && s.runs.length === 1 && s.runs[0][1].startsWith(w.at) && s.runs[0][2] === 'false' && !s.phases.length,
+    `${tag}: the sheet says the workflow's phase and count, closed ("${s.runs[0]?.[1]}"; ${s.groups})`)
+  ok(s.titles.includes('Find where the copy lives'), `${tag}: the subagent that finished is listed too`)
+  await shot('sheet')
+  await page.tap('.sheet .run'); await page.waitForTimeout(200)
+  s = await sheet()
+  ok(s.phases.length === 3 && s.phases[0] === 'Read the pages 3/3 false' && s.phases[1].startsWith('Review 3/6 · ') && s.phases[1].endsWith('true') && s.phases[2].startsWith('Write the report ') && s.agents.length === 5,
+    `${tag}: it opens into its phases, the one at work open by itself (${s.phases.join(' | ')})`)
+  const [bad, busy] = s.agents
+  ok(bad.includes('Prices and currencies') && bad.includes('529 Overloaded') && busy.includes('Read: src/checkout/errors.ts') && busy.includes('Sonnet 5.5') && busy.includes('27.3k tokens') && /2m \d+s/.test(busy),
+    `${tag}: the failed agent first with its error, then the one at work with its tool, model, tokens and time (${busy})`)
+  ok(s.fits && s.tall, `${tag}: nothing wider than the sheet, every row to open is 44px`)
+  await page.evaluate(() => { const b = document.querySelector('.sheet'); b.scrollTop = 0 }); await shot('phase')
+  await page.tap('.sheet .phase.more'); await page.tap('.sheet .phase >> nth=0'); await page.waitForTimeout(200)
+  s = await sheet()
+  ok(s.agents.length === 9 && s.agents[0].includes('Cart page') && s.agents[0].includes('18.6k tokens · 48s'), `${tag}: Show more has the phase's sixth agent, and a tap opens a finished phase into its agents`)
+  await page.tap('.sheet .run'); await page.waitForTimeout(200)
+  ok(!(await sheet()).phases.length, `${tag}: another tap closes the workflow`)
+  await page.goBack(); await page.waitForTimeout(400)
+  await page.goto(base, { waitUntil: 'networkidle' }); await page.waitForSelector('#items > *', { timeout: 15000 })
+  await go('c-promo')
+  p = await pill()
+  ok(p.text === w.done && p.label === w.done && !p.spin && p.red && p.whole, `${tag}: nothing runs, the pill counts what is done, the failure in red: "${p.text}"`)
+  await shot('done')
+  if (width !== 320) { await ctx.close(); continue }
+  await page.fill('#chat-text', 'Thanks, take the receipt page again'); await page.click('#chat [data-c="send"]')
+  await page.waitForFunction((x) => document.querySelector('#chat .subs-pill').textContent.trim() === x, w.after, { timeout: 8000 }).catch(() => {})
+  p = await pill()
+  ok(p.text === w.after && !p.red, `${tag}: the next message clears the red and the subagents, not the workflow: "${p.text}"`)
+  await page.tap('#chat .subs-pill'); await page.waitForTimeout(500)
+  s = await sheet()
+  ok(s.head === w.ended && s.runs.length === 1 && /5\/6 · 9m \d+s · /.test(s.runs[0][1]) && s.fits, `${tag}: the finished workflow stays reachable (${s.head}: ${s.runs[0]?.[1]})`)
   await ctx.close()
 }
 /** A one-finger swipe from `a` to `b` (touch events, as a phone's). */

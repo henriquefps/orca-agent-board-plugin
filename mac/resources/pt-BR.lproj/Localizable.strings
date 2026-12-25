@@ -609,6 +609,16 @@
 "%@ waiting" = "Aguardando: %@";
 "%@ blocked" = "Bloqueado: %@";
 "%@ done" = "Concluído: %@";
+"%@ failed" = "Falhas: %@";
+"Workflows" = "Fluxos de trabalho";
+"Finished work" = "Trabalho terminado";
+"not run" = "não executado";
+"run failed" = "a execução falhou";
+"Phase %d/%d" = "Fase %d/%d";
+"Phase %d" = "Fase %d";
+"%d of %d agents done" = "%d de %d agentes concluídos";
+"%d more not listed" = "Mais %d fora da lista";
+"%@ tokens" = "%@ tokens";
 "%@ stopped" = "Parado: %@";
 "%@ with status unavailable" = "Status indisponível: %@";
 "Done recently" = "Terminados há pouco";

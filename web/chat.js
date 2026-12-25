@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
+import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
@@ -56,7 +56,7 @@ export function showChat(key, { at = null, back = false } = {}) {
   disarm()
   C = { key, header: null, items: new Map(), epoch: null, queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
-        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], workers: [], at,
+        openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], finished: [], workers: [], at,
         declines: new Map(), room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
         picks: [], mentions: null, peerBots: [], mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
   if (reading?.key === key) {
@@ -1020,8 +1020,9 @@ function takeBack(chat, it) {
 }
 
 // MARK: Background work: what this chat started that runs elsewhere (its Orca workers, and its own background tasks
-// still running: subagents, workflows, shell commands, monitors). A pill over the composer sums them up as Orca does
-// ("2 agents · 1 shell · 1 monitor"); a tap lists them, and a tap on a worker opens its chat.
+// still running: subagents, workflows, shell commands, monitors) and what finished of them. A pill over the composer sums
+// them up as Orca does ("2 agents · 1 shell · 1 monitor", "7 done · 1 failed"); a tap lists them, a tap on a workflow opens its
+// phases and one on a phase its agents, and a tap on a worker opens its chat.
 
 const SUB_ICON = { waiting: 'hand-palm', working: 'circle-notch', done: 'check-circle', failed: 'x-circle' }
 const TASK_ICON = { agent: 'robot', command: 'terminal-window', monitor: 'pulse', workflow: 'flow-arrow', unknown: 'question' }
@@ -1033,16 +1034,16 @@ let pillTicks = false // the pill shows a clock (one shell command): the chat re
 
 function drawSubagentsPill(v) {
   const now = Date.now()
-  const s = backgroundWork(C.tasks, C.workers, now), sum = backgroundSummary(s.rows, t, now)
+  const s = backgroundWork(C.tasks, C.workers, now, C.finished), sum = backgroundSummary(s.rows, t, now)
   const pill = $('.subs-pill', v)
   pill.hidden = !sum
   v.classList.toggle('has-subs', !!sum)
   pillTicks = !!sum?.ticks
   if (!sum) return
   const waiting = s.rows.some((r) => r.state === 'waiting')
-  const html = `${subIcon(waiting ? 'waiting' : 'working')}<span><span class="words">${esc(sum.words)}</span>${sum.detail ? `<span class="detail"> — ${esc(sum.detail)}</span>` : ''}</span>`
+  const html = `${subIcon(waiting ? 'waiting' : s.running ? 'working' : sum.failed ? 'failed' : 'done')}<span class="said"><span class="words">${esc(sum.words)}</span>${sum.detail ? `<span class="detail"> — ${esc(sum.detail)}</span>` : ''}</span>${sum.failed ? `<span class="c-failed"> · ${esc(sum.failed)}</span>` : ''}`
   if (pill._html !== html) { pill._html = html; pill.innerHTML = html }
-  pill.setAttribute('aria-label', sum.detail ? `${sum.words} — ${sum.detail}` : sum.words)
+  pill.setAttribute('aria-label', (sum.detail ? `${sum.words} — ${sum.detail}` : sum.words) + (sum.failed ? ` · ${sum.failed}` : ''))
 }
 
 /** The chat's open tasks (tasks.js), at the left of that row, working or not; in the waiting colour, with the hand, when one asks something. */
@@ -1070,33 +1071,91 @@ function keepBottom(drawPill) {
 }
 
 let subsSheet = null
+const runOpen = new Map() // what was opened or closed by hand in the sheet: a workflow, a phase, a phase's other agents
+const PHASE_AGENTS = 5 // a phase opens with this many, as in Orca; "Show more" has the rest
+
 function subagentsSheet() {
+  runOpen.clear()
   subsSheet = ui.openSheet(t('Running'), (box) => { box.insertAdjacentHTML('beforeend', '<div class="subs-body"></div>'); fillSubagents(box) },
     fillSubagents, C.header?.title)
 }
 
 function redrawSubagentsSheet() { if (subsSheet && ui.currentSheet() === subsSheet) fillSubagents(subsSheet.box) }
 
+const RUN_ICON = { running: 'circle-notch', done: 'check', failed: 'x-circle', stopped: 'stop', unknown: 'question', queued: 'circle-dashed', skipped: 'circle-dashed' }
+const RUN_TONE = { running: 'working', done: 'passing', failed: 'failed' }
+const runMark = (state) => `<span class="lead c-${RUN_TONE[state] || 'done'}">${icon(RUN_ICON[state], state === 'running' ? 'spin' : '')}</span>`
+const failedWords = (n) => n ? ` · <span class="c-failed">${esc(t('%@ failed', String(n)))}</span>` : ''
+/** A row that opens what is under it; `opens`: it is open until a tap says otherwise. Plain text when it has nothing. */
+function runRow(cls, key, { opens, empty, label, body }) {
+  const open = !empty && (runOpen.get(key) ?? !!opens)
+  const html = empty ? `<div class="${cls}">${body}</div>`
+    : `<button class="${cls}" data-act="chat-run" data-key="${esc(key)}" aria-expanded="${open}" aria-label="${esc(label)}">${body}${icon(open ? 'caret-down' : 'caret-right', 'mark')}</button>`
+  return { open, html }
+}
+
+/** A workflow: its phase and count as Orca words them ("Phase 2/3 · Review · 3/6"), opening into its phases. */
+function runHtml(r, now) {
+  const { run } = r, at = run.current, of = at || run, name = r.title || taskKindLabel('workflow', t)
+  const end = { failed: t('run failed'), stopped: t('stopped'), unknown: t('status unavailable') }[run.state]
+  const time = r.startedAt ? duration((r.ended ? r.endedAt : now) - r.startedAt) : null
+  const said = (count) => [r.state === 'waiting' && t('waiting'), at && t('Phase %d/%d', at.position, at.count), at?.title, of.total > 0 && count, end, time].filter(Boolean)
+  const row = runRow('opt has-icon run', r.id, { empty: !run.phases.length && !r.message, label: [name, ...said(t('%d of %d agents done', of.done, of.total)), run.failed && t('%@ failed', String(run.failed))].filter(Boolean).join(', '),
+    body: `${runMark(run.state === 'done' && run.failed ? 'failed' : run.state)}<span class="grow"><span class="label">${esc(name)}</span><span class="sub">${esc(said(`${of.done}/${of.total}`).join(' · '))}${failedWords(run.failed)}</span></span>` })
+  const why = run.state === 'failed' && r.message ? `<p class="run-error c-failed">${esc(runReason(r.message))}</p>` : ''
+  return `<div>${row.html}${row.open ? `<div class="phases">${why}${run.phases.map((p) => phaseHtml(r.id, p, now)).join('')}</div>` : ''}</div>`
+}
+
+function phaseHtml(id, p, now) {
+  const key = `${id}/${p.index}`, name = p.index == null ? t('Agents') : p.title || t('Phase %d', p.index), word = taskStateWord(p.state, t)
+  const row = runRow('phase', key, { opens: p.opens, empty: !p.total, label: [name, word, t('%d of %d agents done', p.done, p.total), p.failed && t('%@ failed', String(p.failed))].filter(Boolean).join(', '),
+    body: `${runMark(p.state)}<span class="label">${esc(name)}</span><span class="meta">${p.total ? `${p.done}/${p.total}` : esc(word)}${failedWords(p.failed)}</span>` })
+  if (!row.open) return row.html
+  const all = runOpen.get(`${key}/more`), rest = p.agents.length - PHASE_AGENTS
+  return row.html + (all ? p.agents : p.agents.slice(0, PHASE_AGENTS)).map((a) => runAgentHtml(a, now)).join('') +
+    (rest > 0 ? `<button class="phase more" data-act="chat-run" data-key="${esc(key)}/more" aria-expanded="${!!all}">${esc(all ? t('Show less') : t('Show %d more', rest))}</button>` : '') +
+    (p.hidden > 0 ? `<p class="agent-row dim">${esc(t('%d more not listed', p.hidden))}</p>` : '')
+}
+
+/** An agent of a workflow: its state, the tool it runs now, its model, tokens and time, and why it failed. */
+function runAgentHtml(a, now) {
+  const ms = a.state === 'running' ? a.startedAt && now - a.startedAt : a.durationMs
+  const sub = [taskStateWord(a.state, t), a.state === 'running' && [a.tool, a.activity].filter(Boolean).join(': '),
+    a.model && modelLabel(a.model.startsWith('claude') ? 'claude' : '', a.model), a.tokens && t('%@ tokens', tokenCount(a.tokens)), ms != null && duration(ms)].filter(Boolean).join(' · ')
+  return `<div class="agent-row">${runMark(a.state)}<span class="grow"><span class="label">${esc(a.label)}</span><span class="sub">${esc(sub)}</span>${a.error ? `<span class="sub c-failed">${esc(a.error)}</span>` : ''}</span></div>`
+}
+
 function fillSubagents(box) {
   const body = $('.subs-body', box)
   if (!body || !C) return
   const now = Date.now()
-  const s = backgroundWork(C.tasks, C.workers, now)
+  const s = backgroundWork(C.tasks, C.workers, now, C.finished)
   const since = (r) => r.startedAt ? duration(now - r.startedAt) : ''
-  // A task: its kind, Orca's word for its state, and how long it has run.
-  const task = (r) => ui.row(r.title || taskKindLabel(r.task, t), { lead: taskIcon(r), sub: [taskKindLabel(r.task, t), taskStateWord(r.taskState, t), since(r)].filter(Boolean).join(' · ') })
+  // A task: its kind, Orca's word for its state, and how long it has run; a finished subagent, how long it took and what it
+  // said last.
+  const task = (r) => ui.row(r.title || taskKindLabel(r.task, t), { lead: taskIcon(r), sub: (r.ended
+    ? [taskStateWord(r.taskState, t), r.startedAt && duration(r.endedAt - r.startedAt), plainText(r.message)]
+    : [taskKindLabel(r.task, t), taskStateWord(r.taskState, t), since(r)]).filter(Boolean).join(' · ') })
   const worker = (r) => {
     const time = r.state === 'working' || r.state === 'waiting' ? since(r) : clock(r.endedAt)
     return ui.row(r.title || t('Subagent'), { lead: subIcon(r.state), sub: [subState(r.state), r.machine, time].filter(Boolean).join(' · '),
       ...(r.key ? { act: 'chat-id', data: { id: r.key } } : {}) })
   }
-  const tasks = s.rows.filter((r) => r.kind === 'task')
-  const live = s.rows.filter((r) => r.kind !== 'task' && (r.state === 'working' || r.state === 'waiting'))
-  const ended = s.rows.filter((r) => r.kind !== 'task' && !live.includes(r))
-  body.innerHTML = (tasks.length ? ui.group(tasks.map(task), { title: t('In the background') }) : '') +
-    (live.length ? ui.group(live.map(worker), { title: t('Workers') }) : '') +
-    (ended.length ? ui.group(ended.map(worker), { title: t('Done recently') }) : '') +
+  const live = (r) => r.state === 'working' || r.state === 'waiting', rest = s.rows.filter((r) => !r.run)
+  const runs = s.rows.filter((r) => r.run).map((r) => runHtml(r, now))
+  const tasks = rest.filter((r) => r.kind === 'task' && live(r)), workers = rest.filter((r) => r.kind !== 'task' && live(r)), ended = rest.filter((r) => !live(r))
+  const title = s.running || !s.rows.length ? t('Running') : t('Finished work')
+  $('h2', box).textContent = title
+  box.setAttribute('aria-label', title)
+  const html = ui.group(runs, { title: t('Workflows') }) + ui.group(tasks.map(task), { title: t('In the background') }) +
+    ui.group(workers.map(worker), { title: t('Workers') }) +
+    ui.group(ended.map((r) => r.kind === 'task' ? task(r) : worker(r)), { title: t('Done recently') }) +
     (s.rows.length ? '' : ui.note(t('Nothing running now.')))
+  if (body._html === html) return
+  const key = document.activeElement?.dataset.key
+  body._html = html
+  body.innerHTML = html
+  if (key) body.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true })
 }
 
 // MARK: The full-screen editor: a second field over the chat for long messages. It copies the composer's text and
@@ -1815,6 +1874,12 @@ export async function chatAct(act, d) {
       return true
     }
     case 'chat-set': ui.closeSheet(); await setOption(d.k, d.v); return true
+    case 'chat-run': {
+      const b = subsSheet?.box.querySelector(`[data-key="${CSS.escape(d.key)}"]`)
+      runOpen.set(d.key, b?.getAttribute('aria-expanded') !== 'true')
+      redrawSubagentsSheet()
+      return true
+    }
     case 'chat-orca': ui.closeSheet(); ui.openOrca(C.header?.mobile || ui.cardOf(C.key)?.mobile); return true
     case 'chat-rewind-files': { const s = ui.currentSheet(); C.rewindAsk.on = !C.rewindAsk.on; if (s) fillRewind(s.box, C.rewindAsk); return true }
     case 'chat-rewind-go': ui.closeSheet(); rewind(C.rewindAsk); return true
