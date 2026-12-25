@@ -91,6 +91,17 @@ async function open(browser, { width, height = 800, dark, worst }) {
   return { ctx, page }
 }
 
+/** The pixel in the round corner of the open sheet: transparent where Chrome drew nothing (see `.sheet` in style.css). From
+ *  a capture of the whole page: a clipped one is drawn anew, without the hole. */
+async function corner(page) {
+  const { y, full } = await page.evaluate(() => { const s = document.querySelector('.sheet'); return { y: s.getBoundingClientRect().y, full: s.scrollHeight > s.clientHeight } })
+  const png = (await page.screenshot()).toString('base64'), blank = await page.context().newPage()
+  const alpha = await blank.evaluate(async ([png, y]) => { const i = new Image(); i.src = `data:image/png;base64,${png}`; await i.decode()
+    const g = new OffscreenCanvas(1, 1).getContext('2d'); g.drawImage(i, -2, -2 - Math.round(y * 2)); return g.getImageData(0, 0, 1, 1).data[3] }, [png, y])
+  await blank.close()
+  return { full, alpha }
+}
+
 const overflow = (page) => page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }))
 
 async function view(page, id) {
@@ -138,9 +149,9 @@ for (const worst of [false, true]) for (const dark of [false, true]) for (const 
     await page.click('[data-act="view"][data-view="list"]'); await page.waitForTimeout(300)
     await page.click(open); await page.waitForTimeout(300)
     const r = await page.evaluate(() => { const s = document.querySelector('.sheet'), g = s.querySelector('.list'); const bg = (e) => getComputedStyle(e).backgroundColor
-      return { fits: s.scrollWidth <= s.clientWidth, body: bg(s), group: g && bg(g) } })
+      return { fits: s.scrollWidth <= s.clientWidth, body: getComputedStyle(s).backgroundImage, group: g && bg(g) } })
     ok(r.fits, `${what} sheet ${tag}: no overflow`)
-    ok(r.group && r.group !== r.body, `${what} sheet ${tag}: the group (${r.group}) differs from the body (${r.body})`)
+    ok(r.group && r.body.includes('rgb') && !r.body.includes(r.group), `${what} sheet ${tag}: the group (${r.group}) differs from the body (${r.body})`)
     await page.goBack(); await page.waitForTimeout(300)
   }
   // Settings: the list and every screen, no sideways scroll; the groups differ from the page.
@@ -519,7 +530,10 @@ for (const [width, dark] of [[390, false], [390, true], [320, false]]) {
   ok(bad.includes('Prices and currencies') && bad.includes('529 Overloaded') && busy.includes('Read: src/checkout/errors.ts') && busy.includes('Sonnet 5.5') && busy.includes('27.3k tokens') && /2m \d+s/.test(busy),
     `${tag}: the failed agent first with its error, then the one at work with its tool, model, tokens and time (${busy})`)
   ok(s.fits && s.tall, `${tag}: nothing wider than the sheet, every row to open is 44px`)
-  await page.evaluate(() => { const b = document.querySelector('.sheet'); b.scrollTop = 0 }); await shot('phase')
+  await page.evaluate(() => { const b = document.querySelector('.sheet'); b.scrollTop = 0 })
+  const c = await corner(page)
+  ok(c.full && c.alpha === 255, `${tag}: at its full height with a spinner in it, the dimmed chat shows behind the sheet's round corner (alpha ${c.alpha})`)
+  await shot('phase')
   await page.tap('.sheet .phase.more'); await page.tap('.sheet .phase >> nth=0'); await page.waitForTimeout(200)
   s = await sheet()
   ok(s.agents.length === 9 && s.agents[0].includes('Cart page') && s.agents[0].includes('18.6k tokens · 48s'), `${tag}: Show more has the phase's sixth agent, and a tap opens a finished phase into its agents`)
