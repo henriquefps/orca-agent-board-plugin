@@ -1657,7 +1657,7 @@ for (const dark of [false, true]) {
   ok(p && !p.subs && !p.asks && p.n === String(of('c-price').length), `${tag}: an idle chat has it alone, and nothing asks (${JSON.stringify(p)})`)
   await shot('idle')
   await go('c-flaky'); p = await pill()
-  const open0 = of('c-flaky'), shown = () => page.evaluate(() => [...document.querySelectorAll('.sheet .tk-chat [data-task]')].map((x) => x.dataset.task))
+  const open0 = of('c-flaky'), shown = () => page.evaluate(() => [...document.querySelectorAll('.sheet .tk-chat .card[data-task]')].map((x) => x.dataset.task))
   ok(p?.asks && p.n === String(open0.length) && open0.length > 1 && /, (Asks you something|Pede algo a você)$/.test(p.label), `${tag}: a task that asks something marks it, in words too (${p?.label})`)
   await shot('waiting')
   // Reading back in the transcript, with a draft.
@@ -1755,6 +1755,10 @@ for (const dark of [false, true]) {
   const dropped = (await rows()).length
   await page.tap('#toast button'); await settle()
   ok(dropped === 1 && (await rows())[0][0] === 'something newer', `${tag}: Remove takes one off, and Undo puts it back`)
+  // Send all: where no tap on the pill, or meant for a row, lands; refused, the list stays; taken, it is empty.
+  await shot('all')
+  const room = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), b = r('.sheet [data-act="chat-later-send"]'), p = r('#chat .later-pill'), rows = [...document.querySelectorAll('.sheet .later-row')].map((e) => e.getBoundingClientRect().bottom); return { gap: b.top - Math.max(...rows), pill: b.top >= p.bottom || b.bottom <= p.top || b.left >= p.right || b.right <= p.left } })
+  ok(room.gap >= 12 && room.pill, `${tag}: Send all is apart from the rows and from the pill under it (${JSON.stringify(room)})`)
   await page.goBack(); await settle()
   ok(!wire.some((x) => /^chat\.(send|steer|answer|approve|queue)|^reply\.send/.test(x)), `${tag}: nothing was sent (${[...new Set(wire)].join()})`)
   await ctx.close()
@@ -1876,6 +1880,15 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
   await ctx.close()
 }
 
+{ // The checks before these finished some of the demo's tasks: those used from here on are open again.
+  const { ctx, page } = await open(browser, { width: 390 })
+  await openTasks(page)
+  for (const id of ['flaky', 'webhooks', 'filters', 'keys']) {
+    await openTask(page, id); await page.tap('#task [data-act="tk-state"]'); await page.waitForSelector('.sheet [data-act="tk-set"]'); await page.waitForTimeout(300)
+    await page.tap('.sheet [data-act="tk-set"][data-state="doing"]'); await page.waitForSelector('#task [data-act="tk-resume"]'); await page.waitForTimeout(400)
+  }
+  await ctx.close()
+}
 // Tasks on a message: a task is a card among the attachments, and the field stays his. Resume from a task opened inside a chat returns
 // to that chat with it; the chat's Tasks sheet adds and takes off with a tap each; a card shows what it sends, survives Save for later and a
 // reload, and is refused past the limit; sent, the chat shows his words and the cards, one opens its task, and an older message that carries a record
@@ -1960,6 +1973,37 @@ for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }])
   ok(off.cards + off.sent === 0 && !off.send && on.cards === 1 && on.sent > 0 && on.send, `${tag}: no card, and nothing to send, until it is on again (${JSON.stringify([off, on])})`)
   await ctx.close()
 }
+// All saved messages as one: the oldest first, a task on two of them once, and the field keeps what it holds. Refused, the list stays whole.
+for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }]) {
+  const { ctx, page } = await open(browser, look), tag = `send all saved ${look.width}px ${look.dark ? 'dark' : 'light'}`, wire = []
+  let refuse = false
+  await page.routeWebSocket(/\/ws$/, (ws) => { const server = ws.connectToServer(); server.onMessage((m) => ws.send(m)); ws.onMessage((m) => { const j = JSON.parse(m); wire.push(j); if (refuse && j.type === 'chat.send') return ws.send(JSON.stringify({ type: 'reply', id: j.id, ok: false, error: { code: 'x', message: 'refused here' } })); server.send(m) }) })
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  const settle = () => page.waitForTimeout(400), pill = () => page.evaluate(() => { const e = document.querySelector('#chat .later-pill'); return e.hidden ? null : e.textContent.trim() })
+  await page.evaluate(() => { location.hash = `#chat=${encodeURIComponent([...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-flaky')).dataset.id)}` }); await page.waitForSelector('#chat .tasks-pill:not([hidden])'); await settle()
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt')), [one, two, kept] = pt ? ['Veja os limites de reembolso antes de mexer nos totais', 'E avise quando os testes passarem', 'ainda pensando'] : ['Check the refund limits before touching the totals', 'And tell me when the tests pass', 'still thinking']
+  const save = async (text, ids) => {
+    await page.fill('#chat-text', text); await page.tap('#chat .tasks-pill'); await page.waitForSelector('.sheet .tk-add'); await settle()
+    for (const id of ids) await page.tap(`.sheet .tk-add[data-task="t-demo-${id}"]`)
+    await page.goBack(); await settle(); await page.tap('#chat [data-c="save-later"]'); await settle()
+  }
+  const sheet = async () => { await page.tap('#chat .later-pill'); await page.waitForSelector('.sheet .later-row'); await settle() }
+  await save(one, ['flaky']); await sheet()
+  ok(!await page.$('.sheet [data-act="chat-later-send"]'), `${tag}: no button with one saved`)
+  await page.goBack(); await settle()
+  await save(two, ['flaky', 'webhooks']); await page.fill('#chat-text', kept); await sheet()
+  await page.evaluate(() => { document.querySelector('#toast').hidden = true }); ok(await fitsAll(page), `${tag}: the sheet fits`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-later-send-${look.width === 390 ? '' : '320-'}${look.dark ? 'dark' : 'light'}.png` })
+  refuse = true; await page.tap('.sheet [data-act="chat-later-send"]'); await page.waitForTimeout(700)
+  ok(await pill() === '2' && await page.evaluate(() => document.querySelector('#toast').textContent.includes('refused here') && !document.querySelector('#chat .bubble.pending')), `${tag}: refused, he is told and the list stays whole`)
+  refuse = false; await sheet(); await page.tap('.sheet [data-act="chat-later-send"]'); await page.waitForTimeout(1500)
+  const sent = wire.filter((m) => m.type === 'chat.send').at(-1).text
+  const last = await page.evaluate(() => { const b = [...document.querySelectorAll('#chat .row.r-user .bubble')].at(-1); return { words: [...b.querySelectorAll('.md p')].map((p) => p.textContent), cards: b.querySelectorAll('.chip-task').length } })
+  ok(sent.startsWith(`${one}\n\n${two}\n\n[`) && sent.split('tr-t-demo-flaky]').length === 3 && last.words.join('|') === `${one}|${two}` && last.cards === 2, `${tag}: one message with both, the oldest first, and each task once (${JSON.stringify(last)})`)
+  ok(await pill() === null && await page.inputValue('#chat-text') === kept, `${tag}: the list is empty, the pill gone, and the field as it was`)
+  await ctx.close()
+}
+
 // The Queued list (360 px): Delete sits on the far side from Send now, their touch targets apart; Delete takes two taps
 // within 3 s, as Clear. Send now steers the message into the running turn: it leaves the list and shows in the
 // transcript as the person's message at once (dimmed), then as the host's copy (held back here 1.5 s). Last, as the

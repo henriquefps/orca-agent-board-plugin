@@ -596,7 +596,7 @@ PT.update({
     "Abaixo está o que a minha lista de Tarefas tem sobre ela. A lista é mantida por fora dos chats e pode estar errada ou velha: primeiro me diga se está certa e o que falta de verdade. Depois continue, e só com esta tarefa.",
 "This message has what my Tasks list knows of each of %d tasks. The list is kept from outside the chats and may be wrong or old: first tell me, task by task, whether it is right and what is really left. Then continue, and only with these tasks.":
     "Esta mensagem tem o que a minha lista de Tarefas sabe de cada uma de %d tarefas. A lista é mantida por fora dos chats e pode estar errada ou velha: primeiro me diga, tarefa por tarefa, se está certa e o que falta de verdade. Depois continue, e só com estas tarefas.",
-"Task": "Tarefa", "On your message": "Na sua mensagem", "Add to your message": "Pôr na sua mensagem", "Take off the message": "Tirar da mensagem",
+"Task": "Tarefa", "On your message": "Na sua mensagem", "Add to your message": "Pôr na sua mensagem", "Take off the message": "Tirar da mensagem", "Send all as one message": "Enviar todas em uma só mensagem",
 "A tap opens a task; + adds it to your message.": "Um toque abre a tarefa; + a põe na sua mensagem.",
 "This goes after your words, for the agent to read.": "Isto vai depois das suas palavras, para o agente ler.",
 "A message with several tasks has at most %d characters. Shorten it or take a task off.": "Uma mensagem com várias tarefas tem no máximo %d caracteres. Encurte-a ou tire uma tarefa.",

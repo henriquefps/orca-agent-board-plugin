@@ -1657,7 +1657,7 @@ test('taskRecord: what was asked, the steps with proof, the links and the last e
 
 // Caught: a message with several tasks grows past its limit, loses the lines that tie it to one, or is sent with a record of nothing;
 // what was sent, or lay in an old draft, no longer comes back as his words and the tasks.
-import { RECORD_MIN, TASKS_MESSAGE_MAX, cutRecord, fitRecords, splitRecords } from './lib.js'
+import { RECORD_MIN, TASKS_MESSAGE_MAX, cutRecord, joinMessages, fitRecords, splitRecords } from './lib.js'
 test('several tasks on a message: the records share its size, and it reads back as his words and the tasks', () => {
   const words = 'refunds '.repeat(300), say = (k, ...a) => format(k, a)
   const task = (id, w) => aTask(id, 'doing', 1, { title: `${id}: ${w}`, status: w, expects: w, steps: [{ title: w, done: false }, { title: w, done: true, proof: w }], links: [{ ref: w, url: `https://a.b/${id}`, state: 'open' }],
@@ -1678,6 +1678,10 @@ test('several tasks on a message: the records share its size, and it reads back 
   assert.deepEqual(splitRecords(`before\n\n${a}\n\nafter`).text, 'before\n\nafter')
   assert.equal(splitRecords(a.slice(0, 400)).records[0].id, 'a')
   assert.deepEqual(splitRecords(' no [Tasks · tr-x] here '), { text: ' no [Tasks · tr-x] here ', records: [] })
+  // Saved messages sent as one: in order, and a task or a file on two of them once, also when one has the record in its words.
+  const card = (task) => ({ task, name: task, text: '' }), file = { path: '/s/a.png', name: 'a.png', image: true }
+  assert.deepEqual(joinMessages([{ text: '> quoted\n\nfirst\n', attach: [card('a'), file, card('b')] }, { text: '', attach: [card('b')] }, { text: `second\n\n${a}`, attach: [file] }, { text: a, attach: [] }]),
+    { text: `> quoted\n\nfirst\n\nsecond\n\n${a}`, attach: [file, card('b')] })
   const cut = cutRecord(b, 1000)
   assert.ok(cut.length <= 1000 && splitRecords(cut).records[0].text === cut && cut.endsWith('\n[tr-b]'))
 })

@@ -881,6 +881,7 @@
 "On your message" = "On your message";
 "Add to your message" = "Add to your message";
 "Take off the message" = "Take off the message";
+"Send all as one message" = "Send all as one message";
 "A tap opens a task; + adds it to your message." = "A tap opens a task; + adds it to your message.";
 "This goes after your words, for the agent to read." = "This goes after your words, for the agent to read.";
 "A message with several tasks has at most %d characters. Shorten it or take a task off." = "A message with several tasks has at most %d characters. Shorten it or take a task off.";

@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
+import { addOlder, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
@@ -856,12 +856,13 @@ async function loadOptions() {
 
 /** Send empties the field at once and the message shows in the transcript (or the Queued list, when the agent is busy)
  *  as a dimmed bubble until the host's copy arrives (settlePending). A refused send gives the text and files back.
- *  `text`: a fixed reply (the card's Go ahead), sent without touching the composer. */
-async function sendMessage(text = null, { continuing = null } = {}) {
+ *  `text`: a fixed reply (the card's Go ahead), sent without touching the composer; with `saved`, the messages saved for later
+ *  and what they carry, which stay where they are when it is refused. True once the host took it. */
+async function sendMessage(text = null, { continuing = null, saved = null } = {}) {
   if (groupMember(C.header)) return ui.toast(t('Send messages in the group chat.'), 'danger')
   if (C.rewinding) return ui.toast(rewindWords('pending', t))
   const ta = $('#chat-text'), typed = text == null
-  const ready = typed ? onMessage().filter((a) => a.state === 'ready') : [], cards = ready.filter((a) => a.task)
+  const ready = typed ? onMessage().filter((a) => a.state === 'ready') : saved || [], cards = ready.filter((a) => a.task)
   let body = typed ? expandMentions(ta.value, C.picks) : text
   if (!body.trim() && !ready.length) return
   if (!recordsFor(body, cards)) return tooLong()
@@ -873,8 +874,8 @@ async function sendMessage(text = null, { continuing = null } = {}) {
   const key = C.key
   // `/plan` (Codex: `/default` too) switches the chat's mode, as in Orca; with words after it, they go once the mode
   // has switched, and stay in the field when it didn't.
-  const mode = typed ? interactionCommand(body, C.header?.agent, C.options?.plan != null) : null
-  if (mode && (mode.prompt.trim() || !onMessage().length)) {
+  const mode = typed || saved ? interactionCommand(body, C.header?.agent, C.options?.plan != null) : null
+  if (mode && (mode.prompt.trim() || !ready.length)) {
     if (C.switching) return
     C.switching = true
     const r = await ui.send('chat.setOption', { key, optionKey: 'interactionMode', value: mode.mode })
@@ -902,19 +903,20 @@ async function sendMessage(text = null, { continuing = null } = {}) {
   }
   if (p.queued) render('bottom'); else pinSent(p.id)
   const r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}) })
-  if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) storeDraft(saveDraft(loadDrafts(), key, p.words, Date.now(), draftAttachments(p.attach))); return }
+  if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) storeDraft(saveDraft(loadDrafts(), key, p.words, Date.now(), draftAttachments(p.attach))); else if (saved && r.error) ui.toast(r.error.message, 'danger', 5); return r.ok }
   if (r.ok) {
     p.ok = true
     for (const a of p.attach) if (a.url) URL.revokeObjectURL(a.url)
     p.attach = []
     C.pending = settlePending(C.pending, C)
   } else {
-    if (r.error && r.error.code !== 'offline') ui.toast(r.error.message, 'danger')
-    p.state = 'failed'
+    if (r.error && (saved || r.error.code !== 'offline')) ui.toast(r.error.message, 'danger')
+    if (saved) C.pending = C.pending.filter((x) => x !== p); else p.state = 'failed'
     if (C.room === p.id) dropPin()
     if (typed && failedSend(ta.value) === 'restore') restorePending(p.id)
   }
   render()
+  return r.ok
 }
 
 /** Gives a failed send's text and files back to the composer (the text before anything typed since). */
@@ -1481,6 +1483,19 @@ function dropLater(key, id) {
   if (entry && storeLater(key, list.filter((x) => x !== entry))) ui.toast(t('Removed.'), 'info', 5, () => storeLater(key, [...laterOf(key), entry]))
 }
 
+/** All of them in one message, the oldest first; the field keeps what it holds. They leave the list once the host took it. */
+async function sendLater() {
+  const chat = C, key = C.key, list = laterOf(key).reverse(), all = joinMessages(list)
+  if (list.length < 2 || chat.sendingLater) return
+  chat.sendingLater = true
+  const unseen = tasksShow() ? [] : all.attach.filter((a) => a.task) // Tasks is off: they are not sent, and not lost
+  const ok = await sendMessage(all.text, { saved: all.attach.filter((a) => !unseen.includes(a)).map(restored) }).catch(() => false)
+  chat.sendingLater = false
+  if (!ok) return
+  const rest = laterEntry('', unseen)
+  storeLater(key, [...(rest ? [rest] : []), ...laterOf(key).filter((x) => !list.some((y) => y.id === x.id))])
+}
+
 /** How many, at the right of the activity pill's row, as the tasks are at its left. */
 function drawLaterPill(v) {
   const n = laterOf(C.key).length, pill = $('.later-pill', v), html = `${icon('bookmark-simple')}<span>${shortCount(n)}</span>`
@@ -1499,7 +1514,8 @@ function fillLater(box) {
     return `<div class="opt later-row"><button class="grow" data-act="chat-later-back" data-id="${esc(x.id)}"><span class="label">${esc(collapseMentions(x.text, chatTitle).text.trim() || x.attach.map((a) => a.name).join(', '))}</span>
       <span class="sub">${esc([inboxAge(t, x.at), n && t(n === 1 ? '%d attachment' : '%d attachments', n)].filter(Boolean).join(' · '))}</span></button>
       <button class="icon-btn" data-act="chat-later-drop" data-id="${esc(x.id)}" aria-label="${esc(t('Remove'))}">${icon('trash')}</button></div>` })
-  $('.later-body', box).innerHTML = ui.group(rows) || ui.note(t('Nothing saved for later.'))
+  $('.later-body', box).innerHTML = (ui.group(rows) || ui.note(t('Nothing saved for later.'))) +
+    (rows.length > 1 && !groupMember(C.header) ? `<div class="acts"><button class="btn primary" data-act="chat-later-send">${icon('paper-plane-right')}${esc(t('Send all as one message'))}</button></div>` : '')
 }
 function laterChanged() {
   if (!C) return
@@ -1803,6 +1819,7 @@ export async function chatAct(act, d) {
     case 'chat-rewind-files': { const s = ui.currentSheet(); C.rewindAsk.on = !C.rewindAsk.on; if (s) fillRewind(s.box, C.rewindAsk); return true }
     case 'chat-rewind-go': ui.closeSheet(); rewind(C.rewindAsk); return true
     case 'chat-later-back': ui.closeSheet(); putBack(C.key, d.id); return true
+    case 'chat-later-send': ui.closeSheet(); sendLater(); return true
     case 'chat-later-drop': dropLater(C.key, d.id); return true
     case 'chat-untask': ui.closeSheet(); removeTaskCard(C.key, d.task); return true
     case 'chat-file-dl': ui.closeSheet(); await downloadFile(d.path); return true

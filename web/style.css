@@ -551,7 +551,7 @@ button.divider { width: 100%; min-height: 2.75rem; }
 .att > .i { font-size: 1.25rem; margin: 0 2px; }
 .att [data-c="reattach"] { color: var(--failed); margin: 0 -8px 0 -4px; }
 /* A task on the message: its state's icon, its title and its state. */
-.att.task { padding: 0; max-width: 17rem; } .att.task:not(:only-child) { max-width: 11.5rem; }
+.att.task { padding: 0; max-width: 17rem; } .att.task:not(:only-child) { max-width: 10.5rem; }
 .at-open { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 2.75rem; padding: 4px 0 4px 10px; text-align: left; }
 .at-open > .i { flex: none; font-size: 1.25rem; }
 .att.task > .icon-btn { flex: none; }

@@ -1914,6 +1914,19 @@ export function splitRecords(text) {
   return { text: [...said, src.slice(at)].map((s) => s.replace(/^\s*\n|\s+$/g, '')).filter(Boolean).join('\n\n'), records }
 }
 
+/** Several messages (`{text, attach}`, in order) as one: each its own paragraphs, then all they carry, a file or a task once,
+ *  also a task whose record lies in the words. */
+export function joinMessages(list) {
+  const said = [], attach = [], told = new Set()
+  for (const m of list) {
+    let { text } = m
+    for (const r of splitRecords(text).records) { if (told.has(r.id)) text = text.replace(r.text, () => ''); told.add(r.id) }
+    if (text.trim()) said.push(text.trimEnd().replace(/^\s*\n/, ''))
+    for (const a of m.attach || []) if (!attach.some((h) => sameAttach(h, a))) attach.push(a)
+  }
+  return { text: said.join('\n\n'), attach: attach.filter((a) => !told.has(a.task)) }
+}
+
 /** The records of `n` tasks that go with `words` in one message, or null when they do not fit. `record(i, max)`: the i-th's, in
  *  at most `max` characters. One alone has all of its room, whatever the words; several share what the words leave, and what
  *  a short one does not use goes to the others. */

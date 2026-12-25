@@ -450,7 +450,11 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   same row counts the chat's saved messages, and is there only while it has any (the jump button then sits above it). A tap opens
   *Saved for later*, newest first: how each message starts, when it was saved and its attachments. A tap on one puts it back in
   the field and takes it off the list; what the field held takes its place there, so nothing is lost. **Remove** has Undo too.
-  Nothing is ever sent by itself. The list stays on this phone, beside the drafts (`ab.chat-later`), with no age limit.
+  Nothing is ever sent by itself. With two or more saved, **Send all as one message**, under the list, sends them together: the oldest
+  first, each its own paragraphs, with all their quotes, mentions, files and tasks (a task or a file that is on two goes once). It goes
+  as any message, queued while the agent works; what the field holds stays there. The list empties once the chat's computer took the message;
+  refused, it stays whole and the app says why. A message with several tasks keeps its limit of 9,000 characters: past it nothing is
+  sent. The list stays on this phone, beside the drafts (`ab.chat-later`), with no age limit.
 
   | The composer (light) | (dark) | The three pills (light) | (dark) |
   |---|---|---|---|
@@ -459,6 +463,10 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | The sheet (light) | (dark) | 320 px, pt-BR |
   |---|---|---|
   | ![](screenshots/phone-chat-later-sheet-light.png) | ![](screenshots/phone-chat-later-sheet-dark.png) | ![](screenshots/phone-chat-later-320-light.png) |
+
+  | Send all as one message (light) | (dark) | 320 px, pt-BR |
+  |---|---|---|
+  | ![](screenshots/phone-chat-later-send-light.png) | ![](screenshots/phone-chat-later-send-dark.png) | ![](screenshots/phone-chat-later-send-320-pt.png) |
 - **Mentions (`@`):** typing `@` at the start or after a space opens a list above the field, in three groups:
   - **Agents:** the owner's Orca agent sessions on every machine the board reads (not this chat), by their title, with
     their workspace (or bot), machine and last activity; the ones picked lately first, then the most recent. Picking
@@ -1489,7 +1497,7 @@ node --test web/*.test.mjs                                                      
   Tasks (the demo ledger by state and by project, a chip, the search; a state, a step, a merge, a new name and "not a task"
   showing on a second phone; Resume's draft with nothing sent; a chat opened at a message on an older page; the plan, start and stop of
   Old chats; worst-case, empty and offline lists), a chat's tasks (the pill beside the activity pill, its sheet, a task and Back,
-  one finished on a second phone, Tasks off), a message saved for later (the pill, a reload, the swap, Undo, nothing sent), and Edit and
+  one finished on a second phone, Tasks off), a message saved for later (the pill, a reload, the swap, Undo, nothing sent), tasks on a message (Resume, the chat's sheet, what a card sends, sent, Tasks off), all the saved messages sent as one, and Edit and
   resend (no pencil without the capability, a refusal in words, a rewind that a second phone and a reload show too).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
