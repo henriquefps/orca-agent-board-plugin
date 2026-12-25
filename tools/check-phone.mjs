@@ -1883,7 +1883,7 @@ for (const [i, look] of [{ width: 390 }, { width: 390, dark: true }, { width: 32
 { // The checks before these finished some of the demo's tasks: those used from here on are open again.
   const { ctx, page } = await open(browser, { width: 390 })
   await openTasks(page)
-  for (const id of ['flaky', 'webhooks', 'filters', 'keys']) {
+  for (const id of ['flaky', 'webhooks', 'filters']) {
     await openTask(page, id); await page.tap('#task [data-act="tk-state"]'); await page.waitForSelector('.sheet [data-act="tk-set"]'); await page.waitForTimeout(300)
     await page.tap('.sheet [data-act="tk-set"][data-state="doing"]'); await page.waitForSelector('#task [data-act="tk-resume"]'); await page.waitForTimeout(400)
   }
@@ -1905,6 +1905,7 @@ for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }])
   const at = () => page.evaluate(() => decodeURIComponent(location.hash))
   const sheet = async () => { await page.tap('#chat .tasks-pill'); await page.waitForSelector('.sheet .tk-chat .card'); await settle() }
   const add = (id) => page.tap(`.sheet [data-act="tk-add"][data-task="t-demo-${id}"]`)
+  await demoChat('c-flaky', false); await settle() // its agent asks, which takes one message
   const flaky = await cardId('c-flaky')
   await go(flaky)
   // "webhooks" was asked in another chat: that is where Resume takes it from the Tasks tab.
@@ -1966,8 +1967,8 @@ for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }])
 { // Tasks off: the cards leave the message and the chat, and come back with it.
   const { ctx, page } = await open(browser, { width: 390 }), tag = 'tasks on a message, off'
   const flip = async () => { await page.goto(`${base}/#settings/tasks`); await page.waitForSelector('#settings [data-act="tasks-on"]'); await page.waitForTimeout(400); await page.click('#settings [data-act="tasks-on"]'); await page.waitForTimeout(700); await page.goto(`${base}/`); await page.waitForSelector('#items .card') }
-  const seen = async () => { await page.evaluate(() => { const c = [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-keys')); location.hash = `#chat=${encodeURIComponent(c.dataset.id)}` }); await page.waitForSelector('#chat:not([hidden]) .row'); await page.waitForTimeout(600); return page.evaluate(() => ({ cards: document.querySelectorAll('#chat .att.task').length, sent: document.querySelectorAll('#chat .chip-task').length, send: !document.querySelector('#chat .cfield [data-c="send"]')?.disabled })) }
-  await openTasks(page); await openTask(page, 'keys'); await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .att.task'); await page.waitForTimeout(500)
+  const seen = async () => { await page.evaluate(() => { const c = [...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-flaky')); location.hash = `#chat=${encodeURIComponent(c.dataset.id)}` }); await page.waitForSelector('#chat:not([hidden]) .row'); await page.waitForTimeout(600); return page.evaluate(() => ({ cards: document.querySelectorAll('#chat .att.task').length, sent: document.querySelectorAll('#chat .chip-task').length, send: !!document.querySelector('#chat .cfield [data-c="send"]:not(:disabled)') })) }
+  await openTasks(page); await openTask(page, 'flaky'); await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .att.task'); await page.waitForTimeout(500)
   await flip(); const off = await seen()
   await flip(); const on = await seen()
   ok(off.cards + off.sent === 0 && !off.send && on.cards === 1 && on.sent > 0 && on.send, `${tag}: no card, and nothing to send, until it is on again (${JSON.stringify([off, on])})`)
@@ -1979,6 +1980,7 @@ for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }])
   let refuse = false
   await page.routeWebSocket(/\/ws$/, (ws) => { const server = ws.connectToServer(); server.onMessage((m) => ws.send(m)); ws.onMessage((m) => { const j = JSON.parse(m); wire.push(j); if (refuse && j.type === 'chat.send') return ws.send(JSON.stringify({ type: 'reply', id: j.id, ok: false, error: { code: 'x', message: 'refused here' } })); server.send(m) }) })
   await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  await demoChat('c-flaky', false)
   const settle = () => page.waitForTimeout(400), pill = () => page.evaluate(() => { const e = document.querySelector('#chat .later-pill'); return e.hidden ? null : e.textContent.trim() })
   await page.evaluate(() => { location.hash = `#chat=${encodeURIComponent([...document.querySelectorAll('.card')].find((c) => c.dataset.id.endsWith('c-flaky')).dataset.id)}` }); await page.waitForSelector('#chat .tasks-pill:not([hidden])'); await settle()
   const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt')), [one, two, kept] = pt ? ['Veja os limites de reembolso antes de mexer nos totais', 'E avise quando os testes passarem', 'ainda pensando'] : ['Check the refund limits before touching the totals', 'And tell me when the tests pass', 'still thinking']
