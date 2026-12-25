@@ -184,6 +184,8 @@ public final class Engine {
     public var fanout: ((_ full: Bool) -> Void)?
     /// `--serve`: each new snapshot, for the phones' notifications (`PushCenter`).
     public var onSnapshot: ((BoardSnapshot) -> Void)?
+    /// The title of a task of the list, by the id its record carries (`Tasks.title`).
+    public var taskTitle: ((String) -> String?)?
     /// `--serve`: the person sent a chat a message (the card's id), for the Inbox.
     public var onSent: ((_ cardId: String) -> Void)?
     /// `--serve`: the tasks' ledger, whose pull requests and releases are asked about too.
@@ -344,7 +346,8 @@ public final class Engine {
         apply(snap)
     }
 
-    func apply(_ s: BoardSnapshot) {
+    func apply(_ read: BoardSnapshot) {
+        let s = read.withoutTaskRecords { taskTitle?($0) }
         inputs.snapshot = s
         inputs.now = Self.clock
         inputs.hiddenEnvironments = hiddenEnvironments(envJSON)

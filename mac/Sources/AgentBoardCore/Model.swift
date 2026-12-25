@@ -21,6 +21,8 @@ public struct BoardAgent: Identifiable, Equatable, Sendable {
     public var interrupted: Bool
     public var title: String?
     public var prompt: String?
+    /// The prompt as Orca has it, when `prompt` says it without the records of tasks it carries.
+    public var promptWhole: String?
     public var last: String?
     /// The kinds of its live background work, one per task (`agent`, `command`, `monitor`, `workflow`, `unknown`):
     /// Orca's child-work views (`children`) that have not settled.

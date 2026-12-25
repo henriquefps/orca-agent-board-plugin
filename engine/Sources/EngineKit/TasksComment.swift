@@ -81,12 +81,14 @@ enum TaskCommentFrame {
         return L("Where does this task stand now?")
     }
 
-    /// The ids in a message, of the comments (`tc-`) and of the tasks whose record it carries (`tr-`, lib.js `taskRecord`),
-    /// and what else it says: the host joins queued messages into one, and the person writes around a record.
-    static func split(_ s: String) -> (refs: [String], rest: String) {
+    /// The ids in a message, of the comments (`tc-`) and of the tasks whose record it carries (`tr-`, lib.js `taskRecord`), each
+    /// with its part, and what else it says: the host joins queued messages into one, and the person writes around the records.
+    static func split(_ s: String) -> (refs: [(id: String, text: String)], rest: String) {
         guard s.contains("tc-") || s.contains("tr-"), let re = try? NSRegularExpression(pattern: #"(?:^|\n)\[[^\]\n]{1,40} · (tc-[0-9a-f]{8}|tr-[A-Za-z0-9-]{1,60})\]\n(?:[\s\S]*?\n\[\1\](?=\n|$)|[\s\S]*$)"#) else { return ([], s) }
         let all = NSRange(s.startIndex..., in: s)
-        let refs = re.matches(in: s, range: all).compactMap { Range($0.range(at: 1), in: s).map { String(s[$0]) } }
+        let refs = re.matches(in: s, range: all).compactMap { m in
+            Range(m.range(at: 1), in: s).flatMap { id in Range(m.range, in: s).map { (id: String(s[id]), text: String(s[$0])) } }
+        }
         return (refs, re.stringByReplacingMatches(in: s, range: all, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
