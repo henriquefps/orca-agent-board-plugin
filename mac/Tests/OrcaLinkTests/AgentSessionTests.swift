@@ -114,6 +114,12 @@ import Testing
                                                                  "content": ["subject": [40, 53], "body": [54, u + 40]]]]]]], shortened: true)
         #expect(cut.from?.mail == [ChatMail(from: "x", type: "status", subject: "Re: Hello", body: "A long bo")])
 
+        // Two senders at one address (a reused terminal): the host says which one wrote the mail.
+        let reused = item(["blocks": [["type": "text", "text": text]],
+                           "from": ["kind": "agent", "senders": [["party": party, "name": "W"], ["party": party, "name": "V"]],
+                                    "orchestration": ["message": "mail-notice", "messages": [["messageId": "m1", "runId": "r", "from": "x", "senderIndex": 1]]]]])
+        #expect(reused.from?.mail?.first?.sender == 1)
+
         #expect(item(["blocks": [["type": "text", "text": "mine"]]]).from == nil)
     }
 
@@ -204,6 +210,25 @@ import Testing
         let batch: [String: Any] = ["revision": "rev-1", "messageIds": ["a", "b"], "liveTurnId": "run-7"]
         #expect(ChatFingerprint.canonical(["method": ChatMethod.queuedSendAll, "sessionId": "s", "fields": ["batch": batch]])
             == #"{"fields":{"batch":{"liveTurnId":"run-7","messageIds":["a","b"],"revision":"rev-1"}},"method":"agentSession.queuedMessagesSendAll","sessionId":"s"}"#)
+    }
+
+    /// A file rewritten whole shows what changed in it, not every line as new, where the host sends the edit's real diff.
+    @Test func editsTakeTheHostsDiff() {
+        func edit(_ patch: [String: Any]?) -> ChatEdit? {
+            var body: [String: Any] = ["kind": "tool-call", "name": "Write", "state": "completed", "input": ["file_path": "a.md", "content": "one\ntwo\nthree\n"]]
+            if let patch { body["editPatch"] = patch }
+            return ChatItem(LinkJSON(["itemId": "w", "body": body])).edits?.first
+        }
+        let hunk: [String: Any] = ["oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 3, "lines": [" one", "--- old", "+two", " three"]]
+        let real = edit(["filePath": "/w/a.md", "hunks": [hunk]])
+        #expect(real?.path == "/w/a.md" && real?.patch == "@@ -1,3 +1,3 @@\n one\n--- old\n+two\n three")
+        #expect(real?.added == 1 && real?.removed == 1 && real?.cut == nil)
+        // A cut diff counts the whole edit; one without rows leaves the call's own text to show.
+        let cut = edit(["hunks": [hunk], "cut": ["added": 900, "removed": 4]])
+        #expect(cut?.path == "a.md" && cut?.added == 900 && cut?.removed == 4 && cut?.cut == true)
+        let bare = edit(["hunks": [], "cut": ["added": 7, "removed": 2]])
+        #expect(bare?.patch == "+one\n+two\n+three" && bare?.added == 7 && bare?.removed == 2 && bare?.cut == nil)
+        #expect(edit(nil)?.added == 3)
     }
 
     @Test func editsCountLines() {

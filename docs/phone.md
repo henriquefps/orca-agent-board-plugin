@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.82 (2026-12-24). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.83 (2026-12-25). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -247,7 +247,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   status, a handoff, a Dispatch's task, an automation's run) is one row, not your bubble: the sender's mark (a bot's
   mascot, emoji or initial, the agent's initial, else a generic agent), the subject or first line as the title, the type
   (done, question, status, handoff, task…) and the sender under it, the time and a chevron. A tap opens the whole
-  message below the row as Markdown; another closes it. Several mails delivered together are one row ("+1 message").
+  message below the row as Markdown; another closes it. Several mails delivered together are one row ("+1 message"); opened,
+  each says who sent it when they aren't all from one.
 - **Steps:** each turn's tool calls, thinking and intermediate replies fold into one row. A finished turn says what it
   did in Orca's words, "2 files edited · 3 commands · 2 files read", its failed calls apart in red ("· 1 failed") and
   then how long it took ("· 31m 1s"); a turn that called no tools says "Worked for 31m 1s · 2 steps", a running one
@@ -262,8 +263,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Plan:** the plan an agent keeps while it works (Codex's plan, an ACP agent's steps) is a card titled "Plan" in
   its turn. A plan of checklist lines only is drawn as a checklist, as in Orca: a done step with a check, the running
   one marked and in bold, the rest dashed; any other plan reads as Markdown.
-- **Files changed:** a turn that edited files ends with a card, as in Orca mobile: "2 files changed +42 −1" over the
-  files, each with its name, folder and counts (the first 20, then **Show N more**). A tap on a file opens its diff in
+- **Files changed:** a turn that edited files ends with a card once it settles, as in Orca mobile: "2 files
+  changed +42 −1" over the files, each with its name, folder and counts (the first 5, then **Show N more**). A file written
+  again shows only the lines that changed, where the chat's host sends the edit's real diff. A tap on a file opens its diff in
   the card, with **Open file** under it; a tap on the card's header folds it.
 
   | The files card (light) | (dark) |
@@ -280,7 +282,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   while it is being written, as in Orca.
 - **Copy a block:** under each quote and code block of a finished agent reply (or an opened agent message) sits the same quiet Copy button: a code block copies its code as written, a quote its markdown without the `>` markers. A nested quote has no button of its own; a code block inside a quote does. A code block also has a Wrap button (`aria-label` "Wrap lines", `aria-pressed` shows the state) beside Copy: one setting for the whole app, kept on the device and off by default, that wraps long lines in every code block instead of scrolling sideways.
 - **Live:** the reply's text grows while the agent writes it, and an end that would show raw waits for its next words (a
-  list mark or heading with no word yet, a table before its `|---|` row); while it works and the field is empty, the composer's
+  list mark or heading with no word yet, a table before its `|---|` row), while bold, strikethrough, code and links read as such
+  from their first word; while it works and the field is empty, the composer's
   Send button is **Stop** (■) and ends the turn; with text in the field it is Send again, which queues. "Working"
   shows once, in the steps row. The ↓
   button jumps to the latest when you have scrolled up.
@@ -329,7 +332,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   and Plan first. A chat whose computer says which model each row runs (Claude's) lists each family's newest release, with the older ones
   under **More models** (open when the chat uses one), as in Orca; "Opus" is not listed beside the Opus it stands for. The effort lists only the levels the current model offers, and is hidden when the host or the
   model offers none. A model or effort the chat took is told to the computer, as Orca's phone does: a bot's chat keeps
-  it on the bot, and a Codex chat's pick is what the next new Codex chat starts with.
+  it on the bot (from its Home Chat only, on newer hosts), and a Codex chat's pick is what the next new Codex chat starts with.
 
   | Collapsed (light) | Open (dark) | Grown, scrolling (dark) | An empty chat (light) |
   |---|---|---|---|
@@ -1169,7 +1172,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   need. A tool call has `description` (its `input.description`, unless it reads as shell: Orca's test) and `endedAs`
   (`interrupted`: a stop cut it short, no failure); a turn its `outcome`; lib.js `turnSummary()` counts a settled
   turn's calls by Orca's tool categories (files edited by path first) and `failureLine()` picks a failed call's error
-  line. An approval has `subject` (`plan`, with `plan` and `planFile`; `url`, with `url` and `urlFinished`, set once the
+  line. A Claude edit's `edits` come from its result's `editPatch` (`{filePath, hunks, cut: {added, removed}}`, the diff against the
+  real file; `cut` counts it whole when rows were left out), else from the call's input. An approval has `subject` (`plan`, with `plan` and `planFile`; `url`, with `url` and `urlFinished`, set once the
   subject has `completedAt`), `declineFeedback` and the answer's `feedback`;
   the words go in `respondToApproval`'s `feedback` (trimmed, at most 16,384 characters), part of the fingerprint
   fields as written, since the host hashes them verbatim. A status item has `limit {window, resetsAt}` (a
@@ -1199,7 +1203,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   Orca's queue reasons (Codex can't steer a message whose model, effort or tier differ from the running turn's) shows
   that reason in the phone's language (lib.js `queueRefusal()`). Model and effort choices wrap in the sheet.
 - **Reading a reply as it comes** (Orca mobile 0.0.82): chat.js `pinSent()`, `fitRoom()` and `followPin()` hold a sent message
-  under the top of the view (`.room` is the space under it); lib.js `withoutForming()` holds back a growing reply's raw end
+  under the top of the view (`.room` is the space under it); lib.js `withoutForming()` holds back a growing reply's raw end,
+  `closeOpen()` closes the bold, code or link its last line leaves open
   and `withoutCards()` drops Codex's `display_automation` cards as items come in. A status item's `notice`
   (`configuration`, `deprecation`, `sessionContinued`, `sessionNotRestored`) comes from its `providerFrame` or `failure` kind
   and is worded by lib.js `noticeLabel()`. `ChatItem.commandLine` cuts a command to what it runs.
@@ -1240,7 +1245,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `from` (`kind: agent`, its `senders` with their saved name, agent kind and bot avatar, and `orchestration`: a
   `mail-notice` whose mails carry UTF-16 ranges of their subject, body and payload in the text, or a `task`) or
   `origin: automation-run` with `automationRun`. `ChatFrom` reads them (the mail's type from the header line above
-  `Subject:`, the payload as a code block, Orca's own instructions to a bot left out) and the item carries it as
+  `Subject:`, the payload as a code block, Orca's own instructions to a bot left out; `senderIndex`, a mail's place in
+  `senders`, where several share one address) and the item carries it as
   `from`; `agentMessage()` in `lib.js` draws the row from it. A host that doesn't send `from`, or mail whose ranges
   can't be read, still gets the row when the text starts with Orca's mail header (`──── From: … (address) (type)
   ────`, `Subject: …`, the body up to `[Reply: …]` or the rule): `parseMail()` reads it. Anything else stays your
