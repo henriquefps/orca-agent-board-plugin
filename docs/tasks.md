@@ -129,6 +129,12 @@ automation's run). The first time a chat ends a turn its older messages are look
 model. A chat they never typed in is not read for tasks; it appears on its coordinator's task. Only structured chats on a
 machine connected over OrcaLink can be read.
 
+**Only the person's own words create a task.** Another agent's mail, a Dispatch's task and an automation's run never do, in
+any chat: what agents ask of each other is part of the person's task, not one of its own. Mail still moves a listed task it is
+about (an answer that arrives, a worker's `worker_done`, progress, a question that leaves it waiting on them), adds the sending
+or receiving chat to the coordinator's task with its part, and is in the history. When the person then types about what a mail
+asked, their line can open a task.
+
 ## How a turn updates the ledger
 
 A turn has ended when the main agent stopped, also while a background command or subagent it started still runs. Orca then keeps
@@ -149,11 +155,12 @@ Then:
 1. **Ids and facts first**, with no model: who answered whom, what merged ([below](#facts)).
 2. **One model call** with those lines, the agent's message just before them (what a "yes" answers), the chat's open tasks and
    last 8 finished ones, the titles the person discarded, and the agent's offers still unanswered. Never the chat's history.
-   A turn with nothing of the person's, in a chat with no open task, makes no call.
+   A turn with nothing of the person's, in a chat with no open task, makes no call, mail or not.
 3. **The engine applies the answer.** The model only proposes changes, each naming the line that shows it. The engine drops a
    change without such a line, and:
-   - a new task needs a line of the person's (or mail relaying their word): an agent's offer is not a task. When the model names
-     only the agent's report of finished work, the person's request before it opens the task;
+   - a new task needs a line of the person's: one tied to a line of mail is refused, also mail that says they asked or
+     approved it, and an agent's offer is not a task. When the model names only the agent's report of finished work, the
+     person's request before it opens the task;
    - a listed task the person gives up for good is [dropped](#dropped), on their own line only;
    - what the person puts off without refusing it is a parked task: something only they can do ("I have to find the time"), or
      work the agent offered to start ("not now, after the holidays");
@@ -226,7 +233,8 @@ Nothing is guessed: Orca's ids link them.
   only by its `worker_done`, since its questions leave it working. An answer that never comes leaves `waiting` on that chat.
 
 Which task a handoff belongs to is the model's choice; when it says nothing and the turn changed one task, or the chat has one
-open, it is that one.
+open, it is that one. What is sent after a mail that belongs to no task of the chat is that mail's business, and joins none
+this way.
 
 The same request typed in two chats makes two tasks. When their titles nearly match in one project, the newer one carries
 `suggest` with the other's id; joining them is always the person's act.
@@ -389,6 +397,9 @@ chat's new turns wait until it ends.
 
 - **Giving up against putting off:** five phrases of each, in Portuguese and English, each as a message in the chat and as a comment, on
   2026-12-24 (`TasksDroppedLiveTests`): Haiku placed all 20 right, asked no chat, and took US$0.007 in all.
+- **Mail beside a listed task:** eight mails asking for new work and two about the task, in Portuguese and English, twice
+  each, on 2026-12-25 (`TasksMailLiveTests`): Haiku left the task as it was in all 16, moved it in all 4, proposed no task
+  from mail, and took US$0.011 in all.
 
 ### Judged on
 
