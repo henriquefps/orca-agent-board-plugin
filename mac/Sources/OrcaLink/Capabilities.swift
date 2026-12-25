@@ -27,6 +27,9 @@ public enum ClientCapabilities {
         "rpc.staged-reply.v1",
         "transport.compressed-frames.v1",
     ]
+    /// What the engine declares, which also serves the phone's chat: a chat's stream then carries its workflows' phases
+    /// and agents (`children`) and its finished work (`finishedRuns`). Nothing else the host sends changes.
+    public static let chat = reader + ["agent-session.background-task-child-views.v1", "agent-session.background-task-finished-runs.v1"]
 }
 
 /// The board's RPC methods, all read-only except the one-time pairing exchange and (0.10.0) renaming a chat, which the

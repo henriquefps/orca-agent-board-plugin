@@ -554,7 +554,9 @@ public final class ChatHub {
             if let fence = p.fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known = Set(p.items.map(\.id))
             open[client]?[key]?.epoch = p.epoch
-            var out = FrameOut(key: key, page: withMascots(p), tasks: backgroundTasks(client, key, p.tasks), suggestion: sugg)
+            var page = withMascots(p)
+            page.tasks = nil // they go beside the page
+            var out = FrameOut(key: key, page: page, tasks: backgroundTasks(client, key, p.tasks), finished: p.tasks.flatMap { $0.finished.isEmpty ? nil : $0.finished }, suggestion: sugg)
             out.compacting = o.compacting
             out.retry = RetryOut(o.retry)
             if o.limitSent { out.limit = LimitOut(o.limit) }
@@ -567,7 +569,7 @@ public final class ChatHub {
             open[client]?[key]?.known.formUnion(items.map(\.id))
             open[client]?[key]?.known.subtract(removed)
             deliver(client, Wire.line(FrameOut(key: key, items: withMascots(items), removed: removed.isEmpty ? nil : removed, whole: whole ? true : nil, epoch: whole ? open[client]?[key]?.epoch : nil, queued: queued,
-                                               working: working, tasks: backgroundTasks(client, key, tasks), suggestion: sugg)))
+                                               working: working, tasks: backgroundTasks(client, key, tasks), finished: tasks.flatMap { $0.finished.isEmpty ? nil : $0.finished }, suggestion: sugg)))
             noteStarts(client, key, items)
             watchLimits(client, key, items)
         case .end: break
@@ -879,6 +881,8 @@ struct FrameOut: Encodable {
     var ended: Bool?
     /// The in-session subagents now (the stream's roster); nil when unchanged.
     var tasks: [ChatTask]?
+    /// With `tasks`: the subagents and workflows that finished; absent when there are none.
+    var finished: [ChatTask]?
     /// The chat's workers now (`SubagentVM`); nil when unchanged.
     var workers: [SubagentVM]?
     var suggestion: SuggestionOut?
@@ -889,7 +893,7 @@ struct FrameOut: Encodable {
     /// The host's word on the chat's usage limit (`null` for none); absent when unchanged.
     var limit: LimitOut?
 
-    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, whole, epoch, queued, working, reconnecting, ended, tasks, workers, suggestion, compacting, retry, limit }
+    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, whole, epoch, queued, working, reconnecting, ended, tasks, finished, workers, suggestion, compacting, retry, limit }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(type, forKey: .type)
@@ -904,6 +908,7 @@ struct FrameOut: Encodable {
         try c.encodeIfPresent(reconnecting, forKey: .reconnecting)
         try c.encodeIfPresent(ended, forKey: .ended)
         try c.encodeIfPresent(tasks, forKey: .tasks)
+        try c.encodeIfPresent(finished, forKey: .finished)
         try c.encodeIfPresent(workers, forKey: .workers)
         if let s = suggestion { if let v = s.value { try c.encode(v, forKey: .suggestion) } else { try c.encodeNil(forKey: .suggestion) } }
         try c.encodeIfPresent(compacting, forKey: .compacting)

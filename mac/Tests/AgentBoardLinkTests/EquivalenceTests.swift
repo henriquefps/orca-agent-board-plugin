@@ -55,6 +55,28 @@ import Testing
         #expect(a == b)
     }
 
+    /// A host that sends workflows' phases and finished work: the board's rows stay the same, and so does what its one
+    /// reader of chat streams (the suggested replies) takes from a frame that carries them.
+    @Test func aHostThatSendsWorkflowsAndFinishedWorkBuildsTheSameSnapshot() throws {
+        let run: [String: Any] = ["id": "w", "providerId": "w", "kind": "workflow", "description": "Review", "state": "working", "membership": "live", "firstObservedAt": 1, "observedAt": 2,
+                                  "workflow": ["phases": [["index": 1, "title": "Check", "total": 2, "done": 1, "failed": 1, "queued": 0]], "agents": [Any]()]]
+        let sent: [String: Any] = ["state": "monitoring", "children": [run], "finishedRuns": [run], "lastSendAt": 3]
+        var ps = Self.part("local", "link")
+        ps["worktrees"] = WorkspaceAddress.annotate(rows: ps["worktrees"] as! [[String: Any]], environment: .local, localInstallationId: Self.installationId).map { row in
+            var row = row
+            if let agents = row["agents"] as? [[String: Any]] { row["agents"] = agents.map { $0.merging(["backgroundTasks": sent]) { $1 } } }
+            return row
+        }
+        let h = Self.localHost
+        let with = snapshotFromCli([CliHostData(host: h, ps: JSON(ps), repos: reposFromCli(host: h.label, JSON(Self.part("local", "reposLink"))))])
+        #expect(with == snapshotFromCli([Self.viaLink("local", h, .local, installation: Self.installationId)]))
+
+        let frame: [String: Any] = ["type": "batch", "batch": ["items": [Any](), "working": false], "promptSuggestion": ["id": "p1", "text": "Now read it"]]
+        #expect(SuggestionFrame.parse(LinkJSON(frame.merging(["backgroundTasks": sent]) { $1 })) == SuggestionFrame.parse(LinkJSON(frame)))
+        // The Mac board's connection asks for none of it.
+        #expect(!OrcaLinkConnection.Options().clientCapabilities.contains { $0.contains("background-task") })
+    }
+
     @Test func twoHostsWithCrossHostParentsBuildTheSameSnapshot() {
         let a = snapshotFromCli([Self.viaCli("local", Self.localHost), Self.viaCli("cachy", Self.cachyHost)])
         let b = snapshotFromCli([Self.viaLink("local", Self.localHost, .local, installation: Self.installationId),
