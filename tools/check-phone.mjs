@@ -941,6 +941,32 @@ for (const dark of [false, true]) {
   ok(await page.evaluate(() => !document.querySelector('#chat .banner.error') && !document.querySelector('#chat .reconnecting')) && await rows() > 0, `${tag}: Try again opens the chat again`)
   await ctx.close()
 }
+// A turn at work, then settled: its half-written bold reads bold, and the files it changes wait for its end, five shown.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true })
+  const page = await ctx.newPage()
+  let push
+  await page.routeWebSocket(/\/ws$/, (ws) => { const server = ws.connectToServer(); push = (o) => ws.send(JSON.stringify(o)); server.onMessage((m) => ws.send(m)); ws.onMessage((m) => server.send(m)) })
+  await page.goto(base, { waitUntil: 'networkidle' })
+  await page.waitForSelector('#items > *', { timeout: 15000 })
+  const key = await page.evaluate(() => document.querySelector('.card[data-id$="c-price"]').dataset.id)
+  await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, key); await page.waitForSelector('#chat .row')
+  const at = Date.now(), item = (id, idx, o) => ({ id, rev: 1, seq: 9000, idx, at, sub: false, ...o })
+  const turn = (state) => item('live-turn', 0, { kind: 'turn', state, startedAt: at, ...(state === 'running' ? {} : { endedAt: at + 5000 }) })
+  const edits = Array.from({ length: 7 }, (_, i) => item(`live-e${i}`, i + 1, { kind: 'tool-call', turn: 'live-turn', name: 'Edit', state: 'completed', edits: [{ path: `src/live-${i}.txt`, added: 1, removed: 0, patch: '+x' }] }))
+  const reply = (text) => item('live-a', 9, { kind: 'message', role: 'assistant', turn: 'live-turn', text })
+  const seen = () => page.evaluate(() => { const r = document.querySelector('#chat [data-row="live-a"]'), f = document.querySelector('#chat [data-row="live-turn:files"]')
+    return { bold: r?.querySelector('strong')?.textContent, raw: !!r?.textContent.includes('**'), files: f ? [...f.querySelectorAll('.fname')].length : null } })
+  push({ type: 'chat.frame', key, items: [turn('running'), ...edits, reply('It now **keeps the sel')], working: true }); await page.waitForTimeout(500)
+  let s = await seen()
+  ok(s.bold === 'keeps the sel' && !s.raw && s.files === null, `live turn: half-written bold reads bold, no files card yet (${JSON.stringify(s)})`)
+  push({ type: 'chat.frame', key, items: [turn('completed'), reply('It now **keeps the selection**.')], working: false }); await page.waitForTimeout(500)
+  s = await seen()
+  ok(s.bold === 'keeps the selection' && s.files === 5, `settled turn: the files card shows five of seven (${JSON.stringify(s)})`)
+  await page.evaluate(() => document.querySelector('#chat [data-row="live-turn:files"] [data-row$=":all"]').click()); await page.waitForTimeout(200)
+  ok((await seen()).files === 7, 'settled turn: Show 2 more lists the rest')
+  await ctx.close()
+}
 // The suggested reply fills the field and keeps it selected: the chat's chip, a card's Reply button (prefill) and the
 // ghost `↳` in an empty reply field. The demo's chats all work and wait on a prompt (no chip then), so the page sees
 // them answered and idle, with a suggestion on the chat's own stream (the host's `promptSuggestion`). The chip comes

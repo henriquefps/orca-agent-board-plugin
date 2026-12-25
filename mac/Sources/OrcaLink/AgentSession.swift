@@ -50,7 +50,7 @@ public enum ChatMethod {
     public static let pairedServers = "pairedServerAsks.servers"
     public static let botChats = "bots.chats"
     public static let searchPaths = "files.searchPaths"
-    /// A model or effort the phone picked in a chat, told to the host as Orca's phone does: a bot's chat keeps it on the bot,
+    /// A model or effort the phone picked in a chat, told to the host as Orca's phone does: a bot's Home Chat keeps it on the bot,
     /// and a Codex pick becomes the next new Codex chat's choice. No capability: an older host refuses it, and nothing changes.
     public static let rememberPicks = "settings.mutateNativeChatSessionOptions"
 }
@@ -545,6 +545,8 @@ public struct ChatEdit: Codable, Equatable, Sendable {
     public var removed: Int
     /// Unified-diff lines (`+…`, `-…`, ` …`), possibly cut.
     public var patch: String
+    /// The host kept only part of the diff (`added` and `removed` count it whole).
+    public var cut: Bool?
 
     /// Counts a patch's added and removed lines (not its `+++`/`---` headers).
     public init(path: String, patch: String) {
@@ -555,6 +557,24 @@ public struct ChatEdit: Codable, Equatable, Sendable {
             if line.hasPrefix("+") { a += 1 } else if line.hasPrefix("-") { r += 1 }
         }
         added = a; removed = r
+    }
+
+    /// What a tool call changed: the diff its result reported against the real file (`editPatch`, newer hosts), so a file
+    /// written again shows only what changed; else, or when the host left the rows out, what its input says.
+    static func of(call b: LinkJSON) -> ChatEdit? {
+        guard var e = of(tool: b["name"].string, input: b["input"]) else { return nil }
+        let p = b["editPatch"], hunks = p["hunks"].array, whole = p["cut"]
+        if !hunks.isEmpty {
+            let rows = hunks.flatMap { $0["lines"].array.map(\.string) }
+            e.path = p["filePath"].optString ?? e.path
+            e.patch = hunks.map { h in
+                (["@@ -\(h["oldStart"].int),\(h["oldLines"].int) +\(h["newStart"].int),\(h["newLines"].int) @@"] + h["lines"].array.map(\.string)).joined(separator: "\n")
+            }.joined(separator: "\n")
+            e.added = rows.count { $0.hasPrefix("+") }
+            e.removed = rows.count { $0.hasPrefix("-") }
+        }
+        if !whole.isNull { e.added = Int(whole["added"].int); e.removed = Int(whole["removed"].int); e.cut = true }
+        return e
     }
 
     /// What a Claude edit tool changed, from its input; nil for other tools.
@@ -698,7 +718,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
             endedAs = b["endedAs"].optString
             output = b["output"]["head"].optString
             truncated = b["output"]["truncated"].isTrue || cut ? true : nil
-            edits = ChatEdit.of(tool: name ?? "", input: b["input"]).map { [$0] }
+            edits = ChatEdit.of(call: b).map { [$0] }
             let stored = b["outputImagePaths"].array.compactMap(\.optString)
             images = ChatImages.viewed(tool: name ?? "", input: b["input"], state: state, stored: stored).nilIfEmpty
             if let file = images?.first, !stored.contains(file) { imageCopy = b["readImagePaths"].array.compactMap(\.optString).first ?? stored.first }
@@ -1051,6 +1071,8 @@ public struct ChatSender: Codable, Equatable, Sendable {
 public struct ChatMail: Codable, Equatable, Sendable {
     /// The sender's address.
     public var from: String
+    /// Its place in the message's senders, when several of them share that address (a reused terminal).
+    public var sender: Int?
     /// `worker_done`, `question`, `status`, `handoff`, `escalation`, … nil when the header doesn't say.
     public var type: String?
     public var subject: String
@@ -1061,6 +1083,7 @@ public struct ChatMail: Codable, Equatable, Sendable {
 
     init(_ m: LinkJSON, text: String, shortened: Bool) {
         from = m["from"].string
+        sender = m["senderIndex"].isNull ? nil : Int(m["senderIndex"].int)
         let u = Array(text.utf16)
         let limit = shortened && text.hasSuffix("…") ? u.count - 1 : u.count
         func cut(_ r: LinkJSON) -> (start: Int, text: String)? {

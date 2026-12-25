@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { withoutForming, withoutCards, noticeLabel, groupMember, sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName, viewerSwipe, viewerStep, interactionCommand, listReturn, markdownReturn, stripHidden, hiddenEdit, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
+import { closeOpen, withoutForming, withoutCards, noticeLabel, groupMember, sendNowInterrupts, splitAttachments, DRAFT_MAX, SUBAGENT_RECENT_MS, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, appendQuote, composerOpen, isQuoteLine, quoteMarks, cardIds, chatToSave, chatsToDrop, offlineLabel, restoreChat, showsAll, editorBox, wantsExpand, draftOf, format, machinesLabel, mobileOfWorkspace, orcaUrl, parseHostId, releaseVelocity, sheetOffset, sheetProgress, sheetRelease, saveDraft, settingsOfHash, shortCount, toastAxis, toastOffset, toastRelease, usdNumber, niceCeil, parseUsd, usageOffered, withUsageCommand, isUsageCommand, usageAccountLabel, resetLabel, usageLevel, agentName, viewerSwipe, viewerStep, interactionCommand, listReturn, markdownReturn, stripHidden, hiddenEdit, signInTarget, signInState, rowScrollTop, suggestionSwipe } from './lib.js'
 
 test('format', () => {
   assert.equal(format('%d of %d selected', [2, 5]), '2 of 5 selected')
@@ -183,6 +183,14 @@ test('chatRows groups each turn', () => {
   assert.deepEqual(changedFiles([]), [])
 })
 
+test('chatRows: a running turn holds its changed files back until it ends', () => {
+  const edit = { ...it('e9', 2, 'tool-call', { name: 'Edit', turn: 'T9' }), edits: [{ path: 'a.swift', added: 1, removed: 0, patch: '+x' }] }
+  const kinds = (state) => chatRows([it('T9', 1, 'turn', { state, startedAt: 1000 }), edit], 9000).map((r) => r.kind)
+  assert.deepEqual(kinds('running'), ['steps'])
+  assert.deepEqual(kinds('completed'), ['steps', 'files'])
+  assert.deepEqual(kinds('interrupted'), ['steps', 'files'])
+})
+
 test('chatRows: a reply or a thought of only line breaks draws nothing', () => {
   const rows = chatRows([...demo.slice(0, 8), it('a2', 8.5, 'message', { role: 'assistant', text: '\n\n', turn: 'T1' }), it('r2', 8.6, 'message', { role: 'reasoning', text: ' ', turn: 'T1' }),
     it('a3', 8.7, 'message', { role: 'assistant', text: '\n' }), it('u3', 8.8, 'message', { role: 'user', text: '', images: ['/tmp/a.png'] })], 40_000)
@@ -205,6 +213,14 @@ test('withoutForming: the end of a growing reply that would show raw waits for i
   for (const [text, shown] of Object.entries(held)) assert.equal(withoutForming(text), shown, text)
   for (const text of ['', 'Text', '- one', '- [x] a', '## Title', '| A | B |\n|---|---|', '| A | B |\n|---|---|\n| 1', '| a | is a pipe\n\n', '```\n| A |', '```\n- ', 'a\n---', 'It is 2026.'])
     assert.equal(withoutForming(text), text, text)
+})
+
+test('closeOpen: bold, code and links still being written show as they will read, not raw', () => {
+  const shown = { 'a\nSome **bold wor': 'a\nSome **bold wor**', 'Some **bold*': 'Some **bold**', 'Some **': 'Some ', 'Run `swift te': 'Run `swift te`', 'Run `': 'Run ',
+    '**Run `swift te': '**Run `swift te`**', 'Old ~~price ': 'Old ~~price~~', 'See [the docs](https://exa': 'See the docs', '- **A *b* c': '- **A *b* c**' }
+  for (const [text, want] of Object.entries(shown)) assert.equal(closeOpen(text), want, text)
+  for (const text of ['', 'Done **a** and `b`.', '2 ** 3', '***', '```js', '```\nlet a = `x', '**open\nnext', 'a[0', '`★ Insight ──', '`★ Insight ─────`\nbody\n`──'])
+    assert.equal(closeOpen(text), text, text)
 })
 
 test('withoutCards: a Codex automation card leaves the reply, one in code and other cards stay', () => {
@@ -436,7 +452,14 @@ test('agentRow titles, types and senders', () => {
     mail: [{ from: 'a', type: 'status', subject: '', body: '# Heading\nrest' }, { from: 'b', type: null, subject: 'Two', body: 'y' }] }
   const s = agentRow({ text: '' }, several)
   assert.deepEqual([s.title, s.type, s.who, s.more], ['Heading', 'status', 'A +1', 1])
-  assert.match(s.body, /\*\*Two\*\*\n\ny/)
+  assert.match(s.body, /^A\n\n# Heading/)
+  assert.match(s.body, /b\n\*\*Two\*\*\n\ny/)
+  // One terminal two workers used in turn: both senders have its address, and the host says which wrote each mail.
+  const reused = { kind: 'mail', senders: [{ address: 'term_1', name: 'Cart' }, { address: 'term_1', name: 'Payment' }],
+    mail: [{ from: 'term_1', sender: 0, subject: 'One', body: 'x' }, { from: 'term_1', sender: 1, subject: 'Two', body: 'y' }] }
+  assert.match(agentRow({ text: '' }, reused).body, /^Cart\n\*\*One\*\*[^]*Payment\n\*\*Two\*\*/)
+  const alone = { ...reused, senders: [reused.senders[0]], mail: reused.mail.map((m) => ({ ...m, sender: undefined })) }
+  assert.match(agentRow({ text: '' }, alone).body, /^\*\*One\*\*/)
   assert.deepEqual(agentRow({ text: 'Check the build' }, { kind: 'automation', senders: [], name: 'Nightly' }), { title: 'Check the build', type: 'automation', who: 'Nightly', more: 0, body: 'Check the build' })
   assert.equal(agentRow({ text: 'x' }, { kind: 'agent', senders: [{ address: 'qa-gate' }] }).type, null)
   assert.equal(senderName({ address: 'peer:peerconv_1' }), 'peer:peerconv_1')

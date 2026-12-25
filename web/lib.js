@@ -442,6 +442,33 @@ export function withoutForming(text) {
   return forming ? lines.slice(0, top).join('\n') : text
 }
 
+/** A growing reply with the bold, strikethrough, code or link its last line leaves open closed, as Orca draws it: "**bold wor"
+ *  reads bold at once. Fences, rules and an Insight's own marks stay. A lone `*` or `_` stays too: it is as often no emphasis. */
+export function closeOpen(text) {
+  const at = text.lastIndexOf('\n') + 1
+  let line = text.slice(at), code = blankCode(text).slice(at), end = ''
+  if (!code.trim() || /^\s{0,3}(`{3,}|~{3,}|([-*_])(\s*\2){2,}\s*$)/.test(line) || INSIGHT.test(line) || /^`─+$/.test(line)) return text
+  const cut = (i, rest = '') => { line = line.slice(0, i) + rest; code = code.slice(0, i) + rest }
+  const tick = /`+/.exec(code)
+  if (tick) {
+    const inside = line.slice(tick.index + tick[0].length)
+    if (inside.trim()) { end = tick[0]; code = code.slice(0, tick.index) } else cut(tick.index)
+  } else {
+    const link = /!?\[([^\]\n]*)\]\([^)\s]*$/.exec(code)
+    if (link) { const label = line.indexOf('[', link.index) + 1; cut(link.index, line.slice(label, label + link[1].length)) }
+  }
+  for (const mark of ['~~', '**']) {
+    if (code.split(mark).length % 2) continue
+    const i = code.lastIndexOf(mark), after = code.slice(i + 2)
+    if (!after && !end) { cut(i); continue }
+    if (/^\s/.test(after)) continue
+    if (!end) line = line.trimEnd()
+    // The closer's first half may be here already.
+    end += !end && line.endsWith(mark[0]) && after.split(mark[0]).length % 2 === 0 ? mark[0] : mark
+  }
+  return text.slice(0, at) + line + end
+}
+
 /** "31m 1s", "45s", "2h 5m". */
 export function duration(ms) {
   const s = Math.max(0, Math.round((ms || 0) / 1000))
@@ -747,7 +774,8 @@ function turnRows(t, now) {
   if (last) out.push({ kind: 'reply', id: last.id, item: last, live: running && last === t.items[t.items.length - 1] })
   if (under) out.push(head)
   for (const p of late) out.push({ kind: p.kind, id: p.id, item: p })
-  const files = changedFiles(t.items)
+  // A running turn's changed files wait for its end, as in Orca: a card under the words being read would grow and move.
+  const files = running ? [] : changedFiles(t.items)
   if (files.length) out.push({ kind: 'files', id: `${t.id}:files`, files, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) })
   return out
 }
@@ -804,6 +832,13 @@ export function senderName(s) {
   return a.startsWith('orca_session_id:') ? a.slice(16, 24) : a
 }
 
+/** Who sent mail `m` of agent message `a`: the sender the host names (`m.sender`), where several share one address (a reused
+ *  terminal), else the first at its address. */
+const mailSender = (a, m) => {
+  const named = a.senders?.[m.sender]
+  return named?.address === m.from ? named : a.senders?.find((s) => s.address === m.from) ?? { address: m.from }
+}
+
 /** A message's first line with words, Markdown marks dropped, for a one-line title. */
 export function firstLine(text) {
   for (const raw of String(text ?? '').split('\n')) {
@@ -815,12 +850,15 @@ export function firstLine(text) {
 
 /** An agent row's parts: its title (the first mail's subject, else the first line), its type (a mail's
  *  `worker_done`, `question`…, or `task`, `automation`), who sent it, how many more mails it carries, and its
- *  Markdown when opened. */
+ *  Markdown when opened (each mail under its sender's name when they aren't all from one). */
 export function agentRow(it, a) {
   const mail = a.mail || []
   const first = mail[0]
   const several = mail.length > 1
-  const body = several ? mail.map((m) => `**${m.subject.replace(/[*_`]/g, '')}**\n\n${m.body}`).join('\n\n---\n\n')
+  const from = mail.map((m) => mailSender(a, m)), mixed = new Set(from).size > 1 && new Set(from.map(senderName)).size > 1
+  const plain = (s) => s.replace(/[*_`]/g, '')
+  const head = (m, i) => [mixed && plain(senderName(from[i])), m.subject && `**${plain(m.subject)}**`].filter(Boolean).join('\n')
+  const body = several ? mail.map((m, i) => `${head(m, i)}\n\n${m.body}`).join('\n\n---\n\n')
     : first ? first.body : (it.text || '')
   const who = a.kind === 'automation' ? (a.name || '') : `${senderName(a.senders?.[0])}${a.senders?.length > 1 ? ` +${a.senders.length - 1}` : ''}`
   return {
@@ -835,7 +873,7 @@ export function changedFiles(items) {
   const by = new Map()
   for (const it of items) for (const e of it.edits || []) {
     const f = by.get(e.path) || { path: e.path, added: 0, removed: 0, patches: [], truncated: false }
-    f.added += e.added; f.removed += e.removed; f.patches.push(e.patch); f.truncated ||= !!it.truncated
+    f.added += e.added; f.removed += e.removed; f.patches.push(e.patch); f.truncated ||= !!(it.truncated || e.cut)
     by.set(e.path, f)
   }
   return [...by.values()]
