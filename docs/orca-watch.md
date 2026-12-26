@@ -141,12 +141,14 @@ One PR per run, at most, to `main`. Its body has:
 
 Then:
 
-- **Merge** when every changed file is in the allowed paths and CI is green:
+- **Merge** when every changed file is in the allowed paths and each of the three CI jobs (macOS, Linux, Android) says
+  `pass`. A job that was cancelled or never started has not passed: GitHub often has no macOS runner and cancels the
+  job after 15 minutes, so run it again (`gh run rerun <run id> --failed`) and wait, as many times as it takes.
 
   ```sh
-  gh pr checks <n> --watch
+  gh pr checks <n> --watch && test "$(gh pr checks <n> | grep -c "$(printf '\tpass\t')")" -eq 3
   git diff --name-only origin/main...HEAD      # every path in the allowed list
-  gh pr merge <n> --merge
+  gh pr merge <n> --merge                      # only after the first line succeeded
   ```
 
 - **Install** on this computer:
