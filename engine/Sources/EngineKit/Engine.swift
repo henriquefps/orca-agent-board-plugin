@@ -194,6 +194,8 @@ public final class Engine {
     var chatPortOverride: ChatPort?
     /// Tests, with `chatPortOverride`: the other machines.
     var chatPeersOverride: [(host: String, port: ChatPort)] = []
+    /// Tests: the computers `usage.accounts` asks.
+    var accountHostsOverride: [AccountHost]?
 
     /// The `state` line now: `full` has every section; otherwise only those that changed (nil when none did).
     @discardableResult

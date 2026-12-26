@@ -15,7 +15,7 @@
 // Inbox's AI switch, models and AI costs, and the whole Inbox and Tasks off and on, followed by another page; with a shots dir, the Inbox's, the
 // chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots, four labels on a 320 px phone), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
-// that fails, nothing sent), and a sent message held at the top while its reply streams, with folded notices. Needs Playwright (`npm i playwright` somewhere, then
+// that fails, nothing sent), a sent message held at the top while its reply streams, with folded notices, and the usage of each account (its button on every tab, its sheet). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -2710,6 +2710,40 @@ for (const [width, dark] of [[320, false], [360, true], [390, false], [390, true
     await page.screenshot({ path: `${shots}/phone-bots-${width}-${dark ? 'dark' : 'light'}.png` })
     if (width === 390 && !dark) { await page.fill('#bots input', 'price'); await page.waitForTimeout(200); await page.screenshot({ path: `${shots}/phone-bots-search.png` }) }
   }
+  await ctx.close()
+}
+
+// The usage of each account: its button beside Settings on every tab, and its sheet (the demo's two accounts over three
+// computers, one offline), read again by hand.
+for (const [width, dark] of [[320, false], [320, true], [390, false], [390, true]]) {
+  const { ctx, page } = await open(browser, { width, dark })
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt')), tag = `usage ${width}px ${dark ? 'dark' : 'light'}`
+  for (const [tab, head] of [['tasks', '#tk-top'], ['bots', '#bt-top'], ['inbox', '#ib-top'], ['agents', '#top']]) {
+    await page.tap(`#tabs [data-tab="${tab}"]`); await page.waitForSelector(`${head} [data-act="usage"]`, { state: 'visible' })
+    const b = await page.evaluate((head) => { const r = (a) => document.querySelector(`${head} [data-act="${a}"]`).getBoundingClientRect(), u = r('usage'), g = r('settings')
+      return { w: u.width, h: u.height, beside: u.right <= g.left + 1 && g.left - u.right < 12 && Math.abs(u.top - g.top) < 1, fits: g.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, name: document.querySelector(`${head} [data-act="usage"]`).getAttribute('aria-label') } }, head)
+    ok(b.w >= 44 && b.h >= 44 && b.beside && b.fits && b.name === (pt ? 'Uso das contas' : 'Account usage'), `${tag}: ${tab} has the button beside Settings (${b.w}x${b.h})`)
+  }
+  const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-accounts-${name}${width === 320 ? '-320' : ''}-${dark ? 'dark' : 'light'}.png` }) } }
+  await shot('header')
+  await page.tap('#top [data-act="usage"]'); await page.waitForSelector('.usage-all .uwin')
+  const sheet = () => page.evaluate(() => { const s = document.querySelector('.sheet'), lists = [...s.querySelectorAll('.usage-all .list')], text = (e, q) => e.querySelector(q)?.textContent
+    return { cards: lists.filter((l) => l.querySelector('.uwin')).map((l) => ({ name: text(l, '.label'), on: text(l, '.sub'), age: l.nextElementSibling.textContent,
+      windows: [...l.querySelectorAll('.uwin')].map((w) => [text(w, '.label'), text(w, '.val'), w.querySelector('progress').className, /\d/.test(text(w, '.sub'))].join()) })),
+      off: [lists.at(-1).querySelector('.label').textContent, text(lists.at(-1), '.sub')].join(), fits: s.scrollWidth <= s.clientWidth && document.documentElement.scrollWidth <= innerWidth, tap: s.querySelector('[data-act="usage-refresh"]').offsetHeight } })
+  const u = await sheet(), [work, own] = u.cards
+  ok(u.cards.length === 2 && work.name === 'Work (me@example.com)' && work.on === 'Claude · Local · Build server' && work.windows.join(' ') === '5h,42%,ok,true 7d,67%,high,true Fable,18%,ok,true',
+    `${tag}: one card for the account of two computers, with its meters and resets (${JSON.stringify(work)})`)
+  ok(own?.name === 'Personal (personal@example.com)' && own.on === (pt ? 'Claude · Local (salva, não está em uso)' : 'Claude · Local (saved, not in use)') && own.windows[0] === '5h,93%,full,true', `${tag}: the account near its limit`)
+  ok(u.off === 'Laptop,Offline', `${tag}: the computer that is offline is named (${u.off})`)
+  ok(u.fits && u.tap >= 44, `${tag}: the sheet fits, Refresh usage is ${u.tap}px`)
+  await shot('sheet')
+  await page.evaluate(() => { const s = document.querySelector('.sheet'); s.scrollTop = s.scrollHeight }); await shot('offline')
+  await page.evaluate(() => { document.querySelector('.sheet').scrollTop = 0 })
+  await page.tap('[data-act="usage-refresh"]')
+  const fresh = pt ? 'Lido agora mesmo' : 'Read just now'
+  const again = await page.waitForFunction((w) => [...document.querySelectorAll('.usage-all .note')].filter((n) => n.textContent === w).length === 2, fresh, { timeout: 5000 }).then(() => true, () => false)
+  ok(work.age === (pt ? 'Lido há 12 min' : 'Read 12 min ago') && again, `${tag}: it says how old the numbers are, and Refresh usage reads them again`)
   await ctx.close()
 }
 

@@ -96,6 +96,7 @@ function draw(live = false) {
     box.innerHTML = `<header class="top" id="tk-top"><div class="bar"><h1>${esc(t('Tasks'))}</h1><span class="grow"></span>
         <button class="ctl" data-act="profiles">${icon('push-pin')}<span class="label" id="tk-profile"></span>${icon('caret-down')}</button>
         <button class="icon-btn" data-act="tk-search" aria-label="${esc(t('Search tasks'))}">${icon('magnifying-glass')}</button>
+        <button class="icon-btn" data-act="usage" aria-label="${esc(t('Account usage'))}">${icon('gauge')}</button>
         <button class="icon-btn" data-act="settings" aria-label="${esc(t('Settings'))}">${icon('gear')}</button></div>
         <div class="search" id="tk-find" hidden>${icon('magnifying-glass')}<input type="search" enterkeyhint="search" autocomplete="off" placeholder="${esc(t('Search tasks'))}" aria-label="${esc(t('Search tasks'))}"><button class="icon-btn clear" data-act="tk-search" aria-label="${esc(t('Close search'))}">${icon('x')}</button></div>
         <div class="seg" role="group" aria-label="${esc(t('Group'))}">${VIEWS.map(([k, l]) => `<button data-act="tk-by" data-by="${k}">${esc(t(l))}</button>`).join('')}</div>

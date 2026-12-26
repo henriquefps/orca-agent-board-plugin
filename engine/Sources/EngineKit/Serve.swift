@@ -219,13 +219,13 @@ public final class Server {
         init(channel: Channel) { self.channel = channel }
     }
 
-    /// What a browser may ask: the board, replies, closing merged worktrees, adding or removing one project or bot in
+    /// What a browser may ask: the board, replies, closing merged worktrees, the accounts' usage, adding or removing one project or bot in
     /// a profile. Never pairing, settings, the profiles themselves, renaming or opening on this computer.
     public static let allowed: Set<String> = [
         "board.setView", "board.togglePill", "board.setRecentDays", "board.search", "board.setHost", "board.setGroup",
         "board.toggleGroup", "board.toggleAll", "board.toggleBot", "runs.toggleTasks", "runs.showOlder", "board.refresh",
         "profiles.set", "profiles.toggleMember", "agent.markRead", "reply.open", "reply.setText", "reply.acceptGhost", "reply.cancel", "reply.send",
-        "close.open", "close.confirm", "close.dismiss",
+        "close.open", "close.confirm", "close.dismiss", "usage.accounts",
     ]
 
     let engine: Engine

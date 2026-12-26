@@ -15,6 +15,7 @@ caret-right
 house
 push-pin
 check
+gauge
 gear
 sun
 moon
