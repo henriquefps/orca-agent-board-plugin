@@ -99,6 +99,7 @@ function draw(live = false) {
     box._built = true
     box.innerHTML = `<header class="top" id="tk-top"><div class="bar"><h1>${esc(t('Tasks'))}</h1><span class="grow"></span>
         <button class="ctl" data-act="profiles">${icon('push-pin')}<span class="label" id="tk-profile"></span>${icon('caret-down')}</button>
+        <button class="icon-btn" data-act="usage" aria-label="${esc(t('Account usage'))}">${icon('gauge')}</button>
         <button class="icon-btn" data-act="settings" aria-label="${esc(t('Settings'))}">${icon('gear')}</button></div>
         <div class="seg" role="group" aria-label="${esc(t('Group'))}">${VIEWS.map(([k, l]) => `<button data-act="tk-by" data-by="${k}">${esc(t(l))}</button>`).join('')}</div>
         <div class="pills" id="tk-filters" role="group" aria-label="${esc(t('Filters'))}"></div><div id="tk-filtered"></div>

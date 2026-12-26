@@ -2,6 +2,7 @@ import AgentBoardCore
 import AgentBoardLink
 import Foundation
 import NIOHTTP1
+import OrcaLink
 
 /// `--demo` (or `AGENT_BOARD_DEMO=1`): Core's invented board (two machines, three projects, bots, a fork, children,
 /// pull requests, Runs) for screenshots and checks, the same data as the Mac app's demo. Nothing real is read or touched.
@@ -16,6 +17,32 @@ enum Demo {
         var local = LinkStatus(key: "local", label: LOCAL_HOST, address: "127.0.0.1", phase: .connected)
         local.rename = true
         return [local, LinkStatus(key: "env-1", label: "Build server", address: "build.local", phase: .unpaired)]
+    }
+
+    /// `usage.accounts`: two accounts over three computers. Work runs on two of them, Personal is near its limit, and the
+    /// third computer is offline. A refresh only makes the numbers new.
+    static var accountHosts: [AccountHost] {
+        @Sendable func window(_ minutes: Int, _ used: Double, _ hours: Double) -> [String: Any] {
+            ["usedPercent": used, "windowMinutes": minutes, "resetsAt": Date().timeIntervalSince1970 * 1000 + hours * 3_600_000]
+        }
+        @Sendable func reading(_ id: String?, _ at: Double, _ session: [String: Any], _ weekly: [String: Any], _ fable: [String: Any]) -> [String: Any] {
+            ["provider": "claude", "status": "ok", "updatedAt": at, "session": session, "weekly": weekly, "fableWeekly": fable,
+             "usageMetadata": ["readingAccount": ["accountId": id ?? NSNull(), "runtime": "host"] as [String: Any]]]
+        }
+        @Sendable func at(_ refresh: Bool, _ minutes: Double) -> Double { Date().timeIntervalSince1970 * 1000 - (refresh ? 0 : minutes * 60_000) }
+        return [
+            AccountHost(host: LOCAL_HOST) { refresh in
+                LinkJSON(["claude": ["accounts": [["id": "w", "email": "me@example.com", "displayName": "Work"], ["id": "p", "email": "personal@example.com", "displayName": "Personal"]],
+                                     "activeAccountId": "w"] as [String: Any],
+                          "rateLimits": ["claude": reading("w", at(refresh, 12), window(300, 42, 2.25), window(10080, 67, 77), window(10080, 18, 77)),
+                                         "inactiveClaudeAccounts": [["accountId": "p", "rateLimits": reading("p", at(refresh, 190), window(300, 93, 0.8), window(10080, 71, 30), window(10080, 55, 30))] as [String: Any]]] as [String: Any]])
+            },
+            AccountHost(host: "Build server") { refresh in
+                LinkJSON(["claude": ["accounts": [Any](), "systemDefaultEmail": "me@example.com"] as [String: Any],
+                          "rateLimits": ["claude": reading(nil, at(refresh, 40), window(300, 38, 2.25), window(10080, 66, 77), window(10080, 18, 77))]])
+            },
+            AccountHost(host: "Laptop", down: L("Offline")) { _ in throw LinkReadError.notConnected },
+        ]
     }
 
     static func snapshot(now: Int64, titles: [String: String]) -> BoardSnapshot {

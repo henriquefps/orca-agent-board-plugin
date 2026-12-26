@@ -1327,10 +1327,12 @@ export function restoreChat(chat, saved) {
 }
 
 /** "Offline · saved 5 min ago": the board or chat on screen is the saved copy from `savedAt`. `t` translates. */
-export function offlineLabel(t, savedAt, now = Date.now()) {
-  const m = Math.floor(Math.max(0, now - savedAt) / 60000)
-  const ago = m < 1 ? t('just now') : m < 60 ? t('%d min ago', m) : m < 1440 ? t('%d h ago', Math.floor(m / 60)) : t('%d d ago', Math.floor(m / 1440))
-  return t('Offline · saved %@', ago)
+export const offlineLabel = (t, savedAt, now = Date.now()) => t('Offline · saved %@', agoLabel(t, savedAt, now))
+
+/** "just now", "5 min ago", "3 h ago", "2 d ago". */
+export function agoLabel(t, at, now = Date.now()) {
+  const m = Math.floor(Math.max(0, now - at) / 60000)
+  return m < 1 ? t('just now') : m < 60 ? t('%d min ago', m) : m < 1440 ? t('%d h ago', Math.floor(m / 60)) : t('%d d ago', Math.floor(m / 1440))
 }
 
 // MARK: The full-screen editor
@@ -2124,6 +2126,15 @@ export function resetLabel(resetsAt, t, now = Date.now()) {
   const span = m < 60 ? t('%dm', m) : h < 24 ? two(t('%dh', h), m % 60 && t('%dm', m % 60)) : two(t('%dd', d), h % 24 && t('%dh', h % 24))
   return t('Resets in %@', span)
 }
+
+/** The rows of an account's usage windows, one look in the whole app: the name, the meter, the reset and the percent. */
+export const usageRows = (windows, t) => windows.map((x) => usageNow(x)).map((w) => {
+  const { pct, band } = usageLevel(w.usedPercent), reset = resetLabel(w.resetsAt, t), label = escapeHtml(w.label)
+  return `<div class="opt uwin"><span class="grow"><span class="label">${label}</span><progress class="${band}" max="100" value="${pct}" aria-label="${label}"></progress>${reset ? `<span class="sub">${escapeHtml(reset)}</span>` : ''}</span><span class="val">${pct}%</span></div>`
+})
+
+/** Under the windows: the computer's own words when the reading failed, else why there are none; '' with nothing to say. */
+export const usageNote = (u, t) => u.error ? u.error : u.state === 'unavailable' ? t(u.payPerUse ? 'Pay per use' : 'Quota isn’t available for this account.') : ''
 
 // MARK: /plan <prompt> (Orca's interaction-mode commands)
 
