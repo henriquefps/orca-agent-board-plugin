@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageNow, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
+import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageNow, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
@@ -163,6 +163,7 @@ export function chatLine(m) {
   applyFrame(C, m)
   if ('limit' in m) C.autoPending = null // the host said where the automatic continue stands now
   if (C.pending.length) C.pending = settlePending(C.pending, C)
+  laterArrived(m)
   rewindSettled()
   if (C.ended) C.error = t('The chat\'s stream ended.')
   if (m.tasks || m.workers) redrawSubagentsSheet()
@@ -860,13 +861,13 @@ async function loadOptions() {
 
 /** Send empties the field at once and the message shows in the transcript (or the Queued list, when the agent is busy)
  *  as a dimmed bubble until the host's copy arrives (settlePending). A refused send gives the text and files back.
- *  `text`: a fixed reply (the card's Go ahead), sent without touching the composer; with `saved`, the messages saved for later
- *  and what they carry, which stay where they are when it is refused. True once the host took it. */
+ *  `text`: a fixed reply (the card's Go ahead), sent without touching the composer; with `saved` (`{ids, unseen, attach}`),
+ *  the messages saved for later, which leave their list once the host has the message. True once the host took it. */
 async function sendMessage(text = null, { continuing = null, saved = null } = {}) {
   if (groupMember(C.header)) return ui.toast(t('Send messages in the group chat.'), 'danger')
   if (C.rewinding) return ui.toast(rewindWords('pending', t))
   const ta = $('#chat-text'), typed = text == null
-  const ready = typed ? onMessage().filter((a) => a.state === 'ready') : saved || [], cards = ready.filter((a) => a.task)
+  const ready = typed ? onMessage().filter((a) => a.state === 'ready') : saved?.attach || [], cards = ready.filter((a) => a.task)
   let body = typed ? expandMentions(ta.value, C.picks) : text
   if (!body.trim() && !ready.length) return
   if (!recordsFor(body, cards)) return tooLong()
@@ -905,8 +906,10 @@ async function sendMessage(text = null, { continuing = null, saved = null } = {}
     $('#editor-text').value = ''
     closeEditor()
   }
+  if (saved) setSent(key, { ids: saved.ids, unseen: saved.unseen, text: sentText(p.text, p.files), known: [...p.known] })
   if (p.queued) render('bottom'); else pinSent(p.id)
-  const r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}) })
+  let r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}) })
+  if (saved) r = laterReply(key, saved, r)
   if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) storeDraft(saveDraft(loadDrafts(), key, p.words, Date.now(), draftAttachments(p.attach))); else if (saved && r.error) ui.toast(r.error.message, 'danger', 5); return r.ok }
   if (r.ok) {
     p.ok = true
@@ -1553,17 +1556,42 @@ function dropLater(key, id) {
   if (entry && storeLater(key, list.filter((x) => x !== entry))) ui.toast(t('Removed.'), 'info', 5, () => storeLater(key, [...laterOf(key), entry]))
 }
 
-/** All of them in one message, the oldest first; the field keeps what it holds. They leave the list once the host took it. */
-async function sendLater() {
-  const chat = C, key = C.key, list = laterOf(key).reverse(), all = joinMessages(list)
-  if (list.length < 2 || chat.sendingLater) return
-  chat.sendingLater = true
+/** All of them in one message, the oldest first; the field keeps what it holds. */
+function sendLater() {
+  const list = laterOf(C.key).reverse(), all = joinMessages(list)
+  if (list.length < 2 || sentOf(C.key)) return
   const unseen = tasksShow() ? [] : all.attach.filter((a) => a.task) // Tasks is off: they are not sent, and not lost
-  const ok = await sendMessage(all.text, { saved: all.attach.filter((a) => !unseen.includes(a)).map(restored) }).catch(() => false)
-  chat.sendingLater = false
-  if (!ok) return
+  sendMessage(all.text, { saved: { ids: list.map((x) => x.id), unseen, attach: all.attach.filter((a) => !unseen.includes(a)).map(restored) } })
+}
+
+// A Send all on its way, per chat, kept on the phone: the reply can be late or never come (the connection drops, the app
+// is left or closed), so the message's copy in the chat takes the saved ones off the list too. While it is here, the
+// list offers no second Send all.
+const SENT = 'ab.chat-later-sent'
+function loadSent() { try { return JSON.parse(localStorage.getItem(SENT)) || {} } catch { return {} } }
+const sentOf = (key) => loadSent()[key]
+function setSent(key, mark) {
+  const all = loadSent()
+  if (mark) all[key] = mark; else delete all[key]
+  try { localStorage.setItem(SENT, JSON.stringify(all)) } catch { /* the reply still clears the list */ }
+  laterChanged()
+}
+function takeLater(key, { ids, unseen }) {
   const rest = laterEntry('', unseen)
-  storeLater(key, [...(rest ? [rest] : []), ...laterOf(key).filter((x) => !list.some((y) => y.id === x.id))])
+  if (storeLater(key, [...(rest ? [rest] : []), ...laterOf(key).filter((x) => !ids.includes(x.id))])) setSent(key, null)
+}
+/** A frame of the open chat: the copy is there, or a fresh page came without it (the host never got it). */
+function laterArrived(m) {
+  const mark = sentOf(C.key)
+  if (!mark) return
+  if (!settlePending([{ state: 'sending', text: mark.text, images: [], known: new Set(mark.known) }], C).length) takeLater(C.key, mark)
+  else if (m.page || m.whole) setSent(C.key, null)
+}
+/** The reply to a Send all. The copy may have come first: then a late or lost reply is no failure. */
+function laterReply(key, saved, r) {
+  if (!laterOf(key).some((x) => saved.ids.includes(x.id))) return { ok: true }
+  if (r.ok) takeLater(key, saved); else if (r.error?.code !== 'offline') setSent(key, null)
+  return r
 }
 
 /** How many, at the right of the activity pill's row, as the tasks are at its left. */
@@ -1585,7 +1613,7 @@ function fillLater(box) {
       <span class="sub">${esc([inboxAge(t, x.at), n && t(n === 1 ? '%d attachment' : '%d attachments', n)].filter(Boolean).join(' · '))}</span></button>
       <button class="icon-btn" data-act="chat-later-drop" data-id="${esc(x.id)}" aria-label="${esc(t('Remove'))}">${icon('trash')}</button></div>` })
   $('.later-body', box).innerHTML = (ui.group(rows) || ui.note(t('Nothing saved for later.'))) +
-    (rows.length > 1 && !groupMember(C.header) ? `<div class="acts"><button class="btn primary" data-act="chat-later-send">${icon('paper-plane-right')}${esc(t('Send all as one message'))}</button></div>` : '')
+    (rows.length > 1 && !groupMember(C.header) && !sentOf(C.key) ? `<div class="acts"><button class="btn primary" data-act="chat-later-send">${icon('paper-plane-right')}${esc(t('Send all as one message'))}</button></div>` : '')
 }
 function laterChanged() {
   if (!C) return
