@@ -777,6 +777,19 @@ PT.update({
 "Bubbles": "Balões",
 "Let a conversation open over any app. Android asks which ones.": "Deixe uma conversa abrir sobre qualquer app. O Android pergunta quais.",
 })
+# Silencing the phones' notifications (web/silence.js, the engine's Silence.swift and Push.swift).
+PT.update({
+"Notifications are silenced": "Notificações silenciadas", "Notifications are silenced until %@": "Notificações silenciadas até %@",
+"Turn back on now": "Ligar de novo agora", "Notification settings": "Ajustes de notificações",
+"Silencing is the computer's: it holds for every phone it notifies.": "O silêncio é do computador: vale para todos os celulares que ele notifica.",
+"Silence": "Silenciar", "Silence for": "Silenciar por", "%d hour": "%d hora", "%d hours": "%d horas", "Until": "Até",
+"Periods of silence": "Períodos de silêncio", "Period of silence": "Período de silêncio", "Add a period": "Adicionar um período", "Every day": "Todos os dias",
+"Delete %@": "Apagar %@", "Starts at": "Começa às", "Ends at": "Termina às", "Days it starts on": "Dias em que começa",
+"When it ends at or before the hour it starts, it ends on the next day.": "Quando termina na hora em que começa ou antes dela, termina no dia seguinte.",
+"Choose the hour it ends.": "Escolha a hora em que termina.", "Choose its hours and at least one day.": "Escolha as horas e pelo menos um dia.",
+"This period is gone.": "Este período não existe mais.",
+"%d agent waits for you": "%d agente espera por você", "%d agents wait for you": "%d agentes esperam por você", "Notifications are back on.": "As notificações voltaram.",
+})
 # The phone's Bots tab (web/bots.js) and the pill that hides the bots' Home Chats.
 PT.update({
 "Need you · %d": "Precisam de você · %d", "All bots": "Todos os bots", "Search bots": "Buscar bots", "Searching for “%@”": "Buscando “%@”", "%d bot": "%d bot", "%d bots": "%d bots",

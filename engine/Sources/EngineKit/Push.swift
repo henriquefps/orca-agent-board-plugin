@@ -123,12 +123,21 @@ public final class PushCenter {
     /// Whether a card's chat opens in the phone's chat: an Inbox note's tap opens the chat, else the Inbox tab.
     public var opensChat: (_ cardId: String) -> Bool = { _ in true }
     /// The Android app's phones (Android.swift): the same notes, over Firebase.
-    public var android: AndroidCenter?
+    public var android: AndroidCenter? { didSet { android?.silenced = silence.state.held } }
+    /// While it holds, nothing goes to any phone.
+    public let silence: Silence
+    /// What the phones show of the silence changed (`Silence.wire`).
+    public var onSilence: () -> Void = {}
+    /// The board as last read, for the summary at a silence's end; and what the silence held back.
+    private var last: (snap: BoardSnapshot, profiles: [BoardProfile])?
+    private var heldBack = 0
+    /// The silence as `onSilence` last told it.
+    private var told: WireValue?
     /// Sends started and not finished (tests wait on it).
     public private(set) var inFlight = 0
 
-    public init(vapid: VAPID?, file: PushSubscriberFile, transport: PushTransport = URLSessionPushTransport()) {
-        self.vapid = vapid; self.file = file; self.transport = transport
+    public init(vapid: VAPID?, file: PushSubscriberFile, transport: PushTransport = URLSessionPushTransport(), silence: Silence? = nil) {
+        self.vapid = vapid; self.file = file; self.transport = transport; self.silence = silence ?? Silence(file: nil)
         subscribers = file.load()
     }
 
@@ -136,7 +145,9 @@ public final class PushCenter {
     /// and, when it asks, the board's `profiles`). `inbox`: the Inbox rows that entered Waiting on you; a phone that
     /// wants one gets it instead of the board's note for the same card (one note per turn end, opening its chat).
     public func observe(_ snap: BoardSnapshot, profiles: [BoardProfile] = [], inbox: [PushNote] = []) {
-        let notes = watch.update(snap)
+        var notes = watch.update(snap), inbox = inbox
+        last = (snap, profiles)
+        if holdBack(Set((notes + inbox).map(\.cardId)).count) { notes = []; inbox = [] }
         android?.observe(snap, notes: notes, profiles: profiles, inbox: inbox)
         guard vapid != nil else { return }
         for s in subscribers {
@@ -155,11 +166,50 @@ public final class PushCenter {
 
     /// An Inbox row the AI analysis moved into Waiting on you, after its snapshot: to each phone that wants it.
     public func notify(_ n: PushNote, profiles: [BoardProfile] = []) {
+        if holdBack(1) { return }
         android?.notify(n, profiles: profiles)
         guard vapid != nil else { return }
         for s in subscribers where s.prefs.wants(n, profiles: profiles) {
             send(s, payload: payload(n), urgency: .high, topic: WebPushRequest.topic(n.cardId))
         }
+    }
+
+    // MARK: Silence
+
+    /// Whether `n` new notes stay here: what came before a silence's end is only counted in its summary.
+    private func holdBack(_ n: Int) -> Bool {
+        let was = silence.state.held
+        checkSilence()
+        guard was || silence.state.held else { return false }
+        heldBack += n
+        return true
+    }
+
+    /// The silence may have begun or ended, by the clock or from a phone. At its end each phone gets one notification if
+    /// agents wait then, among the chats and kinds it wants. After a restart, that needs the board's first read.
+    public func checkSilence() {
+        silence.reload()
+        let now = silence.end != nil
+        defer {
+            let state = silence.wire
+            if state != told { told = state; onSilence() }
+        }
+        guard now != silence.state.held, now || last != nil else { return }
+        silence.setHeld(now)
+        android?.silenced = now
+        guard !now, let last else { heldBack = 0; return log("silence: on") }
+        let rows = android?.waitingRows().rows ?? []
+        func summary(_ prefs: PushPrefs) -> PushNote? {
+            let n = prefs.needsYou ? AndroidLive.now(last.snap, rows: rows, plan: nil, turns: [:], prefs: prefs, profiles: last.profiles).waiting : 0
+            return n == 0 ? nil : PushNote(cardId: "", kind: .needsYou, title: L(n == 1 ? "%d agent waits for you" : "%d agents wait for you", n), body: L("Notifications are back on."))
+        }
+        var phones = android?.summary(summary) ?? 0
+        for s in subscribers where vapid != nil {
+            guard let n = summary(s.prefs) else { continue }
+            phones += 1
+            send(s, payload: payload(n), urgency: .high, topic: WebPushRequest.topic("silence"))
+        }
+        log("silence: off, \(heldBack) held back, a summary to \(phones) phones")
     }
 
     /// What the service worker reads (`push-sw.js`): no tokens, paths or links, only the card's text and id, and for an
@@ -256,6 +306,8 @@ public final class PushCenter {
             guard let e = Self.endpoint(body), let s = subscribers.first(where: { $0.endpoint == e }) else {
                 return json(["error": "not subscribed"], .notFound)
             }
+            checkSilence()
+            if silence.state.held { return json(["ok": false, "silenced": true]) }
             let n = PushNote(cardId: "", kind: .needsYou, title: "Orca Agents", body: L("Notifications work on this phone."))
             let status = await send(s, payload: Self.payload(n), urgency: .high, topic: nil)?.value
             return json(["ok": status.map { (200..<300).contains($0) } ?? false, "status": status ?? 0])

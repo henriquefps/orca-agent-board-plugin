@@ -216,6 +216,8 @@ public final class Server {
         /// The ledger's tasks last sent (each one's encoding) and its settings, nil before the first.
         var tasks: [String: Data]?
         var tasksSettings: [String: WireValue]?
+        /// The silence last sent (Silence.swift), nil before the first.
+        var silence: WireValue?
         init(channel: Channel) { self.channel = channel }
     }
 
@@ -233,6 +235,8 @@ public final class Server {
     public var inbox: Inbox?
     /// The tasks' ledger (`tasks` lines, `tasks.*` intents: TasksServe.swift); nil sends none.
     public var tasks: Tasks? { didSet { engine.ledger = tasks } }
+    /// The phones' notifications (`silence` lines, `silence.*` intents: Silence.swift); nil sends none.
+    public var push: PushCenter?
     var clients: [Int: Client] = [:]
     /// The browsers' open chats (`chat.*`).
     public private(set) lazy var chats = ChatHub(engine: engine) { [weak self] id, line in
@@ -277,6 +281,7 @@ public final class Server {
             c.sentView = nil
             c.inbox = nil
             c.tasks = nil
+            c.silence = nil
             send(c, Wire.line(["type": WireValue.string("hello"), "protocol": .int(Int64(PROTOCOL_VERSION)), "engine": .string(ENGINE_VERSION),
                                "locale": .string(StringsFile.language())]))
             engine.prepareInputs()
@@ -286,6 +291,15 @@ public final class Server {
         let rid = msg["id"].flatMap { $0.string ?? $0.int.map(String.init) }
         if c.ready, type.hasPrefix("chat.") { chats.handle(id, msg); return }
         if c.ready, type.hasPrefix("tasks."), tasks != nil { tasksIntent(id, rid, type, msg); return }
+        if c.ready, type.hasPrefix("silence."), let push {
+            var reply: [String: WireValue] = ["type": .string("reply"), "id": .string(rid ?? ""), "ok": .bool(true)]
+            if let wrong = silenceIntent(push, type, msg) {
+                reply["ok"] = .bool(false)
+                reply["error"] = .object(["code": .string("bad_request"), "message": .string(wrong)])
+            }
+            if rid != nil { send(c, Wire.line(reply)) }
+            return
+        }
         if c.ready, type.hasPrefix("inbox."), let inbox {
             var reply: [String: WireValue] = ["type": .string("reply"), "id": .string(rid ?? "")]
             if let r = inboxIntent(inbox, type, msg) { reply["ok"] = .bool(true); reply["result"] = r } else {
@@ -398,6 +412,7 @@ public final class Server {
         if let line = engine.stateLine(full: full, last: &c.last, seq: &c.seq) { send(c, line) }
         pushInbox(c, full: full)
         pushTasks(c, full: full)
+        pushSilence(c)
         if c.sentView != c.view {
             c.sentView = c.view
             if let d = try? Wire.encoder.encode(c.view), let v = WireValue.parse(d) {

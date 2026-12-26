@@ -23,6 +23,14 @@ public enum EngineMain {
         let writer = LineWriter()
         let storage = settings(demo: opts.demo, paths, writes: nil)
         if args.contains("--fcm-account") { return fcmAccount() }
+        if let i = args.firstIndex(of: "--silence") {
+            guard let done = await Silence(file: silenceFile(paths)).command(i + 1 < args.count ? args[i + 1] : "") else {
+                FileHandle.standardError.write(Data("agent-board-engine: usage: --silence <HH:MM>|off\n".utf8))
+                return 2
+            }
+            print(done)
+            return 0
+        }
         if args.contains("--push-notice") { return await pushNotice(args: args, paths: paths) }
         if let i = args.firstIndex(of: "--serve") {
             return await serve(args: args, portArg: i + 1 < args.count ? args[i + 1] : "", opts: opts, paths: paths)
@@ -61,7 +69,7 @@ public enum EngineMain {
 
     /// `--push-notice --title <t> --body <b> [--url <https url>]`: one Web Push to every subscribed phone (the
     /// `--serve` engine's subscriptions and key), then exit; no board starts. 0 when at least one phone's push service
-    /// took it.
+    /// took it, or when notifications are silenced (nothing is sent).
     static func pushNotice(args: [String], paths: EnginePaths) async -> Int32 {
         func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         func fail(_ s: String) -> Int32 { FileHandle.standardError.write(Data("agent-board-engine: \(s)\n".utf8)); return 2 }
@@ -71,6 +79,11 @@ public enum EngineMain {
         let url = value("--url")
         if let url, !(URL(string: url)?.scheme?.lowercased() == "https") { return fail("--url must be an https link") }
         EngineLog.shared.open(paths.serveLog)
+        if await Silence(file: silenceFile(paths)).end != nil {
+            log("push: notice held back, notifications are silenced")
+            print("held back: notifications are silenced")
+            return 0
+        }
         let file = PushSubscriberFile(path: "\(paths.config)/push-subscriptions.json")
         let android = await AndroidCenter(sender: fcmSender(demo: false, env: [:]), file: androidFile(paths))
         let browsers = file.load().count, total = await browsers + android.devices.count
@@ -86,6 +99,7 @@ public enum EngineMain {
         return sent > 0 ? 0 : 1
     }
 
+    static func silenceFile(_ paths: EnginePaths) -> String { "\(paths.config)/silence.json" }
     static func androidFile(_ paths: EnginePaths) -> String { "\(paths.config)/android-devices.json" }
 
     /// `--fcm-account`: the Firebase service account's JSON key from stdin into the keyring, once; nothing is printed
@@ -145,7 +159,7 @@ public enum EngineMain {
             do { vapid = try PushKeys.load() } catch { vapid = nil; log("push: off, no Web Push key (\(error))") }
         }
         let pushFile = opts.demo ? NSTemporaryDirectory() + "agent-board-demo-push-\(getpid()).json" : "\(paths.config)/push-subscriptions.json"
-        let push = await PushCenter(vapid: vapid, file: PushSubscriberFile(path: pushFile))
+        let push = await PushCenter(vapid: vapid, file: PushSubscriberFile(path: pushFile), silence: Silence(file: opts.demo ? nil : silenceFile(paths)))
         site.api = { method, path, body in await push.handle(method: method, path: path, body: body) }
         let android = await AndroidCenter(sender: fcmSender(demo: opts.demo, env: env),
                                           file: opts.demo ? NSTemporaryDirectory() + "agent-board-demo-android-\(getpid()).json" : androidFile(paths))
@@ -195,6 +209,12 @@ public enum EngineMain {
             android.connect(engine, chats: s.chats, inbox: inbox)
             inbox.onBriefed = { android.update($0) }
             push.android = android
+            s.push = push
+            push.onSilence = { [unowned engine] in engine.changed() }
+            // The clock starts and ends a silence: looked at each second, and the phones hear of it.
+            Task { @MainActor in
+                while true { push.checkSilence(); try? await Task.sleep(nanoseconds: 1_000_000_000) }
+            }
             engine.onSent = { [unowned inbox] card in inbox.sent(cardId: card, now: Engine.clock) }
             engine.onSnapshot = { [unowned s, unowned engine] snap in
                 let notes = opts.demo ? [] : inbox.observe(snap, now: Engine.clock).notes

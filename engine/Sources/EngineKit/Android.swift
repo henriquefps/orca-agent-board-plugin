@@ -109,6 +109,8 @@ public final class AndroidCenter {
     private var liveSent: [String: AndroidLive] = [:]
     private var budgets: [String: LiveBudget] = [:]
     private var livePending = false
+    /// Notifications are silenced (`PushCenter.checkSilence`): no note goes out, and the live notification goes away.
+    var silenced = false { didSet { if silenced != oldValue, sender != nil, let more = flushLive() { sendLive(after: more) } } }
     /// Waits before a changed live state goes out, so changes that come together are one message (tests replace it).
     var liveDelay: (_ ms: Int64) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0) * 1_000_000) }
     var clock: () -> Int64 = { Engine.clock }
@@ -168,11 +170,11 @@ public final class AndroidCenter {
 
     /// Reads the chat once for what the buttons may do, then sends the note to each phone.
     private func issue(_ n: PushNote, to ids: [String], quiet: Bool = false) {
-        guard !ids.isEmpty else { return }
+        guard !ids.isEmpty, !silenced else { return }
         work { [self] in
             let chat = n.kind == .needsYou && opensChat(n.cardId) ? await readChat(n.cardId) : nil
             let (note, asks, runs) = Self.note(n, chat: chat, seenAt: findAgent(id: n.cardId, in: snapshot)?.0.updatedAt ?? 0)
-            guard !movedOn(note) else { return } // answered while the chat was read
+            guard !movedOn(note), !silenced else { return } // answered, or silenced, while the chat was read
             for id in ids {
                 guard let i = devices.firstIndex(where: { $0.id == id }) else { continue }
                 var mine = note
@@ -291,6 +293,10 @@ public final class AndroidCenter {
             work { [self] in
                 guard let chat = await readChat(cardId), ChatSpot(chat.page) != c.note.spot, ChatSpot.pending(chat.page) != nil,
                       let (a, w) = findAgent(id: cardId, in: snapshot) else { return }
+                if silenced { // the old prompt's notification goes, and the new one waits for the summary
+                    for id in c.ids { if let n = devices.first(where: { $0.id == id })?.notes.first(where: { $0.cardId == cardId }) { clear(id, n) } }
+                    return
+                }
                 var n = pushNote(a, w, .needsYou, snapshot)
                 if inboxOn() { n.inbox = c.note.row; n.turn = c.note.turn }
                 issue(n, to: c.ids)
@@ -343,9 +349,9 @@ public final class AndroidCenter {
         let (rows, plan) = waitingRows(), began = turns.compactMapValues(\.since)
         var wait: Int64?
         for (i, d) in devices.enumerated() where d.live == true {
-            let now = AndroidLive.now(snapshot, rows: rows, plan: plan, turns: began, prefs: d.prefs, profiles: profiles)
+            let now = silenced ? AndroidLive() : AndroidLive.now(snapshot, rows: rows, plan: plan, turns: began, prefs: d.prefs, profiles: profiles)
             if let sent = liveSent[d.id] ?? (d.liveShown == true ? nil : AndroidLive()), now.same(sent) { continue }
-            let ms = budgets[d.id, default: LiveBudget()].take(clock())
+            let ms = silenced ? 0 : budgets[d.id, default: LiveBudget()].take(clock()) // taken away at once
             guard ms == 0 else { wait = min(wait ?? ms, ms); continue }
             liveSent[d.id] = now
             if (d.liveShown == true) == now.empty { devices[i].liveShown = !now.empty; save() }
@@ -381,6 +387,14 @@ public final class AndroidCenter {
             }
             return r
         }
+    }
+
+    /// A silence ended: one notification to each phone `note` has one for, about no chat; how many.
+    func summary(_ note: (PushPrefs) -> PushNote?) -> Int {
+        guard sender != nil else { return 0 }
+        let phones = devices.compactMap { d in note(d.prefs).map { (d, $0) } }
+        for (d, n) in phones { deliver(PushCenter.fields(n, chat: true), to: d, high: true) }
+        return phones.count
     }
 
     /// `--push-notice`, to every phone; how many Firebase took.
@@ -441,6 +455,7 @@ public final class AndroidCenter {
             log("android: \(d.tag) left (\(devices.count) in all)")
             return Self.json(["ok": true])
         case "/android/test":
+            if silenced { return Self.json(["ok": false, "silenced": true]) }
             var o = PushCenter.fields(PushNote(cardId: "", kind: .needsYou, title: "Orca Agents", body: L("Notifications work on this phone.")), chat: true)
             o["actions"] = [String]()
             guard case .sent? = await deliver(o, to: d, high: true)?.value else { return Self.json(["ok": false]) }

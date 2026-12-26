@@ -5,6 +5,7 @@
 // applies them (Core's `PushPrefs`). Inside the Android app (shell.js) the app has them instead: no subscription here,
 // the same screen and prefs, over its plugin.
 import { shell, shellIs } from './shell.js'
+import { silenceText } from './silence.js'
 
 export const DEFAULT_PREFS = {
   needsYou: true, finished: false, failed: true,
@@ -209,8 +210,9 @@ export function pushScreen(box, ui) {
       } else if (b.dataset.push === 'bubbles') {
         await shell().bubbles()
       } else if (b.dataset.push === 'test') {
-        const r = await way().test()
-        toast(r?.ok ? t('Sent. It shows in a few seconds.') : t('The push service did not take it (%@).', String(r?.status ?? '-')), r?.ok ? 'success' : 'danger', 4)
+        const quiet = silenceText(), r = quiet ? null : await way().test()
+        if (quiet) toast(quiet, 'info', 4)
+        else toast(r?.ok ? t('Sent. It shows in a few seconds.') : t('The push service did not take it (%@).', String(r?.status ?? '-')), r?.ok ? 'success' : 'danger', 4)
       }
     } catch (err) {
       toast(t('Notifications: %@', err.message), 'danger', 5)
