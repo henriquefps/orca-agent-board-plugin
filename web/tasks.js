@@ -14,7 +14,7 @@ const tasks = new Map()
 /** The board's profile's tasks: the tab's, its badge's and what can be merged. */
 const listed = () => [...tasks.values()].filter((x) => !x.outside)
 /** `on`: the computer's switch (null before the first line). `live`: the engine's own tasks came, not the saved ones. */
-const T = { drafts: new Map(), sending: false, said: null, on: null, live: false, savedAt: 0, query: '', searching: false, page: null, scroll: null, history: false, old: null,
+const T = { drafts: new Map(), sending: false, said: null, on: null, live: false, savedAt: 0, query: '', page: null, scroll: null, history: false, old: null,
   // What changed a moment ago (id → its state before, and when), and a finger or a moving list, which a change waits for.
   changed: new Map(), marked: new Set(), touch: false, scrolledAt: 0, wait: null }
 const CHANGED_MS = 6000
@@ -79,6 +79,10 @@ const hiddenNow = () => ui.store.get('tasksHide', null) ?? [...ui.store.get('tas
 /** What the phone shows now: the view, the filters and the folds it remembers. */
 const viewNow = (view = ui.store.get('tasksView', 'recent')) => tasksView(listed(), { view, query: T.query, hidden: hiddenNow(), projects: ui.store.get('tasksProjects', []), folds: ui.store.get('tasksFolds', {}) })
 
+/** What the tab is searching for, and a new search. */
+export const tasksQuery = () => T.query
+export function searchTasks(q) { T.query = q; draw() }
+
 /** Something came from the computer: drawn at once, or when the finger is off the list and it stopped moving. */
 export function renderTasks() {
   clearTimeout(T.wait)
@@ -86,7 +90,7 @@ export function renderTasks() {
   draw(true)
 }
 
-/** Draws the Tasks tab: its header (the title, the profile, search, Settings, the three views, the filters) and the rows.
+/** Draws the Tasks tab: its header (the title, the profile, Settings, the three views, the filters) and the rows.
  *  `live`: not from a tap, so what is on screen stays where it is. */
 function draw(live = false) {
   const { t, esc, icon, S, store } = ui
@@ -95,22 +99,17 @@ function draw(live = false) {
     box._built = true
     box.innerHTML = `<header class="top" id="tk-top"><div class="bar"><h1>${esc(t('Tasks'))}</h1><span class="grow"></span>
         <button class="ctl" data-act="profiles">${icon('push-pin')}<span class="label" id="tk-profile"></span>${icon('caret-down')}</button>
-        <button class="icon-btn" data-act="tk-search" aria-label="${esc(t('Search tasks'))}">${icon('magnifying-glass')}</button>
         <button class="icon-btn" data-act="usage" aria-label="${esc(t('Account usage'))}">${icon('gauge')}</button>
         <button class="icon-btn" data-act="settings" aria-label="${esc(t('Settings'))}">${icon('gear')}</button></div>
-        <div class="search" id="tk-find" hidden>${icon('magnifying-glass')}<input type="search" enterkeyhint="search" autocomplete="off" placeholder="${esc(t('Search tasks'))}" aria-label="${esc(t('Search tasks'))}"><button class="icon-btn clear" data-act="tk-search" aria-label="${esc(t('Close search'))}">${icon('x')}</button></div>
         <div class="seg" role="group" aria-label="${esc(t('Group'))}">${VIEWS.map(([k, l]) => `<button data-act="tk-by" data-by="${k}">${esc(t(l))}</button>`).join('')}</div>
         <div class="pills" id="tk-filters" role="group" aria-label="${esc(t('Filters'))}"></div><div id="tk-filtered"></div>
         <button class="btn" id="tk-news" data-act="tk-top" hidden></button></header>
       <div class="ib-body" id="tk-body"></div>`
-    $('#tk-find input').addEventListener('input', (e) => { T.query = e.target.value; draw() })
     box.addEventListener('touchstart', () => { T.touch = true }, { passive: true })
     for (const e of ['touchend', 'touchcancel']) box.addEventListener(e, (ev) => { T.touch = ev.touches.length > 0 }, { passive: true })
     addEventListener('scroll', () => { T.scrolledAt = Date.now(); if (scrollY < 40) $('#tk-news').hidden = true }, { passive: true })
   }
   $('#tk-profile').textContent = S.header?.profile?.title || t('All')
-  $('#tk-find').hidden = !T.searching
-  $('.bar [data-act="tk-search"]', box).setAttribute('aria-pressed', T.searching)
   const by = store.get('tasksView', 'recent')
   for (const b of box.querySelectorAll('.seg button')) {
     const on = b.dataset.by === by
@@ -524,14 +523,6 @@ export async function tasksAct(act, d) {
       if (r.ok) o.last = undo ? null : { id: task.id, title: task.title, answer: d.answer }
       o.busy = false
       if (!r.ok || undo) renderOld() // an answer shows with the task the computer sends back
-      return true
-    }
-    case 'tk-search': {
-      const input = $('#tk-find input')
-      T.searching = !T.searching
-      if (!T.searching) input.value = T.query = ''
-      draw()
-      if (T.searching) input.focus()
       return true
     }
     case 'tk-open': {

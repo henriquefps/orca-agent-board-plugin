@@ -17,6 +17,26 @@ releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
 
+### The tabs and the search
+
+| Agents (light) | (dark) | The search open, over the keyboard | A filtered list |
+|---|---|---|---|
+| ![](screenshots/phone-bar-light.png) | ![](screenshots/phone-bar-dark.png) | ![](screenshots/phone-bar-open-light.png) | ![](screenshots/phone-bar-filtered-light.png) |
+
+| 320 px, in Portuguese | Four tabs, 320 px | The board's filters (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-bar-320-pt.png) | ![](screenshots/phone-bar-four-320-pt.png) | ![](screenshots/phone-pills-light.png) | ![](screenshots/phone-pills-dark.png) |
+
+- **The tabs** are a pill floating over the bottom of the list. The open one shows its icon and name, the others their icon; a badge
+  counts what waits on you there. The pill keeps its place and width whichever tab is open. With one tab there is no pill.
+- **The search** is the round button at its right, on Agents, Tasks and Bots. A tap turns the line into the field, over the
+  keyboard: **✕** clears the words, **⌄**, the keyboard's search key or a tap on the list closes it. Words left in it keep filtering the
+  list: the button is then filled, and a tap returns to them. Each tab has its own words. With no pill the button is alone in the corner.
+- Both leave while you scroll down a list and come back when you scroll up, at the top and at the end. In a wide or short
+  window (a tablet, a phone on its side) the tabs are a rail on the left, all with their names, and the search stays at the bottom right.
+- The open tab is kept on this phone, and each tab comes back where it was scrolled; a tap on the open tab scrolls it to the
+  top. A chat, a task and Settings cover the whole screen, without the tabs and the search.
+
 ### Install on the phone
 
 1. Install Tailscale on the phone and sign in with the same Tailscale account as the computer.
@@ -99,9 +119,10 @@ with that switch on every open phone. Its badge counts the tasks that ask you so
 - **Older tasks, one at a time:** **Go through them**, on the "older" line, shows each with where it stands, its last words and
   when, and five buttons: **Still matters** (it counts as changed now), **Park**, **Done**, **Drop** (it will not be done) and **Not a task**. The next one comes
   at once, **Undo** takes the last answer back, and you can stop at any point. **Open the task** goes to its page and Back returns.
-- **Header:** the profile picker (the board's: a task is in a profile when one of its chats is), the search (every word, in
-  the title, the project, what is expected and the status; it also finds done and dropped tasks, hidden or older than 7 days) and
+- **Header:** the profile picker (the board's: a task is in a profile when one of its chats is), and
   Settings.
+- **Search** reads every word, in the title, the project, what is expected and the status; it also finds done and dropped tasks,
+  hidden or older than 7 days.
 - The phone remembers the view, the filters and what is folded.
 
 **A task's page** (`#task=<id>`; Back returns to the list, or to the page from a chat opened there):
@@ -162,11 +183,7 @@ computer has a bot, and its badge counts the bots that need you. The Agents tab 
 |---|---|---|---|
 | ![](screenshots/phone-inbox-light.png) | ![](screenshots/phone-inbox-dark.png) | ![](screenshots/phone-inbox-card-light.png) | ![](screenshots/phone-inbox-card-dark.png) |
 
-The last tab (design and the engine's side: [inbox.md](inbox.md)). The tabs are a pill floating over the bottom of the
-list, with an icon and a label each; the Inbox's badge counts the rows waiting on you. The pill leaves while you scroll
-down a list and comes back when you scroll up, at the top and at the end. In a wide or short window (a tablet, a phone on
-its side) the tabs are a rail on the left. The open tab is kept on this phone, and each tab comes back where it was
-scrolled; a tap on the open tab scrolls it to the top. A chat and Settings cover the whole screen, without the tabs.
+The last tab (design and the engine's side: [inbox.md](inbox.md)). Its badge counts the rows waiting on you. It has no search.
 
 Settings › Inbox turns the Inbox off for every phone and browser of the computer: the tab and the card in the chat
 go (and the pill, with Tasks off too and no bot: the board takes the whole screen), and a link or an older notification to the Inbox lands on the board. The rest of this
@@ -902,8 +919,9 @@ browser's app keeps working without it. Android 12 or newer.
 
 - **Views:** List, Projects and Runs. Tree is left out on the phone (its indentation does not fit).
 - **Header:** the profile picker, the machines chip (every machine's health; a tap picks one machine), the account usage button, Settings,
-  the search, and the pills (Needs you, Running, Unread, Main, Recent, Hide children, Hide bot homes, Hide idle). A long press on
-  Recent picks its period. **Hide bot homes** (off until you turn it on) leaves out each bot's Home Chat and nothing else: its
+  and the filter pills, as on the desktop: Needs you, Running and Unread with their count, a divider, then Main, Recent with its
+  period, Hide children, Hide bot homes and Hide idle. A pill that is on is filled. A long press on one says its name and what it
+  does; on Recent it picks the period. **Hide bot homes** (off until you turn it on) leaves out each bot's Home Chat and nothing else: its
   other chats and its workers stay. The Bots tab still has it, also when it needs you.
 - **Usage of each account:** the gauge beside Settings, on every tab, opens what is left of each account's plan limits over
   every computer, without opening a chat. One card per account, named as the chat's `/usage` names it, with the computers
@@ -1558,7 +1576,8 @@ node --test web/*.test.mjs                                                      
   whole, a bot's chats one level down, Copy all and the draft keep the tokens, the sent message shows the chips), and
   what the phone keeps (its proxy can answer 502 as `tailscale
   serve` does with the engine stopped: the saved board shows with Updating… and then Offline, a chat opened before
-  reads offline and Send says it needs a connection, Clear saved data empties both), and the floating tabs (gone reading down, back scrolling up, over no last row) and the
+  reads offline and Send says it needs a connection, Clear saved data empties both), the floating tabs (gone reading down, back scrolling up, over no last row), the line of tabs and search (only the open
+  tab's name, the pill staying put, the search of each tab: its field over the keyboard, its words kept on the button), the board's filter pills and the
   Inbox (no sideways scroll on the list and in the chat with its card, the chips with rows, the badge, no finished row
   under Waiting on you, the tab kept after a reload, no detail screen route, a row's tap opening the chat at the
   message and Back to the Inbox, a row with no chat opening in place, the plan's groups with No pending ask folded and
@@ -1573,8 +1592,8 @@ node --test web/*.test.mjs                                                      
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second
   argument it also writes the screenshots in `docs/screenshots`.
 - The tabs follow the hfps kit's "Main navigation": `app.js` `placeTabs` picks the pill or the rail (`html.rail`: 600px wide
-  or more, or 500px tall or less with no field in use, as the keyboard also makes a phone's window short), fits the
-  labels (when they do not fit beside their icons at 12px they go under them, `html.tabs-stacked`) and measures `--tabs-cover`, which each list adds to its end; `lib.js` `navHiding` decides when the pill leaves.
+  or more, or 500px tall or less with no field in use, as the keyboard also makes a phone's window short), gives the
+  pill one width for every tab (room for its longest name, smaller on a narrow phone, never under 12px) and measures `--tabs-cover`, which each list adds to its end; `lib.js` `navHiding` decides when the pill leaves.
   Something new at the bottom of a tab sits above `--tabs-cover` and follows `html.nav-hidden`.
 - `tools/check-contrast.mjs` prints the WCAG contrast of the grouped surfaces' colours (`--group-back`, the
   sheet's body and Settings' page; `--group`; `--hairline`) and of the text on them, light and dark, from `style.css`;

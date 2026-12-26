@@ -1,5 +1,6 @@
 // The phone's Bots tab (docs/phone.md "The Bots"): the bots that need the person first, then every bot of every
-// computer in Orca's groups. The engine sends them as the `bots` section of its state; this page searches and folds.
+// computer in Orca's groups. The engine sends them as the `bots` section of its state; this page
+// filters them by the search's words (app.js has the field) and folds them.
 import { plainText } from './lib.js'
 
 let ui = null, query = ''
@@ -16,7 +17,11 @@ export const botsWaiting = () => all().filter((b) => b.ask).length
 
 const STATE = { needsYou: ['hand-palm', 'Needs you'], working: ['circle-notch', 'Working'], paused: ['pause-circle', 'Paused'], idle: [null, 'Idle'] }
 
-/** Draws the tab: its header once (the search keeps its focus), then the rows, each kept by its bot so a live change
+/** What the tab is searching for, and a new search. */
+export const botsQuery = () => query
+export function searchBots(q) { query = q; renderBots() }
+
+/** Draws the tab: its header once, then the rows, each kept by its bot so a live change
  *  leaves the page where it is. */
 export function renderBots() {
   const { t, esc, icon, S, store, sync } = ui
@@ -25,10 +30,8 @@ export function renderBots() {
     box._built = true
     box.innerHTML = `<header class="top" id="bt-top"><div class="bar"><h1>${esc(t('Bots'))}</h1><span class="grow"></span>
         <button class="icon-btn" data-act="usage" aria-label="${esc(t('Account usage'))}">${icon('gauge')}</button>
-        <button class="icon-btn" data-act="settings" aria-label="${esc(t('Settings'))}">${icon('gear')}</button></div>
-        <div class="search">${icon('magnifying-glass')}<input type="search" enterkeyhint="search" autocomplete="off" placeholder="${esc(t('Search bots'))}" aria-label="${esc(t('Search bots'))}"></div></header>
+        <button class="icon-btn" data-act="settings" aria-label="${esc(t('Settings'))}">${icon('gear')}</button></div></header>
       <div class="ib-body"><div id="bt-note"></div><div id="bt-body"></div><div id="bt-none"></div></div>`
-    $('input', box).addEventListener('input', (e) => { query = e.target.value; renderBots() })
   }
   const groups = new Map((S.bots?.groups || []).map((g) => [g.key, g.name]))
   const hosts = new Set(all().map((b) => b.host)).size > 1

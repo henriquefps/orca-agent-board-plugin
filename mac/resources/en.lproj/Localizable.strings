@@ -1194,6 +1194,7 @@
 "Need you · %d" = "Need you · %d";
 "All bots" = "All bots";
 "Search bots" = "Search bots";
+"Searching for “%@”" = "Searching for “%@”";
 "%d bot" = "%d bot";
 "%d bots" = "%d bots";
 "No bot matches." = "No bot matches.";
