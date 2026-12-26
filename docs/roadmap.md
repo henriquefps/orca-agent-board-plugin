@@ -116,10 +116,10 @@ the extras on when it runs inside the shell. In order:
 5. Sharing into a chat: text, links and one or more images or files shared from any app go to the draft of the
    conversation you pick (recent conversations are direct targets in Android's share sheet) and stay there until
    sent; an image pasted in the message field is attached (done).
-6. A Quick Settings tile with the waiting count.
 
-Not planned: home screen widgets, and work for Samsung's Now Bar. The live notification is a standard Android Live
-Update, which One UI shows in the shade; whether its Now Bar takes it is the phone's choice, with nothing for the app to add.
+Not planned: a Quick Settings tile, home screen widgets, and work for Samsung's Now Bar. The live notification is a
+standard Android Live Update, which One UI shows in the shade; whether its Now Bar takes it is the phone's choice, with
+nothing for the app to add.
 
 ## Later
 
