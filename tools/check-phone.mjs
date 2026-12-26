@@ -13,7 +13,7 @@
 // opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
 // Inbox's AI switch, models and AI costs, and the whole Inbox and Tasks off and on, followed by another page; with a shots dir, the Inbox's, the
-// chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots), the line of tabs and search at the bottom (only the open tab's name, the search on each tab, 320 to 390 px, alone with one tab), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
+// chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots), silencing the notifications (the notice on every tab and on a second phone, the periods), the line of tabs and search at the bottom (only the open tab's name, the search on each tab, 320 to 390 px, alone with one tab), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
 // that fails, nothing sent), a sent message held at the top while its reply streams, with folded notices, and the usage of each account (its button on every tab, its sheet). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
@@ -2829,6 +2829,99 @@ for (const [width, dark] of [[320, false], [360, true], [390, false], [390, true
     if (width === 390 && !dark) { await page.tap('#find'); await page.fill('#search', 'price'); await page.waitForTimeout(200); await page.screenshot({ path: `${shots}/phone-bots-search.png` }) }
   }
   await ctx.close()
+}
+
+// Silence: set from Settings, the notice on every tab with the hour it ends, on a second phone without reloading, gone on
+// both when turned back on from it; "Send test notification" says so; a period added, switched off and deleted; at 320 px,
+// light and dark. The computer keeps it, so it leaves nothing silenced for what runs after.
+{
+  const phone = async (width, dark, lang) => {
+    const ctx = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light', locale: lang })
+    await ctx.addInitScript(pushOn)
+    const page = await ctx.newPage()
+    await page.goto(base, { waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+    return { ctx, page }
+  }
+  const lang = await (async () => { const { ctx, page } = await open(browser, { width: 390 }); const l = await page.evaluate(() => document.documentElement.lang); await ctx.close(); return l })()
+  const a = await phone(390, true, lang), b = await phone(320, false, lang), pages = [a.page, b.page]
+  const tr = await a.page.evaluate(async () => (await (await fetch('/strings.json')).json()).strings), T = (k) => tr[k] || k
+  const notice = '.banner.silence:visible'
+  const settings = async (page) => { await page.click('[data-act="settings"]:visible'); await page.click('#settings [data-screen="notifications"]'); await page.waitForSelector('#settings [data-push="test"]') }
+  const leave = async (page) => { await page.goBack(); await page.waitForTimeout(150); await page.goBack(); await page.waitForTimeout(300) }
+  const fits = (page) => page.evaluate(() => { const s = document.querySelector('.sheet') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-scroll')
+    return document.documentElement.scrollWidth <= document.documentElement.clientWidth && (!s || s.scrollWidth <= s.clientWidth) && [...document.querySelectorAll('.banner.silence, .sil-until > *, .sil-period > *, .seg button, .sil-days button, .sil-hours input')].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth) })
+  const gone = (page) => page.waitForFunction(() => ![...document.querySelectorAll('.banner.silence')].some((e) => e.offsetParent), null, { timeout: 5000 }).then(() => true, () => false)
+  const clean = async () => { for (const page of pages) ok(await gone(page), 'silence: no notice when nothing is silenced') }
+  await clean()
+
+  await settings(a.page)
+  if (shots) await a.page.screenshot({ path: `${shots}/phone-silence-off-dark.png` })
+  ok(await fits(a.page), 'silence: Settings fits, nothing silenced')
+  // The hour the page must say: the phone's own format, with the day when it is not today's.
+  const hour = () => a.page.evaluate((lang) => { const d = new Date(Date.now() + 2 * 3600000), s = d.toLocaleTimeString(lang, { hour: lang === 'en' ? 'numeric' : '2-digit', minute: '2-digit' })
+    return d.toDateString() === new Date().toDateString() ? s : `${d.toLocaleDateString(lang, { weekday: 'long' })}, ${s}` }, lang)
+  const before = await hour()
+  await a.page.tap('[data-act="silence-for"][data-hours="2"]')
+  await a.page.waitForSelector('#settings [data-act="silence-stop"]')
+  const said = [before, await hour()].map((h) => T('Notifications are silenced until %@').replace('%@', h))
+  const same = (s) => said.includes(s.trim())
+  ok(same(await a.page.textContent('.sil-now')), `silence: Settings says until when (${await a.page.textContent('.sil-now')})`)
+  await a.page.tap('#settings [data-push="test"]'); await a.page.waitForSelector('#toast:not([hidden])')
+  ok(same(await a.page.textContent('#toast')), 'silence: Send test notification says they are silenced')
+  if (shots) { await a.page.evaluate(() => { document.querySelector('#toast').hidden = true; document.activeElement.blur(); document.querySelector('#settings [data-pane="screen"] .set-scroll').scrollTop = 0 }); await a.page.screenshot({ path: `${shots}/phone-silence-settings-dark.png` }) }
+  await leave(a.page)
+  for (const [page, who] of [[b.page, 'a second phone, with no reload'], [a.page, 'the phone that set it']]) for (const name of ['agents', 'tasks', 'bots', 'inbox']) {
+    await page.tap(`#tabs [data-tab="${name}"]`); await page.waitForSelector(notice, { timeout: 5000 }).catch(() => {})
+    const n = page.locator(notice), y = await n.count() === 1 ? (await n.boundingBox()).y : NaN
+    ok(await n.count() === 1 && same(await n.textContent()) && y < 260 && await fits(page), `silence: the notice at the top of ${name}, on ${who} (y ${Math.round(y)})`)
+    if (shots && name === 'agents') await page.screenshot({ path: `${shots}/phone-silence-${page === a.page ? 'board-dark' : '320'}.png` })
+    if (shots && page === a.page && name !== 'agents') await page.screenshot({ path: `${shots}/silence-${name}-dark.png` })
+  }
+  await b.page.tap('#tabs [data-tab="agents"]'); await b.page.click(notice); await b.page.waitForSelector('.sheet [data-act="silence-stop"]'); await b.page.waitForTimeout(300)
+  ok(await fits(b.page), 'silence: the notice\'s sheet fits 320 px')
+  if (shots) await b.page.screenshot({ path: `${shots}/phone-silence-sheet-320.png` })
+  await b.page.tap('.sheet [data-act="silence-settings"]'); await b.page.waitForSelector('#settings .sil-now')
+  ok(await b.page.evaluate(() => location.hash) === '#settings/notifications', 'silence: the notice\'s sheet opens Settings › Notifications')
+  await b.page.goBack(); await b.page.waitForTimeout(300)
+  await b.page.click(notice); await b.page.tap('.sheet [data-act="silence-stop"]')
+  await clean()
+  ok(await b.page.evaluate(() => document.querySelector('#sheet-layer').hidden), 'silence: turned back on from the notice, its sheet closes')
+
+  // A period some hours from now, in the zone of this phone, so it silences nothing yet.
+  await settings(b.page); await settings(a.page)
+  const h = (n) => `${String((new Date().getHours() + n) % 24).padStart(2, '0')}:00`
+  await b.page.tap('[data-act="silence-add"]'); await b.page.waitForSelector('.sheet #sil-from'); await b.page.waitForTimeout(300)
+  ok(await fits(b.page), 'silence: the period\'s sheet fits 320 px')
+  if (shots) await b.page.screenshot({ path: `${shots}/phone-silence-add-320.png` })
+  await b.page.fill('#sil-from', h(3)); await b.page.fill('#sil-to', h(5))
+  for (const d of [0, 6]) await b.page.tap(`[data-act="silence-day"][data-day="${d}"]`)
+  await b.page.tap('[data-act="silence-save"]')
+  for (const page of pages) {
+    const row = await page.waitForSelector('#settings .sil-period', { timeout: 5000 }).then((r) => r.textContent(), () => '')
+    ok(row.includes(':00') && row.split(',').length === 5, `silence: the period shows on ${page === b.page ? 'this phone' : 'the other'} with its five days (${row.replace(/\s+/g, ' ').trim()})`)
+  }
+  ok(await fits(b.page), 'silence: Settings with a period fits 320 px')
+  await b.page.tap('[data-act="silence-period"]')
+  ok(await a.page.waitForSelector('[data-act="silence-period"][aria-checked="false"]', { timeout: 5000 }).then(() => true, () => false), 'silence: a period switched off is off on the other phone')
+  await b.page.tap('[data-act="silence-delete"]')
+  ok(await a.page.waitForFunction(() => !document.querySelector('.sil-period'), null, { timeout: 5000 }).then(() => true, () => false), 'silence: a period deleted leaves both phones')
+  if (shots) {
+    const add = async (from, to, off) => { await a.page.tap('[data-act="silence-add"]'); await a.page.fill('#sil-from', from); await a.page.fill('#sil-to', to); for (const d of off) await a.page.tap(`[data-act="silence-day"][data-day="${d}"]`)
+      if (off.length) { await a.page.waitForTimeout(300); await a.page.screenshot({ path: `${shots}/phone-silence-add-dark.png` }) }
+      await a.page.tap('[data-act="silence-save"]'); await a.page.waitForTimeout(500) }
+    await add('23:00', '08:00', []); await add('12:30', '14:00', [0, 6])
+    await a.page.tap('[data-act="silence-period"] >> nth=1'); await a.page.waitForTimeout(300)
+    for (const [page, name] of [[a.page, 'dark'], [b.page, '320']]) { await page.evaluate(() => document.activeElement.blur()); await page.screenshot({ path: `${shots}/phone-silence-periods-${name}.png` }) }
+    const c = await phone(390, false, lang)
+    await settings(c.page); await c.page.waitForTimeout(300); await c.page.screenshot({ path: `${shots}/phone-silence-periods-light.png` })
+    await c.page.tap('[data-act="silence-for"][data-hours="2"]'); await c.page.waitForTimeout(500); await c.page.evaluate(() => document.activeElement.blur())
+    await c.page.screenshot({ path: `${shots}/phone-silence-settings-light.png` })
+    await leave(c.page); await c.page.screenshot({ path: `${shots}/phone-silence-board-light.png` })
+    await c.page.evaluate(() => document.querySelector('.banner.silence').click()); await c.page.tap('.sheet [data-act="silence-stop"]')
+    for (let i = 0; i < 2; i++) { await a.page.tap('[data-act="silence-delete"] >> nth=0'); await a.page.waitForTimeout(400) }
+    await c.ctx.close()
+  }
+  await a.ctx.close(); await b.ctx.close()
 }
 
 // The usage of each account: its button beside Settings on every tab, and its sheet (the demo's two accounts over three

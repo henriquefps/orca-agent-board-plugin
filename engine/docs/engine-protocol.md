@@ -57,7 +57,8 @@ The engine exits when stdin closes or on the `quit` intent.
 - **Intents allowed:** `board.*`, `runs.toggleTasks`, `runs.showOlder`, `profiles.set`, `profiles.toggleMember`, `agent.markRead`,
   `reply.*`, `close.*`, the chat's `chat.*` the Inbox's `inbox.*` (with its `inbox` lines:
   [`docs/inbox.md`](../../docs/inbox.md#the-phone)) and the ledger's `tasks.*` (with its `tasks` lines:
-  [`docs/tasks.md`](../../docs/tasks.md#what-the-apps-get)). Any other answers `unknown_intent`. A `reply` goes only to the browser that asked, with its
+  [`docs/tasks.md`](../../docs/tasks.md#what-the-apps-get)) and `silence.*` (with its `silence` lines:
+  [`docs/phone.md`](../../docs/phone.md#notifications-web-push)). Any other answers `unknown_intent`. A `reply` goes only to the browser that asked, with its
   own `id`; `toast` and `notify` go to every browser.
 - **`mobile`** on cards and `workspace` items: `{"machine","worktreeId","paneKey","botId"}` (`paneKey` only on cards,
   `botId` only for a bot's home, when its machine is on OrcaLink), for Orca mobile's

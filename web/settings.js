@@ -5,6 +5,7 @@
 // `under` is reached from another screen, not the list (AI costs, from Inbox).
 import { niceCeil, parseHostId, parseUsd, usdNumber } from './lib.js'
 import { pushIsOn, pushScreen } from './push.js'
+import { silenceScreen } from './silence.js'
 import { shellApp, shellUpdate } from './shell.js'
 import { inboxAI, inboxBranches } from './inbox.js'
 
@@ -332,7 +333,7 @@ function drawScreen() {
       { note: t('100% is the board\'s normal size. The computer\'s board keeps its own.') })
       break
     }
-    case 'notifications': body.innerHTML = lead; pushScreen(body, ui); break
+    case 'notifications': body.innerHTML = lead; silenceScreen(body); pushScreen(body, ui); break
     case 'card-tap': {
       const v = store.get('tapOpens', 'chat')
       body.innerHTML = lead + group([

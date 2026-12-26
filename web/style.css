@@ -107,6 +107,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .status-line .live { display: inline-flex; align-items: center; gap: 6px; }
 .banner { border-radius: 12px; padding: 10px 12px; border: 1px solid var(--border); background: var(--card); display: grid; gap: 8px; }
 .banner.notice { border-color: color-mix(in srgb, var(--waiting) 45%, transparent); }
+.banner.silence { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 2.75rem; text-align: left; font-weight: 500; color: var(--fg); }
+.banner.silence > .i { flex: none; font-size: 1.15rem; color: var(--waiting); }
+.banner.silence > .mark { font-size: 1rem; color: var(--muted-fg); }
+.banner.silence .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+:is(#bt-note, #tk-body) > .banner + * { margin-top: 10px; }
 .banner.error { border-color: color-mix(in srgb, var(--failed) 55%, transparent); color: var(--failed); }
 .banner .acts { display: flex; gap: 8px; justify-content: flex-end; }
 .btn { height: 2.25rem; padding: 0 14px; border-radius: 10px; border: 1px solid var(--input); font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
@@ -306,6 +311,23 @@ html.in-settings #top, html.in-settings #board, html.in-settings #pull, html.in-
 .set-body .intro { margin: 0 2px; color: var(--muted-fg); font-size: 0.875rem; }
 .set-body .seg { background: var(--muted); }
 .set-body .seg button { height: 2.5rem; }
+
+/* Silence (silence.js): Settings › Notifications' first groups and the sheet of a period. */
+.opt .sil-now { white-space: normal; overflow-wrap: anywhere; }
+.sil-until input, .sil-hours .field input { height: 2.75rem; min-width: 0; border: 1px solid var(--input); border-radius: 10px; background: var(--group-back); color: var(--fg); padding: 0 8px; font: 16px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+/* "11:00 PM" and the clock in half of a 320 px phone. */
+:is(.sil-until, .sil-hours) input::-webkit-calendar-picker-indicator { margin: 0; padding: 0; }
+.sil-hours .field { padding-inline: 10px; }
+.sil-until { gap: 8px; }
+.sil-until .btn { height: 2.75rem; }
+.sil-period { padding: 0 4px 0 0; }
+.sil-period [role="switch"] { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 3rem; padding: 8px 0 8px 14px; text-align: left; font-size: 0.9375rem; }
+.sil-period .icon-btn { flex: none; width: 2.75rem; height: 2.75rem; }
+.sil-hours { display: grid; grid-template-columns: 1fr 1fr; }
+.sil-hours > * + *::before { display: none; }
+.sil-days { display: flex; gap: 4px; justify-content: space-between; }
+.sil-days button { flex: 1; max-width: 3rem; height: 2.75rem; border: 1px solid var(--input); border-radius: 999px; font-weight: 500; color: var(--muted-fg); background: var(--group); }
+.sil-days button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
 
 /* Sharing into a chat (share.js): what was shared, a search and the chats, over whatever is on screen. */
 html.in-share, html.in-share body { overflow: hidden; }

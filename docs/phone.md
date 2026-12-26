@@ -793,10 +793,46 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
 - **Content:** the card's title; then the state, project and machine; then the question or last message, shortened.
 - **A tap** opens the app on `#chat=<card id>`, the card's chat (see The chat). No notification shows while the
   app is open on that chat.
-- **Send test notification** sends one through the push service now.
+- **Send test notification** sends one through the push service now; while notifications are silenced it says so instead.
 - **Blocked:** when Android blocks the app's notifications, Settings says so. Allow them in Android Settings › Apps ›
   Orca Agents › Notifications, then turn them on again.
 - The computer sends them only while its `agent-board-serve` service runs. Turning the switch off removes this phone.
+
+#### Silencing
+
+| The notice (light) | (dark) | Silenced (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-silence-board-light.png) | ![](screenshots/phone-silence-board-dark.png) | ![](screenshots/phone-silence-settings-light.png) | ![](screenshots/phone-silence-settings-dark.png) |
+
+| Periods (light) | (dark) | 320 px | The notice's sheet | A new period |
+|---|---|---|---|---|
+| ![](screenshots/phone-silence-periods-light.png) | ![](screenshots/phone-silence-periods-dark.png) | ![](screenshots/phone-silence-320-pt.png) | ![](screenshots/phone-silence-sheet-320-pt.png) | ![](screenshots/phone-silence-add-320-pt.png) |
+
+First in Settings › Notifications. The silence is the computer's: it holds for every phone that computer notifies, the
+browser's app and the Android app, whichever phone set it. What each phone chose to be told stays as it is.
+
+- **For a while:** one tap silences for 1, 2, 4 or 8 hours, or pick the hour it ends. The same place then says until when,
+  with **Turn back on now**.
+- **Periods of silence** repeat: from an hour to an hour, on the days you pick (every day by default). One may cross
+  midnight; its days are the ones it starts on. Up to 20, each switched on or off or deleted. The hours are those of the
+  phone that saved the period, wherever the phone goes, also across a daylight-saving change; a period from another time
+  zone names it.
+- **While silenced** no notification arrives, and the Android app's live notification goes away. A notification already on
+  the phone stays, and still goes away when its turn moves on. One sent just before the silence to a phone that was off
+  can still arrive.
+- **At the end,** by the clock or by your tap, each phone gets one notification if agents wait for you ("3 agents wait for
+  you"), counting the chats that phone notifies about; none when its **Needs you** is off. It opens the app. What happened
+  meanwhile is not told one by one.
+- **Turn back on now** during a period ends that one silence; the period holds again the next time it starts.
+- **The notice:** while silenced, the first line of every tab says so with the hour it ends, and the day when it is not
+  today. A silence that ends inside a period shows the period's end. A tap offers to turn notifications back on or open the
+  settings. It shows on a phone whose own notifications are off too.
+- **From a shell** on the computer that serves (its engine takes it within a second, and every open app shows the notice):
+
+  ```sh
+  ~/.local/libexec/agent-board/agent-board-engine --silence 18:30   # until the next 18:30 on this computer's clock
+  ~/.local/libexec/agent-board/agent-board-engine --silence off     # back on now
+  ```
 
 **Trying it on the phone:**
 
@@ -1053,6 +1089,14 @@ encrypts each message itself.
   note to every subscription whose prefs want its kind: `TTL` 6 hours, `Urgency: high` for needs you, `Topic` per card.
   Sends run in their own tasks through `URLSession` (10 s per request, 20 s in all) and never hold the board's loop.
   A 404 or 410 from the push service drops that subscription.
+- **Silencing** (`engine/Sources/EngineKit/Silence.swift`, `web/silence.js`): `silence.json` in the config folder holds the
+  end of a timed silence, the periods (minutes of the day, days, time zone) and whether a silence is being held, so an end
+  that passes while the engine is down still gives its summary, at the first read of the board. The engine looks at the
+  clock and the file each second and at each read. `PushCenter` holds the notes back before Web Push and Android part ways.
+  The browsers get a `silence` line (`{end, periods}`: `end` in ms, null when nothing is silenced, 0 when it goes on past
+  a week) and send `silence.start` (`{minutes}` or `{until}`), `silence.stop`, `silence.addPeriod` (`{from, to, days, zone}`),
+  `silence.setPeriod` (`{period, on}`) and `silence.deletePeriod` (`{period}`). The log says when it starts and ends, and how
+  many were held back.
 - **The key:** made once and kept in the Secret Service or the Keychain (service `dev.hfps.agent-board.push`, account `vapid`, label
   "Orca Agents phone notifications (Web Push key)"), never in a file. Without it the board works and
   the routes answer 503.
@@ -1070,7 +1114,7 @@ encrypts each message itself.
   push to every subscribed phone (the Android app's too), whatever its prefs, with the same key and subscriptions file, then exits (no board
   starts; it can run next to the service). The payload is `{title, body, kind: "notice", url}`, `url` only when it is
   an https link. A tap opens `url` when there is one, else the app. Exit 0 when at least one push service took it, 1
-  when none did, 2 for bad arguments, no subscribed phone or no key. The daily orca-watch run uses it.
+  when none did, 2 for bad arguments, no subscribed phone or no key. While notifications are silenced it sends nothing, says so and exits 0. The daily orca-watch run uses it.
 - **Logs** name a subscription by a short hash of its endpoint. Never endpoints, keys or message text.
 - `--demo` uses a throwaway key and subscriptions file: never the keyring or the real phones.
 
@@ -1112,6 +1156,7 @@ outside, downloads go through Android's download manager, Back walks the page's 
   the newest state goes. The message has a `collapse_key`, so a phone that is away gets one, not a pile (above 100 waiting
   messages Firebase drops them all, the ones that need you too). Firebase allows collapsible messages a burst of 20 and a
   refill of one every 3 minutes per app and phone ([Throttling and quotas](https://firebase.google.com/docs/cloud-messaging/throttling-and-quotas)).
+- While notifications are silenced the state is empty: the notification goes at once, whatever the rate, and comes back at the end.
 - An app that opens says `live: true` in `/android/update` and gets the state again. One that never says it (an older
   version) gets none.
 - The app asks Android to promote it (`setRequestPromotedOngoing`; the permission `POST_PROMOTED_NOTIFICATIONS` is granted at
@@ -1556,7 +1601,7 @@ node --test web/*.test.mjs                                                      
 
 - `web/` needs no build: `index.html`, `app.js` (drawing, the connection, sheets and their grouped rows
   `row()`/`group()`, the `#chat=`, `#task=` and `#settings` routes), `settings.js` (the Settings list and screens),
-  `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `tasks.js` (the Tasks tab and a task's page; `lib.js` `tasksView` decides the list), `bots.js` (the Bots tab), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
+  `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `tasks.js` (the Tasks tab and a task's page; `lib.js` `tasksView` decides the list), `bots.js` (the Bots tab), `silence.js` (silencing the notifications), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `saved.js` (the last board, the tasks and the recent chats in IndexedDB
   `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `share.js` (what other apps share into the Android app), `style.css`, `sw.js`

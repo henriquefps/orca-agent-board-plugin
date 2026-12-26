@@ -14,6 +14,7 @@ import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './save
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
 import { botsAct, botsQuery, botsWaiting, hasBots, initBots, renderBots, searchBots } from './bots.js'
+import { initSilence, silenceAct, silenceBanner, silenceLine } from './silence.js'
 import { inboxAct, inboxLine, inboxOn, inboxWaiting, initInbox, renderInbox } from './inbox.js'
 import { hideOld, hideTask, initTasks, ledgerLine, redrawChatTasks, renderTask, renderTasks, searchTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksQuery, tasksWaiting } from './tasks.js'
 
@@ -226,6 +227,7 @@ function onLine(text) {
     case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); refreshSettings(); break
     case 'chat.frame': chatLine(m); break
     case 'inbox': inboxLine(m); followTab('inbox', inboxOn()); chatInboxCard(); schedule(); break
+    case 'silence': silenceLine(m); schedule(); break
     case 'tasks': tasksLine(m); ledgerLine(m); followTab('tasks', tasksOn()); renderTask(); chatTasksPill(); redrawChatTasks(); schedule(); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) L[k] = m[k]
@@ -399,6 +401,9 @@ const offlineLine = (fresh, savedAt) => down || live === 'offline'
 const lostBanner = () => !shellApp()?.lost ? '' : `<div class="banner notice"><div>${esc(t('The computer no longer knows this phone, so it sends no notifications here.'))}</div>
     <div class="acts"><button class="btn" data-act="shell-lost">${esc(t('Not now'))}</button><button class="btn primary" data-act="shell-lost" data-on="1">${esc(t('Turn on again'))}</button></div></div>`
 
+/** First on every tab. */
+const banners = () => silenceBanner() + lostBanner()
+
 // Above the cards: status, banners, replies whose chat left, Close merged, Collapse all, the empty state.
 function renderTop() {
   const b = S.board
@@ -408,11 +413,10 @@ function renderTop() {
     board.innerHTML = `<div class="status-line" id="status"></div><div id="banners" class="group"></div><div id="items" class="group"></div><div id="empty"></div>`
     renderStatus()
   }
-  const parts = []
+  const parts = [banners()]
   for (const n of [...(b.notices || []), ...(b.staleNote ? [b.staleNote] : [])]) parts.push(`<div class="banner notice">${esc(n)}</div>`)
   if (shellUpdate()) parts.push(`<div class="banner notice"><div>${esc(t('A new version of the Android app is ready.'))}</div>
     <div class="acts"><button class="btn primary" data-act="shell-update">${esc(t('Update'))}</button></div></div>`)
-  parts.push(lostBanner())
   for (const e of b.errors || []) parts.push(`<div class="banner error">${esc(e)}</div>`)
   for (const o of b.orphans || []) {
     parts.push(`<div class="banner notice"><div><b>${esc(o.title)}</b></div><div>${esc(o.text)}</div>${o.error ? `<div class="c-failed">${esc(o.error)}</div>` : ''}
@@ -1067,6 +1071,7 @@ document.addEventListener('click', async (e) => {
   if (d.act.startsWith('chat-') && await chatAct(d.act, d)) return
   if (d.act.startsWith('ib-') && await inboxAct(d.act, d, t0)) return
   if (d.act.startsWith('tk-') && await tasksAct(d.act, d)) return
+  if (d.act.startsWith('silence-')) return silenceAct(d.act, d, t0)
   if (d.act.startsWith('bt-') && botsAct(d.act, d)) return
   switch (d.act) {
     case 'tab': return d.tab === tab() ? scrollTo({ top: 0, behavior: 'smooth' }) : setTab(d.tab)
@@ -1227,9 +1232,10 @@ async function start() {
   initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1,
     offline: () => down || live === 'offline' })
   initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
-  initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: lostBanner })
-  initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, currentSheet: () => sheet, whenSettled, openOrca, openChat, goChat, goTask, banner: lostBanner, offlineLine, offline: () => down || live === 'offline' })
-  initBots({ S, t, esc, icon, store, sync, avatar: avatarHtml, openCard, banner: lostBanner, offlineLine })
+  initSilence({ S, act, t, esc, icon, row, group, note, openSheet, closeSheet, whenSettled, goSettings, offline: () => down || live === 'offline' })
+  initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: banners })
+  initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, currentSheet: () => sheet, whenSettled, openOrca, openChat, goChat, goTask, banner: banners, offlineLine, offline: () => down || live === 'offline' })
+  initBots({ S, t, esc, icon, store, sync, avatar: avatarHtml, openCard, banner: banners, offlineLine })
   initShare({ send, t, esc, icon, toast, store, row, group, goChat, avatar: avatarHtml, statusIcon: (s) => icon(STATUS_ICON[s] || 'check-circle', s === 'working' ? 'spin' : ''),
     connected: () => ws?.readyState === 1, atShare: () => location.hash === SHARE_HASH, leaveShare: () => history.back(),
     openShare: () => { if (location.hash !== SHARE_HASH) history.pushState(null, '', SHARE_HASH) } })

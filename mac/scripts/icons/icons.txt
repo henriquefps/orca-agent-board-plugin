@@ -90,3 +90,4 @@ kanban-fill
 list-checks-fill
 tray-fill
 robot-fill
+bell-simple-slash
