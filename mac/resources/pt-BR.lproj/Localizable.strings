@@ -1178,6 +1178,7 @@
 "Need you · %d" = "Precisam de você · %d";
 "All bots" = "Todos os bots";
 "Search bots" = "Buscar bots";
+"Searching for “%@”" = "Buscando “%@”";
 "%d bot" = "%d bot";
 "%d bots" = "%d bots";
 "No bot matches." = "Nenhum bot corresponde.";

@@ -82,6 +82,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   gap: 6px; white-space: nowrap; font-weight: 500; flex: none;
 }
 .pill .n { font-variant-numeric: tabular-nums; }
+/* The board's: small, on a button 44px tall that reaches into the space around the row. */
+#pills { gap: 0; align-items: center; margin-block: -7px; padding: 0 12px; }
+#pills button { flex: none; height: 44px; padding: 0 2px; display: flex; align-items: center; -webkit-touch-callout: none; user-select: none; }
+#pills button:focus-visible { outline-offset: -2px; border-radius: 999px; }
+#pills .pill { height: 1.875rem; min-width: 1.875rem; padding: 0 7px; justify-content: center; gap: 5px; font-size: 0.8125rem; }
+#pills .pill:not(.on) .n { color: var(--muted-fg); }
+#pills .pill .i { font-size: 1rem; }
+#pills .sep { flex: none; width: 1px; height: 1.125rem; margin: 0 4px; background: var(--input); }
 .pill.on { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
 .pill.on .i { color: var(--primary-fg) !important; }
 .pill { --pill-bg: var(--bg); }
@@ -281,7 +289,7 @@ button.opt:active, label.opt:active { background: var(--muted); }
 
 /* Settings (settings.js): full-screen pages over the board; the list and each screen scroll on their own. */
 html.in-settings, html.in-settings body { overflow: hidden; }
-html.in-settings #top, html.in-settings #board, html.in-settings #pull, html.in-settings #bots, html.in-settings #inbox, html.in-settings #tabs { display: none; }
+html.in-settings #top, html.in-settings #board, html.in-settings #pull, html.in-settings #bots, html.in-settings #inbox, html.in-settings #dock { display: none; }
 #settings { position: fixed; inset: 0; z-index: 9; background: var(--group-back); }
 #settings .pane { position: absolute; inset: 0; padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
 #settings .pane[hidden] { display: none; }
@@ -308,7 +316,7 @@ html.in-share body > :not(#share, #toast) { visibility: hidden; }
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .share-what .att { padding-right: 10px; }
 .share-what .note { margin: 0 2px; }
-#share input::-webkit-search-cancel-button, #bots input::-webkit-search-cancel-button { filter: grayscale(1); }
+#share input::-webkit-search-cancel-button { filter: grayscale(1); }
 #share .avatar { width: 1.25rem; height: 1.25rem; }
 
 /* Toast and pull to refresh */
@@ -332,7 +340,7 @@ html.in-share body > :not(#share, #toast) { visibility: hidden; }
 /* Notifications (push.js): a blocked permission reads as a warning. */
 /* The chat (chat.js): full screen over the board, the transcript scrolls between the header and the composer. */
 html.in-chat, html.in-chat body { overflow: hidden; }
-html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #bots, html.in-chat #inbox, html.in-chat #tabs { display: none; }
+html.in-chat #top, html.in-chat #board, html.in-chat #pull, html.in-chat #bots, html.in-chat #inbox, html.in-chat #dock { display: none; }
 #chat {
   position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column;
   padding-top: env(safe-area-inset-top);
@@ -704,50 +712,67 @@ pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparen
 .bubble .unsent .btn { margin-left: auto; }
 .queued .q.sending { opacity: .6; padding: 4px 12px; }
 
-/* The tabs (app.js renderTabs): Agents, Tasks, Bots and Inbox, over every tab, under the chat, a task's page and Settings. A
-   floating pill (hfps kit, "Main navigation"), and a rail at the start edge in a wide or short window (`html.rail`). */
-#tabs {
-  position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 8; width: max-content; max-width: calc(100% - 16px);
-  margin: 0 auto; padding: 4px; display: flex; background: var(--tab-back); border: 1px solid var(--hairline); border-radius: 999px;
+/* The line at the bottom (app.js renderTabs), over every tab, under the chat, a task's page and Settings: the tabs (Agents, Tasks,
+   Bots and Inbox), a floating pill (hfps kit, "Main navigation") where only the open one shows its name, or a rail at the start
+   edge in a wide or short window (`html.rail`); the open tab's search, a round button that becomes a field. */
+#dock {
+  position: fixed; left: var(--rail); right: 0; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 8; padding: 0 8px;
+  display: flex; justify-content: center; gap: 8px; pointer-events: none;
+}
+#tabs, #find, #find-bar {
+  pointer-events: auto; background: var(--tab-back); border: 1px solid var(--hairline); border-radius: 999px;
   box-shadow: 0 4px 16px rgba(0,0,0,.16); transition: transform .2s ease-out; --tab-back: var(--card);
 }
+/* At its narrowest: 44px a tab, and 46px plus its name the open one; up to 10px more for each when there is room. */
+#tabs { flex: 0 1 calc(var(--tab-name) + 12px + 54px * var(--tab-n)); min-width: 0; padding: 4px; display: flex; --tab-name: 0px; --tab-n: 1; }
 html.no-tabs #tabs { display: none; }
 #tabs button {
-  min-width: 0; min-height: 48px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border-radius: 999px;
-  color: var(--muted-fg); font-weight: 500; --tab-tint: color-mix(in srgb, var(--primary) 14%, var(--tab-back));
+  flex: 1 1 44px; min-width: 0; min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 999px;
+  color: var(--muted-fg); font-weight: 500; transition: flex-basis .2s ease-out; --tab-tint: color-mix(in srgb, var(--primary) 14%, var(--tab-back));
 }
-#tabs button.on { color: var(--fg); background: var(--tab-tint); }
+#tabs button.on { flex-basis: calc(var(--tab-name) + 46px); color: var(--fg); background: var(--tab-tint); }
 #tabs .tab-mark { position: relative; flex: none; display: flex; }
 #tabs .tab-ic { display: flex; font-size: 24px; }
 #tabs .on .tab-ic { color: var(--primary); }
 #tabs button.on .tab-ic .i:first-child, #tabs button:not(.on) .tab-ic .i:last-child { display: none; }
-#tabs .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tab-text, 0.875rem); }
+/* A closed tab's name has no width: a screen reader still reads it. */
+#tabs .tab-label { min-width: 0; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; font-size: var(--tab-text, 0.875rem); }
+#tabs .on .tab-label { max-width: var(--tab-name); margin-left: 6px; opacity: 1; transition: opacity .2s ease-out; }
 /* Grows over its icon, never over the label. */
 #tabs .badge {
-  position: absolute; top: -9px; right: -8px; min-width: 10px; height: 18px; padding: 0 4px; border-radius: 999px;
+  position: absolute; top: -9px; right: -6px; min-width: 10px; height: 18px; padding: 0 4px; border-radius: 999px;
   background: var(--waiting); color: #fff; font-size: 12px; line-height: 1; font-weight: 600; display: flex; align-items: center;
   justify-content: center; font-variant-numeric: tabular-nums; border: 2px solid var(--tab-back); box-sizing: content-box;
 }
 #tabs .on .badge { border-color: var(--tab-tint); }
 .dark #tabs .badge { color: #0a0a0a; }
-@media (max-width: 359px) { #tabs button { padding: 0 9px; gap: 7px; } }
-html.nav-hidden:not(.rail) #tabs:not(:has(:focus-visible)) { transform: translateY(calc(100% + env(safe-area-inset-bottom) + 32px)); }
-@media (prefers-reduced-motion: reduce) { #tabs { transition: none; } }
-/* Four labels that do not fit side by side go under their icons (`placeTabs`), all the same width. */
-html.tabs-stacked #tabs { width: calc(100% - 16px); border-radius: 24px; }
-html.tabs-stacked #tabs button { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 2px; padding: 5px 2px; border-radius: 20px; }
-html.tabs-stacked #tabs .tab-label { max-width: 100%; }
+#find { flex: none; width: 58px; height: 58px; display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--fg); }
+#find.on { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
+html.tab-inbox #find { visibility: hidden; }
+#find-bar { display: none; flex: 1; min-width: 0; max-width: 640px; height: 58px; padding: 0 6px; align-items: center; }
+#dock.finding #find-bar { display: flex; }
+#dock.finding #find, html:not(.rail) #dock.finding #tabs { display: none; }
+#find-bar:focus-within { border-color: var(--primary); }
+#find-bar .search { flex: 1; min-width: 0; }
+#find-bar input { height: 44px; padding: 0 44px 0 40px; border: 0; background: none; text-overflow: ellipsis; }
+#find-bar input::-webkit-search-cancel-button { display: none; }
+#find-bar .icon-btn { flex: none; width: 44px; height: 44px; border-radius: 999px; }
+#find-bar .clear { right: 0; }
+html.nav-hidden:not(.rail) #dock:not(:has(:focus-visible)) #tabs, html.nav-hidden #dock:not(:has(:focus-visible)) #find { transform: translateY(calc(100% + env(safe-area-inset-bottom) + 32px)); }
+@media (prefers-reduced-motion: reduce) { #tabs, #tabs button, #tabs .on .tab-label, #find { transition: none; } }
+/* With no pill the search is alone, in the corner. */
+html.rail #dock, html.no-tabs #dock { justify-content: flex-end; padding-right: calc(env(safe-area-inset-right) + 14px); }
 html.rail:not(.no-tabs) { --rail: calc(env(safe-area-inset-left) + 5.5rem); }
 html.rail body { padding-left: var(--rail); }
 html.rail #tabs {
-  right: auto; top: 0; bottom: 0; width: var(--rail); max-width: none; margin: 0; flex-direction: column; gap: 12px; overflow-y: auto; border: 0; border-radius: 0; box-shadow: none;
+  position: fixed; left: 0; top: 0; bottom: 0; width: var(--rail); flex-direction: column; gap: 12px; overflow-y: auto; border: 0; border-radius: 0; box-shadow: none;
   padding: calc(env(safe-area-inset-top) + 12px) 4px calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 4px); --tab-back: var(--bg);
 }
 html.rail.tab-tasks #tabs, html.rail.tab-bots #tabs, html.rail.tab-inbox #tabs { --tab-back: var(--group-back); }
 html.rail #tabs button { flex: none; flex-direction: column; justify-content: center; gap: 4px; padding: 0; border-radius: 12px; background: none; }
 html.rail #tabs .tab-mark { padding: 4px 16px; border-radius: 999px; }
 html.rail #tabs .on .tab-mark { background: var(--tab-tint); }
-html.rail #tabs .tab-label { max-width: 100%; font-size: 0.75rem; }
+html.rail #tabs .tab-label { max-width: 100%; margin: 0; opacity: 1; font-size: 0.75rem; }
 html.rail #tabs .badge { top: -5px; right: 6px; }
 
 /* The Inbox tab (inbox.js): its header like the board's, then groups of rows on the tinted page. */
@@ -870,7 +895,6 @@ html.tab-tasks body, html.tab-tasks #tk-top { background: var(--group-back); }
 #tk-top h1, #bt-top h1 { margin: 0; font-size: 1.25rem; font-weight: 600; flex: none; }
 #tk-top .ctl { flex: 0 1 auto; }
 #tk-top .icon-btn { flex: none; }
-#tk-top .bar [aria-pressed="true"] { background: var(--muted); color: var(--fg); }
 #tk-body > .status-line, #task .status-line { margin: 4px 2px; }
 #tk-body h2 { font-weight: 600; }
 #tk-body h2.eyebrow { margin: 14px 2px 6px; }
@@ -964,7 +988,6 @@ html.tab-bots body, html.tab-bots #bt-top { background: var(--group-back); }
 .bstate.s-needsYou { background: var(--waiting); color: #fff; } .bstate.s-working { background: var(--working); color: #fff; }
 .dark .bstate.s-needsYou, .dark .bstate.s-working { color: #0a0a0a; }
 .btext { flex: 1; min-width: 0; display: grid; gap: 2px; }
-#bots .search input { padding-right: 12px; }
 .b1 { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .bname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9375rem; font-weight: 500; }
 .brow.asks .bname, .bhead .bname { font-weight: 600; }
@@ -979,10 +1002,10 @@ html.tab-bots body, html.tab-bots #bt-top { background: var(--group-back); }
 
 /* A task's page (`#task=<id>`): full screen over the tab, as Settings; its words wrap, never cut. */
 html.in-task, html.in-task body { overflow: hidden; }
-html.in-task #top, html.in-task #board, html.in-task #pull, html.in-task #tasks, html.in-task #bots, html.in-task #inbox, html.in-task #tabs,
+html.in-task #top, html.in-task #board, html.in-task #pull, html.in-task #tasks, html.in-task #bots, html.in-task #inbox, html.in-task #dock,
 html.in-settings #tasks, html.in-chat #tasks { display: none; }
 html.in-old, html.in-old body { overflow: hidden; }
-html.in-old #top, html.in-old #board, html.in-old #pull, html.in-old #tasks, html.in-old #bots, html.in-old #inbox, html.in-old #tabs { display: none; }
+html.in-old #top, html.in-old #board, html.in-old #pull, html.in-old #tasks, html.in-old #bots, html.in-old #inbox, html.in-old #dock { display: none; }
 #task, #old { position: fixed; inset: 0; z-index: 9; background: var(--group-back); padding-top: env(safe-area-inset-top); display: flex; flex-direction: column; }
 #task .grow { flex: 1; }
 .tk-title { margin: 0 2px 10px; font-size: 1.25rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }

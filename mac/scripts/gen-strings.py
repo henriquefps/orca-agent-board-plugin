@@ -779,7 +779,7 @@ PT.update({
 })
 # The phone's Bots tab (web/bots.js) and the pill that hides the bots' Home Chats.
 PT.update({
-"Need you · %d": "Precisam de você · %d", "All bots": "Todos os bots", "Search bots": "Buscar bots", "%d bot": "%d bot", "%d bots": "%d bots",
+"Need you · %d": "Precisam de você · %d", "All bots": "Todos os bots", "Search bots": "Buscar bots", "Searching for “%@”": "Buscando “%@”", "%d bot": "%d bot", "%d bots": "%d bots",
 "No bot matches.": "Nenhum bot corresponde.", "No bots.": "Nenhum bot.", "Paused": "Pausado", "Idle": "Inativo",
 "Hide bot homes": "Ocultar chat principal dos bots",
 "Hide each bot's Home Chat. Its other chats and its workers stay.": "Oculta o chat principal de cada bot. Os outros chats e os workers dele continuam.",
