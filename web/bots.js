@@ -29,6 +29,7 @@ export function renderBots() {
   if (!box._built) {
     box._built = true
     box.innerHTML = `<header class="top" id="bt-top"><div class="bar"><h1>${esc(t('Bots'))}</h1><span class="grow"></span>
+        <button class="icon-btn" data-act="usage" aria-label="${esc(t('Account usage'))}">${icon('gauge')}</button>
         <button class="icon-btn" data-act="settings" aria-label="${esc(t('Settings'))}">${icon('gear')}</button></div></header>
       <div class="ib-body"><div id="bt-note"></div><div id="bt-body"></div><div id="bt-none"></div></div>`
   }

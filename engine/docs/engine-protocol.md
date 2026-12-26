@@ -511,6 +511,7 @@ Clicking the notification opens the switcher on `key`.
 | `runs.toggleTasks` | `key` (a Run's `key`) | a Run's Show N more / Show less |
 | `runs.showOlder` | `on` | Runs older than the period |
 | `board.refresh` | | reads every machine now (and the Runs in the Runs view) |
+| `usage.accounts` | optional `refresh` | what is left of each account's plan limits, one entry per account over every machine, and the machines that gave none with the reason (docs/phone.md, "Usage of each account"). `refresh: true` makes each machine read its Claude accounts again first |
 
 ### Agents
 

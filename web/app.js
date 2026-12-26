@@ -4,7 +4,7 @@
 // the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).
 import { paths } from './phosphor.js'
-import { cardIds, format, mascotHtml, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, navHiding, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash } from './lib.js'
+import { agentName, agoLabel, usageAccountLabel, usageNote, usageRows, cardIds, format, mascotHtml, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, navHiding, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
@@ -342,6 +342,7 @@ function renderHeader() {
         <button class="ctl" data-act="profiles">${icon('push-pin')}<span class="label" id="profile-name"></span>${icon('caret-down')}</button>
         <span class="grow"></span>
         <button class="ctl" data-act="machines"><span class="dot" id="mach-dot"></span><span class="label" id="mach-text"></span></button>
+        <button class="icon-btn" data-act="usage" aria-label="Account usage">${icon('gauge')}</button>
         <button class="icon-btn" data-act="settings" aria-label="Settings">${icon('gear')}</button>
       </div>
       <div class="seg" id="views" role="tablist"></div>
@@ -349,6 +350,7 @@ function renderHeader() {
   }
   const h = S.header, b = S.board
   $('#profile-name').textContent = h.profile?.title || t('All')
+  $('[data-act="usage"]').setAttribute('aria-label', t('Account usage'))
   $('[data-act="settings"]').setAttribute('aria-label', t('Settings'))
   $('#mach-dot').className = `dot ${h.machines?.tone || ''}`
   $('#mach-text').textContent = h.machines?.text || ''
@@ -928,6 +930,39 @@ function machinesSheet() {
   }, null, S.machines?.linked)
 }
 
+/** What is left of each account's plan limits, over every computer (docs/phone.md, "Usage of each account"): what the
+ *  computers already have, and read again only when the person asks. */
+function usageSheet() {
+  readUsage(openSheet(t('Account usage'), (box) => box.insertAdjacentHTML('beforeend', `<div class="usage-all" aria-live="polite"><div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('Loading account usage…'))}</span></div></div>`)), false)
+}
+
+async function readUsage(s, refresh) {
+  const box = s?.box.querySelector('.usage-all')
+  if (!box || s.reading) return
+  s.reading = true
+  if (refresh) usageHead(box, true)
+  const r = await send('usage.accounts', { refresh })
+  s.reading = false
+  if (sheet !== s) return
+  if (r.ok) s.usage = r.result
+  const u = s.usage || { accounts: [], missing: [] }
+  const computers = (a) => a.computers.map((c) => c.active ? c.host : t('%@ (saved, not in use)', c.host)).join(' · ')
+  const age = (a) => a.at ? t('Read %@', agoLabel(t, a.at)) : ''
+  box.innerHTML = '<div class="usage-head"></div>' + (r.ok ? '' : note(r.error?.message || t('Not connected'), true)) +
+    u.accounts.map((a) => group([row(usageAccountLabel(a.account, a.provider, t), { sub: [agentName(a.provider), computers(a)].join(' · ') }), ...usageRows(a.windows, t)],
+      { note: a.windows.length ? [age(a), usageNote(a, t)] : [usageNote(a, t) || t('Not read yet: tap Refresh usage.')] })).join('') +
+    (r.ok && !u.accounts.length ? note(t("No computer gave an account's usage.")) : '') +
+    group(u.missing.map((m) => row(m.host, { sub: m.reason })), { title: t('Computers without usage') })
+  usageHead(box, false)
+}
+
+/** The sheet's first row: refresh, or the refresh going on. */
+function usageHead(box, busy) {
+  const had = box.querySelector('.usage-head').contains(document.activeElement)
+  box.querySelector('.usage-head').innerHTML = group(row(t(busy ? 'Refreshing usage…' : 'Refresh usage'), { act: 'usage-refresh', link: true, disabled: busy, lead: `<span class="lead">${icon(busy ? 'circle-notch' : 'arrow-clockwise', busy ? 'spin' : '')}</span>` }))
+  if (had && !busy) box.querySelector('.usage-head button').focus()
+}
+
 function cardMenu(c) {
   openSheet(c.title, (box) => {
     box.insertAdjacentHTML('beforeend', group([
@@ -1052,6 +1087,8 @@ document.addEventListener('click', async (e) => {
     case 'link': return
     case 'profiles': return profilesSheet()
     case 'machines': return machinesSheet()
+    case 'usage': return usageSheet()
+    case 'usage-refresh': return readUsage(sheet, true)
     case 'settings': return goSettings(null)
     case 'set-go': return goSettings(d.screen)
     case 'set-back': return settingsBack()

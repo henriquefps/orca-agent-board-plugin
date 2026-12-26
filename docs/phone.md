@@ -954,11 +954,24 @@ browser's app keeps working without it. Android 12 or newer.
 ### What works
 
 - **Views:** List, Projects and Runs. Tree is left out on the phone (its indentation does not fit).
-- **Header:** the profile picker, the machines chip (every machine's health; a tap picks one machine), Settings,
+- **Header:** the profile picker, the machines chip (every machine's health; a tap picks one machine), the account usage button, Settings,
   and the filter pills, as on the desktop: Needs you, Running and Unread with their count, a divider, then Main, Recent with its
   period, Hide children, Hide bot homes and Hide idle. A pill that is on is filled. A long press on one says its name and what it
   does; on Recent it picks the period. **Hide bot homes** (off until you turn it on) leaves out each bot's Home Chat and nothing else: its
   other chats and its workers stay. The Bots tab still has it, also when it needs you.
+- **Usage of each account:** the gauge beside Settings, on every tab, opens what is left of each account's plan limits over
+  every computer, without opening a chat. One card per account, named as the chat's `/usage` names it, with the computers
+  that use it (one that only has it saved says so), then each usage window as `/usage` draws it: the meter, the percent used
+  and when it resets. An account in use on two computers is one card, with the newest reading. An API key says "Pay per use".
+  Claude accounts always show; Codex and Antigravity ones when the computers already have their numbers.
+  Under each card is how old its numbers are. Opening the sheet shows what the computers already have; **Refresh usage** makes
+  them read their Claude accounts again (the others follow Orca's own pace). A computer that is offline, not paired, on an
+  Orca that doesn't answer this, or with no account signed in is named at the end with the reason. An older
+  Orca may not say which account the computer's own login is: that one shows as "System default", on a card of its own.
+
+  | The button | The sheet (light) | (dark) | A computer offline | 320 px, pt-BR |
+  |---|---|---|---|---|
+  | ![](screenshots/phone-accounts-header-light.png) | ![](screenshots/phone-accounts-sheet-light.png) | ![](screenshots/phone-accounts-sheet-dark.png) | ![](screenshots/phone-accounts-offline-light.png) | ![](screenshots/phone-accounts-sheet-320-pt.png) |
 - **In no profile:** while there is at least one profile, a small dashed folder marks a project or bot that is in none: on
   its cards, on a project's and a bot's header and on a Run's tasks. A tap opens the profiles with a switch each; a switch files it
   there at once, on every phone and in the computer's own app, and the mark goes. **Profiles** in a card's or workspace's **⋯** opens the same
@@ -1458,6 +1471,22 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   connection and its plan shows a running step (and a step's output carries colour codes the chat leaves out).
   "Checkout copy, shorter variant" runs a workflow of three phases, one agent failed, after a subagent that finished; in "Promo banner", idle, a workflow
   and two subagents have finished, and a message sent there clears them as Orca's host does. Other writes are accepted and go nowhere.
+
+### Usage of each account
+
+`usage.accounts {refresh}` answers `{accounts: [{provider, account, windows, state, error, payPerUse, at, computers: [{host,
+active}]}], missing: [{host, reason}]}` (engine `Accounts.swift`; the fields are `chat.usage`'s, `at` is when the reading was
+taken). The engine asks every connected computer at once with Orca's `accounts.list`, which Orca allows paired devices and which
+names no chat, so nothing is written, created or woken:
+
+- `{refreshUsage: false}` when the sheet opens: the state Orca keeps for its own status bar; no request leaves the computer.
+- `{refreshUsage: true, refreshProvider: "claude"}` on Refresh usage: the computer asks Anthropic for the usage of each of its
+  Claude accounts (no tokens, no agent started) and answers within about 25 s; after 40 s the engine takes what the computer
+  has. Refreshing every provider would start Codex's and Antigravity's programs, so it never does.
+
+A reading belongs to the account it names (`usageMetadata.readingAccount`), never to the one selected now. Accounts are the
+same when agent, e-mail and organization match (a host that doesn't say the organization matches by e-mail); one with no
+e-mail stays its computer's own. The log has only counts and the time taken.
 
 ### Why the host ids can't be found
 

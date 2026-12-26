@@ -51,6 +51,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 #top.scrolled, #ib-top.scrolled, #tk-top.scrolled, #bt-top.scrolled { border-bottom-color: var(--border); }
 .bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bar .grow { flex: 1; min-width: 0; }
+/* A finger's 44 px; the bar keeps its height. */
+.bar > .icon-btn { width: 2.75rem; height: 2.75rem; margin: -4px 0; flex: none; }
+.bar > .icon-btn + .icon-btn { margin-left: -8px; }
 .ctl {
   height: 2.25rem; padding: 0 12px; border: 1px solid var(--input); border-radius: 10px;
   display: inline-flex; align-items: center; gap: 7px; font-weight: 500; white-space: nowrap; min-width: 0;
@@ -876,9 +879,10 @@ html.tab-inbox #ib-top { background: var(--group-back); }
 .cperiod { margin: 20px 0 0; padding: 0; }
 .cperiod + .list { margin-top: 10px; }
 
-/* The chat's /usage sheet (chat.js usageSheet): one row per window, its meter in Orca's bands (green, amber, red). */
+/* An account's usage windows (lib.js usageRows: the chat's /usage sheet and the header's Account usage): one row per window, its meter in Orca's bands (green, amber, red). */
 .opt.uwin .grow { flex: 1 1 auto; }
 .opt.uwin .val { flex: none; color: var(--fg); font-variant-numeric: tabular-nums; }
+.usage-all .label { white-space: normal; overflow-wrap: anywhere; }
 .uwin progress { display: block; width: 100%; height: 6px; margin: 6px 0 2px; border: 0; border-radius: 999px; overflow: hidden;
   appearance: none; background: var(--muted); color: var(--passing); }
 .uwin progress::-webkit-progress-bar { background: var(--muted); }

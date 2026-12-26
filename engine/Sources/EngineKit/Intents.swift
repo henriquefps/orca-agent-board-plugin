@@ -241,6 +241,9 @@ extension Engine {
             }
             return ["closed": .int(Int64(closed)), "skipped": .int(Int64(skipped)), "failed": .int(Int64(failed))]
         },
+        "usage.accounts": { e, m in
+            wire(await e.usageAccounts(refresh: m["refresh"]?.bool ?? false)).object ?? [:]
+        },
         "machines.pair": { e, m in try await e.pair(key: try str(m, "key")) },
         "machines.unpair": { e, m in try await e.unpair(key: try str(m, "key")) },
         "machines.add": { e, m in

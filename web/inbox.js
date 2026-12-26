@@ -80,6 +80,7 @@ export function renderInbox() {
     box.innerHTML = `<header class="top" id="ib-top"><div class="bar">
         <button class="ctl" data-act="profiles">${icon('push-pin')}<span class="label" id="ib-profile"></span>${icon('caret-down')}</button>
         <span class="grow"></span>
+        <button class="icon-btn" data-act="usage" aria-label="${esc(t('Account usage'))}">${icon('gauge')}</button>
         <button class="icon-btn" data-act="settings" aria-label="${esc(t('Settings'))}">${icon('gear')}</button></div>
         <div class="pills" id="ib-chips"></div></header>
       <div class="ib-body" id="ib-body"></div>`
