@@ -846,7 +846,8 @@ function turnRows(t, now) {
   // A running turn that only answers so far says it works under its reply: the row leaves when the turn ends, and the
   // words being read must not move up then.
   const under = running && !steps.length && last
-  const early = first && (!steps.length || order(first, steps[0]) < 0)
+  // Above the steps unless a tool ran before it; what the agent only thought first stays in the steps.
+  const tool = steps.find((it) => it.kind === 'tool-call'), early = first && (!tool || order(first, tool) < 0)
   if (early) out.push({ kind: 'reply', id: first.id, item: first })
   if (!under && (steps.length || running)) out.push(head)
   // Its own row, so a running turn's ticking header never reloads them.

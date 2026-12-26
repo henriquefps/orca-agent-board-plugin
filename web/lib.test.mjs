@@ -282,6 +282,9 @@ test('chatRows: the answer to a person\'s message steered into a turn stays out 
   ]
   const after = (rows) => rows.slice(rows.findIndex((r) => r.id === 's1') + 1).map((r) => [r.kind, r.id])
   assert.deepEqual(after(chatRows(items(), 20000)), [['reply', 'a1'], ['steps', 'T1:s1:steps'], ['reply', 'a3']])
+  // A thought before the answer does not push it under the steps.
+  assert.deepEqual(after(chatRows([...items().map((i) => (i.seq > 4 ? { ...i, seq: i.seq + 1 } : i)), it('th', 5, 'message', { role: 'reasoning', text: 'hm', turn: 'T1' })], 20000)),
+    [['reply', 'a1'], ['steps', 'T1:s1:steps'], ['reply', 'a3']])
   // Work before the answer keeps its place above it.
   const late = items(); [late[4].seq, late[5].seq] = [6, 5]
   assert.deepEqual(after(chatRows(late, 20000)), [['steps', 'T1:s1:steps'], ['reply', 'a1'], ['reply', 'a3']])
