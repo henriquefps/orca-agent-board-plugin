@@ -13,7 +13,7 @@
 // opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
 // Inbox's AI switch, models and AI costs, and the whole Inbox and Tasks off and on, followed by another page; with a shots dir, the Inbox's, the
-// chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots, four labels on a 320 px phone), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
+// chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots), the line of tabs and search at the bottom (only the open tab's name, the search on each tab, 320 to 390 px, alone with one tab), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
 // that fails, nothing sent), and a sent message held at the top while its reply streams, with folded notices. Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
@@ -1229,6 +1229,87 @@ engineDown = false
   await ctx.close()
 }
 
+// The line at the bottom, with three tabs and with four: only the open tab's name shows and it moves with the tab, the pill
+// staying where it is; beside it the search, whose field takes the line, filters the tab's list and leaves its words on the
+// button when it closes. With one tab the search is there alone.
+for (const [width, dark, off] of [[320, false, ['inbox']], [360, true, ['inbox']], [390, false, ['inbox']], [390, true, ['inbox']], [320, true, []], [390, false, []], [320, false, ['inbox', 'tasks', 'bots']]]) {
+  const ctx = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' }), page = await ctx.newPage()
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer(); ws.onMessage((m) => server.send(m))
+    server.onMessage((m) => {
+      const j = JSON.parse(m)
+      if (off.includes(j.type)) j.on = false
+      if (off.includes('bots') && j.bots) j.bots = { groups: [], bots: [] }
+      ws.send(JSON.stringify(j))
+    })
+  })
+  await page.goto(base, { waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  const n = 4 - off.length, tag = `bar ${width}px ${dark ? 'dark' : 'light'}, ${n} tab${n > 1 ? 's' : ''}`
+  const file = `${shots}/phone-bar-${n}-${width}-${dark ? 'dark' : 'light'}`, shot = async (name) => { if (shots) await page.screenshot({ path: `${file}${name}.png` }) }
+  const line = () => page.evaluate(() => {
+    const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) } }
+    return { named: [...document.querySelectorAll('#tabs button:not([hidden])')].filter((b) => { const l = b.querySelector('.tab-label'); return l.checkVisibility({ opacityProperty: true }) && l.getBoundingClientRect().width > 0 && l.scrollWidth <= l.clientWidth }).map((b) => b.dataset.tab).join(),
+      pill: box('#tabs'), find: box('#find'), on: document.querySelector('#find').classList.contains('on'), said: document.querySelector('#find').getAttribute('aria-label'),
+      names: [...document.querySelectorAll('#tabs button:not([hidden])')].every((b) => b.getAttribute('aria-label') || b.textContent.trim()),
+      over: document.documentElement.scrollWidth > document.documentElement.clientWidth, old: document.querySelectorAll('header .search, header [data-act*="search"]').length }
+  })
+  const rows = { agents: '#items .card', tasks: '#tk-body .card', bots: '#bt-body .brow' }, word = { agents: 'checkout', tasks: 'coupon', bots: 'parcel' }
+  const first = await line()
+  for (const id of ['agents', 'tasks', 'bots'].filter((id) => !off.includes(id))) {
+    if (n > 1) { await page.tap(`#tabs [data-tab="${id}"]`); await page.waitForSelector(rows[id]); await page.waitForTimeout(300) }
+    const at = await line()
+    ok((n > 1 ? at.named === id && at.names && at.pill.left === first.pill.left && at.pill.right === first.pill.right && at.pill.top === at.find.top && at.pill.right < at.find.left && at.find.bottom - at.find.top === at.pill.bottom - at.pill.top : at.named === '')
+      && at.find.right - at.find.left >= 44 && at.find.right <= width && at.find.bottom === 792 && !at.over && !at.old && !at.on,
+      `${tag}: ${id}: ${n > 1 ? "only its name shows, the pill did not move, and " : ''}the search is on the line, nothing left at the top (${JSON.stringify(at)})`)
+    if (id !== 'bots') await shot(`-${id}`)
+    const all = await page.locator(rows[id]).count()
+    await page.tap('#find')
+    const field = await page.evaluate(() => { const r = document.querySelector('#search').getBoundingClientRect(); return { focused: document.activeElement.id === 'search', bottom: r.bottom <= innerHeight && r.top > innerHeight - 80, wide: r.width, tabs: document.querySelector('#tabs').checkVisibility() } })
+    ok(field.focused && field.bottom && field.wide > 180 && !field.tabs, `${tag}: ${id}: a tap opens the field on the line, focused (${JSON.stringify(field)})`)
+    // The keyboard makes the window shorter: the field stays above it.
+    await page.setViewportSize({ width, height: 460 }); await page.keyboard.type(word[id])
+    const fewer = await page.waitForFunction(([sel, all]) => { const n = document.querySelectorAll(sel).length; return n > 0 && n < all }, [rows[id], all], { timeout: 5000 }).then(() => true, () => false)
+    ok(fewer && await page.evaluate(() => { const r = document.querySelector('#find-bar').getBoundingClientRect(); return Math.round(r.bottom) === innerHeight - 8 && r.left >= 0 && r.right <= innerWidth }), `${tag}: ${id}: the words filter the list, the field above the keyboard`)
+    await shot(`-${id}-open`)
+    await page.tap('[data-act="find-close"]'); await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(400)
+    const kept = await line()
+    ok(kept.on && kept.said.includes(word[id]) && await page.locator(rows[id]).count() < all, `${tag}: ${id}: closed with words, the button shows them (${kept.said})`)
+    await shot(`-${id}-filtered`)
+    await page.tap('#find')
+    ok(await page.evaluate(() => document.activeElement.id === 'search' && document.activeElement.value) === word[id], `${tag}: ${id}: a tap returns to the words`)
+    await page.tap('[data-act="find-clear"]')
+    const whole = await page.waitForFunction(([sel, all]) => document.querySelectorAll(sel).length === all, [rows[id], all], { timeout: 5000 }).then(() => true, () => false)
+    ok(whole && await page.evaluate(() => document.activeElement.id) === 'search', `${tag}: ${id}: Clear brings the list back and keeps the field`)
+    await page.keyboard.press('Enter')
+    ok(!(await line()).on && await page.locator('#find').isVisible(), `${tag}: ${id}: the keyboard's Search closes the field, the button at rest`)
+  }
+  await ctx.close()
+}
+
+// The board's filter pills: an icon with its count or value and no name, the name for a screen reader and on a long press, filled
+// when on, 44 px to the finger, one row that scrolls sideways when it does not fit.
+for (const [width, dark] of [[320, false], [390, true], [390, false]]) {
+  const { ctx, page } = await open(browser, { width, dark })
+  const tag = `pills ${width}px ${dark ? 'dark' : 'light'}`, sel = (key) => `[data-act="pill"][data-key="${key}"]`
+  const read = () => page.evaluate(() => [...document.querySelectorAll('#pills button')].map((b) => ({ key: b.dataset.key, text: b.textContent.trim(), said: b.getAttribute('aria-label'), on: b.getAttribute('aria-pressed') === 'true',
+    fill: getComputedStyle(b.firstChild).backgroundColor, h: b.offsetHeight, top: b.offsetTop, drawn: b.firstChild.offsetHeight })))
+  const was = await read(), start = was.filter((p) => p.on).map((p) => p.key), want = ['running', 'recent', 'hideChildren']
+  const set = async (keys) => { for (const p of await read()) if (p.on !== keys.includes(p.key)) { await page.tap(sel(p.key)); await page.waitForFunction(([s, on]) => document.querySelector(s).getAttribute('aria-pressed') === String(on), [sel(p.key), !p.on]) } }
+  ok(was.map((p) => p.key).join() === 'needsMe,running,unread,main,recent,hideChildren,hideBotHomes,hideIdle' && was.every((p, i) => (i < 3 ? /^\d+$/ : p.key === 'recent' ? /^\d+\s?[a-z]+$/ : /^$/).test(p.text) && /[a-z]{3}/i.test(p.said) && p.said.includes(p.text)),
+    `${tag}: no names, the counts and the period there, each name read aloud (${was.map((p) => `${p.said}=${p.text}`).join(' | ')})`)
+  ok(was.every((p) => p.h >= 44 && p.drawn < 36 && p.top === was[0].top) && await page.locator('#pills .sep').count() === 1, `${tag}: one row, 44 px to the finger, a divider between status and scope`)
+  await set(want)
+  const now = await read(), fills = (on) => [...new Set(now.filter((p) => p.on === on).map((p) => p.fill))]
+  ok(now.filter((p) => p.on).map((p) => p.key).join() === want.join() && fills(true).length === 1 && fills(false).length === 1 && fills(true)[0] !== fills(false)[0], `${tag}: the ones that are on are filled (${fills(true)} / ${fills(false)})`)
+  if (shots) { await page.mouse.move(0, 0); await page.screenshot({ path: `${shots}/phone-pills-${width}-${dark ? 'dark' : 'light'}.png` }) }
+  await page.locator(sel('hideChildren')).dispatchEvent('contextmenu')
+  ok(await page.evaluate(() => { const e = document.querySelector('#toast'); return !e.hidden && e.textContent.startsWith(document.querySelector('[data-key="hideChildren"]').getAttribute('aria-label')) }) && (await read()).find((p) => p.key === 'hideChildren').on, `${tag}: a long press says the name and changes nothing`)
+  const o = await overflow(page), row = await page.evaluate(() => { const e = document.querySelector('#pills'); e.scrollLeft = 9999; const last = e.lastElementChild.getBoundingClientRect(); return { fits: e.scrollWidth <= e.clientWidth, seen: last.right <= innerWidth } })
+  ok(o.sw <= o.cw && row.seen && (width === 320 || row.fits), `${tag}: on one line at 390 px, sideways to the last one at 320 (${JSON.stringify(row)})`)
+  await set(start)
+  await ctx.close()
+}
+
 // A chat opened at a message while its workers, which the engine reads apart, come before its first page: still there.
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }), page = await ctx.newPage()
@@ -1258,7 +1339,7 @@ engineDown = false
 for (const dark of [false, true]) for (const width of [360, 390]) {
   const { ctx, page } = await open(browser, { width, dark })
   const tag = `inbox ${width}px ${dark ? 'dark' : 'light'}`
-  ok(await page.evaluate(() => { const b = document.querySelector('#tabs'), r = b.getBoundingClientRect(); return !!b && Math.round(r.bottom) === innerHeight - 8 && Math.abs(r.left + r.right - innerWidth) <= 1 && b.querySelectorAll('button:not([hidden])').length === 4 }), `${tag}: the tabs float centred above the bottom, four of them`)
+  ok(await page.evaluate(() => { const b = document.querySelector('#tabs'), r = b.getBoundingClientRect(), f = document.querySelector('#find').getBoundingClientRect(); return !!b && Math.round(r.bottom) === innerHeight - 8 && Math.abs(r.left + f.right - innerWidth) <= 1 && b.querySelectorAll('button:not([hidden])').length === 4 }), `${tag}: the tabs and the search float centred above the bottom, four tabs`)
   await page.tap('#tabs [data-tab="inbox"]'); await page.waitForTimeout(500)
   const list = await page.evaluate(() => ({
     shown: getComputedStyle(document.querySelector('#inbox')).display !== 'none' && getComputedStyle(document.querySelector('#board')).display === 'none',
@@ -1527,13 +1608,13 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   await shot('tasks-old')
   await page.tap('#old [data-act="tk-back"]'); await page.waitForTimeout(300)
   await taskView(page, 'recent')
-  await page.tap('.bar [data-act="tk-search"]'); await page.fill('#tk-find input', 'coupon')
+  await page.tap('#find'); await page.fill('#search', 'coupon')
   ok((await rowIds(page)).join() === 'coupons', `${tag}: the search finds a finished task`)
-  await page.fill('#tk-find input', 'zzz')
+  await page.fill('#search', 'zzz')
   ok(await page.evaluate(() => !!document.querySelector('#tk-body .empty')), `${tag}: a search without a match says so`)
-  await page.tap('#tk-find [data-act="tk-search"]')
+  await page.tap('[data-act="find-clear"]'); await page.tap('[data-act="find-close"]')
   await page.tap('#tk-body [data-task="t-demo-checkout"]'); await page.waitForSelector('#task .tk-title')
-  ok(await fitsAll(page) && await page.evaluate(() => getComputedStyle(document.querySelector('#tabs')).display === 'none' && document.querySelectorAll('#task [data-act="tk-step"]').length === 4), `${tag}: a task opens full screen with its steps`)
+  ok(await fitsAll(page) && await page.evaluate(() => getComputedStyle(document.querySelector('#dock')).display === 'none' && document.querySelectorAll('#task [data-act="tk-step"]').length === 4), `${tag}: a task opens full screen with its steps`)
   await shot('task')
   await page.tap('#task [data-act="tk-back"]'); await page.waitForTimeout(300)
   ok(await page.evaluate(() => !location.hash && getComputedStyle(document.querySelector('#tasks')).display === 'block'), `${tag}: Back returns to the list`)
@@ -2700,11 +2781,11 @@ const openBots = async (page) => { await page.tap('#tabs [data-tab="bots"]'); aw
   const was = await folded(); await page.click('#bt-body .bhead')
   const shut = await folded(); await page.reload(); await page.waitForSelector('#bt-body .brow')
   ok(was === 'true,3' && shut === 'false,0' && await folded() === shut, `bots: a group folds, and stays folded after a reload (${was} ${shut})`)
-  await page.fill('#bots input', 'storefront'); await page.waitForTimeout(100)
+  await page.tap('#find'); await page.fill('#search', 'storefront'); await page.waitForTimeout(100)
   ok(await folded() === 'true,3' && (await names('#bt-body .brow:not(.asks) .bname')).length === 4, 'bots: the search finds a group by its name and opens it')
-  await page.fill('#bots input', 'parcel'); await page.waitForTimeout(100)
+  await page.fill('#search', 'parcel'); await page.waitForTimeout(100)
   ok((await names('#bt-body .brow:not(.bhead) .bname')).join() === 'Review Reader', 'bots: the search reads what the rows show')
-  await page.fill('#bots input', ''); await page.click('#bt-body .bhead')
+  await page.tap('[data-act="find-clear"]'); await page.tap('[data-act="find-close"]'); await page.click('#bt-body .bhead')
 
   await live('b-reviews-0', 'permission')
   await page.waitForFunction(() => [...document.querySelectorAll('#bt-body .brow.asks .bname')].some((e) => e.textContent === 'Review Reader'), null, { timeout: 8000 }).catch(() => {})
@@ -2734,17 +2815,18 @@ const openBots = async (page) => { await page.tap('#tabs [data-tab="bots"]'); aw
   ok(await bare.evaluate(() => document.querySelector('#tabs [data-tab="bots"]').hidden && !document.querySelector('#tabs [data-tab="inbox"]').hidden), 'bots: no tab without a bot')
   await none.close()
 }
-// Four labels at every width, whole and never under 12 px; the rail when it is wide.
+// Four tabs at every width: the open one's name whole and never under 12 px, the others' not drawn; the rail, with the four
+// names, when it is wide.
 for (const [width, dark] of [[320, false], [360, true], [390, false], [390, true], [800, false]]) {
   const { ctx, page } = await open(browser, { width, dark })
   await openBots(page); await page.waitForTimeout(300)
-  const at = await page.evaluate(() => ({ labels: [...document.querySelectorAll('#tabs .tab-label')].map((l) => [l.textContent, l.scrollWidth <= l.clientWidth, parseFloat(getComputedStyle(l).fontSize), l.getBoundingClientRect().width > 0]),
+  const at = await page.evaluate(() => ({ labels: [...document.querySelectorAll('#tabs .tab-label')].filter((l) => getComputedStyle(l).opacity > 0 && l.getBoundingClientRect().width > 0).map((l) => [l.textContent, l.scrollWidth <= l.clientWidth, parseFloat(getComputedStyle(l).fontSize)]),
     fits: (() => { const r = document.querySelector('#tabs').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth })(), over: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     look: document.documentElement.className }))
-  ok(at.fits && at.over && at.labels.length === 4 && at.labels.every(([, whole, px, seen]) => whole && px >= 12 && seen), `bots ${width}px ${dark ? 'dark' : 'light'}: four whole labels, no sideways scroll (${at.labels.map((l) => `${l[0]} ${l[2]}px`)}; ${at.look})`)
+  ok(at.fits && at.over && at.labels.length === (width === 800 ? 4 : 1) && at.labels.every(([, whole, px]) => whole && px >= 12), `bots ${width}px ${dark ? 'dark' : 'light'}: the open tab's name whole (the rail: all four), no sideways scroll (${at.labels.map((l) => `${l[0]} ${l[2]}px`)}; ${at.look})`)
   if (shots) {
     await page.screenshot({ path: `${shots}/phone-bots-${width}-${dark ? 'dark' : 'light'}.png` })
-    if (width === 390 && !dark) { await page.fill('#bots input', 'price'); await page.waitForTimeout(200); await page.screenshot({ path: `${shots}/phone-bots-search.png` }) }
+    if (width === 390 && !dark) { await page.tap('#find'); await page.fill('#search', 'price'); await page.waitForTimeout(200); await page.screenshot({ path: `${shots}/phone-bots-search.png` }) }
   }
   await ctx.close()
 }

@@ -13,9 +13,9 @@ import { chatAct, chatInboxCard, chatTasksPill, chatKey, chatLine, chatReconnect
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
-import { botsAct, botsWaiting, hasBots, initBots, renderBots } from './bots.js'
+import { botsAct, botsQuery, botsWaiting, hasBots, initBots, renderBots, searchBots } from './bots.js'
 import { inboxAct, inboxLine, inboxOn, inboxWaiting, initInbox, renderInbox } from './inbox.js'
-import { hideOld, hideTask, initTasks, ledgerLine, redrawChatTasks, renderTask, renderTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksWaiting } from './tasks.js'
+import { hideOld, hideTask, initTasks, ledgerLine, redrawChatTasks, renderTask, renderTasks, searchTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksQuery, tasksWaiting } from './tasks.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close', 'bots']
 /** What the board draws from, as the phone saves it. */
@@ -100,6 +100,7 @@ const covered = () => !!chatKey() || !!taskOpen() || !!oldOpen() || settingsOpen
 /** Shows what the URL names: a chat, a task (`#task=<id>`), the old tasks one at a time (`#old=<kind>`), Settings (`#settings`, `#settings/<screen>`), the Inbox tab, or
  *  the tab at the scroll it had. */
 function route() {
+  closeFind()
   if (location.hash === SHARE_HASH) {
     if (sheet) closeSheet(true)
     return void takeShares({ open: true })
@@ -329,7 +330,7 @@ function updateItem(e, it) {
   }
 }
 
-// The header: profile, machines, settings; the views; the search; the pills.
+// The header: profile, machines, settings; the views; the pills.
 function renderHeader() {
   const top = $('#top')
   if (!top._built) {
@@ -342,15 +343,7 @@ function renderHeader() {
         <button class="icon-btn" data-act="settings" aria-label="Settings">${icon('gear')}</button>
       </div>
       <div class="seg" id="views" role="tablist"></div>
-      <div class="search">${icon('magnifying-glass')}<input id="search" type="search" enterkeyhint="search" autocomplete="off"><button class="icon-btn clear hide" data-act="clear-search" aria-label="Clear">${icon('x')}</button></div>
       <div class="pills" id="pills"></div>`
-    const input = $('#search')
-    let timer
-    input.addEventListener('input', () => {
-      $('[data-act="clear-search"]').classList.toggle('hide', !input.value)
-      clearTimeout(timer)
-      timer = setTimeout(() => send('board.search', { text: input.value }), 150)
-    })
   }
   const h = S.header, b = S.board
   $('#profile-name').textContent = h.profile?.title || t('All')
@@ -360,16 +353,14 @@ function renderHeader() {
   $('[data-act="machines"]').classList.toggle('on', !!h.machines?.picked)
   $('#views').innerHTML = (h.views || []).filter((v) => PHONE_VIEWS.includes(v.id))
     .map((v) => `<button role="tab" aria-selected="${v.id === h.view}" class="${v.id === h.view ? 'on' : ''}" data-act="view" data-view="${v.id}">${esc(v.title)}</button>`).join('')
-  const input = $('#search')
-  input.placeholder = h.searchPlaceholder || ''
-  if (document.activeElement !== input && input.value !== (h.search || '')) input.value = h.search || ''
-  $('[data-act="clear-search"]').classList.toggle('hide', !input.value)
-  const pills = [...(b.pills?.status || []), ...(b.pills?.scope || [])]
-  $('#pills').innerHTML = pills.map((p) => {
+  if (!finding() && !boardTimer) boardQuery = h.search || ''
+  // As on the desktop: an icon with its count or value, the status ones, a divider, the scope ones.
+  const pill = (p) => {
     const [ic, tone] = PILL_LOOK[p.key] || ['circle-dashed', 'c-done']
     const n = p.text ?? (p.count ?? '')
-    return `<button class="pill ${p.on ? 'on' : ''}" aria-pressed="${!!p.on}" data-act="pill" data-key="${p.key}">${p.slashed ? slashed(icon(ic, tone)) : icon(ic, tone)}<span>${esc(p.label)}</span>${n !== '' ? `<span class="n dim">${esc(n)}</span>` : ''}</button>`
-  }).join('')
+    return `<button aria-pressed="${!!p.on}" aria-label="${esc(n === '' ? p.label : `${p.label}, ${n}`)}" data-act="pill" data-key="${p.key}"><span class="pill ${p.on ? 'on' : ''}">${p.slashed ? slashed(icon(ic, tone)) : icon(ic, tone)}${n !== '' ? `<span class="n">${esc(n)}</span>` : ''}</span></button>`
+  }
+  $('#pills').innerHTML = [b.pills?.status, b.pills?.scope].filter((g) => g?.length).map((g) => g.map(pill).join('')).join('<span class="sep"></span>')
 }
 
 function renderStatus() {
@@ -445,6 +436,7 @@ const tab = () => { const name = store.get('tab', 'agents'); return shownTabs().
 const tabScroll = {}
 function setTab(name) {
   if (tab() === name && document.documentElement.classList.contains(`tab-${name}`)) return
+  closeFind()
   if (!covered()) tabScroll[tab()] = scrollY
   store.set('tab', name)
   tabClass()
@@ -476,7 +468,9 @@ function renderTabs() {
       ['bots', icon('robot') + icon('robot-fill'), t('Bots')], ['inbox', icon('tray') + icon('tray-fill'), t('Inbox (tab)').replace(' (tab)', '')]].map(([id, ics, label]) =>
       `<button data-act="tab" data-tab="${id}"><span class="tab-mark"><span class="tab-ic">${ics}</span>${id === 'agents' ? '' : '<span class="badge" hidden></span>'}</span><span class="tab-label">${esc(label)}</span></button>`).join('')
     bar.setAttribute('aria-label', t('Tabs'))
-    new ResizeObserver(placeTabs).observe(bar) // the font arriving, the text size, a tab on or off, back from a chat
+    buildFind()
+    new ResizeObserver(placeTabs).observe($('#dock')) // back from a chat or Settings
+    document.fonts.addEventListener('loadingdone', placeTabs)
   }
   for (const b of bar.querySelectorAll('button')) {
     b.hidden = !shownTabs().includes(b.dataset.tab)
@@ -490,33 +484,86 @@ function renderTabs() {
     badge.textContent = shortCount(n)
     b.setAttribute('aria-label', n ? `${label}, ${t('Waiting on you · %d', n)}` : label)
   }
+  renderFind()
   placeTabs()
 }
 
-/** The rail or the pill; the pill's labels at the one size that fits the width (never under 12px), under their icons when
- *  they do not fit beside them; and what it covers. */
+// The search of the open tab: a round button beside the tabs; while the person types, its field takes their line. The words
+// stay when the field closes, and the button shows that they filter the list.
+
+let boardQuery = '', boardTimer = 0
+const SEARCH = {
+  agents: { hint: () => S.header?.searchPlaceholder || t('Search'), query: () => boardQuery, search: (text) => {
+    boardQuery = text
+    clearTimeout(boardTimer)
+    boardTimer = setTimeout(() => { boardTimer = 0; send('board.search', { text }) }, 150)
+  } },
+  tasks: { hint: () => t('Search tasks'), query: tasksQuery, search: searchTasks },
+  bots: { hint: () => t('Search bots'), query: botsQuery, search: searchBots },
+}
+const finding = () => $('#dock').classList.contains('finding')
+
+function buildFind() {
+  $('#dock').insertAdjacentHTML('beforeend', `<button id="find" data-act="find">${icon('magnifying-glass')}</button>
+    <div id="find-bar" role="search"><div class="search">${icon('magnifying-glass')}<input id="search" type="search" enterkeyhint="search" autocomplete="off"><button class="icon-btn clear" data-act="find-clear" aria-label="${esc(t('Clear'))}">${icon('x')}</button></div>
+      <button class="icon-btn" data-act="find-close" aria-label="${esc(t('Close search'))}">${icon('caret-down')}</button></div>`)
+  const bar = $('#find-bar'), input = $('#search')
+  input.addEventListener('input', () => { $('.clear', bar).classList.toggle('hide', !input.value); SEARCH[tab()].search(input.value) })
+  input.addEventListener('keydown', (e) => {
+    if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return
+    e.preventDefault()
+    closeFind()
+    if (e.key === 'Escape') $('#find').focus()
+  })
+  bar.addEventListener('mousedown', (e) => { if (e.target !== input) e.preventDefault() }) // its buttons keep the keyboard up
+  // A tap on the list closes the field; another app coming to the front does not (the field is still the active element).
+  bar.addEventListener('focusout', (e) => { if (!bar.contains(e.relatedTarget) && document.activeElement !== input) closeFind() })
+}
+
+function renderFind() {
+  const s = SEARCH[tab()], button = $('#find')
+  if (!s) return // the Inbox has no search: its place stays, so the tabs do not move
+  const words = s.query().trim()
+  button.classList.toggle('on', !!words)
+  button.setAttribute('aria-label', words ? t('Searching for “%@”', words) : s.hint())
+}
+
+function openFind() {
+  const s = SEARCH[tab()], input = $('#search')
+  input.value = s.query()
+  input.placeholder = s.hint()
+  input.setAttribute('aria-label', s.hint())
+  $('#find-bar .clear').classList.toggle('hide', !input.value)
+  $('#dock').classList.add('finding')
+  input.focus() // in the tap itself: iOS opens the keyboard only then
+}
+
+function closeFind() {
+  if (!finding()) return
+  $('#dock').classList.remove('finding')
+  $('#search').blur()
+  renderFind()
+}
+
+/** The rail or the pill; the pill's width, the same whichever tab is open (room for its longest name, in a smaller size when
+ *  the phone is narrow, never under 12px); and what the tabs and the search cover. */
 function placeTabs() {
-  const root = document.documentElement, bar = $('#tabs')
+  const root = document.documentElement, bar = $('#tabs'), dock = $('#dock')
   // The keyboard makes a phone's window short too: while a field has it, the pill stays.
   const typing = document.activeElement?.matches('input, textarea')
   const rail = innerWidth >= 600 || (innerHeight <= 500 && !typing)
   root.classList.toggle('rail', rail)
-  root.classList.remove('tabs-stacked')
-  if (rail || root.classList.contains('no-tabs')) return root.style.setProperty('--tabs-cover', '0px')
-  if (!bar.offsetHeight) return // under a chat or Settings
-  bar.style.removeProperty('--tab-text')
-  bar.style.maxWidth = 'none'
-  const tooWide = () => bar.getBoundingClientRect().width - (root.clientWidth - 16)
-  const over = tooWide()
-  if (over > 0) {
+  if (!dock.offsetHeight) return // under a chat or Settings
+  if (!rail && bar.offsetHeight) {
     const labels = [...bar.querySelectorAll('button:not([hidden]) .tab-label')]
-    const width = labels.reduce((sum, l) => sum + l.getBoundingClientRect().width, 0)
-    const size = parseFloat(getComputedStyle(labels[0]).fontSize)
-    bar.style.setProperty('--tab-text', `${Math.max(Math.min(size, 12), Math.floor(size * (width - over - labels.length) / width * 10) / 10)}px`)
-    root.classList.toggle('tabs-stacked', tooWide() > 0)
+    const widest = () => Math.max(...labels.map((l) => l.scrollWidth)) + 1
+    bar.style.removeProperty('--tab-text')
+    const room = dock.clientWidth - 138 - 44 * (labels.length - 1) // what style.css gives the rest of the line at its narrowest
+    if (widest() > room) bar.style.setProperty('--tab-text', `${Math.max(12, Math.floor(parseFloat(getComputedStyle(labels[0]).fontSize) * room / widest() * 10) / 10)}px`)
+    bar.style.setProperty('--tab-name', `${widest()}px`)
+    bar.style.setProperty('--tab-n', labels.length)
   }
-  bar.style.maxWidth = ''
-  root.style.setProperty('--tabs-cover', `${bar.offsetHeight + 8}px`)
+  root.style.setProperty('--tabs-cover', `${dock.offsetHeight + 8}px`)
 }
 
 // The pill hides while the person reads down a list. Only their own scroll counts: rows arriving above, a tab's kept place
@@ -1005,7 +1052,9 @@ document.addEventListener('click', async (e) => {
     case 'set-back': return settingsBack()
     case 'view': return act('board.setView', { view: d.view })
     case 'pill': return act('board.togglePill', { key: d.key })
-    case 'clear-search': { const i = $('#search'); i.value = ''; send('board.search', { text: '' }); t0.classList.add('hide'); return }
+    case 'find': return openFind()
+    case 'find-clear': { const i = $('#search'); i.value = ''; i.dispatchEvent(new Event('input')); return i.focus() }
+    case 'find-close': return closeFind()
     case 'refresh': return refresh()
     case 'profile': closeSheet(); return act('profiles.set', { profile: d.id })
     case 'file': return filingSheet(d.key)
@@ -1083,10 +1132,14 @@ document.addEventListener('click', async (e) => {
   }
 })
 
-// Long press on Recent picks its period (the desktop's right-click).
+// Long press on a pill says its name and what it does (the desktop's tooltip); on Recent it picks the period (the desktop's right-click).
 document.addEventListener('contextmenu', (e) => {
-  const p = e.target.closest('[data-act="pill"][data-key="recent"]')
-  if (p) { e.preventDefault(); recentSheet() }
+  const key = e.target.closest('[data-act="pill"]')?.dataset.key
+  if (!key) return
+  e.preventDefault()
+  if (key === 'recent') return recentSheet()
+  const p = [...(S.board.pills.status || []), ...(S.board.pills.scope || [])].find((x) => x.key === key)
+  toast([p.label, p.hint || p.detail].filter(Boolean).join(': '), 'info', p.hint ? 5 : 3)
 })
 
 function refresh() {
