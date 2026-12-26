@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.83 (2026-12-25). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.84 (2026-12-26). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -303,8 +303,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   Queued header has **Send all**, as Orca's: the computer sends the whole queue as one message, into the running turn
   while the agent works (where the host takes that, `agent-session.queue-batch-live.v1`; else it waits for the turn to
   end). While it can't, the button is disabled with Orca's reason under it ("Answer the pending request before sending
-  the queue.", "A queued message must be delivered separately." for another agent's mail, …; lib.js `sendAllOffer`,
-  `sendAllWhy`). **Send empties the field at once** (and its draft, and
+  the queue.", "A queued message must be delivered separately." for another agent's mail or a send of Orca's own, …; lib.js `sendAllOffer`,
+  `sendAllWhy`). A send of Orca's own waiting there (an automation's run, say while a usage limit holds the queue) says
+  what it is ("Automation · Morning triage"; lib.js `queuedLabel`). **Send empties the field at once** (and its draft, and
   closes the open box): the message shows in the transcript right away as a dimmed bubble with a small clock, or in
   Queued with the clock while the agent is busy, without waiting for the computer to take it. When the computer's copy
   arrives it replaces the dimmed one (lib.js `settlePending`: the first newer message with the same text; an accepted
@@ -1263,11 +1264,17 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   and `withoutCards()` drops Codex's `display_automation` cards as items come in. A status item's `notice`
   (`configuration`, `deprecation`, `sessionContinued`, `sessionNotRestored`) comes from its `providerFrame` or `failure` kind
   and is worded by lib.js `noticeLabel()`. `ChatItem.commandLine` cuts a command to what it runs.
+- **Answers, Orca's queued sends, rewinds** (Orca mobile 0.0.84): chat.js `typing` keeps each chat's half-given answers and
+  decline notes while the app is open, so leaving the chat loses none. A queued message whose `body.origin` is Orca's own
+  is `ChatQueued.orca`, its text only the automation or workspace it names. In a turn a person's message was steered into,
+  the first reply after it stays out of the steps (lib.js `chatRows()`). `agentSession.rewind`'s `filesPartlyRestored
+  {folder, backupDir}` names what a restore left half done. A `/usage` window whose reset passed reads 0% (lib.js
+  `usageNow()`). The `@` list's files are asked again after 30 s.
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
   HTML for an `<iframe sandbox="allow-scripts">`, with `sandbox` in its own CSP too; its local images inlined, and
-  then no outside origins, as Orca's own visuals) and `GET /chat/image?key=&path=[&copy=]` (an attached image or one a step showed, `copy` in its place when the file can't be read: from the
+  then no outside origins, as Orca's own visuals; `localStorage` and `sessionStorage` last while it is open) and `GET /chat/image?key=&path=[&copy=]` (an attached image or one a step showed, `copy` in its place when the file can't be read: from the
   attachment store with `agentSessionAttachment.read`, any other path with `files.readChatImage {worktree, path}`
   under the host's chat-image rule, as Orca mobile reads them; two reads at a time, an image type from a fixed list
   (no SVG), `no-store`; 404 when the host refuses or lacks the method, 502 or 503 when it did not answer) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the

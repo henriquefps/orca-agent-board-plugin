@@ -491,7 +491,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .prompt .pq { font-weight: 500; font-size: 0.9375rem; }
 .prompt .eyebrow { margin: 4px 0 0; }
 .prompt .acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.prompt .acts .btn { min-height: 2.75rem; }
+.prompt .acts .btn { min-height: 2.75rem; height: auto; max-width: 100%; padding-block: 6px; overflow-wrap: anywhere; }
 .choices { display: grid; gap: 6px; }
 .choice { display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--input); border-radius: 10px; padding: 8px 12px; min-height: 2.75rem; }
 .choice .grow { flex: 1; min-width: 0; }

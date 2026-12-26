@@ -151,6 +151,8 @@ import Testing
         #expect(ChatRewind(LinkJSON(["ok": true, "value": ["itemId": "i", "epoch": "e2"]])) == ChatRewind())
         #expect(ChatRewind(LinkJSON(["ok": true, "value": ["itemId": "i", "epoch": "e2", "filesRestored": false, "filesRollbackIncomplete": true]]))
             == ChatRewind(filesRestored: false, filesRollbackIncomplete: true))
+        #expect(ChatRewind(LinkJSON(["ok": true, "value": ["filesRestored": false, "filesPartlyRestored": ["folder": "/w", "backupDir": "/b"]]])).filesPartlyRestored
+            == .init(folder: "/w", backupDir: "/b"))
         func refused(_ r: [String: Any]) -> String? { ChatRewind(LinkJSON(["ok": false, "refusal": r])).refused }
         #expect(refused(["code": "agent_session_operation_invalid", "message": "agent_session_rewind:busy", "details": ["reason": "rewindRefused", "rewindReason": "busy"]]) == "busy")
         #expect(refused(["code": "agent_session_operation_invalid", "rewindReason": "stale-epoch"]) == "stale-epoch", "older hosts put it beside the code")
@@ -201,6 +203,12 @@ import Testing
         #expect(head.batchRevision == "rev-1" && head.batchBlock == "held" && head.mail == nil)
         let mail = ChatQueued(LinkJSON(["messageId": "b", "body": ["kind": "message", "role": "user", "blocks": [], "from": ["kind": "agent", "senders": []]]]))
         #expect(mail.mail == true && mail.batchRevision == nil)
+        // A send of Orca's own names its automation or workspace; the words written for the agent stay out.
+        func own(_ body: [String: Any]) -> ChatQueued { ChatQueued(LinkJSON(["messageId": "o", "limitHeld": true, "body": body.merging(["kind": "message", "role": "user", "blocks": [["type": "text", "text": "[Orca sent this]"]]]) { $1 }])) }
+        let run = own(["origin": "automation-run", "automationRun": ["runId": "r", "automation": ["name": "Morning triage"]]])
+        #expect(run.orca == "automation-run" && run.text == "Morning triage")
+        let took = own(["origin": "took-over", "tookOver": ["workspace": "checkout"]])
+        #expect(took.orca == "took-over" && took.text == "checkout" && own(["origin": "card-answer"]).text == "" && mail.orca == nil)
         let turn = ChatItem(LinkJSON(["itemId": "t", "revision": 1, "sequence": 3, "body": ["kind": "turn", "turnId": "run-7", "state": "running"]]))
         #expect(turn.turnId == "run-7" && turn.state == "running")
     }
@@ -411,6 +419,7 @@ import Testing
         for (command, shown) in [
             ("cd ~/code/shop && npm test", "npm test"),
             ("set -euo pipefail\ncd \"$DIR\"\n# the tests\nnpm test\nnpm run lint", "npm test …"),
+            ("export NODE_ENV=test\nDIR=\"$HOME/app\"\nnpm test", "npm test"), ("OUT=$(mktemp)\nnpm test", "OUT=$(mktemp) …"),
             ("swift test \\\n  --filter A", "swift test --filter A"),
             ("cd \"$(git rev-parse --show-toplevel)\" && ls", "cd \"$(git rev-parse --show-toplevel)\" && ls"), // the path runs code
             ("cd ~/code", "cd ~/code"),

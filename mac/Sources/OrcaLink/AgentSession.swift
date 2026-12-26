@@ -189,14 +189,23 @@ public struct ChatRewind: Codable, Equatable, Sendable {
     /// The files that were asked back: whether they came, and whether undoing a failed restore left some changed.
     public var filesRestored: Bool?
     public var filesRollbackIncomplete: Bool?
+    /// A restore that stopped midway: the folder it left partly restored, and where the backup of its files is.
+    public var filesPartlyRestored: PartlyRestored?
 
-    public init(refused: String? = nil, filesRestored: Bool? = nil, filesRollbackIncomplete: Bool? = nil) {
+    public struct PartlyRestored: Codable, Equatable, Sendable {
+        public var folder: String, backupDir: String
+    }
+
+    public init(refused: String? = nil, filesRestored: Bool? = nil, filesRollbackIncomplete: Bool? = nil, filesPartlyRestored: PartlyRestored? = nil) {
         self.refused = refused; self.filesRestored = filesRestored; self.filesRollbackIncomplete = filesRollbackIncomplete
+        self.filesPartlyRestored = filesPartlyRestored
     }
 
     public init(_ r: LinkJSON) {
         if r["ok"].isTrue {
-            self.init(filesRestored: r["value"]["filesRestored"].optBool, filesRollbackIncomplete: r["value"]["filesRollbackIncomplete"].optBool)
+            let left = r["value"]["filesPartlyRestored"]
+            self.init(filesRestored: r["value"]["filesRestored"].optBool, filesRollbackIncomplete: r["value"]["filesRollbackIncomplete"].optBool,
+                      filesPartlyRestored: left["folder"].optString.flatMap { f in left["backupDir"].optString.map { PartlyRestored(folder: f, backupDir: $0) } })
             return
         }
         let f = r["refusal"]
@@ -826,11 +835,11 @@ public struct ChatItem: Codable, Equatable, Sendable {
         return nil
     }
 
-    /// A command cut to what it runs, as Orca's rows show it: without the `cd`, `set` and comment lines on its way there
+    /// A command cut to what it runs, as Orca's rows show it: without the `cd`, `set`, assignment and comment lines on its way there
     /// (a `cd` whose path runs code stays), its first line only, "…" for the lines after it.
     static func commandLine(_ s: String) -> String {
         let whole = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        let setup = #"^(?:cd[ \t]+(?:"[^"`(]*"|'[^']*'|[^\s;&|"'`()<>]+)[ \t]*(?:&&|;|\n)|#[^\n]*(?:\n|$)|set(?:[ \t]+[-+]\w+(?:[ \t]+[a-z]+)?)+[ \t]*(?:&&|;|\n))\s*"#
+        let setup = #"^(?:cd[ \t]+(?:"[^"`(]*"|'[^']*'|[^\s;&|"'`()<>]+)[ \t]*(?:&&|;|\n)|#[^\n]*(?:\n|$)|(?:export[ \t]+)?[A-Za-z_]\w*=(?:[\w./:$@%+~-]*|"[\w./:$@%+~ -]*"|'[^'\n]*')[ \t]*\n|set(?:[ \t]+[-+]\w+(?:[ \t]+[a-z]+)?)+[ \t]*(?:&&|;|\n))\s*"#
         var text = whole
         while let r = text.range(of: setup, options: .regularExpression) { text.removeSubrange(r) }
         if text.isEmpty { text = whole }
@@ -1416,6 +1425,9 @@ public struct ChatQueued: Codable, Equatable, Sendable {
     public var steers: Bool?
     /// Another agent's mail waiting in the queue: Send all leaves it to be delivered on its own.
     public var mail: Bool?
+    /// A send of Orca's own (`automation-run`, `bot-created`, `took-over`, `card-answer`): `text` is then only what it
+    /// names (the automation, the workspace), never the words written for the agent.
+    public var orca: String?
     /// On the first card, where the host takes Send all: the queue's revision, and why it can't go as one now
     /// (`held`, `command`, `separate`, `settings`, `working`, … Orca's `QUEUE_BATCH_BLOCK_COPY` keys).
     public var batchRevision: String?
@@ -1430,6 +1442,11 @@ public struct ChatQueued: Codable, Equatable, Sendable {
         let blocks = j["body"]["blocks"].array + j["blocks"].array
         text = blocks.filter { $0["type"].string == "text" }.map { $0["text"].string }.joined(separator: "\n")
         if text.isEmpty { text = j["text"].string }
+        let body = j["body"]
+        if let o = body["origin"].optString, ["automation-run", "bot-created", "took-over", "card-answer"].contains(o) {
+            orca = o
+            text = o == "automation-run" ? body["automationRun"]["automation"]["name"].string : o == "took-over" ? body["tookOver"]["workspace"].string : ""
+        }
     }
 }
 

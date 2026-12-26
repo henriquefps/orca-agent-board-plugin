@@ -504,7 +504,10 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         lock.withLock { uploads[path] = bytes }
         return path
     }
-    public func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
+    /// One page, for the phone check: a visual whose script keeps something in the browser's storage.
+    public func chatVisual(_ sessionId: String, file: String) async throws -> String? {
+        file == "storage.html" ? "<p>hi</p><script>localStorage.setItem('n', 1); localStorage.m = 2; sessionStorage.clear(); parent.postMessage({ stored: localStorage.getItem('n') + localStorage.m + localStorage.length + localStorage.getItem('x') }, '*')</script>" : nil
+    }
     public func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
     public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? {
         guard let d = lock.withLock({ uploads[path] }), let m = ChatFilePolicy.images[(path as NSString).pathExtension.lowercased()] else { return nil }

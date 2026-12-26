@@ -2080,6 +2080,47 @@ for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }])
   await ctx.close()
 }
 
+// An answer half given (a choice, a note to go with a decline) is still there after leaving the chat and coming back; a
+// permission's long choice wraps inside its button; a visual's script that uses the browser's storage runs.
+{
+  const { ctx, page } = await open(browser, { width: 360 })
+  const tag = 'half an answer 360px'
+  await openChat(page)
+  await page.locator('#chat .row.r-question .choice').first().tap(); await page.waitForTimeout(200)
+  await page.locator('#chat textarea.decline-words').first().fill('not that branch'); await page.waitForTimeout(200)
+  const state = () => page.evaluate(() => ({ on: document.querySelector('#chat .row.r-question .choice')?.classList.contains('on'), words: document.querySelector('#chat textarea.decline-words')?.value }))
+  const before = await state()
+  await page.goBack(); await page.waitForTimeout(400)
+  const left = await page.evaluate(() => document.querySelector('#chat').hidden)
+  await openChat(page)
+  const after = await state()
+  ok(before.on && before.words === 'not that branch' && left && after.on && after.words === before.words, `${tag}: the choice and the note are kept after leaving the chat (${JSON.stringify(after)})`)
+  const long = await page.evaluate(() => {
+    const b = document.querySelector('#chat .prompt .acts.opts .btn')
+    b.textContent = 'Yes, and don’t ask again for commands that start with git push in /home/me/projects/' + 'checkout-'.repeat(12)
+    const r = b.getBoundingClientRect(), box = b.closest('.prompt').getBoundingClientRect()
+    return { shown: r.height > 0, inside: r.left >= box.left && r.right <= box.right, fits: b.scrollHeight <= b.clientHeight + 1 && b.scrollWidth <= b.clientWidth + 1 }
+  })
+  // The note typed above hides the choices: clear it to measure them.
+  if (!long.shown) { await page.locator('#chat textarea.decline-words').first().fill(''); await page.waitForTimeout(200) }
+  const fits = long.shown ? long : await page.evaluate(() => {
+    const b = document.querySelector('#chat .prompt .acts.opts .btn'), r = b.getBoundingClientRect(), box = b.closest('.prompt').getBoundingClientRect()
+    return { shown: r.height > 0, inside: r.left >= box.left && r.right <= box.right, fits: b.scrollHeight <= b.clientHeight + 1 && b.scrollWidth <= b.clientWidth + 1 }
+  })
+  ok(fits.shown && fits.inside && fits.fits, `${tag}: a permission's long choice wraps inside its button (${JSON.stringify(fits)})`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-prompt-long.png` })
+  const stored = await page.evaluate(() => new Promise((done) => {
+    const f = document.createElement('iframe')
+    f.setAttribute('sandbox', 'allow-scripts')
+    addEventListener('message', (e) => { if (e.source === f.contentWindow && e.data?.stored) done(e.data.stored) })
+    setTimeout(() => done(null), 5000)
+    f.src = `/chat/visual?key=${encodeURIComponent(new URLSearchParams(location.hash.slice(1)).get('chat') || document.querySelector('.card')?.dataset.id)}&file=storage.html`
+    document.body.append(f)
+  }))
+  ok(stored === '122null', `${tag}: a visual's script can use localStorage (${stored})`)
+  await ctx.close()
+}
+
 // The Queued list (360 px): Delete sits on the far side from Send now, their touch targets apart; Delete takes two taps
 // within 3 s, as Clear. Send now steers the message into the running turn: it leaves the list and shows in the
 // transcript as the person's message at once (dimmed), then as the host's copy (held back here 1.5 s). Last, as the

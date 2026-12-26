@@ -228,6 +228,7 @@ test('withoutCards: a Codex automation card leaves the reply, one in code and ot
   const shown = (text, more) => applyFrame({}, { page: { items: [it('a', 1, 'message', { role: 'assistant', text, ...more })] } }).items.get('a').text
   assert.equal(shown(`Scheduled.\n\n${auto}\n`), 'Scheduled.')
   assert.equal(shown(`One ${auto} two`), 'One  two')
+  assert.equal(shown(`Paused.\n\n${card('{"display_automation":{"mode":"view","id":"a-1"}}')}`), 'Paused.')
   for (const text of [`\`\`\`\n${auto}\n\`\`\``, card('{"weather":{}}'), 'plain ']) assert.equal(shown(text), text)
   assert.equal(shown(auto, { role: 'user' }), auto)
   assert.deepEqual(chatRows([withoutCards(it('a', 1, 'message', { role: 'assistant', text: auto }))]), [])
@@ -266,6 +267,29 @@ test('chatRows: a message steered into the running turn shows where it came, spl
   const done = chatRows([...items.slice(0, 1), { ...items[1], state: 'completed', endedAt: 8000 }, ...items.slice(2)], 9000)
   assert.equal(done.at(-1).running, false)
   assert.equal(done.at(-1).ms, 2000)
+})
+
+test('chatRows: the answer to a person\'s message steered into a turn stays out of the steps, whatever came after it', () => {
+  const items = (from) => [
+    it('u1', 1, 'message', { role: 'user', text: 'fix it' }),
+    it('T1', 2, 'turn', { state: 'completed', startedAt: 2000, endedAt: 12000 }),
+    it('b1', 3, 'tool-call', { name: 'Bash', turn: 'T1' }),
+    it('s1', 4, 'message', { role: 'user', text: 'why that file?', turn: 'T1', ...from }),
+    it('a1', 5, 'message', { role: 'assistant', text: 'Because it holds the bug.', turn: 'T1' }),
+    it('b2', 6, 'tool-call', { name: 'Edit', turn: 'T1' }),
+    it('a2', 7, 'message', { role: 'assistant', text: 'more', turn: 'T1' }),
+    it('a3', 8, 'message', { role: 'assistant', text: 'Fixed.', turn: 'T1' }),
+  ]
+  const after = (rows) => rows.slice(rows.findIndex((r) => r.id === 's1') + 1).map((r) => [r.kind, r.id])
+  assert.deepEqual(after(chatRows(items(), 20000)), [['reply', 'a1'], ['steps', 'T1:s1:steps'], ['reply', 'a3']])
+  // A thought before the answer does not push it under the steps.
+  assert.deepEqual(after(chatRows([...items().map((i) => (i.seq > 4 ? { ...i, seq: i.seq + 1 } : i)), it('th', 5, 'message', { role: 'reasoning', text: 'hm', turn: 'T1' })], 20000)),
+    [['reply', 'a1'], ['steps', 'T1:s1:steps'], ['reply', 'a3']])
+  // Work before the answer keeps its place above it.
+  const late = items(); [late[4].seq, late[5].seq] = [6, 5]
+  assert.deepEqual(after(chatRows(late, 20000)), [['steps', 'T1:s1:steps'], ['reply', 'a1'], ['reply', 'a3']])
+  // Another agent's mail is not a person's message: its answer folds as before.
+  assert.deepEqual(after(chatRows(items({ from: { kind: 'mail', senders: [] } }), 20000)), [['steps', 'T1:s1:steps'], ['reply', 'a3']])
 })
 
 test('steering: a queued message Send now steered shows as the person\'s message until the turn takes it in', () => {
@@ -1395,6 +1419,7 @@ test('sendAllOffer: Send all shows from two queued messages on a host that takes
   assert.deepEqual(sendAllOffer(chat(), [{ ...cards[0], batchBlock: 'newer-reason' }, cards[1]], { caps, status: 'working' }), { block: 'unavailable' })
   assert.deepEqual(sendAllOffer(chat(), [{ id: 'a' }, cards[1]], { caps, status: 'working' }), { block: 'changed' })
   assert.deepEqual(sendAllOffer(chat(), [cards[0], { ...cards[1], mail: true }], { caps, status: 'working' }), { block: 'separate' })
+  assert.deepEqual(sendAllOffer(chat(), [cards[0], { ...cards[1], orca: 'automation-run' }], { caps, status: 'working' }), { block: 'separate' })
   assert.deepEqual(sendAllOffer(chat(), [cards[0], { ...cards[1], targetAgent: 'codex' }], { caps, status: 'working', agent: 'claude' }), { block: 'settings' })
   assert.deepEqual(sendAllOffer(chat([], false), [cards[0], { ...cards[1], targetAgent: 'codex' }], { caps, status: 'done', agent: 'claude' }).batch?.messageIds, ['a', 'b'])
   const t = (s) => `«${s}»`
@@ -1479,7 +1504,7 @@ test('queue refusal: Orca\'s queue reasons in the phone\'s language, else the ho
 
 // MARK: Edit and resend
 
-import { REWIND_CAP, returnedMessage, returnedText, rewindBlock, rewindTargets, rewindWords } from './lib.js'
+import { queuedLabel, usageNow, REWIND_CAP, returnedMessage, returnedText, rewindBlock, rewindTargets, rewindWords } from './lib.js'
 
 const rwItem = (id, seq, kind, more = {}) => ({ id, seq, idx: 0, rev: 1, kind, ...more })
 const rwUser = (id, seq, more = {}) => rwItem(id, seq, 'message', { role: 'user', text: id, rewindable: true, ...more })
@@ -1504,6 +1529,26 @@ test('rewindBlock: only an idle, connected chat with nothing queued', () => {
   assert.equal(at({}, [rwItem('p', 1, 'approval', { resolution: 'pending' })]), 'busy')
   for (const m of [{ live: false }, { reconnecting: true }, { ended: true }, { epoch: null }]) assert.equal(at(m), 'unavailable', JSON.stringify(m))
   assert.equal(at({ rewinding: 'u1', working: true }), 'pending')
+})
+
+test('rewindWords: a restore that stopped midway names the folder and the backup, where the host says them', () => {
+  const t = (s, ...a) => format(s, a)
+  assert.match(rewindWords('files-partial', t, { folder: '/work/app', backupDir: '/work/backup' }), /in \/work\/app may .* kept in \/work\/backup\./)
+  assert.match(rewindWords('files-partial', t), /kept on disk/)
+})
+
+test('queuedLabel: a queued send of Orca\'s own says what it is', () => {
+  const t = (s, ...a) => format(s, a)
+  assert.equal(queuedLabel({ text: 'my words' }, t), 'my words')
+  assert.equal(queuedLabel({ text: 'Morning triage', orca: 'automation-run' }, t), 'Automation · Morning triage')
+  assert.equal(queuedLabel({ text: 'checkout', orca: 'took-over' }, t), 'Took over checkout')
+  assert.equal(queuedLabel({ text: '', orca: 'card-answer' }, t), 'Orca')
+})
+
+test('usageNow: a limit whose reset passed reads 0% with no countdown', () => {
+  assert.deepEqual(usageNow({ label: '5h', usedPercent: 97, resetsAt: 1000 }, 1000), { label: '5h', usedPercent: 0, resetsAt: null })
+  assert.equal(usageNow({ usedPercent: 97, resetsAt: 1001 }, 1000).usedPercent, 97)
+  assert.equal(usageNow({ usedPercent: 97, resetsAt: null }, 1000).usedPercent, 97)
 })
 
 test('rewindWords: a reason a newer host writes still says something', () => {
