@@ -5,7 +5,7 @@
 import { chatsToDrop } from './lib.js'
 
 const DB = 'agent-board'
-const DRAFTS = 'ab.chat-drafts', LATER = 'ab.chat-later'
+const DRAFTS = 'ab.chat-drafts', LATER = 'ab.chat-later', SENT = 'ab.chat-later-sent'
 let opening = null
 
 function db() {
@@ -95,7 +95,7 @@ export async function clearSaved() {
   clearTimeout(boardTimer)
   boardTimer = 0
   boardNext = null
-  try { localStorage.removeItem(DRAFTS); localStorage.removeItem(LATER) } catch { /* nothing kept */ }
+  try { localStorage.removeItem(DRAFTS); localStorage.removeItem(LATER); localStorage.removeItem(SENT) } catch { /* nothing kept */ }
   await run('board', 'readwrite', (s) => s.clear())
   await run('chats', 'readwrite', (s) => s.clear())
 }

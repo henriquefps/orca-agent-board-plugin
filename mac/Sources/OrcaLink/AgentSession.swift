@@ -278,7 +278,9 @@ extension OrcaLinkConnection {
         var fields: [String: Any] = ["body": ["kind": "message", "role": "user", "blocks": blocks]]
         if queue { fields["delivery"] = "queue-if-active" }
         if let continuing, supports(ChatCapability.limitContinuation) { fields["usageLimitContinuationOfTurnItemId"] = continuing }
-        return try await chatWrite(ChatMethod.send, sessionId: sessionId, fence: fence, fields: fields)
+        // Orca answers an idle chat's send only once its agent took the message, and holds it for up to 120 s
+        // (a cold start): a shorter wait here reports a failure for a message that was delivered.
+        return try await chatWrite(ChatMethod.send, sessionId: sessionId, fence: fence, fields: fields, timeout: 130)
     }
 
     /// Stop: whatever the chat has in flight.

@@ -474,9 +474,11 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   the field and takes it off the list; what the field held takes its place there, so nothing is lost. **Remove** has Undo too.
   Nothing is ever sent by itself. With two or more saved, **Send all as one message**, under the list, sends them together: the oldest
   first, each its own paragraphs, with all their quotes, mentions, files and tasks (a task or a file that is on two goes once). It goes
-  as any message, queued while the agent works; what the field holds stays there. The list empties once the chat's computer took the message;
-  refused, it stays whole and the app says why. A message with several tasks keeps its limit of 9,000 characters: past it nothing is
-  sent. The list stays on this phone, beside the drafts (`ab.chat-later`), with no age limit.
+  as any message, queued while the agent works; what the field holds stays there. The list empties once the chat's computer has the message:
+  its reply, or the message's copy in the chat, whichever comes first, so a slow reply, a dropped connection or a closed app leave nothing
+  behind. Until one of them says, the list offers no second Send all. Refused, it stays whole and the app says why. A message with several
+  tasks keeps its limit of 9,000 characters: past it nothing is sent. The list stays on this phone, beside the drafts (`ab.chat-later`),
+  with no age limit.
 
   | The composer (light) | (dark) | The three pills (light) | (dark) |
   |---|---|---|---|
@@ -1169,7 +1171,8 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   else the model's default); `chat.setOption {optionKey: "effort"}` changes it. Once the chat takes a `model` or
   `effort`, the engine tells the host with `settings.mutateNativeChatSessionOptions {type: "apply-picks", agent,
   sessionId, picks: [{modelId, optionId, value}]}` (an effort under the chat's current model); an older host refuses it
-  and nothing changes. Writes carry Orca's mutation envelope: an operation id
+  and nothing changes. Orca answers an idle chat's `send` only once its agent took the message, and holds it for up to 120 s
+  while the agent starts; the engine waits 130 s. Writes carry Orca's mutation envelope: an operation id
   (`<ms>-<32 hex>`), the fence the stream last gave, and the payload's fingerprint (sha256 of `{method, sessionId,
   fields}` with sorted keys, as JavaScript's `JSON.stringify` writes it). Tests run on frames captured from a real
   host (`mac/Tests/OrcaLinkTests/Fixtures`).

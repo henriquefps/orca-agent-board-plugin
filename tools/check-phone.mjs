@@ -2079,6 +2079,42 @@ for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }])
   ok(await pill() === null && await page.inputValue('#chat-text') === kept, `${tag}: the list is empty, the pill gone, and the field as it was`)
   await ctx.close()
 }
+// A real host holds the reply to an idle chat's send until its agent took the message: the copy is in the chat long
+// before, and the reply can be a time-out or never come (the app closed meanwhile). A send that never got there stays.
+{
+  const { ctx, page } = await open(browser, { width: 390 }), tag = 'send all saved, the reply'
+  let reply = 'ok', held = null
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    ws.onMessage((m) => { const j = JSON.parse(m); if (j.type === 'chat.send') { held = j.id; if (reply === 'unsent') return } server.send(m) })
+    server.onMessage((m) => {
+      const j = JSON.parse(m)
+      if (j.type !== 'reply' || j.id !== held || reply === 'ok') return ws.send(m)
+      held = null
+      if (reply === 'late') setTimeout(() => ws.send(JSON.stringify({ type: 'reply', id: j.id, ok: false, error: { code: 'runtime_timeout', message: 'Timed out waiting for agentSession.send.' } })), 1200)
+    })
+  })
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card')
+  const settle = (ms = 400) => page.waitForTimeout(ms), pill = () => page.evaluate(() => { const e = document.querySelector('#chat .later-pill'); return e.hidden ? null : e.textContent.trim() })
+  const sendTwo = async (n) => {
+    for (const text of [`first of pair ${n}`, `second of pair ${n}`]) { await page.fill('#chat-text', text); await page.tap('#chat [data-c="save-later"]'); await settle() }
+    await page.tap('#chat .later-pill'); await page.waitForSelector('.sheet [data-act="chat-later-send"]'); await settle()
+    await page.tap('.sheet [data-act="chat-later-send"]')
+  }
+  const restart = async () => { await page.goto(`${base}/`); await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items .card'); await openChat(page) }
+  await openChat(page)
+  reply = 'late'; await sendTwo(1); await settle(2500)
+  const late = { pill: await pill(), toast: await page.evaluate(() => document.querySelector('#toast').textContent) }
+  ok(late.pill === null && !late.toast.includes('Timed out'), `${tag}: a time-out after the copy arrived: the list is empty and nothing says it failed (${JSON.stringify(late)})`)
+  await page.evaluate(() => localStorage.removeItem('ab.chat-later'))
+  reply = 'lost'; await sendTwo(2); await settle(1500); await restart()
+  ok(await pill() === null, `${tag}: none ever, and the app closed: the list is empty once the chat opens again (${await pill()})`)
+  await page.evaluate(() => localStorage.removeItem('ab.chat-later'))
+  reply = 'unsent'; await sendTwo(3); await settle(); await restart()
+  await page.tap('#chat .later-pill'); await page.waitForSelector('.sheet .later-row'); await settle()
+  ok(await pill() === '2' && !!await page.$('.sheet [data-act="chat-later-send"]'), `${tag}: never got there, the app closed: the list is whole, with Send all again`)
+  await ctx.close()
+}
 
 // An answer half given (a choice, a note to go with a decline) is still there after leaving the chat and coming back; a
 // permission's long choice wraps inside its button; a visual's script that uses the browser's storage runs.
