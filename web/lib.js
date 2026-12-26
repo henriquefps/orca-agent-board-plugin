@@ -405,7 +405,7 @@ export function splitVisuals(text) {
 }
 
 const CARD = /\uE200genui\uE202([^\uE200\uE201]*)\uE201/g
-const AUTOMATION_CARD = /^\s*\{\s*"display_automation"\s*:\s*\{[^]*?"automation_id"\s*:\s*"[^"]/
+const AUTOMATION_CARD = /^\s*\{\s*"display_automation"\s*:\s*\{[^]*?"(?:automation_id|id)"\s*:\s*"[^"]/
 
 /** An item as the chat keeps it: a Codex reply without the automation cards it can hold (private-use marks around raw
  *  JSON meant for Codex's own app), as Orca drops them. One written in code, and any other card, stays. */
@@ -730,6 +730,17 @@ export function sendNowInterrupts(q, working, options, agent) {
  *  tap's own mark until the host answers): the person's dimmed message in the transcript, not a Queued row, as Orca. */
 export const steering = (chat) => (chat.queued || []).filter((q) => q.steers && (chat.working || q.sent))
 
+/** A Queued row's words: a send of Orca's own by what it is (an automation's name, …), any other by its text. */
+export function queuedLabel(q, t) {
+  switch (q.orca) {
+    case undefined: case null: return q.text
+    case 'automation-run': return q.text ? `${t('Automation')} · ${q.text}` : t('Automation')
+    case 'bot-created': return t('Bot created')
+    case 'took-over': return q.text ? t('Took over %@', q.text) : 'Orca'
+    default: return 'Orca'
+  }
+}
+
 /** Orca's words for why Send all can't go now (its `QUEUE_BATCH_BLOCK_COPY`), by the host's or this phone's reason. */
 export function sendAllWhy(block, t) {
   switch (block) {
@@ -775,7 +786,7 @@ export function sendAllOffer(chat, cards, { caps = [], status, connected = true,
   const block = !connected ? 'unavailable' : status === 'waiting' ? 'prompt' : busy || (working && !turnId) ? 'working'
     : head.batchBlock ? (SEND_ALL_BLOCKS.has(head.batchBlock) ? head.batchBlock : 'unavailable')
     : !head.batchRevision ? 'changed'
-    : cards.some((q) => q.mail) ? 'separate'
+    : cards.some((q) => q.mail || q.orca) ? 'separate'
     : turnId && cards.some((q) => q.targetAgent && agent && q.targetAgent !== agent) ? 'settings' : null
   if (block) return { block }
   return { batch: { revision: head.batchRevision, messageIds: cards.map((q) => q.id), ...(turnId ? { liveTurnId: turnId } : {}) } }
@@ -790,13 +801,14 @@ const blankText = (it) => it.kind === 'message' && it.role !== 'user' && !/\S/.t
 /** The transcript as rows: a person's messages, and per turn its steps (tool calls, reasoning, a subagent's rows and
  *  the replies before the last, collapsed as "Worked for …"), its prompts, its last reply and the files it changed.
  *  A message steered into a running turn (the host scopes it to that turn) shows where it came, as Orca: the turn's
- *  work before it reads as done, and what follows is its own part of the turn. */
+ *  work before it reads as done, and what follows is its own part of the turn, whose first reply (the answer to a
+ *  person's message) never folds into the steps. */
 export function chatRows(itemsIn, now = Date.now()) {
   const items = [...itemsIn].filter((it) => !blankText(it)).sort(order)
   const rows = [], cur = new Map(), recs = new Map(), steers = new Map()
   const turnOf = (id) => {
     let t = cur.get(id)
-    if (!t) { const s = steers.get(id); t = { id: s ? `${id}:${s.id}` : id, tid: id, items: [], start: s?.at }; cur.set(id, t); rows.push({ kind: 'turn', t }) }
+    if (!t) { const s = steers.get(id); t = { id: s ? `${id}:${s.id}` : id, tid: id, items: [], start: s?.at, answers: !!s && !agentMessage(s) }; cur.set(id, t); rows.push({ kind: 'turn', t }) }
     return t
   }
   for (const it of items) {
@@ -824,8 +836,9 @@ function turnRows(t, now) {
   const running = t.turn?.state === 'running' && t.end == null
   const replies = t.items.filter((it) => it.kind === 'message' && it.role === 'assistant' && !it.sub)
   const last = replies[replies.length - 1]
+  const first = t.answers && replies.length > 1 ? replies[0] : null
   const prompts = t.items.filter((it) => it.kind === 'approval' || it.kind === 'question')
-  const steps = t.items.filter((it) => it !== last && !prompts.includes(it) && it.kind !== 'status')
+  const steps = t.items.filter((it) => it !== last && it !== first && !prompts.includes(it) && it.kind !== 'status')
   const start = t.start ?? t.turn?.startedAt ?? t.items[0]?.at
   const end = running ? now : (t.end ?? t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
   const out = []
@@ -833,11 +846,14 @@ function turnRows(t, now) {
   // A running turn that only answers so far says it works under its reply: the row leaves when the turn ends, and the
   // words being read must not move up then.
   const under = running && !steps.length && last
+  const early = first && (!steps.length || order(first, steps[0]) < 0)
+  if (early) out.push({ kind: 'reply', id: first.id, item: first })
   if (!under && (steps.length || running)) out.push(head)
   // Its own row, so a running turn's ticking header never reloads them.
   const images = [...new Set(steps.flatMap((it) => it.kind === 'tool-call' ? it.images || [] : []))]
   const copies = Object.fromEntries(steps.filter((it) => it.imageCopy).map((it) => [it.images[0], it.imageCopy]))
   if (images.length) out.push({ kind: 'images', id: `${t.id}:images`, images, copies })
+  if (first && !early) out.push({ kind: 'reply', id: first.id, item: first })
   // What the agent asked after its words shows after them.
   const late = prompts.filter((p) => last && order(p, last) > 0)
   for (const p of prompts) if (!late.includes(p)) out.push({ kind: p.kind, id: p.id, item: p })
@@ -1594,8 +1610,9 @@ export function rewindBlock(chat) {
     chat.pending?.some((p) => p.state === 'sending') ? 'busy' : null
 }
 
-/** What a rewind says, by Orca's reason (the host's refusal, or this phone's own). */
-export function rewindWords(reason, t) {
+/** What a rewind says, by Orca's reason (the host's refusal, or this phone's own). `left`: the folder a restore left partly
+ *  done and its backup, where the host says. */
+export function rewindWords(reason, t, left) {
   switch (reason) {
     case 'unsupported': return t("This chat can't go back to an earlier message.")
     case 'history-not-paginated': return t("This older Codex chat can't go back to an earlier message. Start a new chat to use Rewind to here.")
@@ -1614,7 +1631,9 @@ export function rewindWords(reason, t) {
     case 'git-index-locked': return t('Git is busy in this workspace (.git/index.lock is held). Wait for the other Git operation to finish and try again.')
     case 'file-restore-failed': return t('Orca could not restore the workspace files for this message. Nothing was changed.')
     case 'files-failed': return t('Chat was rewound, but workspace files could not be restored. File changes on disk were kept.')
-    case 'files-partial': return t('Chat was rewound, but workspace file restore and rollback did not finish cleanly. A backup of your previous files was kept on disk.')
+    case 'folder-changed': return t("Orca can't confirm this drive letter still leads to the folder the snapshot was taken in. Nothing was changed.")
+    case 'folder-unverified': return t("Orca couldn't check where this drive leads. Nothing was changed. Try again. If this keeps happening, restart or update Orca.")
+    case 'files-partial': return left ? t('Chat was rewound, but the files in %@ may be only partly restored. A backup of your previous files was kept in %@.', left.folder, left.backupDir) : t('Chat was rewound, but workspace file restore and rollback did not finish cleanly. A backup of your previous files was kept on disk.')
     default: return t("Orca couldn't go back to this message. Check the conversation before continuing.")
   }
 }
@@ -1623,6 +1642,8 @@ export function rewindWords(reason, t) {
 export function rewindFilesWords(reason, t) {
   switch (reason) {
     case 'non-git': return t('This folder is not a Git repository.')
+    case 'folder-changed': return t("Orca can't confirm this drive letter still leads to the folder the snapshot was taken in.")
+    case 'folder-unverified': return t("Orca couldn't check where this drive leads. Try again. If this keeps happening, restart or update Orca.")
     case 'workspace-busy': return t('Another chat is active in this workspace. Stop it first to rewind files.')
     case 'capture-failed': return t('The file snapshot for this message could not be saved.')
     case 'no-checkpoint': return t('No file snapshot was saved for this message.')
@@ -2088,6 +2109,9 @@ export function usageAccountLabel(a, provider, t) {
     default: return a?.reason === 'signedOut' ? t('Not signed in') : t('Account unavailable')
   }
 }
+
+/** A usage window as it reads now: 0% once its reset passed, until the next reading, as Orca. */
+export const usageNow = (w, now = Date.now()) => w.resetsAt != null && w.resetsAt <= now ? { ...w, usedPercent: 0, resetsAt: null } : w
 
 /** "Resets in 3h 54m" (whole units, days and hours past a day), "Resets now" once it passed; null with no reset time. */
 export function resetLabel(resetsAt, t, now = Date.now()) {

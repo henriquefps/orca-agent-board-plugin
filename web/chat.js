@@ -5,7 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
-import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
+import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, resetLabel, usageAccountLabel, usageLevel, usageNow, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
@@ -45,6 +45,9 @@ export const chatKey = () => C?.key ?? null
 
 // MARK: Opening and closing
 
+/** Each chat's half-typed answers and notes to its questions and permissions, by item: leaving the chat keeps them. */
+const typing = new Map()
+
 /** Shows `key`'s chat (building the view once) and asks the engine for it. From the Inbox or a task: `at` the message (an item
  *  id) to show instead of the latest. `back`: no message was asked for, so a chat left for one of its tasks is where it was. */
 export function showChat(key, { at = null, back = false } = {}) {
@@ -54,10 +57,11 @@ export function showChat(key, { at = null, back = false } = {}) {
   if (C) { keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true); closeStream(C.key); setAside() }
   selected = held = ''
   disarm()
+  if (!typing.has(key)) typing.set(key, { answers: new Map(), declines: new Map() })
   C = { key, header: null, items: new Map(), epoch: null, queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
-        open: new Set(), tools: new Set(), full: new Map(), answers: new Map(), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
+        open: new Set(), tools: new Set(), full: new Map(), ...typing.get(key), attach: [], options: null, loaded: false, pending: [], pendingN: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], finished: [], workers: [], at,
-        declines: new Map(), room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
+        room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
         picks: [], mentions: null, peerBots: [], mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
   if (reading?.key === key) {
     if (back) Object.assign(C, reading)
@@ -797,7 +801,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
     // Delete on the far side from Send now, and it takes two taps (an armed one stays armed through redraws).
     const on = armed?.sel === deleteSel(q.id), dl = esc(t(on ? 'Tap again to delete' : 'Delete'))
     return `<div class="q"><button class="icon-btn${on ? ' armed' : ''}" data-c="unqueue" data-id="${esc(q.id)}" aria-label="${dl}"${on ? ` title="${dl}"` : ''}>${icon('trash')}</button>
-    <span class="grow">${esc(oneLine(q.text))}</span>
+    <span class="grow">${esc(oneLine(queuedLabel(q, t)))}</span>
     ${member ? '' : `<button class="icon-btn" data-c="sendqueued" data-id="${esc(q.id)}" aria-label="${l}" title="${l}">${icon(stop ? 'stop' : 'paper-plane-right')}</button>`}</div>` }).join('') : ''
   // A send the host has not taken yet, while the agent is busy: in the list at once, dimmed, with a clock.
   const waiting = C.pending.filter((p) => p.queued && p.state === 'sending')
@@ -984,7 +988,12 @@ async function rewind(ask) {
   const refused = r.ok ? r.result.refused : r.error?.code === 'offline' ? 'outcome-unknown' : r.error ? 'refused' : 'unavailable'
   if (!refused || refused === 'outcome-unknown') takeBack(chat, it)
   if (refused) { free(); return say(refused) }
-  if (ask.files && filesToo(ask) && r.result.filesRestored === false) say(r.result.filesRollbackIncomplete ? 'files-partial' : 'files-failed')
+  if (ask.files && filesToo(ask) && r.result.filesRestored === false) {
+    // Where the replaced files are is said nowhere else: in any chat, and for longer.
+    const left = r.result.filesPartlyRestored
+    if (left) ui.toast(rewindWords('files-partial', t, left), 'danger', 60)
+    else say(r.result.filesRollbackIncomplete ? 'files-partial' : 'files-failed')
+  }
   chat.rewound = true
   chat.room = chat.pin = null
   chat.rewindTimer = setTimeout(() => { free(); say('timeout') }, 120_000)
@@ -1332,14 +1341,16 @@ async function loadPeerBots(c) {
   if (box) box.scrollTop = top
 }
 
+const FILES_EVERY = 30_000 // ms: as long as Orca keeps its own list, so a file the agent just made turns up
 let filesTimer = 0
 function loadFiles(query) {
   clearTimeout(filesTimer)
-  if (/\s/.test(query) || C.fileHits.has(query)) return
-  const c = C
+  const c = C, had = c.fileHits.get(query)
+  if (/\s/.test(query) || (had && Date.now() - had.at < FILES_EVERY)) return
   filesTimer = setTimeout(async () => {
     const r = await ui.send('chat.mentionFiles', { key: c.key, query }, { quietly: true })
-    c.fileHits.set(query, r.ok ? r.result.paths || [] : [])
+    // A failed read keeps the last answer and is asked again.
+    c.fileHits.set(query, r.ok ? { paths: r.result.paths || [], at: Date.now() } : { paths: had?.paths || [], at: 0 })
     if (C === c && C.menu?.query === query) drawMention()
   }, 150)
 }
@@ -1364,7 +1375,7 @@ function drawMention() {
       : b.chats.length ? b.chats.map((c) => mentionRow(add({ kind: 'bot', id: b.id, name: b.name, chat: c }), icon(c.home ? 'house' : 'chat-circle'), c.home ? t('Home') : c.title || t('Chat'), c.at ? inboxAge(t, c.at) : '')).join('')
       : `<div class="mnote">${esc(t('This bot has no other chats.'))}</div>`
   } else if (m) {
-    const groups = mentionGroups({ ...C.mentions, bots: [...(C.mentions?.bots || []), ...C.peerBots] }, m.query, recentMentions(), C.fileHits.get(m.query) || [])
+    const groups = mentionGroups({ ...C.mentions, bots: [...(C.mentions?.bots || []), ...C.peerBots] }, m.query, recentMentions(), C.fileHits.get(m.query)?.paths || [])
     const title = { agent: t('Agents'), bot: t('Bots'), file: t('Files') }
     html = groups.map((g) => `<div class="eyebrow">${esc(title[g.kind])}</div>` + g.rows.map((r) => {
       const i = add(r)
@@ -1809,7 +1820,7 @@ async function usageSheet() {
   const provider = u.provider || C.header?.agent
   const note = u.error ? u.error : u.state === 'unavailable' ? t(u.payPerUse ? 'Pay per use' : 'Quota isn’t available for this account.') : ''
   s.box.insertAdjacentHTML('beforeend', ui.group(ui.row(usageAccountLabel(u.account, provider, t)), { title: t('Account used by this chat') }) +
-    ui.group(u.windows.map((w) => {
+    ui.group(u.windows.map((x) => usageNow(x)).map((w) => {
       const { pct, band } = usageLevel(w.usedPercent), reset = resetLabel(w.resetsAt, t)
       return `<div class="opt uwin"><span class="grow"><span class="label">${esc(w.label)}</span><progress class="${band}" max="100" value="${pct}" aria-label="${esc(w.label)}"></progress>${reset ? `<span class="sub">${esc(reset)}</span>` : ''}</span><span class="val">${pct}%</span></div>`
     }), { title: t('Usage'), note }) + (!u.windows.length && note ? ui.note(note) : '') + (u.state === 'error' ? retry : ''))

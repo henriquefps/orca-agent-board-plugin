@@ -90,10 +90,15 @@ enum ChatRoutes {
         let theme = dark
             ? "--background:#0a0a0a;--foreground:#fafafa;--muted:#262626;--muted-foreground:#a3a3a3;--border:#2e2e2e;--card:#171717;--primary:#60a5fa"
             : "--background:#ffffff;--foreground:#0a0a0a;--muted:#f5f5f5;--muted-foreground:#737373;--border:#e5e5e5;--card:#ffffff;--primary:#2563eb"
+        // The sandbox's opaque origin has no web storage: reading it throws and stops the page's script. It gets one that
+        // lasts while the page is open.
+        let storage = "for(const n of ['localStorage','sessionStorage']){const m=new Map(),a={getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem(k,v){m.set(String(k),String(v))},"
+            + "removeItem(k){m.delete(String(k))},clear(){m.clear()},key:i=>[...m.keys()][i]??null,get length(){return m.size}};"
+            + "Object.defineProperty(window,n,{configurable:true,value:new Proxy(a,{get:(_,k)=>k in a?a[k]:m.get(k),set:(_,k,v)=>(m.set(k,String(v)),true),deleteProperty:(_,k)=>(m.delete(k),true)})})}"
         let head = """
         <style>:root{\(theme);--font-sans:Inter,system-ui,sans-serif;--font-mono:ui-monospace,monospace;color-scheme:\(dark ? "dark" : "light")}\
         html{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5}body{margin:0}</style>\
-        <script nonce="\(nonce)">addEventListener('load',function(){var b=document.body,r=document.createRange(),s=function(){r.selectNodeContents(b);parent.postMessage({type:'orca-visual-size',height:Math.ceil(r.getBoundingClientRect().bottom+scrollY)+12},'*')};s();new ResizeObserver(s).observe(b)})</script>
+        <script nonce="\(nonce)">\(storage)addEventListener('load',function(){var b=document.body,r=document.createRange(),s=function(){r.selectNodeContents(b);parent.postMessage({type:'orca-visual-size',height:Math.ceil(r.getBoundingClientRect().bottom+scrollY)+12},'*')};s();new ResizeObserver(s).observe(b)})</script>
         """
         let isolated = !images.isEmpty
         let scripts = isolated ? "'nonce-\(nonce)'" : "'unsafe-inline' data: blob: \(cdnOrigins)"

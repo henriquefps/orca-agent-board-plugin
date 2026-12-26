@@ -1135,6 +1135,14 @@
 "Git is busy in this workspace (.git/index.lock is held). Wait for the other Git operation to finish and try again." = "O Git está ocupado neste espaço de trabalho (.git/index.lock está bloqueado). Aguarde a outra operação do Git terminar e tente novamente.";
 "Orca could not restore the workspace files for this message. Nothing was changed." = "O Orca não conseguiu restaurar os arquivos do espaço de trabalho para esta mensagem. Nada foi alterado.";
 "This folder is not a Git repository." = "Esta pasta não é um repositório Git.";
+"Orca can't confirm this drive letter still leads to the folder the snapshot was taken in." = "O Orca não consegue confirmar se esta letra de unidade ainda leva à pasta onde o snapshot foi feito.";
+"Orca can't confirm this drive letter still leads to the folder the snapshot was taken in. Nothing was changed." = "O Orca não consegue confirmar se esta letra de unidade ainda leva à pasta onde o snapshot foi feito. Nada foi alterado.";
+"Orca couldn't check where this drive leads. Try again. If this keeps happening, restart or update Orca." = "O Orca não conseguiu verificar para onde esta unidade leva. Tente de novo. Se continuar acontecendo, reinicie ou atualize o Orca.";
+"Orca couldn't check where this drive leads. Nothing was changed. Try again. If this keeps happening, restart or update Orca." = "O Orca não conseguiu verificar para onde esta unidade leva. Nada foi alterado. Tente de novo. Se continuar acontecendo, reinicie ou atualize o Orca.";
+"Chat was rewound, but the files in %@ may be only partly restored. A backup of your previous files was kept in %@." = "O chat voltou, mas os arquivos em %@ podem ter sido restaurados só em parte. Um backup dos seus arquivos anteriores ficou em %@.";
+"Automation" = "Automação";
+"Bot created" = "Bot criado";
+"Took over %@" = "Assumiu %@";
 "Another chat is active in this workspace. Stop it first to rewind files." = "Outro chat está ativo neste espaço de trabalho. Pare-o primeiro para reverter arquivos.";
 "The file snapshot for this message could not be saved." = "Não foi possível salvar o snapshot de arquivos para esta mensagem.";
 "No file snapshot was saved for this message." = "Nenhum snapshot de arquivos foi salvo para esta mensagem.";

@@ -24,7 +24,7 @@ States:
 | Feature | Orca | Capability | State |
 |---|---|---|---|
 | `/mcp` screen: the chat's MCP servers, sign in and reconnect (Claude and Codex chats) | #42224, #51236 | `agent-session.mcp.v1` | waiting for a decision |
-| Switch the agent inside a chat (Claude ↔ Codex), queued while it works | #54304, #68844, #68972 | `switch-provider.v2`, `staged-target-selection.v1` | waiting for a decision |
+| Switch the agent inside a chat (Claude ↔ Codex), queued while it works; with it, stopping a Codex chat's background commands that hold a queued switch | #54304, #68844, #68972, #83675 | `switch-provider.v2`, `staged-target-selection.v1` | waiting for a decision |
 | `/fork`: a new chat from this one, with its history | #44250 | chat command | waiting for a decision |
 | Switch account from the usage-limit card | #69188 | host accounts | waiting for a decision |
 | A bot's chat as Orca mobile draws it: its question on a card answered right in the chat, a line for what it changed in its items, and the updates that came while you were away folded into a line each | #79361, #79391, #79445, #79484, #79488, #79564, #79570, #79598, #79886; #79269, #79272, #79325 | `bots.items.v1`, `bots.item-comment-question-id.v1`, `bots.item-comment-request-id.v1`; the folding needs none | waiting for a decision |
