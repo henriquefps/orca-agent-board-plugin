@@ -314,7 +314,11 @@ html.in-settings #top, html.in-settings #board, html.in-settings #pull, html.in-
 
 /* Silence (silence.js): Settings › Notifications' first groups and the sheet of a period. */
 .opt .sil-now { white-space: normal; overflow-wrap: anywhere; }
-.sil-until input, .sil-hours input { height: 2.75rem; min-width: 0; border: 1px solid var(--input); border-radius: 10px; background: var(--group-back); color: var(--fg); padding: 0 10px; font-size: 16px; font-family: var(--mono); }
+.sil-until input, .sil-hours .field input { height: 2.75rem; min-width: 0; border: 1px solid var(--input); border-radius: 10px; background: var(--group-back); color: var(--fg); padding: 0 8px; font: 16px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+/* "11:00 PM" and the clock in half of a 320 px phone. */
+:is(.sil-until, .sil-hours) input::-webkit-calendar-picker-indicator { margin: 0; padding: 0; }
+.sil-hours .field { padding-inline: 10px; }
+.sil-until { gap: 8px; }
 .sil-until .btn { height: 2.75rem; }
 .sil-period { padding: 0 4px 0 0; }
 .sil-period [role="switch"] { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 3rem; padding: 8px 0 8px 14px; text-align: left; font-size: 0.9375rem; }
