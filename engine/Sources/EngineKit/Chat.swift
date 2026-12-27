@@ -251,9 +251,9 @@ extension Engine {
         return ChatTarget(port: port, sessionId: sessionId, header: header, worktree: "id:\(w.worktreeId)")
     }
 
-    /// Sends a message to a chat, queued while it is busy where its host can.
-    func deliver(_ target: ChatTarget, _ key: String, _ text: String, images: [String] = [], fence: Int64?, continuing: String? = nil) async throws {
-        switch try await target.port.chatSend(target.sessionId, fence: fence, text: text, imagePaths: images, queue: target.port.supports(ChatCapability.queued),
+    /// Sends a message to a chat, queued while it is busy where its host can. `steer`: into the running turn instead.
+    func deliver(_ target: ChatTarget, _ key: String, _ text: String, images: [String] = [], fence: Int64?, continuing: String? = nil, steer: Bool = false) async throws {
+        switch try await target.port.chatSend(target.sessionId, fence: fence, text: text, imagePaths: images, queue: !steer && target.port.supports(ChatCapability.queued),
                                               continuing: continuing) {
         case .accepted: break
         case .refused(let code, let message): throw IntentError(code, message)
@@ -484,7 +484,7 @@ public final class ChatHub {
         guard !isGroupMember(target.header.sessionRef) else { throw IntentError("group_member", L("Send messages in the group chat.")) }
     }
 
-    /// `chat.send {text, images, files}` to the chat behind `key`.
+    /// `chat.send {text, images, files}` to the chat behind `key`. `steer`: the words of a decline, for the turn it answers.
     func send(_ target: ChatTarget, _ key: String, _ m: WireValue, fence: Int64?) async throws -> WireValue {
         try Self.takesMessages(target)
         var text = m["text"]?.string ?? ""
@@ -493,7 +493,8 @@ public final class ChatHub {
         let images = m["images"]?.strings ?? []
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { throw IntentError.bad(L("Nothing to send.")) }
         let continuing = m["continuing"]?.string
-        try await engine.deliver(target, key, text, images: images, fence: fence, continuing: continuing?.isEmpty == false ? continuing : nil)
+        try await engine.deliver(target, key, text, images: images, fence: fence, continuing: continuing?.isEmpty == false ? continuing : nil,
+                                 steer: m["steer"]?.bool == true)
         return .object([:])
     }
 

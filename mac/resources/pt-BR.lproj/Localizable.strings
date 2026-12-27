@@ -1096,6 +1096,9 @@
 "Compacting context…" = "Compactando o contexto…";
 "Compaction failed." = "Falha na compactação.";
 "Compaction failed: %@." = "Falha na compactação: %@.";
+"Compaction failed: it could not free enough space." = "Falha na compactação: não foi possível liberar espaço suficiente.";
+"Compaction failed: there are too few earlier messages to compact." = "Falha na compactação: há poucas mensagens anteriores para compactar.";
+"Compaction failed: the attached images or files are too large." = "Falha na compactação: as imagens ou os arquivos anexados são grandes demais.";
 "Rate limited" = "Limite de taxa atingido";
 "Server busy" = "Servidor ocupado";
 "Connection problem" = "Problema de conexão";

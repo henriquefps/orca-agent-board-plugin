@@ -167,6 +167,16 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         return "{\n  \"command\": \"swift format --in-place \(files) && swift test && git commit --all --message 'Format the banners' && git push\"\n}"
     }()
 
+    static func narration(_ id: String, _ index: Int, _ text: String) -> [String: Any] {
+        item(id, 13, 41 * 60_000, turn: turn2, ["kind": "message", "role": "reasoning", "state": "completed",
+                                                "blocks": [["type": "text", "text": text, "presentation": "narration"]]]).merging(["sequenceIndex": index]) { $1 }
+    }
+    /// What a bot sent: an image and a document the chat kept, and a file it has only the name of.
+    static let sentFiles: String = {
+        let files = [["name": "Crash screenshot.png", "path": DemoFiles.attachedImage], ["name": "Profile plan 2026-12-14.md", "path": DemoFiles.attachedPlan], ["name": "trace.log"]]
+        return (try? JSONSerialization.data(withJSONObject: files)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
+    }()
+
     /// The static demo's permission (`p1`) or question (`q1`).
     static func prompt(_ id: String, _ resolution: [String: Any] = ["state": "pending", "selectedOptionId": NSNull()]) -> [String: Any] {
         id == "p1" ? item("p1", 15, 42 * 60_000, turn: turn2, [
@@ -229,8 +239,15 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         if sessionId == Self.planning {
             return base + [
                 Self.item(Self.turn2, 13, 40 * m, turn: nil, ["kind": "turn", "turnId": "demo-run-2", "state": "running", "startedAt": Self.t0 + 40 * m]),
+                // Claude's words between its steps (Orca's narration), then files a bot sent to its chat app.
+                Self.narration("n1", 1, "The branch is ready. Reading how this repository describes its pull requests."),
+                Self.item("t6", 13, 41 * m, turn: Self.turn2, Self.tool("Bash", ["command": "gh pr list --state merged --limit 5", "description": "List the last pull requests"], "#70 Banner spacing")).merging(["sequenceIndex": 2]) { $1 },
+                Self.narration("n2", 3, "They are short: one line on the problem, one on the change. I'll write it the same way."),
+                Self.item("sf1", 13, 41 * m, turn: Self.turn2, ["kind": "status", "presentation": "turn-notice", "text": "The crash and the plan, for the channel.\n\nSent Crash screenshot.png, Profile plan 2026-12-14.md, trace.log",
+                          "providerFrame": ["provider": "orca", "kind": "bot-sent-files.v1", "payload": ["head": Self.sentFiles]]]).merging(["sequenceIndex": 4]) { $1 },
+                // No `declineFeedback`, as Codex's: words typed with the decline go as a message into the turn.
                 Self.item("p2", 14, 42 * m, turn: Self.turn2, [
-                    "kind": "approval", "title": "Ready to code?", "toolName": "ExitPlanMode", "declineFeedback": true, "detail": NSNull(),
+                    "kind": "approval", "title": "Ready to code?", "toolName": "ExitPlanMode", "detail": NSNull(),
                     "subject": ["kind": "plan", "filePath": "~/.claude/plans/pull-request.md",
                                 "text": "## Open the pull request\n\n1. Push `fix/empty-profiles`\n2. Write a short description: the crash, the guard, the three tests\n3. Ask for a review from the settings owners\n\nNo other files change."],
                     "options": [["id": "acceptEdits", "label": "Yes, and accept edits", "intent": "allow_always"], ["id": "default", "label": "Yes, and ask before edits", "intent": "allow_once"],
@@ -488,7 +505,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                                 ["id": "claude-haiku-5-5", "label": "Haiku 5.5", "efforts": []],
                                                 ["id": "claude-opus-5", "label": "Opus 5", "efforts": levels], ["id": "opus", "label": "Opus", "resolvedModel": "claude-opus-5-5"]].map {
                                          ["resolvedModel": $0["id"]!].merging($0) { $1 } },
-                                     "accountUsage": true, "rewind": ["supported": true]]), permissionModes: true)
+                                     "accountUsage": true, "steering": "inject", "rewind": ["supported": true]]), permissionModes: true)
     }
 
     public func chatAccountUsage(_ sessionId: String) async -> ChatUsage {
@@ -510,7 +527,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     }
     public func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
     public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? {
-        guard let d = lock.withLock({ uploads[path] }), let m = ChatFilePolicy.images[(path as NSString).pathExtension.lowercased()] else { return nil }
+        guard let d = lock.withLock({ uploads[path] }) ?? DemoFiles.all[path]?.data, let m = ChatFilePolicy.images[(path as NSString).pathExtension.lowercased()] else { return nil }
         return (d, m)
     }
     public func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? {

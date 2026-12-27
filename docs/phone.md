@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.84 (2026-12-26). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.85 (2026-12-27). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -270,7 +270,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Steps:** each turn's tool calls, thinking and intermediate replies fold into one row. A finished turn says what it
   did in Orca's words, "2 files edited · 3 commands · 2 files read", its failed calls apart in red ("· 1 failed") and
   then how long it took ("· 31m 1s"); a turn that called no tools says "Worked for 31m 1s · 2 steps", a running one
-  "Working for 2m 3s" with a spinner. A tap lists each call: what it was for in the agent's own words when it gave
+  "Working for 2m 3s" with a spinner. What Claude says to you between its steps shows as a reply while it works, and folds with
+  the steps once the turn has its answer. A tap lists each call: what it was for in the agent's own words when it gave
   them (Claude's commands carry a description: "Run the new tests"), with the command under it, else the tool and
   its command, file or pattern. A command reads by what it runs, as in Orca: without the `cd … &&`, `set` and comment
   lines before it, "…" standing for the lines after. A call that failed shows in red with its error line under it (the last line of its
@@ -565,7 +566,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   under it. Under the options, as in Orca mobile, a field takes your own words ("Tell Claude instead…", for a plan "Or
   tell Claude what to change…"): with words in it, the options give way to "Your note goes with Deny" and one button,
   **Deny and send** (for a plan **Send and keep planning**). An agent that takes words with a decline (Claude) gets
-  them as its reason; any other gets the decline, then the words as your next message. The answered card shows the
+  them as its reason; any other gets the decline, then the words as a message: into the running turn when the agent takes
+  messages mid-turn and nothing else waits for your answer, else queued as the next one. The answered card shows the
   words under the answer. A question card shows each question with its options, and a free-text field when the
   question takes one; **Send answer** sends them. Nothing is sent without a tap.
 - **Sign-in requests:** when the agent (or one of its MCP servers) asks you to sign in on a web page, Orca's URL
@@ -606,7 +608,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   switching accounts…") instead of the card.
 - **Compaction:** where the agent compacted its context, a quiet line across the transcript says so with the sizes
   ("Context compacted · 182.4k → 40.1k tokens"; "while idle" when it happened between turns); while it compacts, the
-  line has a spinner and says "Compacting context…"; one that failed says why, in red.
+  line has a spinner and says "Compacting context…"; one that failed says why, in red ("it could not free enough space").
+- **Files a bot sent to its chat app** (Slack, Telegram…) while it worked show in its chat, as in Orca mobile: the words that
+  went with them, the images, and a chip for each other file, which opens when the chat's computer kept a copy.
 - **Folded notices:** Codex's own configuration and deprecation notices, and the chat going on in a new agent session
   ("New Claude session", with "earlier messages weren't carried over" when they were not), are one line across the
   transcript; a tap opens the full text. The automation cards Codex writes into a reply for its own app are left out.
@@ -1291,7 +1295,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
 - **WebSocket messages** (each with an `id`, answered by a `reply`): `chat.open {key}` (the card id; the header and
   its capabilities), `chat.close`, `chat.older {key, cursor}`, `chat.send {key, text, images, files}`, `chat.cancel`,
   `chat.queue.delete {messageId}`, `chat.queue.send {messageId}`, `chat.queue.sendAll {revision, messageIds, liveTurnId?}`, `chat.approve {itemId, rev, optionId, feedback?}`, `chat.answer {itemId, rev, answers}`,
-  `chat.autoContinue {turnItemId, resetsAt, on}`, `chat.send {…, continuing}` (the usage-limited turn Continue continues),
+  `chat.autoContinue {turnItemId, resetsAt, on}`, `chat.send {…, continuing}` (the usage-limited turn Continue continues), `chat.send {…, steer}` (a decline's words: sent without `queue-if-active`, so they join the running turn),
   `chat.item {itemId}`, `chat.commands`, `chat.options`, `chat.setOption {optionKey, value}`, `chat.usage` (`/usage`:
   `{status, reason, provider, account, windows: [{label, usedPercent, resetsAt}], state, error, payPerUse}`),
   `chat.create {workspaceId}`, `chat.targets` (no key: every chat that opens on the phone and takes messages, newest first:
@@ -1322,8 +1326,11 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   subject has `completedAt`), `declineFeedback` and the answer's `feedback`;
   the words go in `respondToApproval`'s `feedback` (trimmed, at most 16,384 characters), part of the fingerprint
   fields as written, since the host hashes them verbatim. A status item has `limit {window, resetsAt}` (a
-  `usageLimitReached` failure) or `compaction {before, after, idle}` (`presentation: compaction`; `failed, detail` for
-  a `compactionFailed` one). The limit the person can act on is the latest root turn whose verdict is a failure and
+  `usageLimitReached` failure), `compaction {before, after, idle}` (`presentation: compaction`; `failed, detail` for
+  a `compactionFailed` one, whose `detail` is `{text, audience}`: a `log` is not shown) or `sentFiles [{name, path}]` (Orca's
+  `bot-sent-files.v1` frame; `text` is then the words alone). A `reasoning` message whose blocks all have `presentation:
+  narration` is Claude speaking to the person between its steps (`narration`): `chatRows()` draws it as a reply while the
+  turn runs, and it folds once the turn has its answer. The limit the person can act on is the latest root turn whose verdict is a failure and
   that holds a limit, with nothing sent since (lib.js `usageLimitCut()`, Orca's rule). What the host does about it is
   only on `agentSession.subscribeStatus` (`usageLimitContinue {turnItemId, resetsAt, continueAt, limitedAccount,
   state}`, `usageLimitSwitch {turnItemId}`): the first time an open chat shows a limit on a host that advertises the
@@ -1475,7 +1482,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   invented paths. Its board has three more bots, in a group (`Demo.swift`): one with two chats that wait, one idle, one paused.
 - `--demo` has one invented chat behind every card (`ChatDemo.swift`): steps (one failed, a compaction among them), a reply with code, a table and file paths, a
   worker's report and a script's status (other agents' mail), a permission, a question and a queued message (Send now steers it into the running turn, as Orca does); "Checkout redesign" also runs an in-session subagent, a shell command (`npm run dev`), a monitor and two workers (one on the build server, waiting), and one worker finished a few minutes ago. "Webhook retries" stopped at its session limit (Orca continues it at the reset;
-  the switch turns that off and on), "Coupon codes" waits on a plan, "Search filters" is compacting its context, and
+  the switch turns that off and on), "Coupon codes" waits on a plan, after words between its steps and files a bot sent, "Search filters" is compacting its context, and
   "Price check for the promo" works with nothing to answer and two queued messages (Send all joins them to the running
   turn as one message), after a model switch made from the command line, while its provider retries a dropped
   connection and its plan shows a running step (and a step's output carries colour codes the chat leaves out).

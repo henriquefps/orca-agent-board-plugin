@@ -508,6 +508,7 @@ function rowHtml(r) {
     case 'note': return `<div class="note dim">${esc(r.item.text)}</div>`
     case 'notice': return noticeHtml(r)
     case 'plan': return planHtml(r.item.plan)
+    case 'sent': return sentFilesHtml(r.item)
     case 'limit': return limitHtml(r.item)
     case 'compaction': return dividerHtml(compactionLabel(r.item.compaction, t), r.item.compaction.failed ? 'failed' : null)
     case 'compacting': return dividerHtml(t('Compacting context…'), 'running')
@@ -601,6 +602,13 @@ function userHtml(it) {
 const chatTitle = (id) => C?.mentions?.agents?.find((a) => a.ref === `orca_session_id:${id}`)?.name
 const userParts = (it) => { const { text, records } = messageParts(it.text); return { ...splitAttachments(text, t('Pasted text'), it.images?.length), records } }
 
+/** What a bot sent to its chat app mid-turn, as Orca's card: its words, the images, then the other files. */
+function sentFilesHtml(it) {
+  const image = (f) => f.path && IMAGE_NAME.test(f.name) && !/\.(svg|heic)$/i.test(f.name)
+  const images = it.sentFiles.filter(image), files = it.sentFiles.filter((f) => !image(f))
+  return `${it.text ? `<div class="md">${markdown(it.text, { files: C.files, copy: copyOpt() })}</div>` : ''}${images.length ? imagesHtml({ images: images.map((f) => f.path), copies: {} }) : ''}${files.length ? `<div class="sent-files">${files.map(chipHtml).join('')}</div>` : ''}`
+}
+
 /** One attached file: its icon and name. A button (tap opens, long press offers Download and Copy path) once the chat's
  *  computer has said it has the file; until then, or when it hasn't, a plain chip. */
 function chipHtml(a) {
@@ -615,7 +623,7 @@ const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|svg|heic|avif)$/i
 const AGENT_TYPE = { worker_done: () => t('done'), question: () => t('question'), status: () => t('status'), handoff: () => t('handoff'),
   escalation: () => t('escalation'), decision_gate: () => t('decision'), merge_ready: () => t('merge ready'), dispatch: () => t('dispatch'),
   task: () => t('task'), automation: () => t('automation') }
-const AGENT_KIND = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', amp: 'Amp', muse: 'Muse' }
+const AGENT_KIND = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', amp: 'Amp', muse: 'Muse', 'minimax-code': 'MiniMax Code' }
 
 /** The sender's mark: a bot's mascot, emoji or initial, an agent's initial in its tile, else a generic agent. */
 function senderMark(a) {
@@ -680,7 +688,8 @@ function stepsHtml(r) {
   h += '<div class="steps">'
   for (const s of r.items) {
     if (s.kind === 'message') {
-      h += `<div class="step msg ${s.role === 'reasoning' ? 'dim' : ''}">${s.role === 'reasoning' ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}<div class="md">${markdown(s.text || '', { files: C.files })}</div></div>`
+      const thought = s.role === 'reasoning' && !s.narration
+      h += `<div class="step msg ${thought ? 'dim' : ''}">${thought ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}<div class="md">${markdown(s.text || '', { files: C.files })}</div></div>`
       continue
     }
     const shown = C.tools.has(s.id)
@@ -863,7 +872,7 @@ async function loadOptions() {
  *  as a dimmed bubble until the host's copy arrives (settlePending). A refused send gives the text and files back.
  *  `text`: a fixed reply (the card's Go ahead), sent without touching the composer; with `saved` (`{ids, unseen, attach}`),
  *  the messages saved for later, which leave their list once the host has the message. True once the host took it. */
-async function sendMessage(text = null, { continuing = null, saved = null } = {}) {
+async function sendMessage(text = null, { continuing = null, saved = null, steer = false } = {}) {
   if (groupMember(C.header)) return ui.toast(t('Send messages in the group chat.'), 'danger')
   if (C.rewinding) return ui.toast(rewindWords('pending', t))
   const ta = $('#chat-text'), typed = text == null
@@ -893,7 +902,7 @@ async function sendMessage(text = null, { continuing = null, saved = null } = {}
   }
   const p = newPending(`pending:${++C.pendingN}`, C, { text: cards.length ? [body.trimEnd(), ...recordsFor(body, cards)].filter(Boolean).join('\n\n') : body, files: ready.filter((a) => !a.image && !a.task).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
   p.words = body
-  p.queued = chatStatus([...C.items.values()], C.working) !== 'done'
+  p.queued = !steer && chatStatus([...C.items.values()], C.working) !== 'done'
   C.pending.push(p)
   C.suggestion = null // it answers the turn before; the stream's next frame says so too
   if (typed) {
@@ -907,8 +916,8 @@ async function sendMessage(text = null, { continuing = null, saved = null } = {}
     closeEditor()
   }
   if (saved) setSent(key, { ids: saved.ids, unseen: saved.unseen, text: sentText(p.text, p.files), known: [...p.known] })
-  if (p.queued) render('bottom'); else pinSent(p.id)
-  let r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}) })
+  if (p.queued || steer) render('bottom'); else pinSent(p.id)
+  let r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}), ...(steer ? { steer } : {}) })
   if (saved) r = laterReply(key, saved, r)
   if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) storeDraft(saveDraft(loadDrafts(), key, p.words, Date.now(), draftAttachments(p.attach))); else if (saved && r.error) ui.toast(r.error.message, 'danger', 5); return r.ok }
   if (r.ok) {
@@ -2003,14 +2012,16 @@ async function onClick(e) {
       return copyText(b, !it?.text || it.truncated ? null : ownText(it.text))
     }
     case 'decline': {
-      // With an approval that takes words, they go with the decline; else the decline goes, then the words as the next message.
+      // With an approval that takes words, they go with the decline; else the decline goes, then the words as a message: into
+      // the turn it answers where that doesn't stop its other work and nothing else is asked, else the next one.
       const it = C.items.get(d.item), words = (C.declines.get(d.item) || '').trim()
       if (!words) return
       b.disabled = true
       const r = await ui.send('chat.approve', { key: C.key, itemId: d.item, rev: +d.rev, optionId: d.opt, ...(it?.declineFeedback ? { feedback: words } : {}) })
       if (!r.ok) { b.disabled = false; return ui.toast(r.error?.message || t('Not connected'), 'danger') }
       C.declines.delete(d.item)
-      if (!it?.declineFeedback) sendMessage(words)
+      const asked = [...C.items.values()].some((x) => x.id !== d.item && (x.kind === 'approval' || x.kind === 'question') && x.resolution === 'pending')
+      if (!it?.declineFeedback) sendMessage(words, { steer: C.working && C.options?.steering === 'inject' && !asked })
       return render('keep')
     }
     case 'auto': {
@@ -2201,6 +2212,7 @@ function citingTexts(rows) {
     if (r.kind === 'reply' && !r.live) out.push(r.item)
     else if (r.kind === 'user') out.push({ id: r.item.id, text: r.item.text, paths: userParts(r.item).attachments.map((a) => a.path) })
     else if (r.kind === 'agent') out.push({ id: r.id, text: agentRow(r.item, r.agent).body })
+    else if (r.kind === 'sent') out.push({ id: r.id, text: r.item.text, paths: [...filePaths(r.item.text), ...r.item.sentFiles.map((f) => f.path).filter(Boolean)] })
     else if (r.kind === 'steps' && C.open.has(r.id)) for (const s of r.items) if (s.kind === 'message' && s.text) out.push(s)
   }
   return out

@@ -3033,6 +3033,34 @@ for (const [width, height, dark] of [[390, 800, false], [390, 800, true], [320, 
   await ctx.close()
 }
 
+// A chat whose agent talks between its steps: its last words show as a reply, the ones before are steps without "Thinking"; the files a
+// bot sent to its chat app; and a decline's words, which go into the running turn where the approval doesn't take them.
+for (const width of [320, 390]) {
+  const { ctx, page } = await open(browser, { width, dark: width === 390 })
+  const tag = `words between steps ${width}px`, sent = []
+  page.on('websocket', (ws) => ws.on('framesent', (f) => { try { const m = JSON.parse(f.payload); if (m.type === 'chat.send' || m.type === 'chat.approve') sent.push(m) } catch {} }))
+  await page.reload(); await page.waitForSelector('.card')
+  // By its address: this demo card's own tap opens Orca mobile.
+  await page.evaluate(() => { location.hash = `#chat=${encodeURIComponent(document.querySelector('.card[data-id$="c-coupons"]').dataset.id)}` })
+  await page.waitForSelector('#chat .row.r-sent', { timeout: 10000 }); await page.waitForTimeout(800)
+  // Every steps row: a message steered in by a check above splits the turn in two.
+  await page.evaluate(() => { for (const b of document.querySelectorAll('#chat .row.r-steps .steps-head[aria-expanded="false"]')) b.click() }); await page.waitForTimeout(300)
+  const r = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#chat .row')], sent = document.querySelector('#chat .row.r-sent')
+    const step = [...document.querySelectorAll('#chat .step.msg')].find((e) => e.textContent.includes('The branch is ready')), chips = [...sent.querySelectorAll('.chip-file')]
+    return { reply: rows.some((e) => e.classList.contains('r-reply') && e.textContent.includes('They are short')), step: !!step && !step.classList.contains('dim'),
+      thinking: !!step?.querySelector('.eyebrow'), words: sent.querySelector('.md')?.textContent.trim(), images: sent.querySelectorAll('.thumb img').length,
+      chips: chips.map((c) => `${c.tagName} ${c.textContent.trim()}`), fits: document.documentElement.scrollWidth <= innerWidth && sent.scrollWidth <= sent.clientWidth }
+  })
+  ok(r.reply && r.step && !r.thinking, `${tag}: the last words are a reply, the earlier ones a step without Thinking (${JSON.stringify(r)})`)
+  ok(r.words === 'The crash and the plan, for the channel.' && r.images === 1 && r.chips.join() === 'BUTTON Profile plan 2026-12-14.md,SPAN trace.log' && r.fits, `${tag}: what a bot sent: its words, the image, a file that opens and one that is only a name`)
+  if (shots) { await page.evaluate(() => document.querySelector('#chat .row.r-sent').scrollIntoView({ block: 'center' })); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-chat-sent-files-${width === 390 ? 'dark' : '320'}.png` }) }
+  await page.locator('#chat textarea.decline-words').fill('One step only'); await page.waitForTimeout(200)
+  await page.evaluate(() => document.querySelector('#chat [data-c="decline"]').click()); await page.waitForTimeout(800)
+  ok(sent[0]?.type === 'chat.approve' && !sent[0].feedback && sent[1]?.type === 'chat.send' && sent[1].steer === true && sent[1].text === 'One step only', `${tag}: a decline's words go into the running turn (${sent.map((m) => `${m.type}${m.steer ? ' steer' : ''}`).join(', ')})`)
+  await ctx.close()
+}
+
 ok(!bare.size, `every icon button shows its icon${bare.size ? `: ${[...bare].join(' | ')}` : ''}`)
 await browser.close(); proxy.close()
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1) } else process.exit(0)

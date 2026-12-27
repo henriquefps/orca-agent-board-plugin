@@ -292,6 +292,19 @@ test('chatRows: the answer to a person\'s message steered into a turn stays out 
   assert.deepEqual(after(chatRows(items({ from: { kind: 'mail', senders: [] } }), 20000)), [['steps', 'T1:s1:steps'], ['reply', 'a3']])
 })
 
+test('chatRows: Claude\'s words between its steps show while it works, and fold once the turn has its answer', () => {
+  const said = (id, seq) => it(id, seq, 'message', { role: 'reasoning', narration: true, text: id, turn: 'T1' })
+  const items = (state) => [it('T1', 1, 'turn', { state, startedAt: 1000, endedAt: state === 'running' ? undefined : 9000 }), said('n1', 2),
+    it('b1', 3, 'tool-call', { name: 'Bash', turn: 'T1' }), said('n2', 4), it('r', 5, 'message', { role: 'reasoning', text: 'hm', turn: 'T1' })]
+  const brief = (rows) => rows.map((r) => r.kind === 'steps' ? r.items.map((s) => s.id).join() : r.id)
+  assert.deepEqual(brief(chatRows(items('running'), 9000)), ['n1,b1,r', 'n2'])
+  const answer = it('a', 6, 'message', { role: 'assistant', text: 'Done.', turn: 'T1' })
+  assert.deepEqual(brief(chatRows([...items('completed'), answer], 9000)), ['n1,b1,n2,r', 'a'])
+  // Words after the answer do not take its place; a turn that ended with no answer keeps its last words in sight.
+  assert.deepEqual(brief(chatRows([...items('completed'), answer, said('n3', 7)], 9000)), ['n1,b1,n2,r,n3', 'a'])
+  assert.deepEqual(brief(chatRows(items('completed'), 9000)), ['n1,b1,r', 'n2'])
+})
+
 test('steering: a queued message Send now steered shows as the person\'s message until the turn takes it in', () => {
   const chat = { working: true, items: new Map(), queued: [{ id: 'q1', text: 'later' }, { id: 'q2', text: 'now', steers: true }] }
   assert.deepEqual(steering(chat).map((q) => q.id), ['q2'])
@@ -1210,6 +1223,8 @@ test('compaction: sizes as Orca writes them', () => {
   assert.equal(compactionLabel({}, tw), 'Context compacted')
   assert.equal(compactionLabel({ failed: true }, tw), 'Compaction failed.')
   assert.equal(compactionLabel({ failed: true, detail: 'too long' }, tw), 'Compaction failed: too long.')
+  assert.equal(compactionLabel({ failed: true, detail: 'exhausted' }, tw), 'Compaction failed: it could not free enough space.')
+  assert.equal(compactionLabel({ failed: true, detail: 'aborted' }, tw), 'Compaction failed.')
 })
 
 test('applyFrame: compacting and the host\'s word on a usage limit', () => {

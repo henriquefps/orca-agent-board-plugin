@@ -611,6 +611,18 @@ public struct ChatEdit: Codable, Equatable, Sendable {
     }
 }
 
+/// A file a bot sent to its chat app. `path`: the chat's own copy on the host, nil when it kept none.
+public struct ChatSentFile: Codable, Equatable, Sendable {
+    public var name: String
+    public var path: String?
+
+    /// The files a status row's frame carries (Orca's `bot-sent-files.v1`); nil for any other row, or one cut short.
+    static func list(_ frame: LinkJSON) -> [ChatSentFile]? {
+        guard frame["provider"].string == "orca", frame["kind"].string == "bot-sent-files.v1" else { return nil }
+        return (try? JSONDecoder().decode([ChatSentFile].self, from: Data(frame["payload"]["head"].string.utf8)))?.nilIfEmpty
+    }
+}
+
 /// One journal item, flattened to what a chat view draws. `kind` is the body's kind (`message`, `tool-call`,
 /// `diff`, `approval`, `question`, `status`, `turn`, or another the board shows as nothing).
 public struct ChatItem: Codable, Equatable, Sendable {
@@ -637,6 +649,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var imageCopy: String?
     /// `running` while the text still streams.
     public var state: String?
+    /// Reasoning Claude marked as words to the person between its steps (Orca's `narration`): shown as a reply is.
+    public var narration: Bool?
     /// A message another agent sent through Orca (mail, a Dispatch's task) or an automation's run: who sent it and
     /// what. nil for what the person typed, and on hosts that don't say.
     public var from: ChatFrom?
@@ -691,6 +705,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// A row shown by its name with its text folded: Codex's own `configuration` or `deprecation` notice, or the chat going
     /// on in a new agent session (`sessionContinued`; `sessionNotRestored` when the earlier messages did not come along).
     public var notice: String?
+    /// Files a bot sent to its chat app (Slack, Telegram…) mid-turn; `text` is then the words that went with them.
+    public var sentFiles: [ChatSentFile]?
     /// A `/clear`, or the end of the history a fork copied: no rewind goes past it.
     public var rewindFloor: Bool?
     // turn
@@ -720,6 +736,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
             // Only reasoning rows say `running`; a reply still being written has no `completedAt` yet.
             state = b["state"].optString
             truncated = cut ? true : nil
+            if role == "reasoning", !blocks.isEmpty, blocks.allSatisfy({ $0["type"].string == "text" && $0["presentation"].string == "narration" }) { narration = true }
             if role == "user" {
                 from = ChatFrom(b, text: text ?? "", shortened: cut)
                 let own = from == nil && !sub && b["origin"].string != "automation-run" && ["command", "sentAs", "asker"].allSatisfy { b[$0].isNull }
@@ -778,7 +795,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
                 let l = failure["usageLimit"]
                 limit = ChatLimitHit(window: l["window"].optString, resetsAt: ChatUsage.number(l["resetsAt"]))
             case "compactionFailed", "compactionUnconfirmed":
-                compaction = ChatCompaction(failed: true, detail: failure["detail"].optString)
+                // `{text, audience}`: only the provider's words for a person are shown (a `log` is not); a bare string on older hosts.
+                let d = failure["detail"]
+                compaction = ChatCompaction(failed: true, detail: d["audience"].string == "log" ? nil : d["text"].optString ?? d.optString)
             case "sessionNotRestored": notice = "sessionNotRestored"
             case "sessionRestoredWithHistory", "sessionBackendChanged", "sessionReplacedForMcpServers": notice = "sessionContinued"
             default:
@@ -787,6 +806,12 @@ public struct ChatItem: Codable, Equatable, Sendable {
                 }
                 if ["harness-switched", "model-switched"].contains(b["presentation"].string) { switched = ChatSwitch(b["harnessSwitch"]) }
                 if b["presentation"].string == "plan-document" { plan = text }
+                if let files = ChatSentFile.list(b["providerFrame"]) {
+                    sentFiles = files
+                    // The host's text is the words, then a line naming the files.
+                    let line = "Sent " + files.map(\.name).joined(separator: ", ")
+                    if let t = text, t.hasSuffix(line) { text = String(t.dropLast(line.count)).trimmingCharacters(in: .whitespacesAndNewlines) }
+                }
                 if b["presentation"].string == "compaction" {
                     let c = b["compaction"]
                     compaction = ChatCompaction(before: ChatUsage.number(c["tokensBefore"]), after: ChatUsage.number(c["tokensAfter"]),
@@ -829,7 +854,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// The first telling field of a tool's input, on one line.
     static func summary(_ input: LinkJSON) -> String? {
         let o = input.object
-        for k in ["command", "file_path", "notebook_path", "path", "pattern", "url", "query", "description", "prompt", "skill"] {
+        for k in ["command", "file_path", "notebook_path", "path", "target_file", "target_directory", "pattern", "url", "query", "description", "prompt", "skill"] {
             if let s = o[k] as? String, !s.isEmpty { return k == "command" ? commandLine(s) : oneLine(s) }
         }
         if let qs = o["questions"] as? [[String: Any]], let q = qs.first?["question"] as? String { return oneLine(q) }

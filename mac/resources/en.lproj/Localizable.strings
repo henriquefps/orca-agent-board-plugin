@@ -1096,6 +1096,9 @@
 "Compacting context…" = "Compacting context…";
 "Compaction failed." = "Compaction failed.";
 "Compaction failed: %@." = "Compaction failed: %@.";
+"Compaction failed: it could not free enough space." = "Compaction failed: it could not free enough space.";
+"Compaction failed: there are too few earlier messages to compact." = "Compaction failed: there are too few earlier messages to compact.";
+"Compaction failed: the attached images or files are too large." = "Compaction failed: the attached images or files are too large.";
 "Rate limited" = "Rate limited";
 "Server busy" = "Server busy";
 "Connection problem" = "Connection problem";
