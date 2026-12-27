@@ -944,6 +944,10 @@
 "%@ released" = "%@ publicada";
 "Handed to “%@”" = "Passada para “%@”";
 "“%@” answered" = "“%@” respondeu";
+"Worker “%@” failed" = "O worker “%@” falhou";
+"Worker “%@” was stopped" = "O worker “%@” foi parado";
+"A worker failed" = "Um worker falhou";
+"A worker was stopped" = "Um worker foi parado";
 "Renamed; it was “%@”" = "Renomeada; era “%@”";
 "“%@” joined this task" = "“%@” se juntou a esta tarefa";
 "Step done: %@" = "Passo feito: %@";

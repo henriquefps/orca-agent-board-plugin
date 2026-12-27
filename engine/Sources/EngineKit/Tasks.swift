@@ -32,6 +32,8 @@ public struct TaskChat: Codable, Equatable, Sendable {
     /// Its profile member key (`profileMemberKey`).
     public var member = ""
     var dispatch: String?
+    /// The chat that started that Dispatch: the one Orca is asked about it.
+    var asker: String?
     /// Since when its answer is awaited; nil when nothing is.
     public var waiting: Int64?
 }
@@ -77,7 +79,8 @@ public struct TaskEvent: Codable, Equatable, Sendable {
     public var at: Int64
     /// `person` (in a chat), `agent`, `mail` (another agent), `fact` (a step's output, GitHub), `app` (corrected by hand), `import`.
     public var by: String
-    /// `state`, `step`, `handoff`, `answered`, `merged` (a pull request), `released`, `renamed`, `joined` (another task),
+    /// `state`, `step`, `handoff`, `answered`, `failed` and `stopped` (a worker), `merged` (a pull request), `released`,
+    /// `renamed`, `joined` (another task),
     /// `imported`, `note` (an imported line that changed nothing), `comment` (the person's, on the task) and `reply` (the
     /// agent's answer to one).
     public var what: String
@@ -217,6 +220,8 @@ public final class Tasks {
     /// Tasks joined into others: an answer on its way lands on the one that stayed, and an import does not bring them back.
     var joined: [String: String] = [:]
     var releasesAt: [String: Int64] = [:]
+    /// When each chat's workers were read last.
+    var workersAt: [String: Int64] = [:]
     /// TasksShown.swift: the tasks answered while going through the old ones, as they were before and when that was.
     var sorted: [String: (was: LedgerTask, at: Int64)] = [:]
     var retryDelay: () async -> Void = { try? await Task.sleep(nanoseconds: InboxAI.retryAfterNs) }
@@ -323,6 +328,7 @@ public final class Tasks {
         for t in tasks.values where t.state.ended && !t.discarded && now - t.touchedAt > Self.keepMs { drop(t.id); changed = true }
         if changed { saveChats() }
         pump()
+        checkWorkers()
     }
 
     /// Where every structured chat is now (`seen` 0 while its turn runs; background work alone does not count), and
@@ -409,7 +415,7 @@ public final class Tasks {
         chats[sid]?.mark = end
         chats[sid]?.seen = p.seen
         saveChats()
-        await nameWorkers(sid, p.machine)
+        await readWorkers(sid, p.machine)
         onChange()
     }
 
@@ -576,7 +582,7 @@ public final class Tasks {
     }
 
     /// The task this mail answers for this chat: its sender (or its Dispatch) was asked something for it. A worker's own
-    /// question or note leaves it waiting; its report closes it.
+    /// question or note leaves it waiting; its report closes it, and says when it failed.
     func answered(_ l: TaskLine, _ sid: String) -> String? {
         var hit: String?, sure = false
         let senders = l.refs.sids.union(l.refs.messages.compactMap { mail[$0]?.from }).subtracting([sid])
@@ -591,7 +597,8 @@ public final class Tasks {
                 if let since = c.waiting, l.at >= since, c.dispatch == nil || l.mailType == "worker_done" {
                     t.chats[i].waiting = nil
                     t.touchedAt = max(t.touchedAt, l.at)
-                    t.history.append(TaskEvent(at: l.at, by: "mail", what: "answered", text: t.chats[i].title.isEmpty ? l.from : t.chats[i].title, chat: sid, item: l.item))
+                    let what = c.dispatch.map(l.refs.failed.contains) == true ? "failed" : "answered"
+                    t.history.append(TaskEvent(at: l.at, by: "mail", what: what, text: t.chats[i].title.isEmpty ? l.from : t.chats[i].title, chat: sid, item: l.item))
                 }
                 if t != tasks[t.id] { tasks[t.id] = t; save([t.id]) }
             }
@@ -614,6 +621,7 @@ public final class Tasks {
             var c = chat(id, h.role == "works" ? .works : .consulted)
             if c.title.isEmpty { c.title = h.name }
             c.dispatch = h.dispatch
+            c.asker = h.dispatch == nil ? nil : sid
             c.waiting = h.asks ? l.at : nil
             t.chats.append(c)
             t.history.append(TaskEvent(at: l.at, by: "fact", what: "handoff", text: c.title, chat: sid, item: l.item))
@@ -727,6 +735,8 @@ public final class Tasks {
             guard var l = lines[c.evidence], l.comment.flatMap(find) == nil else { dropped += 1; continue }
             // Work delivered that still needs something only the person can do is theirs, not finished.
             if c.state == .done, l.who != .person, !c.expects.isEmpty { c.state = .you }
+            // A report of failure finishes nothing.
+            if c.state == .done, !l.refs.failed.isEmpty { c.state = nil }
             let new = labels[c.task] == nil
             if labels[c.task] == nil {
                 guard c.task.hasPrefix("new"), piece.only.isEmpty else { dropped += 1; continue }
@@ -958,23 +968,70 @@ public final class Tasks {
         if t.suggest != nil { tasks[id] = t }
     }
 
-    /// The chats of the workers `sid` started, from the machine that runs them.
-    func nameWorkers(_ sid: String, _ machine: String) async {
-        let open = tasks.values.flatMap { t in t.chats.contains { $0.id == sid } ? t.chats.filter { $0.id == $0.dispatch && $0.waiting != nil }.map { (t.id, $0.id) } : [] }
+    /// The workers `sid` started that still owe an answer, as the machine that runs `sid` has them: the chat of each,
+    /// and the wait of one that is gone.
+    func readWorkers(_ sid: String, _ machine: String) async {
+        let open = tasks.values.flatMap { t in
+            t.discarded || !t.chats.contains { $0.id == sid } ? [] : t.chats.compactMap { c in c.waiting == nil || c.id == sid ? nil : c.dispatch.map { (task: t.id, dispatch: $0) } }
+        }
         guard !open.isEmpty, let port = await engine.chatPort(host: machine) else { return }
-        let workers = (try? await port.chatWorkers(sid, started: open.map { ChatStart(dispatchId: $0.1, runId: nil) })) ?? []
+        workersAt[sid] = clock()
+        let workers = (try? await port.chatWorkers(sid, started: open.map { ChatStart(dispatchId: $0.dispatch, runId: nil) })) ?? []
         for (task, d) in open {
             let w = workers.first { $0.dispatchId == d }
-            var session = w?.chatSessionId
-            if session == nil {
-                for host in Set(places.values.map(\.machine)).sorted() where session == nil {
-                    session = (try? await engine.chatPort(host: host)?.chatWorkerHome(d))??.chatSessionId
-                }
+            if tasks[task]?.chats.contains(where: { $0.id == d }) == true { await name(task, d, w) }
+            // The list leaves out a paired server's worker once it settled: this machine's record of it says how.
+            var state = w?.state
+            if w == nil { state = (try? await port.chatWorkerHome(d))??.state }
+            // `completed` and `unverifiable` close nothing: the report may be on its way, or the host does not know.
+            if let state, ["failed", "stopped", "abandoned"].contains(state) {
+                gone(task, d, state == "failed" ? "failed" : "stopped", at: w?.settledAt, title: w.flatMap { $0.title == d ? nil : $0.title }, asked: sid)
             }
-            guard var t = tasks[task], let i = t.chats.firstIndex(where: { $0.id == d }) else { continue }
-            if let session, !t.chats.contains(where: { $0.id == session }) { t.chats[i].id = session; fill(&t.chats[i]) }
-            if t.chats[i].title.isEmpty, let w, w.title != d { t.chats[i].title = w.title }
-            if t != tasks[task] { tasks[task] = t; save([task]) }
+        }
+    }
+
+    /// A worker known only by its Dispatch gets its chat, and its title.
+    func name(_ task: String, _ d: String, _ w: ChatWorker?) async {
+        var session = w?.chatSessionId
+        if session == nil {
+            for host in Set(places.values.map(\.machine)).sorted() where session == nil {
+                session = (try? await engine.chatPort(host: host)?.chatWorkerHome(d))??.chatSessionId
+            }
+        }
+        guard var t = tasks[task], let i = t.chats.firstIndex(where: { $0.id == d }) else { return }
+        if let session, !t.chats.contains(where: { $0.id == session }) { t.chats[i].id = session; fill(&t.chats[i]) }
+        if t.chats[i].title.isEmpty, let w, w.title != d { t.chats[i].title = w.title }
+        if t != tasks[task] { tasks[task] = t; save([task]) }
+    }
+
+    /// Orca says an awaited Dispatch failed or was stopped, and no report came: the wait closes. The task's state stays.
+    func gone(_ id: String, _ d: String, _ what: String, at: Int64?, title: String?, asked sid: String) {
+        guard var t = tasks[id], let i = t.chats.firstIndex(where: { $0.dispatch == d }), let since = t.chats[i].waiting else { return }
+        let at = max(at ?? clock(), since)
+        t.chats[i].waiting = nil
+        t.touchedAt = max(t.touchedAt, at)
+        t.history.append(TaskEvent(at: at, by: "fact", what: what, text: t.chats[i].title.isEmpty ? title ?? "" : t.chats[i].title, chat: sid))
+        tasks[id] = t
+        save([id])
+        log("tasks: a worker \(what) with no report")
+    }
+
+    /// A worker that dies sends nothing: the chats whose Dispatches owe an answer asked for in the last 24 hours are
+    /// read again, each at most once a minute (the board is read at least that often).
+    func checkWorkers() {
+        let now = clock()
+        let due = Set(tasks.values.flatMap { t in
+            t.discarded ? [] : t.chats.compactMap { c in c.dispatch != nil && c.waiting.map { now - $0 < Self.owedMs } == true ? c.asker ?? t.chats.first?.id : nil }
+        })
+        for sid in due.sorted() where !busy.contains(sid) && !queue.contains(sid) && now - (workersAt[sid] ?? 0) >= 55_000 {
+            guard let machine = places[sid]?.machine else { continue }
+            busy.insert(sid) // its turn ends wait, so a report is not read halfway through this
+            Task { @MainActor [weak self] in
+                await self?.readWorkers(sid, machine)
+                self?.busy.remove(sid)
+                self?.pump()
+                self?.promptsChanged()
+            }
         }
     }
 
@@ -1154,7 +1211,7 @@ public final class Tasks {
         if live { chats[sid]?.offers = offers }
         chats[sid]?.built = true
         saveChats()
-        await nameWorkers(sid, places[sid]?.machine ?? "")
+        await readWorkers(sid, places[sid]?.machine ?? "")
         if engine.opts.pullRequests { await engine.refreshPullRequests() }
         factsChanged()
         return nil

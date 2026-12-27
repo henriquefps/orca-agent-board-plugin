@@ -341,6 +341,71 @@ final class TaskWorld {
         #expect(w.state("Empty cart text") == "doing")
     }
 
+    /// Chat `a` asked for the totals and started worker `ctx_aa1` on them.
+    static func handedOff(_ w: TaskWorld) async {
+        w.board["worker"] = ("Totals", w.now)
+        w.host.workers = [worker("working")]
+        w.model.rules = [("Fix the totals", { l, _ in [TaskChange(task: "new", evidence: l, title: "Cart totals", state: .doing)] })]
+        await w.read()
+        w.turn("a", "Fix the totals, with a worker", steps: [("orca orchestration worker-start --spec x --task-title Totals", #"{"dispatchId":"ctx_aa1","runId":"run_1"}"#)], "A worker has it.")
+        await w.read()
+    }
+    static func worker(_ state: String) -> ChatWorker {
+        ChatWorker(LinkJSON(["dispatchId": "ctx_aa1", "title": "Totals", "state": state, "host": "local", "chatSessionId": "worker", "startedAt": 5]))
+    }
+    static func report(_ outcome: String) -> [String: Any] {
+        TaskWorld.mail(from: "worker", type: "worker_done", "Totals", body: #"[Payload: {"taskId":"task_1","dispatchId":"ctx_aa1","outcome":"\#(outcome)"}]"#)
+    }
+    /// What the task's history says came back, and whether it still awaits the worker and shows in progress.
+    static func came(_ w: TaskWorld) -> String {
+        let t = w.task("Cart totals")
+        let said = (t?["history"]?.array ?? []).compactMap { $0["what"]?.string }.filter { ["answered", "failed", "stopped"].contains($0) }
+        let waits = t?["chats"]?.array?.contains { $0["waiting"]?.int != nil } == true
+        return "\(said.joined(separator: " "))|\(waits ? "waiting" : "closed")|\(t?["stopped"] == .bool(true) ? "nobody" : t?["state"]?.string ?? "")"
+    }
+
+    @Test(arguments: [("failed", "failed"), ("succeeded", "answered")])
+    func aWorkersReportSaysHowItWent(_ outcome: String, _ said: String) async throws {
+        let w = await TaskWorld()
+        await Self.handedOff(w)
+        // A model that takes any report for the work finished: a failed one finishes nothing.
+        w.model.rules = [("Totals", { l, _ in outcome == "failed" ? [TaskChange(task: "=Cart totals", evidence: l, state: .done)] : [] })]
+        w.turn("a", mail: Self.report(outcome), "Noted.")
+        await w.read()
+        #expect(Self.came(w) == "\(said)|closed|nobody" && w.list.count == 1)
+    }
+
+    @Test(arguments: ["failed", "stopped"])
+    func aWorkerThatIsGoneWithoutAReportClosesItsWaitAtOnce(_ state: String) async throws {
+        let w = await TaskWorld()
+        await Self.handedOff(w)
+        // Out of contact, or done with its report still on the way: it is still awaited.
+        for unsure in ["unverifiable", "completed"] {
+            w.host.workers = [Self.worker(unsure)]; w.now += 60_000
+            await w.read()
+            #expect(Self.came(w) == "|waiting|doing")
+        }
+        w.host.workers = [Self.worker(state)]; w.now += 60_000
+        await w.read()
+        #expect(Self.came(w) == "\(state)|closed|nobody" && w.list.count == 1)
+        // Nothing is awaited now, so nothing is asked.
+        let reads = w.host.workerReads
+        w.now += 60_000
+        await w.read()
+        #expect(w.host.workerReads == reads)
+    }
+
+    /// A paired server's worker leaves the list once it settled: this machine's record of it says how.
+    @Test func aPairedServersWorkerThatWasStoppedIsNotAwaited() async throws {
+        let w = await TaskWorld()
+        await Self.handedOff(w)
+        w.host.workers = []
+        w.host.homes["ctx_aa1"] = ChatWorkerHome(worktreeId: nil, chatSessionId: nil, agent: nil, state: "abandoned")
+        w.now += 60_000
+        await w.read()
+        #expect(Self.came(w) == "stopped|closed|nobody")
+    }
+
     /// The model parks what the chat had delivered or passed on, quoting the request that came next: neither was put aside.
     @Test func aNewRequestDoesNotParkWhatWasDeliveredOrHandedOff() async throws {
         let w = await TaskWorld()

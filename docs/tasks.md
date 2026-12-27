@@ -80,7 +80,7 @@ changes neither what a task shows nor where it is in any order. A task changes o
 - a prompt about it;
 - a change the engine applied to it from a turn it read (the model's change tied to a line, a step ticked);
 - a fact about it: its pull request merged, released, its checks started or ended;
-- an answer another chat or worker owes it: asked, received, or the 24 hours ran out;
+- an answer another chat or worker owes it: asked, received, the worker gone without one, or the 24 hours ran out;
 - the person's correction or comment in the app.
 
 ### When a prompt is sent
@@ -231,6 +231,15 @@ Nothing is guessed: Orca's ids link them.
   that receives that message id takes its place.
 - Mail that arrives names its sender and Dispatch. From an awaited chat it closes the wait and says so in the history; a worker
   only by its `worker_done`, since its questions leave it working. An answer that never comes leaves `waiting` on that chat.
+- A `worker_done` whose payload says `outcome: failed` closes the wait as **failed** in the history. That mail, as the
+  evidence of a change, finishes nothing.
+- A worker that is gone sends nothing, so Orca's state of its Dispatch is read: `failed` or `stopped` (abandoned too) with
+  no report closes the wait at once, and the history says which. `completed` without a report and `unverifiable` close
+  nothing. The chat that started it is asked (`orchestration.sessionWorkers`, else `worker-show` for a paired server's
+  worker, from that computer's record) after each of its turns and, while a wait is under 24 hours old, at most once a
+  minute. No open wait, no question.
+- A failed or gone worker changes only the wait: the task's state is what the messages gave, and the person alone ends it
+  by hand. What the coordinator's chat does next moves it as any turn does.
 
 Which task a handoff belongs to is the model's choice; when it says nothing and the turn changed one task, or the chat has one
 open, it is that one. What is sent after a mail that belongs to no task of the chat is that mail's business, and joins none
@@ -461,7 +470,7 @@ A task:
 | `expects`, `status` | "" when there is nothing to say |
 | `steps` | `[{title, done, proof?, at?}]` |
 | `chats` | `[{id, cardId, title, machine, project, role, waiting?, chat, mobile?, working, asking}]`, the one it was asked in first; `chat`: it opens with `chat.open {key: cardId}`; `asking`: it waits on the person (a question, an approval, a blocked turn) |
-| `history` | newest first: `[{at, by, what, state?, step?, text, chat?, item?}]`; `chat` is a `chats[].id`, `item` the message to open it at. `what`: `state`, `step`, `handoff`, `answered`, `merged`, `released`, `renamed`, `joined`, `imported`, `note`, `comment`, `reply` (the agent's answer to one). An imported line has no `item`. A `comment` has `comment: {ref, outcome, state?, expects, status, steps, ask, why, chat?, waiting?}` ([above](#comments)), with what it changed |
+| `history` | newest first: `[{at, by, what, state?, step?, text, chat?, item?}]`; `chat` is a `chats[].id`, `item` the message to open it at. `what`: `state`, `step`, `handoff`, `answered`, `failed`, `stopped` (a worker), `merged`, `released`, `renamed`, `joined`, `imported`, `note`, `comment`, `reply` (the agent's answer to one). An imported line has no `item`. A `comment` has `comment: {ref, outcome, state?, expects, status, steps, ask, why, chat?, waiting?}` ([above](#comments)), with what it changed |
 | `links` | `[{kind: "pr"|"release", ref, url, state, step?}]`; `state`: `unknown`, `open`, `draft`, `merged`, `closed`, `pending`, `published`; `step` counts from 1 |
 | `askedAt`, `touchedAt`, `quiet` | |
 | `changedAt` | when the task last changed ([above](#who-has-the-ball)); the apps order by it |

@@ -619,6 +619,8 @@ PT.update({
 "waiting on you": "esperando por você", "idle": "parado", "not on the board": "fora do quadro", "asked just now": "acabou de ser perguntado", "no answer yet, asked %@ ago": "sem resposta, pergunta feita há %@", "opens in Orca mobile": "abre no Orca mobile",
 "You": "Você", "Another agent": "Outro agente", "You, by hand": "Você, à mão", "Imported": "Importada", "Added from a list": "Adicionada de uma lista",
 "%@ merged": "%@ com merge", "%@ released": "%@ publicada", "Handed to “%@”": "Passada para “%@”", "“%@” answered": "“%@” respondeu",
+"Worker “%@” failed": "O worker “%@” falhou", "Worker “%@” was stopped": "O worker “%@” foi parado",
+"A worker failed": "Um worker falhou", "A worker was stopped": "Um worker foi parado",
 "Renamed; it was “%@”": "Renomeada; era “%@”", "“%@” joined this task": "“%@” se juntou a esta tarefa",
 "Step done: %@": "Passo feito: %@", "Step reopened: %@": "Passo reaberto: %@",
 "State": "Estado", "Rename": "Renomear", "Task title": "Título da tarefa", "Save": "Salvar",
