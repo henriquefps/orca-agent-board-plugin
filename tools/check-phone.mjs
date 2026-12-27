@@ -3040,8 +3040,8 @@ for (const width of [320, 390]) {
   const tag = `words between steps ${width}px`, sent = []
   page.on('websocket', (ws) => ws.on('framesent', (f) => { try { const m = JSON.parse(f.payload); if (m.type === 'chat.send' || m.type === 'chat.approve') sent.push(m) } catch {} }))
   await page.reload(); await page.waitForSelector('.card')
-  await page.evaluate(() => { document.querySelector('[data-act="view"][data-view="list"]')?.click() }); await page.waitForTimeout(400)
-  await page.evaluate(() => document.querySelector('.card[data-id$="c-coupons"] .title').click())
+  // By its address: this demo card's own tap opens Orca mobile.
+  await page.evaluate(() => { location.hash = `#chat=${encodeURIComponent(document.querySelector('.card[data-id$="c-coupons"]').dataset.id)}` })
   await page.waitForSelector('#chat .row.r-sent', { timeout: 10000 }); await page.waitForTimeout(800)
   await page.evaluate(() => [...document.querySelectorAll('#chat .row.r-steps .steps-head')].at(-1).click()); await page.waitForTimeout(300)
   const r = await page.evaluate(() => {

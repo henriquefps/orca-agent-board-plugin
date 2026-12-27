@@ -527,7 +527,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     }
     public func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
     public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? {
-        guard let d = lock.withLock({ uploads[path] }), let m = ChatFilePolicy.images[(path as NSString).pathExtension.lowercased()] else { return nil }
+        guard let d = lock.withLock({ uploads[path] }) ?? DemoFiles.all[path]?.data, let m = ChatFilePolicy.images[(path as NSString).pathExtension.lowercased()] else { return nil }
         return (d, m)
     }
     public func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? {
