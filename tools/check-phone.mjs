@@ -3043,12 +3043,13 @@ for (const width of [320, 390]) {
   // By its address: this demo card's own tap opens Orca mobile.
   await page.evaluate(() => { location.hash = `#chat=${encodeURIComponent(document.querySelector('.card[data-id$="c-coupons"]').dataset.id)}` })
   await page.waitForSelector('#chat .row.r-sent', { timeout: 10000 }); await page.waitForTimeout(800)
-  await page.evaluate(() => [...document.querySelectorAll('#chat .row.r-steps .steps-head')].at(-1).click()); await page.waitForTimeout(300)
+  // Every steps row: a message steered in by a check above splits the turn in two.
+  await page.evaluate(() => { for (const b of document.querySelectorAll('#chat .row.r-steps .steps-head[aria-expanded="false"]')) b.click() }); await page.waitForTimeout(300)
   const r = await page.evaluate(() => {
     const rows = [...document.querySelectorAll('#chat .row')], sent = document.querySelector('#chat .row.r-sent')
-    const steps = rows.filter((e) => e.classList.contains('r-steps')).at(-1), chips = [...sent.querySelectorAll('.chip-file')]
-    return { reply: rows.filter((e) => e.classList.contains('r-reply')).at(-1).textContent.includes('They are short'), step: steps.querySelector('.step.msg:not(.dim)')?.textContent.trim().startsWith('The branch is ready'),
-      thinking: !!steps.querySelector('.eyebrow'), words: sent.querySelector('.md')?.textContent.trim(), images: sent.querySelectorAll('.thumb img').length,
+    const step = [...document.querySelectorAll('#chat .step.msg')].find((e) => e.textContent.includes('The branch is ready')), chips = [...sent.querySelectorAll('.chip-file')]
+    return { reply: rows.some((e) => e.classList.contains('r-reply') && e.textContent.includes('They are short')), step: !!step && !step.classList.contains('dim'),
+      thinking: !!step?.querySelector('.eyebrow'), words: sent.querySelector('.md')?.textContent.trim(), images: sent.querySelectorAll('.thumb img').length,
       chips: chips.map((c) => `${c.tagName} ${c.textContent.trim()}`), fits: document.documentElement.scrollWidth <= innerWidth && sent.scrollWidth <= sent.clientWidth }
   })
   ok(r.reply && r.step && !r.thinking, `${tag}: the last words are a reply, the earlier ones a step without Thinking (${JSON.stringify(r)})`)
