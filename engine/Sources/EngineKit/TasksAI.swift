@@ -16,6 +16,8 @@ public enum TaskState: String, Codable, Sendable, CaseIterable {
 /// The ids a mail carries: the chats it names as its sender, its Dispatch and its own message.
 struct TaskRefs: Equatable, Sendable {
     var sids: Set<String> = [], dispatches: Set<String> = [], messages: Set<String> = []
+    /// The Dispatches its payloads report as failed.
+    var failed: Set<String> = []
 }
 
 /// Work a step handed to another chat: a worker started, or mail.
@@ -225,6 +227,11 @@ enum TaskText {
                     l.refs.sids = Set(all(session, head))
                     l.refs.dispatches = Set(all(#"ctx_[0-9a-f]+"#, head + "\n" + raw))
                     l.refs.messages = Set(all(#"--id (msg_[A-Za-z0-9_]+)"#, raw))
+                    // Orca writes each mail's payload on a line of its own.
+                    for p in all(#"(?m)^\[Payload: (\{.*\})\]\r?$"#, raw) {
+                        guard let j = try? JSONSerialization.jsonObject(with: Data(p.utf8)) as? [String: Any], j["outcome"] as? String == "failed", let d = j["dispatchId"] as? String else { continue }
+                        l.refs.failed.insert(d)
+                    }
                     l.mailType = mail.last?.type ?? first(#"──── From: .*\(([a-z_]+)\) ────"#, raw)
                 }
             case "message" where i.role == "assistant":

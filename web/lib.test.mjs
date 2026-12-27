@@ -1804,6 +1804,8 @@ test('taskEventWords: a quote with who and what it changed, a fact, a correction
   const w = (e) => { const { main, sub } = taskEventWords(e, (k, ...a) => format(k, a)); return `${main} | ${sub}` }
   assert.equal(w({ by: 'person', what: 'state', state: 'parked', text: 'not now' }), '“not now” | You · Moved to Parked')
   assert.equal(w({ by: 'fact', what: 'merged', text: 'PR #20' }), 'PR #20 merged | ')
+  assert.equal(w({ by: 'mail', what: 'failed', text: 'Totals' }), 'Worker “Totals” failed | Another agent')
+  assert.equal(w({ by: 'fact', what: 'stopped', text: '' }), 'A worker was stopped | ')
   assert.equal(w({ by: 'fact', what: 'step', step: 'Phase 1', text: 'PR #20' }), 'PR #20 | Step done: Phase 1')
   assert.equal(w({ by: 'app', what: 'state', state: 'done', text: '' }), 'Moved to Done | You, by hand')
   assert.equal(w({ by: 'app', what: 'step', state: 'todo', step: 'Phase 1', text: '' }), 'Step reopened: Phase 1 | You, by hand')

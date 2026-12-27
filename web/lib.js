@@ -1894,10 +1894,12 @@ const TASK_MOVED = { you: 'Moved to Waiting on you', doing: 'Moved to In progres
 export function taskEventWords(e, t) {
   const who = { person: 'You', agent: 'Agent', mail: 'Another agent', app: 'You, by hand', import: 'Imported' }[e.by]
   const quoted = ['person', 'agent', 'mail'].includes(e.by) && e.text ? `“${e.text}”` : ''
-  const own = { merged: '%@ merged', released: '%@ released', handoff: 'Handed to “%@”', answered: '“%@” answered', renamed: 'Renamed; it was “%@”', joined: '“%@” joined this task' }[e.what]
+  const own = { merged: '%@ merged', released: '%@ released', handoff: 'Handed to “%@”', answered: '“%@” answered', failed: 'Worker “%@” failed', stopped: 'Worker “%@” was stopped', renamed: 'Renamed; it was “%@”', joined: '“%@” joined this task' }[e.what]
   const did = e.what === 'state' && e.state ? t(TASK_MOVED[taskIn(e)])
     : e.what === 'step' && e.step ? t(e.state === 'todo' ? 'Step reopened: %@' : 'Step done: %@', e.step) : ''
-  const main = own && e.text ? t(own, e.text) : quoted || (e.by !== 'app' && e.text) || did || (e.what === 'imported' ? t('Added from a list') : '')
+  // A worker Orca never titled.
+  const bare = { failed: 'A worker failed', stopped: 'A worker was stopped' }[e.what]
+  const main = own && e.text ? t(own, e.text) : bare ? t(bare) : quoted || (e.by !== 'app' && e.text) || did || (e.what === 'imported' ? t('Added from a list') : '')
   return { main, quote: !own && !!quoted, sub: [who && t(who), main === did ? '' : did].filter(Boolean).join(' · ') }
 }
 

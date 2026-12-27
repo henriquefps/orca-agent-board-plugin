@@ -944,6 +944,10 @@
 "%@ released" = "%@ released";
 "Handed to “%@”" = "Handed to “%@”";
 "“%@” answered" = "“%@” answered";
+"Worker “%@” failed" = "Worker “%@” failed";
+"Worker “%@” was stopped" = "Worker “%@” was stopped";
+"A worker failed" = "A worker failed";
+"A worker was stopped" = "A worker was stopped";
 "Renamed; it was “%@”" = "Renamed; it was “%@”";
 "“%@” joined this task" = "“%@” joined this task";
 "Step done: %@" = "Step done: %@";
