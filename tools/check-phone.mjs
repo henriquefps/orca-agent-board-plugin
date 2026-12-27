@@ -15,7 +15,7 @@
 // Inbox's AI switch, models and AI costs, and the whole Inbox and Tasks off and on, followed by another page; with a shots dir, the Inbox's, the
 // chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots), silencing the notifications (the notice on every tab and on a second phone, the periods), the line of tabs and search at the bottom (only the open tab's name, the search on each tab, 320 to 390 px, alone with one tab), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
-// that fails, nothing sent), a sent message held at the top while its reply streams, with folded notices, and the usage of each account (its button on every tab, its sheet). Needs Playwright (`npm i playwright` somewhere, then
+// that fails, nothing sent), a sent message held at the top while its reply streams, with folded notices, the usage of each account (its button on every tab, its sheet), and renaming a chat (from its card and from itself). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -2955,6 +2955,81 @@ for (const [width, dark] of [[320, false], [320, true], [390, false], [390, true
   const fresh = pt ? 'Lido agora mesmo' : 'Read just now'
   const again = await page.waitForFunction((w) => [...document.querySelectorAll('.usage-all .note')].filter((n) => n.textContent === w).length === 2, fresh, { timeout: 5000 }).then(() => true, () => false)
   ok(work.age === (pt ? 'Lido há 12 min' : 'Read 12 min ago') && again, `${tag}: it says how old the numbers are, and Refresh usage reads them again`)
+  await ctx.close()
+}
+
+// Rename (docs/phone.md, "Rename a chat"): from a card's ⋯ and from the open chat's, the new title on both; an empty or
+// unchanged title sends nothing; a refusal brings the old title back; where it can't, the engine's reason. 320 px is as
+// short as a phone with its keyboard open. It runs last and puts the demo's titles back.
+for (const [width, height, dark] of [[390, 800, false], [390, 800, true], [320, 420, false], [320, 420, true]]) {
+  const { ctx, page } = await open(browser, { width, height, dark })
+  const sent = [], refusal = 'Refused by the check'
+  let refuse = false
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((m) => ws.send(m))
+    ws.onMessage((m) => {
+      const j = JSON.parse(m)
+      if (j.type === 'agent.rename') {
+        sent.push(j.title)
+        if (refuse) return ws.send(JSON.stringify({ type: 'reply', id: j.id, ok: false, error: { code: 'failed', message: refusal } }))
+      }
+      server.send(m)
+    })
+  })
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.click('[data-act="view"][data-view="list"]'); await page.waitForTimeout(500)
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt'))
+  const tag = `rename ${width}px ${dark ? 'dark' : 'light'}`, m = width === 320 ? `320-${pt ? 'pt-' : ''}${dark ? 'dark' : 'light'}` : dark ? 'dark' : 'light'
+  const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-rename-${name}-${m}.png` }) } }
+  const cards = await page.evaluate(() => [...document.querySelectorAll('.card')].map((c) => ({ id: c.dataset.id, ...c._item })))
+  const card = cards.find((c) => c.chat && c.rename?.available), off = cards.find((c) => c.agentKind === 'chat' && c.rename && !c.rename.available), term = cards.find((c) => c.agentKind !== 'chat')
+  const at = (id) => `.card[data-id="${id}"]`
+  const title = () => page.evaluate((q) => document.querySelector(q).textContent, `${at(card.id)} .title`)
+  const menu = async (id) => { await page.click(`${at(id)} [data-act="card-menu"]`); await page.waitForTimeout(300) }
+  const field = '.sheet #rename'
+
+  await menu(card.id); await shot('menu')
+  await page.click('.sheet [data-act="rename-id"]')
+  const f = await page.evaluate((q) => { const i = document.querySelector(q), r = document.querySelector('.sheet .acts').getBoundingClientRect()
+    return { value: i.value, all: i.selectionStart === 0 && i.selectionEnd === i.value.length, focus: document.activeElement === i, max: i.maxLength, fits: r.bottom <= innerHeight && document.querySelector('.sheet').scrollWidth <= innerWidth } }, field)
+  ok(f.value === card.title && f.all && f.focus && f.max === 200 && f.fits, `${tag}: the sheet holds the title, selected, Save in view (${JSON.stringify(f)})`)
+  await shot('sheet')
+  await page.fill(field, '   '); await page.press(field, 'Enter'); await page.waitForTimeout(200)
+  ok(!sent.length && await page.isVisible(field), `${tag}: an empty title sends nothing`)
+  await page.fill(field, card.title); await page.press(field, 'Enter'); await page.waitForTimeout(300)
+  ok(!sent.length && !await page.isVisible(field), `${tag}: an unchanged title sends nothing`)
+  const first = `Renamed from the card ${width}${dark ? 'd' : 'l'}`
+  await menu(card.id); await page.click('.sheet [data-act="rename-id"]'); await page.fill(field, first); await page.press(field, 'Enter'); await page.waitForTimeout(600)
+  ok(await title() === first && sent.join() === first, `${tag}: Enter renames, the card shows it (${await title()})`)
+
+  await page.click(`${at(card.id)} .title`); await page.waitForSelector('#chat .row'); await page.waitForTimeout(500)
+  const head = () => page.textContent('#chat > .chat-head .title')
+  ok(await head() === first, `${tag}: the chat's header shows it`)
+  const chatRename = async (name) => { await page.click('#chat [data-c="menu"]'); await page.click('.sheet [data-act="chat-rename"]'); await page.fill(field, name); await page.click('.sheet .btn.primary'); await page.waitForTimeout(600) }
+  const second = `Renamed from the chat ${width}${dark ? 'd' : 'l'}`
+  await chatRename(second)
+  ok(await head() === second, `${tag}: renamed in the chat, the header shows it`)
+  refuse = true
+  await chatRename('Never kept')
+  refuse = false
+  ok(await head() === second && await page.textContent('#toast') === refusal, `${tag}: a refusal brings the old title back and says why`)
+  await page.goBack(); await page.waitForTimeout(600)
+  ok(await title() === second, `${tag}: the card has the chat's new title`)
+
+  await menu(off.id)
+  const why = await page.evaluate(() => { const b = document.querySelector('.sheet [data-act="rename-id"]'); return { disabled: b?.disabled, sub: b?.querySelector('.sub')?.textContent, fits: document.querySelector('.sheet').scrollWidth <= innerWidth, whole: b?.querySelector('.sub')?.scrollHeight <= b?.querySelector('.sub')?.clientHeight } })
+  ok(why.disabled && why.sub === off.rename.help && why.fits && why.whole, `${tag}: where it can't, Rename is off and says why (${why.sub})`)
+  await page.evaluate(() => { document.querySelector('#toast').hidden = true })
+  await shot('off')
+  await page.goBack(); await page.waitForTimeout(300)
+  if (term) {
+    await menu(term.id)
+    ok(!await page.isVisible('.sheet [data-act="rename-id"]'), `${tag}: a terminal agent has no Rename`)
+    await page.goBack(); await page.waitForTimeout(300)
+  }
+  await menu(card.id); await page.click('.sheet [data-act="rename-id"]'); await page.fill(field, card.title); await page.press(field, 'Enter'); await page.waitForTimeout(600)
+  ok(await title() === card.title, `${tag}: the demo's title is back`)
   await ctx.close()
 }
 

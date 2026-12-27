@@ -969,11 +969,35 @@ function cardMenu(c) {
       c.chat ? row(t('Open chat'), { icon: 'chat-circle', act: 'chat-id', data: { id: c.id } }) : '',
       c.mobile ? row(t('Open in Orca mobile'), { icon: 'arrow-square-out', act: 'open-id', data: { id: c.id } }) : '',
       c.canReply ? row(t('Reply…'), { icon: 'arrow-bend-up-left', act: 'reply-id', data: { id: c.id } }) : '',
+      c.agentKind === 'chat' ? renameRow(c.rename, 'rename-id', { id: c.id }) : '',
       c.canMarkRead ? row(t('Mark workspace as read'), { icon: 'envelope-simple-open', act: 'mark-read', data: { ws: c.workspaceId } }) : '',
       profilesRow(c),
       c.sessionRef ? row(t('Copy Orca session id'), { icon: 'copy', act: 'copy', data: { text: c.sessionRef } }) : '',
     ]) || note(t('Nothing to do here.')))
   }, null, [c.projectLine, c.host].filter(Boolean).join(' · '))
+}
+
+/** Rename…, off with the engine's reason when the computer can't (a card's menu and the chat's). */
+const renameRow = (r, a, data) => r ? row(t('Rename…'), { icon: 'pencil-simple', act: a, data, disabled: !r.available, sub: r.available ? '' : r.help }) : ''
+
+/** The new title, from a card or the open chat. The engine puts it on the board (and the old one back when the computer
+ *  refuses); `show` does the same for the chat's header. */
+function renameSheet({ id, title }, show = () => {}) {
+  openSheet(t('Rename chat'), (box) => {
+    box.insertAdjacentHTML('beforeend', `<form><div class="list"><div class="field tk-name"><label for="rename">${esc(t('Chat title'))}</label><input id="rename" maxlength="200" autocomplete="off" enterkeyhint="done" value="${esc(title)}"></div></div>
+      <div class="acts"><button type="button" class="btn" data-act="sheet-cancel">${esc(t('Cancel'))}</button><button class="btn primary">${esc(t('Save'))}</button></div></form>`)
+    $('form', box).addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const name = $('input', box).value.trim()
+      if (!name) return
+      closeSheet()
+      if (name === title) return
+      show(name)
+      if (!(await act('agent.rename', { agentId: id, title: name })).ok) show(title)
+    })
+    $('input', box).focus()
+    $('input', box).select()
+  })
 }
 
 function wsMenu(w) {
@@ -1120,6 +1144,7 @@ document.addEventListener('click', async (e) => {
     case 'install': installEvent?.prompt(); installEvent = null; return redrawSettings()
     case 'card-menu': e.stopPropagation(); return item && cardMenu(item)
     case 'open': return openCard(item)
+    case 'rename-id': { const c = findCard(d.id); return c && renameSheet(c) }
     case 'chat-id': closeSheet(); return whenSettled(() => goChat(d.id))
     case 'share-to': return shareTo(d.id)
     case 'share-cancel': return history.back()
@@ -1229,7 +1254,7 @@ async function start() {
     S.locale = j.locale || 'en'
     document.documentElement.lang = S.locale
   } catch { /* English keys */ }
-  initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1,
+  initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, renameRow, renameSheet, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1,
     offline: () => down || live === 'offline' })
   initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })
   initSilence({ S, act, t, esc, icon, row, group, note, openSheet, closeSheet, whenSettled, goSettings, offline: () => down || live === 'offline' })

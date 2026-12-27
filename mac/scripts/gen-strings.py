@@ -20,6 +20,7 @@ PT = {
 "running": "em execução",
 "unread": "não lido",
 "done": "concluído",
+"Chat title": "Título do chat",
 "Orca Agents": "Orca Agents", "List": "Lista", "Projects": "Projetos", "Tree": "Árvore",
 "Needs you": "Precisa de você", "Running": "Em execução", "Unread": "Não lidos",
 "Floating workspace": "Workspace flutuante",

@@ -249,8 +249,8 @@ A card of one of Orca's structured chats opens the chat full screen at `#chat=<c
 Android's back gesture) returns to the board where it was; with a sheet open, Back closes the sheet first.
 
 - **Header:** the chat's title; its state (waiting for you, finished; not "working", which the steps row says), workspace, branch and machine; the
-  workspace's other chats (and **New chat**) behind the chats button; **⋯** with Open in Orca mobile, Copy Orca
-  session id and New chat. Opening a chat marks its workspace read.
+  workspace's other chats (and **New chat**) behind the chats button; **⋯** with Rename…, Open in Orca mobile,
+  Copy Orca session id and New chat. Opening a chat marks its workspace read.
 - **Transcript:** your messages on the right, the agent's replies as Markdown (code blocks, lists, links, quotes, and
   tables that scroll sideways in their own box). The newest messages show first; older ones load as you scroll up.
 - **A message you send** glides up under the top of the chat, as in Orca mobile, and the reply fills in below it: the
@@ -1004,8 +1004,18 @@ browser's app keeps working without it. Android 12 or newer.
   it snaps back. The backdrop tap, Escape and Android's back gesture close them as well.
 - **Cards:** as on the board: status, title, time, the last message, Orca's suggested reply (↳), project and
   workspace, the machine, pull requests with checks and review, the state, children, parent and fork lines.
-  A tap opens the chat (see The chat); **⋯** has Open chat, Open in Orca mobile, Reply…, Mark workspace as read,
-  Profiles and Copy Orca session id. A workspace's **⋯** has New chat when its machine is connected over OrcaLink.
+  A tap opens the chat (see The chat); **⋯** has Open chat, Open in Orca mobile, Reply…, Rename… (a chat's card),
+  Mark workspace as read, Profiles and Copy Orca session id. A workspace's **⋯** has New chat when its machine is
+  connected over OrcaLink.
+- **Rename a chat:** **Rename…** in the card's **⋯** or in the open chat's opens a sheet with the current title,
+  selected; Save or the keyboard's Enter renames it (one line, up to 200 characters; an empty or unchanged title sends
+  nothing). The new title shows at once; when the computer refuses, the old one comes back with the reason. Where the
+  computer can't rename (not paired over OrcaLink, or its Orca doesn't allow it), Rename… is off and says why. A
+  terminal agent has no Rename.
+
+  | A card's ⋯ | The sheet (dark) | 320 px, keyboard open | Where it can't |
+  |---|---|---|---|
+  | ![](screenshots/phone-rename-menu-light.png) | ![](screenshots/phone-rename-sheet-dark.png) | ![](screenshots/phone-rename-sheet-320-pt-dark.png) | ![](screenshots/phone-rename-off-light.png) |
 - **Replies:** Reply opens the field inside the card, with Orca's suggestion (the ↳ line) filled in and selected when
   there is one; a tap on the ↳ line itself opens the chat like the rest of the card. Send sends it with `orca agent send` on the computer; the card then shows "Sent 14:32", or
   "Queued 14:32" while the chat is busy. A failed send keeps the text with the error. Nothing is sent without Send.
