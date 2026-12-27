@@ -386,7 +386,7 @@ function linkRow(l) {
     <span class="grow"><span class="label">${esc(l.ref)}</span><span class="sub">${esc([linkState(l), l.step ? t('step %d', l.step) : ''].filter(Boolean).join(' · '))}</span></span>${href ? icon('arrow-square-out', 'mark') : ''}</${href ? 'a' : 'div'}>`
 }
 
-const EVENT_ICON = { step: 'check', handoff: 'arrow-up-right', answered: 'arrow-bend-up-left', merged: 'git-merge', released: 'seal-check', renamed: 'pencil-simple', joined: 'flow-arrow', imported: 'download-simple', note: 'quotes', reply: 'arrow-bend-up-left' }
+const EVENT_ICON = { step: 'check', handoff: 'arrow-up-right', answered: 'arrow-bend-up-left', failed: 'x-circle', stopped: 'stop', merged: 'git-merge', released: 'seal-check', renamed: 'pencil-simple', joined: 'flow-arrow', imported: 'download-simple', note: 'quotes', reply: 'arrow-bend-up-left' }
 
 const COMMENT_ICON = { reading: 'circle-notch', sending: 'circle-notch', read: 'check', asked: 'paper-plane-right', closed: 'warning-circle', unread: 'warning-circle', unsent: 'warning-circle' }
 /** The person's comment, and right under it what became of it: Retry, or a new chat when the task's are closed. */
@@ -405,7 +405,7 @@ function eventRow(e, chats, locale) {
   const { t, esc, icon } = ui
   const w = taskEventWords(e, t), c = e.item && chats.get(e.chat), opens = !!c?.chat
   const tag = opens ? 'button' : 'div'
-  return `<${tag} class="opt has-icon tk-row tk-event"${opens ? ` data-act="tk-at" data-chat="${esc(e.chat)}" data-item="${esc(e.item)}"` : ''}><span class="lead ${e.what === 'state' ? STATE[taskIn(e)]?.[1] || '' : ''}">${e.what === 'state' && STATE[taskIn(e)] ? stateIcon(taskIn(e)) : icon(EVENT_ICON[e.what] || 'quotes')}</span>
+  return `<${tag} class="opt has-icon tk-row tk-event"${opens ? ` data-act="tk-at" data-chat="${esc(e.chat)}" data-item="${esc(e.item)}"` : ''}><span class="lead ${e.what === 'state' ? STATE[taskIn(e)]?.[1] || '' : e.what === 'failed' ? 'c-failed' : ''}">${e.what === 'state' && STATE[taskIn(e)] ? stateIcon(taskIn(e)) : icon(EVENT_ICON[e.what] || 'quotes')}</span>
     <span class="grow"><span class="label ${w.quote ? 'said' : ''}">${esc(w.main)}</span>${w.sub ? `<span class="sub">${esc(w.sub)}</span>` : ''}</span><span class="when">${esc(shortWhen(e.at, locale))}</span></${tag}>`
 }
 

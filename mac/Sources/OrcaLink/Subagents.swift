@@ -235,8 +235,11 @@ public struct ChatWorkerHome: Equatable, Sendable {
     /// Its chat's session id, when it runs in a structured chat.
     public var chatSessionId: String?
     public var agent: String?
-    public init(worktreeId: String?, chatSessionId: String?, agent: String?) {
-        self.worktreeId = worktreeId; self.chatSessionId = chatSessionId; self.agent = agent
+    /// The worker's recorded state (`ready`, `succeeded`, `failed`, `stopped`, `abandoned`…); of a paired server's worker,
+    /// what the server last said.
+    public var state: String?
+    public init(worktreeId: String?, chatSessionId: String?, agent: String?, state: String? = nil) {
+        self.worktreeId = worktreeId; self.chatSessionId = chatSessionId; self.agent = agent; self.state = state
     }
 }
 
@@ -292,11 +295,12 @@ extension OrcaLinkConnection {
 }
 
 extension ChatWorkerHome {
-    /// `worker-show`'s `worker`: its worktree, its agent's chat (the agent terminal effect's session) and agent.
+    /// `worker-show`'s `worker`: its worktree, its agent's chat (the agent terminal effect's session), agent and state.
     public init(show w: LinkJSON) {
         worktreeId = w["worktreeId"].optString
         chatSessionId = w["effects"].array.first { $0["kind"].string == "terminal" && $0["role"].string == "agent" }?["sessionId"].optString
         agent = w["startOptions"]["agent"].optString
+        state = w["state"].optString
     }
 }
 
