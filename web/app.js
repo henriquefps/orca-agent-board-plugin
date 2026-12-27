@@ -4,7 +4,7 @@
 // the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).
 import { paths } from './phosphor.js'
-import { agentName, agoLabel, usageAccountLabel, usageNote, usageRows, cardIds, format, mascotHtml, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, navHiding, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash } from './lib.js'
+import { agentName, agoLabel, usageAccountLabel, usageNote, usageRows, cardIds, format, mascotHtml, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, navHiding, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash, appHash, appOfHash } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
@@ -13,6 +13,7 @@ import { chatAct, chatInboxCard, chatTasksPill, chatKey, chatLine, chatReconnect
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
+import { appAct, appLine, appOpen, appReconnected, draw as drawApp, hideApp, initBotApp, showApp } from './botapp.js'
 import { botsAct, botsQuery, botsWaiting, hasBots, initBots, renderBots, searchBots } from './bots.js'
 import { initSilence, silenceAct, silenceBanner, silenceLine } from './silence.js'
 import { inboxAct, inboxLine, inboxOn, inboxWaiting, initInbox, renderInbox } from './inbox.js'
@@ -95,10 +96,10 @@ const INBOX_HASH = '#inbox'
 /** `#share`: what another app shared, for the person to choose its chat (share.js); over whatever is on screen. */
 const SHARE_HASH = '#share'
 
-let boardScroll = 0, firstRoute = true
-/** A chat, a task or Settings is over the tab. */
-const covered = () => !!chatKey() || !!taskOpen() || !!oldOpen() || settingsOpen()
-/** Shows what the URL names: a chat, a task (`#task=<id>`), the old tasks one at a time (`#old=<kind>`), Settings (`#settings`, `#settings/<screen>`), the Inbox tab, or
+let boardScroll = 0, firstRoute = true, noteTapped = false
+/** A chat, a bot's app, a task or Settings is over the tab. */
+const covered = () => !!chatKey() || !!appOpen() || !!taskOpen() || !!oldOpen() || settingsOpen()
+/** Shows what the URL names: a chat, a task (`#task=<id>`), the old tasks one at a time (`#old=<kind>`), a bot's app (`#app=<bot>`), Settings (`#settings`, `#settings/<screen>`), the Inbox tab, or
  *  the tab at the scroll it had. */
 function route() {
   closeFind()
@@ -111,6 +112,16 @@ function route() {
     history.replaceState(null, '', location.pathname + location.search)
     setTab(inboxOn() === false ? 'agents' : 'inbox')
   }
+  // A notification of a bot's app opens `#chat=app:<bot>`, the one address the installed Android app knows how to open.
+  const app = appOfHash(location.hash)
+  if (app?.note) {
+    if (sheet) closeSheet(true)
+    // Already on that app: back to its own entry, so Back does not stop on it twice.
+    if (noteTapped) return // the same step, told twice (popstate, hashchange)
+    if (appOpen() === app.bot) { noteTapped = true; return history.back() }
+    history.replaceState(history.state, '', appHash(app.bot))
+  } else if (app && noteTapped) app.note = true
+  noteTapped = false
   const set = settingsOfHash(location.hash)
   const key = chatOfHash(location.hash)
   const task = taskOfHash(location.hash), old = oldOfHash(location.hash)
@@ -121,13 +132,14 @@ function route() {
     if (set.screen && !isScreen(set.screen)) { history.replaceState(history.state, '', SET_HASH); return route() }
     if (!was) boardScroll = scrollY
     if (chatKey()) hideChat()
-    hideTask(true); hideOld(true)
+    hideTask(true); hideOld(true); hideApp()
     showSettings(set.screen, { focus: !first })
     applyTheme()
     return
   }
   if (settingsOpen()) { hideSettings(); applyTheme() }
-  if (!was && (key || task || old)) boardScroll = scrollY
+  if (!was && (key || task || old || app)) boardScroll = scrollY
+  if (!app) hideApp()
   if (!task) hideTask(!!key)
   if (!old) hideOld(!!(key || task))
   if (key && chatKey() !== key) {
@@ -137,6 +149,7 @@ function route() {
   } else if (!key && chatKey()) hideChat()
   if (task && taskOpen() !== task) showTask(task)
   if (old && oldOpen() !== old) showOld(old)
+  if (app) showApp(app)
   if (was) showTabs()
   if (was && !covered()) requestAnimationFrame(() => scrollTo(0, boardScroll))
 }
@@ -224,10 +237,11 @@ function onLine(text) {
   let m
   try { m = JSON.parse(text) } catch { return }
   switch (m.type) {
-    case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); refreshSettings(); break
+    case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); appReconnected(); refreshSettings(); break
     case 'chat.frame': chatLine(m); break
     case 'inbox': inboxLine(m); followTab('inbox', inboxOn()); chatInboxCard(); schedule(); break
     case 'silence': silenceLine(m); schedule(); break
+    case 'app': appLine(m); schedule(); break
     case 'tasks': tasksLine(m); ledgerLine(m); followTab('tasks', tasksOn()); renderTask(); chatTasksPill(); redrawChatTasks(); schedule(); break
     case 'state':
       for (const k of SECTIONS) if (m[k] !== undefined) L[k] = m[k]
@@ -390,6 +404,7 @@ function renderLive() {
   if (tab() === 'tasks') renderTasks()
   if (tab() === 'bots') renderBots()
   renderTask()
+  drawApp()
 }
 
 /** Over saved tasks (`fresh`: the engine's own came): offline since when they were saved, or being read again; else nothing. */
@@ -1071,7 +1086,7 @@ function toast(text, tone = 'info', seconds = 3, undo = null) {
     b.onclick = () => { clearTimeout(toastTimer); hide(); undo() }
     tEl.append(b)
   }
-  const head = document.querySelector('#share:not([hidden]) .set-head') || document.querySelector('#chat:not([hidden]) .chat-head') || document.querySelector('#task:not([hidden]) .set-head, #old:not([hidden]) .set-head') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-head') || $('#top')
+  const head = document.querySelector('#share:not([hidden]) .set-head') || document.querySelector('#chat:not([hidden]) .chat-head') || document.querySelector('#task:not([hidden]) .set-head, #old:not([hidden]) .set-head') || document.querySelector('#botapp:not([hidden]) .set-head') || document.querySelector('#settings:not([hidden]) .pane:not([hidden]) .set-head') || $('#top')
   tEl.style.top = `${Math.max(0, head?.getBoundingClientRect().bottom ?? 0) + 8}px`
   tEl.hidden = false
   wait()
@@ -1097,6 +1112,7 @@ document.addEventListener('click', async (e) => {
   if (d.act.startsWith('tk-') && await tasksAct(d.act, d)) return
   if (d.act.startsWith('silence-')) return silenceAct(d.act, d, t0)
   if (d.act.startsWith('bt-') && botsAct(d.act, d)) return
+  if (d.act.startsWith('ba-') && await appAct(d.act, d)) return
   switch (d.act) {
     case 'tab': return d.tab === tab() ? scrollTo({ top: 0, behavior: 'smooth' }) : setTab(d.tab)
     case 'inbox-on': return act('inbox.setOn', { on: t0.getAttribute('aria-checked') !== 'true' })
@@ -1260,7 +1276,9 @@ async function start() {
   initSilence({ S, act, t, esc, icon, row, group, note, openSheet, closeSheet, whenSettled, goSettings, offline: () => down || live === 'offline' })
   initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: banners })
   initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, currentSheet: () => sheet, whenSettled, openOrca, openChat, goChat, goTask, banner: banners, offlineLine, offline: () => down || live === 'offline' })
-  initBots({ S, t, esc, icon, store, sync, avatar: avatarHtml, openCard, banner: banners, offlineLine })
+  initBotApp({ t, esc, icon, act, send, sync, row, group, toast, openSheet, closeSheet, whenSettled, openCard, avatar: avatarHtml, offlineLine,
+    connected: () => ws?.readyState === 1, offline: () => down || live === 'offline', quietly: (type, params) => { if (ws?.readyState === 1) send(type, params) } })
+  initBots({ S, t, esc, icon, store, sync, avatar: avatarHtml, openCard, openApp: (id) => { location.hash = appHash(id) }, banner: banners, offlineLine })
   initShare({ send, t, esc, icon, toast, store, row, group, goChat, avatar: avatarHtml, statusIcon: (s) => icon(STATUS_ICON[s] || 'check-circle', s === 'working' ? 'spin' : ''),
     connected: () => ws?.readyState === 1, atShare: () => location.hash === SHARE_HASH, leaveShare: () => history.back(),
     openShare: () => { if (location.hash !== SHARE_HASH) history.pushState(null, '', SHARE_HASH) } })
@@ -1274,9 +1292,9 @@ async function start() {
     for (const fn of afterBack.splice(0)) fn()
   })
   addEventListener('hashchange', route)
-  // Opened at a chat (a notification), a task or a share: the tab sits under it, so back leaves it, not the app. Opened at a Settings
+  // Opened at a chat (a notification), a bot's app, a task or a share: the tab sits under it, so back leaves it, not the app. Opened at a Settings
   // screen: the list and the board sit under it.
-  if (location.hash.startsWith(CHAT_HASH) || taskOfHash(location.hash) || location.hash === SHARE_HASH) {
+  if (location.hash.startsWith(CHAT_HASH) || appOfHash(location.hash) || taskOfHash(location.hash) || location.hash === SHARE_HASH) {
     const h = location.hash, from = history.state?.from
     history.replaceState(null, '', location.pathname + location.search)
     history.pushState(from ? { from, moved: true } : null, '', h)

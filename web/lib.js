@@ -2325,3 +2325,29 @@ export function usageLevel(used) {
   const pct = Math.min(100, Math.max(0, Math.round(Number(used) || 0)))
   return { pct, band: pct >= 80 ? 'full' : pct >= 60 ? 'high' : 'ok' }
 }
+
+// MARK: A bot's app (botapp.js, docs/bot-apps.md)
+
+/** `#app=<bot>` or `#app=<bot>/<item>` → `{ bot, item }`; `#chat=app:<bot>`, what a notification opens, → `{ bot, note: true }`; else null. */
+export function appOfHash(hash) {
+  const m = String(hash || '').match(/^#app=([^/]+)(?:\/(.+))?$/), n = String(hash || '').match(/^#chat=app(?::|%3A)(.+)$/i)
+  try { return m ? { bot: decodeURIComponent(m[1]), item: m[2] ? decodeURIComponent(m[2]) : null } : n ? { bot: decodeURIComponent(n[1]), note: true } : null } catch { return null }
+}
+export const appHash = (bot) => `#app=${encodeURIComponent(bot)}`
+
+/** A literal, or what a `{"@path"}` points at: in `data` with a leading `/`, else in `item`. As the engine's `BotApp.value`. */
+export function bindingOf(v, data, item) {
+  const path = v?.['@path']
+  if (typeof path !== 'string') return v
+  let at = path.startsWith('/') ? data : item ?? data
+  for (const key of path.split('/').filter(Boolean)) {
+    const k = key.replace(/~1/g, '/').replace(/~0/g, '~')
+    at = at != null && typeof at === 'object' && Object.hasOwn(at, k) ? at[k] : undefined
+  }
+  return at
+}
+
+/** A link a bot's app may open: https, or ''. */
+export function linkOf(url) {
+  try { const u = new URL(url); return u.protocol === 'https:' && u.hostname && !u.username ? u.href : '' } catch { return '' }
+}

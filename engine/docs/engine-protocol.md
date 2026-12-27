@@ -15,6 +15,7 @@ agent-board-engine                          # the protocol on stdio
 agent-board-engine --once [--view projects]  # one board snapshot from the real machines, printed as one `state` line, then exit
 agent-board-engine --demo                   # the protocol on stdio with invented data (screenshots, checks)
 agent-board-engine --serve <port> [--web <dir>] [--demo]  # the board for a phone over HTTP and a WebSocket (below)
+agent-board-engine --check-app <folder>     # what is wrong with a bot app's files (docs/bot-apps.md), then exit
 agent-board-engine --version
 ```
 
@@ -58,7 +59,8 @@ The engine exits when stdin closes or on the `quit` intent.
   `agent.rename`, `reply.*`, `close.*`, the chat's `chat.*` the Inbox's `inbox.*` (with its `inbox` lines:
   [`docs/inbox.md`](../../docs/inbox.md#the-phone)) and the ledger's `tasks.*` (with its `tasks` lines:
   [`docs/tasks.md`](../../docs/tasks.md#what-the-apps-get)) and `silence.*` (with its `silence` lines:
-  [`docs/phone.md`](../../docs/phone.md#notifications-web-push)). Any other answers `unknown_intent`. A `reply` goes only to the browser that asked, with its
+  [`docs/phone.md`](../../docs/phone.md#notifications-web-push)) and `app.*` (with its `app` lines:
+  [`docs/bot-apps.md`](../../docs/bot-apps.md#how-it-works)). Any other answers `unknown_intent`. A `reply` goes only to the browser that asked, with its
   own `id`; `toast` and `notify` go to every browser.
 - **`mobile`** on cards and `workspace` items: `{"machine","worktreeId","paneKey","botId"}` (`paneKey` only on cards,
   `botId` only for a bot's home, when its machine is on OrcaLink), for Orca mobile's

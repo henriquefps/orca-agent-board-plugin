@@ -45,7 +45,7 @@ enum Demo {
         ]
     }
 
-    static func snapshot(now: Int64, titles: [String: String]) -> BoardSnapshot {
+    @MainActor static func snapshot(now: Int64, titles: [String: String]) -> BoardSnapshot {
         var s = demoSnapshot(now: now)
         var t = HealthTracker()
         t.record(HostFetch(host: LOCAL_HOST, at: now, durationMs: 120, via: .link))
@@ -74,7 +74,7 @@ enum Demo {
 
     /// More bots for the phone's Bots tab, besides Core's Researcher (works) and Release Watcher (waits, on Build server): a
     /// group of three, one with two chats that wait, one paused, one idle.
-    private static func addBots(_ s: inout BoardSnapshot, now: Int64) {
+    @MainActor private static func addBots(_ s: inout BoardSnapshot, now: Int64) {
         let minute: Int64 = 60_000
         func bot(_ slug: String, _ name: String, _ emoji: String, _ chats: [(title: String, state: AgentState, ago: Int64, last: String)]) -> BoardWorkspace {
             let ws = "\(LOCAL_HOST)|folder:bot-\(slug)"
@@ -98,7 +98,11 @@ enum Demo {
         let reviews = bot("reviews", "Review Reader", "⭐", [("", .done, 95, "Nine new reviews today, eight of them good. The other one is about a late parcel.")])
         var digest = bot("digest", "Morning Digest", "☕", [("", .done, 2 * 24 * 60, "Good morning. Three orders came in overnight and nothing is late.")])
         digest.botPaused = true
-        s.workspaces += [price, reviews, digest]
+        // In no group, with an app (BotAppsDemo.swift).
+        var scout = bot("scout", "Flat Scout", "🔑", [("", .done, 12, L("Four new flats are in the app."))])
+        scout.botGroup = nil
+        if let home = appHome { scout.path = home }
+        s.workspaces += [price, reviews, digest, scout]
         s.botGroups = [BotGroup(id: "\(LOCAL_HOST)|storefront", name: "Storefront helpers", botIds: [price, reviews, digest].compactMap(\.botId))]
     }
 

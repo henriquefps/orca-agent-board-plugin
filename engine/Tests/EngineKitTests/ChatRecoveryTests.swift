@@ -91,7 +91,7 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
         AsyncThrowingStream { c in lock.withLock { feeds.append(c) } }
     }
     func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws { lock.withLock { _autoContinue.append(on) } }
-    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite {
+    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?, operationId: String?) async throws -> ChatWrite {
         if let refuseSend { return .refused(code: refuseSend, message: "refused") }
         lock.withLock { _continuing.append(continuing); _queue.append(queue); _sent.append((sessionId, text)) }
         return .accepted(LinkJSON([:]))

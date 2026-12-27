@@ -1,7 +1,7 @@
 // The service worker's notifications (loaded by sw.js with importScripts; push.js subscribes). A push from the
 // engine (`Push.swift`) is `{title, body, id, kind, inbox?, chat?}`, `id` the card's id; an Inbox note
 // carries its row (`inbox`) and whether the chat opens on the phone (`chat`): a tap opens the chat, else the Inbox tab.
-// The test push has no id. A notice (`agent-board-engine --push-notice`) is
+// A bot's app has `app:<bot>` as its id; the page takes `#chat=app:<bot>` to the app. The test push has no id. A notice (`agent-board-engine --push-notice`) is
 // `{title, body, kind: 'notice', url?}`: a tap opens `url` (https only).
 
 /** The app's address for a card's chat, or for the Inbox tab (`tab`). */
@@ -10,9 +10,10 @@ function chatPath(id, tab) { return tab ? '/#inbox' : id ? '/#chat=' + encodeURI
 /** An Inbox note about a chat that does not open on the phone: its tap opens the Inbox tab. */
 const opensInbox = (d) => !!d.inbox && d.chat === false
 
-/** A visible window already shows that card's chat: no notification. */
+/** A visible window already shows that card's chat, or that bot's app: no notification. */
 function onChat(windows, id) {
-  return !!id && windows.some((c) => c.visibilityState === 'visible' && new URL(c.url).hash === '#chat=' + encodeURIComponent(id))
+  const hash = id?.startsWith('app:') ? '#app=' + encodeURIComponent(id.slice(4)) : '#chat=' + encodeURIComponent(id)
+  return !!id && windows.some((c) => c.visibilityState === 'visible' && new URL(c.url).hash === hash)
 }
 
 /** The link a tap opens: only an https URL, else none. */

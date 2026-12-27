@@ -70,7 +70,7 @@ final class FakePromptHost: ChatPort, @unchecked Sendable {
     }
     func chatPairedServers(timeout: TimeInterval) async throws -> [ChatPairedServer] { ChatPairedServer.list(try await answer("pairedServerAsks.servers", timeout)) }
     func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { pageNow }
-    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite {
+    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?, operationId: String?) async throws -> ChatWrite {
         writes.append("send \(fence ?? 0) \(text)"); return .accepted(LinkJSON([:]))
     }
     func chatApprove(_ sessionId: String, fence: Int64?, itemId: String, revision: Int64, optionId: String, feedback: String?) async throws -> ChatWrite {

@@ -58,8 +58,9 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage
     /// The newest `limit` items and the fence, without a stream (`agentSession.history` from the tail).
     func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage
-    /// `continuing`: the usage-limited turn the message continues (the limit card's Continue).
-    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite
+    /// `continuing`: the usage-limited turn the message continues (the limit card's Continue). `operationId`: the host takes
+    /// a message sent again under the same id only once (nil: a new one).
+    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?, operationId: String?) async throws -> ChatWrite
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite
     func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
     func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
@@ -254,7 +255,7 @@ extension Engine {
     /// Sends a message to a chat, queued while it is busy where its host can. `steer`: into the running turn instead.
     func deliver(_ target: ChatTarget, _ key: String, _ text: String, images: [String] = [], fence: Int64?, continuing: String? = nil, steer: Bool = false) async throws {
         switch try await target.port.chatSend(target.sessionId, fence: fence, text: text, imagePaths: images, queue: !steer && target.port.supports(ChatCapability.queued),
-                                              continuing: continuing) {
+                                              continuing: continuing, operationId: nil) {
         case .accepted: break
         case .refused(let code, let message): throw IntentError(code, message)
         }

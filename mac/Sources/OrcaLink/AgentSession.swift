@@ -268,9 +268,9 @@ extension OrcaLinkConnection {
 
     /// A message (text, then images by their host path), queued when the chat is busy and the host can queue.
     /// `continuing`: the usage-limited turn this message continues (Continue on the limit's card), named where the host
-    /// takes it.
+    /// takes it. `operationId`: the host takes a message sent again under the same id only once.
     public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String] = [], queue: Bool,
-                         continuing: String? = nil) async throws -> ChatWrite {
+                         continuing: String? = nil, operationId: String? = nil) async throws -> ChatWrite {
         var blocks: [[String: Any]] = []
         let stored = text.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
         if !stored.isEmpty { blocks.append(["type": "text", "text": stored]) }
@@ -280,7 +280,8 @@ extension OrcaLinkConnection {
         if let continuing, supports(ChatCapability.limitContinuation) { fields["usageLimitContinuationOfTurnItemId"] = continuing }
         // Orca answers an idle chat's send only once its agent took the message, and holds it for up to 120 s
         // (a cold start): a shorter wait here reports a failure for a message that was delivered.
-        return try await chatWrite(ChatMethod.send, sessionId: sessionId, fence: fence, fields: fields, timeout: 130)
+        return try await chatWrite(ChatMethod.send, sessionId: sessionId, fence: fence, fields: fields,
+                                   operationId: operationId ?? ChatFingerprint.operationId(), timeout: 130)
     }
 
     /// Stop: whatever the chat has in flight.

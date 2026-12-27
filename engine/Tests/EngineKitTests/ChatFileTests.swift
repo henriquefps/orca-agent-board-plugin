@@ -274,7 +274,7 @@ final class LapsingGrants: ChatPort, @unchecked Sendable {
     func supports(_ capability: String) -> Bool { true }
     func chatStream(_ sessionId: String) -> ChatStream { demo.chatStream(sessionId) }
     func chatHistory(_ sessionId: String, before cursor: ChatCursor, limit: Int) async throws -> ChatPage { try await demo.chatHistory(sessionId, before: cursor, limit: limit) }
-    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
+    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?, operationId: String?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }
     func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite { .accepted(LinkJSON([:])) }

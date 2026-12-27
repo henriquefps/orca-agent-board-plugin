@@ -389,11 +389,21 @@ public final class AndroidCenter {
         }
     }
 
+    /// A bot's app notifies. The app opens a note's card at `#chat=<id>`; the page takes an `app:` id to the app (web/app.js).
+    func notifyApp(_ n: PushNote, home: String, profiles: [BoardProfile]) {
+        guard sender != nil, !silenced else { return }
+        var o = PushCenter.fields(n, chat: false).merging(about(home)) { $1 }
+        o["chat"] = false // no bubble
+        o["kind"] = "app"
+        o["takes"] = nil
+        for d in devices where d.prefs.wantsApp(n, profiles: profiles) { deliver(o, to: d, high: false) }
+    }
+
     /// A silence ended: one notification to each phone `note` has one for, about no chat; how many.
     func summary(_ note: (PushPrefs) -> PushNote?) -> Int {
         guard sender != nil else { return 0 }
         let phones = devices.compactMap { d in note(d.prefs).map { (d, $0) } }
-        for (d, n) in phones { deliver(PushCenter.fields(n, chat: true), to: d, high: true) }
+        for (d, n) in phones { deliver(PushCenter.fields(n, chat: true).merging(["chat": n.cardId.isEmpty]) { $1 }, to: d, high: true) }
         return phones.count
     }
 
