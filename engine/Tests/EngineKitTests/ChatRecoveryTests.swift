@@ -74,12 +74,13 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
                                   "window": ["oldest": ["epoch": "e1", "sequence": items.first?["sequence"] ?? 0]]]))
     }
     /// What the writes carried: each send's `continuing`, each approval's words; the automatic-continue changes asked.
-    private var _continuing: [String?] = [], _feedback: [String?] = [], _autoContinue: [Bool] = []
+    private var _continuing: [String?] = [], _feedback: [String?] = [], _autoContinue: [Bool] = [], _queue: [Bool] = []
     /// The messages the chats took, and the code a send is refused with (nil: it is taken).
     private var _sent: [(sid: String, text: String)] = []
     var sent: [(sid: String, text: String)] { lock.withLock { _sent } }
     var refuseSend: String?
     var continuing: [String?] { lock.withLock { _continuing } }
+    var queue: [Bool] { lock.withLock { _queue } }
     var feedback: [String?] { lock.withLock { _feedback } }
     var autoContinue: [Bool] { lock.withLock { _autoContinue } }
     /// The status streams the chat opened, and news to send on them.
@@ -92,7 +93,7 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     func chatLimitContinue(_ sessionId: String, turnItemId: String, resetsAt: Double, on: Bool) async throws { lock.withLock { _autoContinue.append(on) } }
     func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?) async throws -> ChatWrite {
         if let refuseSend { return .refused(code: refuseSend, message: "refused") }
-        lock.withLock { _continuing.append(continuing); _sent.append((sessionId, text)) }
+        lock.withLock { _continuing.append(continuing); _queue.append(queue); _sent.append((sessionId, text)) }
         return .accepted(LinkJSON([:]))
     }
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite { lock.withLock { _cancels += 1 }; return .accepted(LinkJSON([:])) }
@@ -410,13 +411,15 @@ extension ChatTests {
         var r: [WireValue] = []
         for (rid, msg) in [("a", #""type":"chat.approve","itemId":"p1","rev":2,"optionId":"deny","feedback":"  Use the draft flag.\n""#),
                            ("b", #""type":"chat.approve","itemId":"p1","rev":2,"optionId":"allow","feedback":"   ""#),
-                           ("c", #""type":"chat.send","text":"Continue","continuing":"t1""#), ("d", #""type":"chat.send","text":"Hi""#)] {
+                           ("c", #""type":"chat.send","text":"Continue","continuing":"t1""#), ("d", #""type":"chat.send","text":"Hi""#),
+                           ("e", #""type":"chat.send","text":"Not that branch","steer":true"#)] {
             s.receive(id, #"{"id":"\#(rid)","key":"\#(key)",\#(msg)}"#)
             r += try await lines(ch) { ls in self.reply(ls, rid) != nil }
         }
-        #expect(["a", "b", "c", "d"].allSatisfy { reply(r, $0)?["ok"] == .bool(true) })
+        #expect(["a", "b", "c", "d", "e"].allSatisfy { reply(r, $0)?["ok"] == .bool(true) })
+        #expect(host.queue == [true, true, false], "a decline's words go into the running turn, not the queue")
         #expect(host.feedback == ["Use the draft flag.", nil], "the words trimmed; blank words are none")
-        #expect(host.continuing == ["t1", nil])
+        #expect(host.continuing == ["t1", nil, nil])
         s.closed(id)
     }
 

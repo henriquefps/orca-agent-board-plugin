@@ -835,8 +835,10 @@ export function chatRows(itemsIn, now = Date.now()) {
 function turnRows(t, now) {
   const running = t.turn?.state === 'running' && t.end == null
   const replies = t.items.filter((it) => it.kind === 'message' && it.role === 'assistant' && !it.sub)
-  const last = replies[replies.length - 1]
-  const first = t.answers && replies.length > 1 ? replies[0] : null
+  // Claude's words between its steps show as a reply while it works; they fold with the steps once the turn has its answer.
+  const said = running || !replies.length ? t.items.filter((it) => replies.includes(it) || (it.narration && !it.sub)) : replies
+  const last = said[said.length - 1]
+  const first = t.answers && replies[0] !== last ? replies[0] ?? null : null
   const prompts = t.items.filter((it) => it.kind === 'approval' || it.kind === 'question')
   const steps = t.items.filter((it) => it !== last && it !== first && !prompts.includes(it) && it.kind !== 'status')
   const start = t.start ?? t.turn?.startedAt ?? t.items[0]?.at
@@ -869,12 +871,14 @@ function turnRows(t, now) {
 }
 
 /** A status item's row: a usage limit's card (`limit`), a compaction's divider (`compaction`), a switch's divider
- *  (`switched`), a plan document's card (`plan`), a notice folded to its name (`notice`), else its text as a note. */
+ *  (`switched`), a plan document's card (`plan`), files a bot sent to its chat app (`sent`), a notice folded to its name
+ *  (`notice`), else its text as a note. */
 function statusRow(it) {
   if (it.limit) return { kind: 'limit', id: it.id, item: it }
   if (it.compaction) return { kind: 'compaction', id: it.id, item: it }
   if (it.switched) return { kind: 'switched', id: it.id, item: it }
   if (it.plan != null) return { kind: 'plan', id: it.id, item: it }
+  if (it.sentFiles) return { kind: 'sent', id: it.id, item: it }
   return it.text ? { kind: it.notice ? 'notice' : 'note', id: it.id, item: it } : null
 }
 
@@ -1127,7 +1131,16 @@ export function tokenCount(n) {
 /** A compaction row's words: "Context compacted · 182.4k → 40.1k tokens" (while idle, or with one size only, Orca's
  *  other words), or why it failed. */
 export function compactionLabel(c, t) {
-  if (c.failed) return c.detail ? t('Compaction failed: %@.', c.detail) : t('Compaction failed.')
+  if (c.failed) {
+    // Claude Code names some reasons with a code word: Orca's words for them.
+    switch (c.detail) {
+      case 'exhausted': return t('Compaction failed: it could not free enough space.')
+      case 'too_few_groups': return t('Compaction failed: there are too few earlier messages to compact.')
+      case 'media_unstrippable': return t('Compaction failed: the attached images or files are too large.')
+      case null: case undefined: case '': case 'aborted': case 'error': return t('Compaction failed.')
+      default: return t('Compaction failed: %@.', c.detail)
+    }
+  }
   const label = c.idle ? t('Context compacted while idle') : t('Context compacted')
   const b = c.before ? tokenCount(c.before) : null, a = c.after ? tokenCount(c.after) : null
   const sizes = b && a ? t('%@ → %@ tokens', b, a) : b ? t('from %@ tokens', b) : a ? t('now %@ tokens', a) : null
@@ -2093,7 +2106,7 @@ export const withUsageCommand = (commands, offered, description) =>
 /** A draft that opens the usage sheet instead of going to the agent: `/usage` alone (with text after it, it is sent). */
 export const isUsageCommand = (text, offered) => !!offered && /^\/usage$/i.test(String(text).trim())
 
-const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode', muse: 'Muse' }
+const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode', muse: 'Muse', 'minimax-code': 'MiniMax Code' }
 export const agentName = (id) => AGENT_NAMES[id] || id || 'Claude'
 
 /** The account a chat's usage is for, in Orca mobile's words (`agentSessionUsageAccountLabel`). */

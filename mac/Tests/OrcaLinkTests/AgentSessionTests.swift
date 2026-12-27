@@ -439,6 +439,27 @@ import Testing
         #expect(notice(["providerFrame": codex, "failure": ["kind": "providerUnavailable"]]) == nil && notice([:]) == nil)
     }
 
+    @Test func claudesWordsBetweenItsStepsAreNoThought() {
+        func row(_ role: String, _ marks: [String?]) -> Bool? {
+            Self.item(["kind": "message", "role": role, "blocks": marks.map { m in ["type": "text", "text": "x"].merging(m.map { ["presentation": $0] } ?? [:]) { $1 } }]).narration
+        }
+        #expect(row("reasoning", ["narration"]) == true)
+        #expect(row("reasoning", [nil]) == nil && row("reasoning", ["narration", nil]) == nil && row("reasoning", []) == nil && row("assistant", ["narration"]) == nil)
+    }
+
+    @Test func filesABotSentToItsChatApp() {
+        func row(_ text: String, _ head: String, kind: String = "bot-sent-files.v1") -> ChatItem {
+            Self.item(["kind": "status", "text": text, "providerFrame": ["provider": "orca", "kind": kind, "payload": ["head": head]]])
+        }
+        let head = #"[{"name":"chart.png","path":"/s/agent-session-attachments/u/chart.png"},{"name":"notes.md"}]"#
+        let sent = row("Here it is.\n\nSent chart.png, notes.md", head)
+        #expect(sent.text == "Here it is." && sent.sentFiles == [ChatSentFile(name: "chart.png", path: "/s/agent-session-attachments/u/chart.png"), ChatSentFile(name: "notes.md")])
+        #expect(row("Sent chart.png, notes.md", head).text == "")
+        // A list cut short, or another frame, stays the host's line.
+        let cut = row("Sent chart.png", String(head.dropLast(5)))
+        #expect(cut.sentFiles == nil && cut.text == "Sent chart.png" && row("Sent chart.png", head, kind: "other").sentFiles == nil)
+    }
+
     @Test func usageLimitAndCompactionRows() {
         let limit = Self.item(["kind": "status", "text": "Claude hit its session limit.",
                                "failure": ["kind": "usageLimitReached", "usageLimit": ["window": "session", "resetsAt": 1_797_000_000_000, "blockers": []]]])
@@ -449,6 +470,11 @@ import Testing
         #expect(done.compaction == ChatCompaction(before: 182_400, after: 40_100, idle: true) && done.limit == nil)
         let failed = Self.item(["kind": "status", "text": "Compaction failed.", "failure": ["kind": "compactionFailed", "detail": "too long"]])
         #expect(failed.compaction == ChatCompaction(failed: true, detail: "too long"))
+        // As the host writes it: the words, and whether they are for a person.
+        func why(_ audience: String) -> String? {
+            Self.item(["kind": "status", "text": "Compaction failed.", "failure": ["kind": "compactionFailed", "detail": ["text": "exhausted", "audience": audience]]]).compaction?.detail
+        }
+        #expect(why("person") == "exhausted" && why("log") == nil)
         #expect(Self.item(["kind": "status", "text": "Note"]).compaction == nil)
         let plan = Self.item(["kind": "status", "presentation": "plan-document", "text": "- [x] Read\n- [~] Fix"])
         #expect(plan.plan == "- [x] Read\n- [~] Fix" && plan.compaction == nil)
