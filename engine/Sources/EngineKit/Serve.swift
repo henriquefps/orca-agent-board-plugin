@@ -218,6 +218,9 @@ public final class Server {
         var tasksSettings: [String: WireValue]?
         /// The silence last sent (Silence.swift), nil before the first.
         var silence: WireValue?
+        /// The bot whose app is open (BotApps.swift), and its line last sent.
+        var app: String?
+        var appSent: [String: WireValue]?
         init(channel: Channel) { self.channel = channel }
     }
 
@@ -237,6 +240,8 @@ public final class Server {
     public var tasks: Tasks? { didSet { engine.ledger = tasks } }
     /// The phones' notifications (`silence` lines, `silence.*` intents: Silence.swift); nil sends none.
     public var push: PushCenter?
+    /// The bots' apps (`app` lines, `app.*` intents: BotApps.swift); nil sends none.
+    public var apps: BotApps? { didSet { engine.botApps = apps } }
     var clients: [Int: Client] = [:]
     /// The browsers' open chats (`chat.*`).
     public private(set) lazy var chats = ChatHub(engine: engine) { [weak self] id, line in
@@ -262,6 +267,7 @@ public final class Server {
     func closed(_ id: Int) {
         guard clients.removeValue(forKey: id) != nil else { return }
         chats.closeAll(id)
+        apps?.release(client: id)
         log("serve: browser \(id) left (\(clients.count) open)")
     }
 
@@ -282,6 +288,7 @@ public final class Server {
             c.inbox = nil
             c.tasks = nil
             c.silence = nil
+            c.app = nil
             send(c, Wire.line(["type": WireValue.string("hello"), "protocol": .int(Int64(PROTOCOL_VERSION)), "engine": .string(ENGINE_VERSION),
                                "locale": .string(StringsFile.language())]))
             engine.prepareInputs()
@@ -291,6 +298,12 @@ public final class Server {
         let rid = msg["id"].flatMap { $0.string ?? $0.int.map(String.init) }
         if c.ready, type.hasPrefix("chat.") { chats.handle(id, msg); return }
         if c.ready, type.hasPrefix("tasks."), tasks != nil { tasksIntent(id, rid, type, msg); return }
+        if c.ready, type.hasPrefix("app."), let apps {
+            do { try appIntent(apps, id, c, type, msg); chats.reply(id, rid, .success(.object([:]))) } catch {
+                chats.reply(id, rid, .failure(error as? IntentError ?? IntentError("failed", "\(error)")))
+            }
+            return
+        }
         if c.ready, type.hasPrefix("silence."), let push {
             var reply: [String: WireValue] = ["type": .string("reply"), "id": .string(rid ?? ""), "ok": .bool(true)]
             if let wrong = silenceIntent(push, type, msg) {
@@ -413,6 +426,7 @@ public final class Server {
         pushInbox(c, full: full)
         pushTasks(c, full: full)
         pushSilence(c)
+        pushApp(c)
         if c.sentView != c.view {
             c.sentView = c.view
             if let d = try? Wire.encoder.encode(c.view), let v = WireValue.parse(d) {

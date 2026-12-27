@@ -44,6 +44,8 @@ public struct BoardInputs {
     public var avatarFile: (String, Data) -> String? = { _, _ in nil }
     /// `--serve`: cards and workspaces carry `mobile`, what Orca mobile's link needs.
     public var mobileLinks = false
+    /// `--serve`: the bots' apps by workspace id (`BotApps.tabs`).
+    public var apps: [String: BotAppTabVM] = [:]
     public init() {}
 
     public struct Note: Equatable, Sendable { public var text: String; public var tone: ToastTone

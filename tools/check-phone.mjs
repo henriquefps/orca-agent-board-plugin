@@ -13,7 +13,7 @@
 // opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
 // Inbox's AI switch, models and AI costs, and the whole Inbox and Tasks off and on, followed by another page; with a shots dir, the Inbox's, the
-// chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots), silencing the notifications (the notice on every tab and on a second phone, the periods), the line of tabs and search at the bottom (only the open tab's name, the search on each tab, 320 to 390 px, alone with one tab), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
+// chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots), a bot's app (its screens, a decision with a reason, undo, the detail, send), silencing the notifications (the notice on every tab and on a second phone, the periods), the line of tabs and search at the bottom (only the open tab's name, the search on each tab, 320 to 390 px, alone with one tab), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
 // that fails, nothing sent), a sent message held at the top while its reply streams, with folded notices, the usage of each account (its button on every tab, its sheet), and renaming a chat (from its card and from itself). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
@@ -307,7 +307,7 @@ if (shots) for (const dark of [false, true]) {
   await p2.click('[data-act="settings"]'); await p2.waitForTimeout(800)
   await p2.screenshot({ path: `${shots}/phone-settings-${m}.png` })
   await p2.click('#settings [data-screen="notifications"]'); await p2.waitForTimeout(800)
-  ok(await p2.evaluate(() => document.querySelectorAll('#settings [role="switch"]').length === 7), `notifications screen ${m}: the main switch, one per kind and Which chats`)
+  ok(await p2.evaluate(() => document.querySelectorAll('#settings [role="switch"]').length === 8), `notifications screen ${m}: the main switch, one per kind and Which chats`)
   await p2.screenshot({ path: `${shots}/phone-notifications-${m}.png` })
   await p2.evaluate(() => { const sc = document.querySelector('#settings [data-pane="screen"] .set-scroll'); sc.scrollTop = sc.scrollHeight }); await p2.waitForTimeout(200)
   await p2.screenshot({ path: `${shots}/phone-notifications-chats-${m}.png` })
@@ -3058,6 +3058,62 @@ for (const width of [320, 390]) {
   await page.locator('#chat textarea.decline-words').fill('One step only'); await page.waitForTimeout(200)
   await page.evaluate(() => document.querySelector('#chat [data-c="decline"]').click()); await page.waitForTimeout(800)
   ok(sent[0]?.type === 'chat.approve' && !sent[0].feedback && sent[1]?.type === 'chat.send' && sent[1].steer === true && sent[1].text === 'One step only', `${tag}: a decline's words go into the running turn (${sent.map((m) => `${m.type}${m.steer ? ' steer' : ''}`).join(', ')})`)
+  await ctx.close()
+}
+
+// A bot's app (docs/bot-apps.md), as its owner uses it: opened from the Bots tab and from its notification's address, no
+// sideways scroll on any filter or sheet, a decision with a reason, undone, another from the detail, a rule, sent, and the
+// items gone from the list. Last: what is sent joins the demo's chats.
+for (const [width, dark] of [[390, false], [390, true], [320, true], [320, false]]) {
+  const { ctx, page } = await open(browser, { width, dark })
+  const tag = `bot app ${width}px ${dark ? 'dark' : 'light'}`, shot = async (name) => { if (shots) { await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-bot-app${name}-${width}-${dark ? 'dark' : 'light'}.png` }) } }
+  const fits = () => page.evaluate(() => [document.documentElement, document.querySelector('#botapp .set-scroll'), document.querySelector('.sheet')].every((e) => !e || e.scrollWidth <= e.clientWidth))
+  const texts = (sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => e.textContent.trim()), sel)
+  const count = () => page.evaluate(() => +document.querySelector('#ba-filters [data-v="new"] > span:last-child').textContent)
+  const filter = async (id) => { await page.click(`#ba-filters [data-v="${id}"]`); await page.waitForTimeout(80) }
+  const closeSheet = async () => { await page.goBack(); await page.waitForSelector('.sheet', { state: 'detached' }) }
+  const card = (title) => page.locator('#ba-body .ba-card, #ba-body .ba-done', { hasText: title })
+  await openBots(page)
+  const row = '#bt-body .brow.asks[data-id$="bot-scout"]'
+  ok(/^4 /.test((await texts(`${row} .bline`))[0]), `${tag}: Need you says what there is to decide (${await texts(`${row} .bline`)})`)
+  await page.click(row); await page.waitForSelector('#ba-body .ba-card')
+  ok(await page.evaluate(() => location.hash.startsWith('#app=')) && await count() === 4 && await fits(), `${tag}: a tap opens the app, with its four flats`)
+  await shot('')
+  const wide = []
+  for (const id of ['going', 'later', 'declined', 'new']) { await filter(id); if (!await fits()) wide.push(id); if (id === 'going') await shot('-going') }
+  await page.click('#ba-body .ba-main'); await page.waitForSelector('.ba-detail .ba-foot'); if (!await fits()) wide.push('detail')
+  await shot('-detail'); await closeSheet()
+  await page.click('#ba-body [data-act="ba-list"]'); await page.waitForSelector('.ba-list .ba-row'); if (!await fits()) wide.push('rules')
+  await shot('-rules'); await closeSheet()
+  await page.evaluate(() => { location.hash = '#chat=app:Local%7Cfolder%3Abot-scout' }); await page.waitForSelector('.ba-detail')
+  ok((await texts('.ba-detail h2'))[0] ?.endsWith('Alder Row') && !wide.length, `${tag}: its notification opens the item it names; nothing scrolls sideways (${wide})`)
+  await closeSheet()
+
+  if (width === 320 && !dark) {
+    await card('Lantern Street').locator('[data-e="decline"]').click()
+    const reason = card('Lantern Street').locator('[data-act="ba-why"]').nth(1); await reason.waitFor()
+    const why = await reason.textContent(); await reason.click()
+    await page.waitForFunction((w) => document.querySelector('#ba-body .ba-done .l')?.textContent.endsWith(`: ${w}`), why)
+    ok(await count() === 3 && await page.isVisible('#ba-bar') && await fits(), `${tag}: declined with a reason, it is one line, and the bar counts down (${await texts('#ba-bar .sub')})`)
+    await shot('-decided')
+    await page.waitForTimeout(350); await card('Lantern Street').locator('[data-act="ba-undo"]').click()
+    await page.waitForSelector('#ba-bar', { state: 'hidden' })
+    ok(await count() === 4 && await card('Lantern Street').locator('[data-e="decline"]').count() === 1, `${tag}: undone, it waits again`)
+    await card('Lantern Street').locator('[data-e="decline"]').click(); await card('Lantern Street').locator('[data-act="ba-other"]').click()
+    await page.fill('#ba-other', 'Too far from my friends'); await page.waitForFunction(() => document.querySelector('#ba-body .ba-done .l')?.textContent.endsWith('my friends'))
+    await card('Alder Row').locator('.ba-main').click(); await page.waitForSelector('.ba-detail'); await page.waitForTimeout(350)
+    await page.click('.ba-detail [data-e="want"]'); await page.waitForSelector('.sheet', { state: 'detached' })
+    await page.click('#ba-body [data-act="ba-list"]'); await page.click('.ba-list [data-act="ba-delete"]'); await page.waitForSelector('.ba-list .gone'); await closeSheet()
+    await page.waitForFunction(() => /^3 /.test(document.querySelector('#ba-bar b').textContent))
+    await page.click('[data-act="ba-send"]')
+    await page.waitForFunction(() => document.querySelector('#ba-bar').hidden && !document.querySelector('#ba-body .ba-done'), null, { timeout: 8000 }).catch(() => {})
+    const left = await texts('#ba-body .ba-card .v-title')
+    await filter('declined'); await shot('-sent'); const declined = await texts('#ba-body .ba-row'); await filter('going'); const going = await texts('#ba-body .v-title')
+    ok(left.length === 2 && !left.some((x) => /Lantern Street|Alder Row/.test(x)) && declined.some((x) => /Lantern Street.*Too far from my friends/s.test(x)) && going.some((x) => x.endsWith('Alder Row')) && await fits(),
+      `${tag}: sent, the items leave the list for where the decision takes them (${left})`)
+    await page.click('[data-act="ba-back"]'); await page.waitForSelector(row)
+    ok(/^2 /.test((await texts(`${row} .bline`))[0]), `${tag}: the Bots tab counts what is left`)
+  }
   await ctx.close()
 }
 

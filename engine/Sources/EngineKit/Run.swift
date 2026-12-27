@@ -11,6 +11,7 @@ final class ServerBox: @unchecked Sendable { @MainActor var server: Server? }
 public enum EngineMain {
     public static func run(_ args: [String]) async -> Int32 {
         if args.contains("--version") { print("agent-board-engine \(ENGINE_VERSION) (protocol \(PROTOCOL_VERSION))"); return 0 }
+        if let i = args.firstIndex(of: "--check-app") { return checkApp(i + 1 < args.count ? args[i + 1] : "") }
         let paths = EnginePaths()
         EngineLog.shared.open(paths.logFile)
         StringsFile.install(StringsFile.table(language: StringsFile.language(), directory: StringsFile.directory()))
@@ -211,14 +212,24 @@ public enum EngineMain {
             push.android = android
             s.push = push
             push.onSilence = { [unowned engine] in engine.changed() }
-            // The clock starts and ends a silence: looked at each second, and the phones hear of it.
+            // The bots' apps: the demo's in a temporary folder, with what is kept of them.
+            // One folder per port, made anew at each start.
+            let demoDir = NSTemporaryDirectory() + "agent-board-demo-apps-\(port)"
+            if opts.demo { try? FileManager.default.removeItem(atPath: demoDir); Demo.appHome = Demo.writeApp("\(demoDir)/scout") }
+            let apps = BotApps(engine: engine, dir: opts.demo ? "\(demoDir)/kept" : "\(paths.config)/bot-apps")
+            apps.onChange = { [unowned engine] in engine.changed() }
+            apps.connect(push)
+            s.apps = apps
+            // The clock starts and ends a silence: looked at each second, and the phones hear of it. The apps' files and countdowns too.
             Task { @MainActor in
-                while true { push.checkSilence(); try? await Task.sleep(nanoseconds: 1_000_000_000) }
+                while true { push.checkSilence(); apps.tick(); try? await Task.sleep(nanoseconds: 1_000_000_000) }
             }
             engine.onSent = { [unowned inbox] card in inbox.sent(cardId: card, now: Engine.clock) }
             engine.onSnapshot = { [unowned s, unowned engine] snap in
                 let notes = opts.demo ? [] : inbox.observe(snap, now: Engine.clock).notes
+                apps.observe(snap)
                 push.observe(snap, profiles: engine.prefs.profiles, inbox: notes)
+                apps.rest(snap)
                 if opts.demo { tasks.place(snap); tasks.promptsChanged() } else { tasks.observe(snap) }
                 s.chats.boardChanged()
             }

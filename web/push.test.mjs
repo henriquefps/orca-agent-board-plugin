@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { CHILD_CHOICES, DEFAULT_PREFS, chatOfHash, keyBytes, prefsOf, pushState } from './push.js'
 
-const DEFAULTS = { needsYou: true, finished: false, failed: true, topLevel: true, bots: true, children: 'failed', onlyProfile: false, profile: '' }
+const DEFAULTS = { needsYou: true, finished: false, failed: true, apps: true, topLevel: true, bots: true, children: 'failed', onlyProfile: false, profile: '' }
 
 test('prefs: defaults, and only booleans from what was saved', () => {
   assert.deepEqual(prefsOf(null), DEFAULTS)

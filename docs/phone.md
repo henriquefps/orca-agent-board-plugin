@@ -164,14 +164,17 @@ last list stays on the phone and reads offline.
 Your Orca bots on every computer, whatever the Agents tab's filters, profile and picked machine are. The tab shows while some
 computer has a bot, and its badge counts the bots that need you. The Agents tab keeps its Bots group.
 
+A bot may have an **app**, a screen of its own where you decide by tapping: [`bot-apps.md`](bot-apps.md).
+
 - **Need you**, first, with its count: each bot with a chat that waits on you (a question, an approval, blocked). A row has the
   bot's picture, its name, the start of what it says there, "+1" when another of its chats waits too, and since when. A tap
-  opens that chat; of several, the latest.
+  opens that chat; of several, the latest. A bot whose app has something for you to decide is here too ("4 flats to decide"), and a tap
+  opens the app.
 - **All bots:** every bot in the groups you made in Orca, then the ones in no group; in each, those that need you first, then the
   latest activity. A tap on a group's row folds it, and this phone remembers it. A bot is in the group its own computer has
   it in, else in the one of the only other computer that has it in one. A row has the picture with the bot's state (needs you,
   working, paused; idle has no mark), the start of the last thing it said and when it was last active. A paused bot is muted. A tap opens its
-  Home Chat (the bot in Orca mobile when it has none); its other chats are behind the chat's chats button.
+  app when it has one, else its Home Chat (the bot in Orca mobile when it has none); its other chats are behind the chat's chats button.
 - With bots on more than one computer, each row names its computer. A computer that is away keeps its bots here, muted, with the
   last they said, as long as the board keeps its cards; they never count as needing you.
 - **Search** reads the names, the groups, the computers and what the rows show, and opens folded groups.
@@ -777,6 +780,8 @@ The phone gets a notification when an agent needs you, and a tap opens that chat
   - **Needs you** (on): a permission or question prompt.
   - **Finished** (off): a chat finished with a message you have not read.
   - **Failed** (on): a chat failed or was interrupted.
+  - **Bot apps** (on): what a bot tells you from [its app](bot-apps.md). A tap opens the app. When the app told you something in a turn, that
+    turn's Finished is not sent. Which chats does not apply, except Only the current profile's projects.
 - **Which chats** (per phone; the computer applies them, so they travel with this phone's subscription):
   - **Workspaces without a parent** (on): main checkouts and top-level workspaces.
   - **Bots** (on): the bots' cards.
@@ -826,7 +831,7 @@ browser's app and the Android app, whichever phone set it. What each phone chose
   can still arrive.
 - **At the end,** by the clock or by your tap, each phone gets one notification if agents wait for you ("3 agents wait for
   you"), counting the chats that phone notifies about; none when its **Needs you** is off. It opens the app. What happened
-  meanwhile is not told one by one.
+  meanwhile is not told one by one. What the bots' apps held back is named there too; alone, it comes as itself.
 - **Turn back on now** during a period ends that one silence; the period holds again the next time it starts.
 - **The notice:** while silenced, the first line of every tab says so with the hour it ends, and the day when it is not
   today. A silence that ends inside a period shows the period's end. A tap offers to turn notifications back on or open the
@@ -1067,7 +1072,7 @@ computer's app and the keyring's name. The keyring itself is `CredentialStore` i
   ```
 - **WebSocket `/ws`:** the stdio protocol's messages (`engine/docs/engine-protocol.md`) and a subset of its intents:
   the board's view and pills, profiles.set, profiles.toggleMember, replies, mark read, close merged, refresh, and the Inbox's (`inbox` lines,
-  `inbox.*` intents; [inbox.md](inbox.md#the-phone)). Never pairing, settings, creating, renaming or deleting profiles, renaming, opening on
+  `inbox.*` intents; [inbox.md](inbox.md#the-phone)), and the bots' apps (`app` lines, `app.*` intents; [bot-apps.md](bot-apps.md#how-it-works)). Never pairing, settings, creating, renaming or deleting profiles, renaming, opening on
   the computer or `quit`.
 - **Each browser has its own view.** A browser starts with `client.hello` and its saved view; the engine computes
   the board for each browser and sends its view back as `client.view` after every change, which the browser keeps.

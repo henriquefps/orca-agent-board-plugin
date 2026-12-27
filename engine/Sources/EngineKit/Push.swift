@@ -61,14 +61,17 @@ public struct PushSubscriberFile: Sendable {
     }
 
     /// Atomically, mode 0600, its folder 0700 when made here.
-    static func write(_ data: Data, to path: String) {
+    @discardableResult
+    static func write(_ data: Data, to path: String) -> Bool {
         let dir = (path as NSString).deletingLastPathComponent
         let fm = FileManager.default
         try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let tmp = "\(dir)/.push.\(getpid()).\(UInt32.random(in: 0...UInt32.max)).tmp"
-        guard fm.createFile(atPath: tmp, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
+        guard fm.createFile(atPath: tmp, contents: data, attributes: [.posixPermissions: 0o600]) else { return false }
         chmod(tmp, 0o600)
-        if rename(tmp, path) != 0 { unlink(tmp) }
+        if rename(tmp, path) == 0 { return true }
+        unlink(tmp)
+        return false
     }
 }
 
@@ -128,6 +131,11 @@ public final class PushCenter {
     public let silence: Silence
     /// What the phones show of the silence changed (`Silence.wire`).
     public var onSilence: () -> Void = {}
+    /// The bots' apps (BotApps.swift): whether one notified in a turn that just ended, what the silence held of theirs, and
+    /// that its summary told it.
+    var appNotified: (_ cardId: String) -> Bool = { _ in false }
+    var heldApps: () -> [PushNote] = { [] }
+    var toldHeldApps: () -> Void = {}
     /// The board as last read, for the summary at a silence's end; and what the silence held back.
     private var last: (snap: BoardSnapshot, profiles: [BoardProfile])?
     private var heldBack = 0
@@ -145,7 +153,7 @@ public final class PushCenter {
     /// and, when it asks, the board's `profiles`). `inbox`: the Inbox rows that entered Waiting on you; a phone that
     /// wants one gets it instead of the board's note for the same card (one note per turn end, opening its chat).
     public func observe(_ snap: BoardSnapshot, profiles: [BoardProfile] = [], inbox: [PushNote] = []) {
-        var notes = watch.update(snap), inbox = inbox
+        var notes = watch.update(snap).map { n in var n = n; n.byApp = n.kind == .finished && appNotified(n.cardId); return n }, inbox = inbox
         last = (snap, profiles)
         if holdBack(Set((notes + inbox).map(\.cardId)).count) { notes = []; inbox = [] }
         android?.observe(snap, notes: notes, profiles: profiles, inbox: inbox)
@@ -174,6 +182,18 @@ public final class PushCenter {
         }
     }
 
+    /// A bot's app notifies: to each phone that takes the bots' apps, in place of that bot's older one. False: held, for the
+    /// silence's summary. `home`: the bot's card, for its picture on Android.
+    func notifyApp(_ n: PushNote, home: String) -> Bool {
+        if holdBack(1) { return false }
+        let profiles = last?.profiles ?? []
+        android?.notifyApp(n, home: home, profiles: profiles)
+        for s in subscribers where vapid != nil && s.prefs.wantsApp(n, profiles: profiles) {
+            send(s, payload: payload(n), urgency: .normal, topic: WebPushRequest.topic(n.cardId))
+        }
+        return true
+    }
+
     // MARK: Silence
 
     /// Whether `n` new notes stay here: what came before a silence's end is only counted in its summary.
@@ -199,9 +219,14 @@ public final class PushCenter {
         android?.silenced = now
         guard !now, let last else { heldBack = 0; return log("silence: on") }
         let rows = android?.waitingRows().rows ?? []
+        let held = heldApps()
+        toldHeldApps()
         func summary(_ prefs: PushPrefs) -> PushNote? {
+            let apps = held.filter { prefs.wantsApp($0, profiles: last.profiles) }
             let n = prefs.needsYou ? AndroidLive.now(last.snap, rows: rows, plan: nil, turns: [:], prefs: prefs, profiles: last.profiles).waiting : 0
-            return n == 0 ? nil : PushNote(cardId: "", kind: .needsYou, title: L(n == 1 ? "%d agent waits for you" : "%d agents wait for you", n), body: L("Notifications are back on."))
+            if n == 0, apps.count < 2 { return apps.first }
+            return PushNote(cardId: "", kind: .needsYou, title: n == 0 ? L("%d bot apps have news", apps.count) : L(n == 1 ? "%d agent waits for you" : "%d agents wait for you", n),
+                            body: apps.isEmpty ? L("Notifications are back on.") : pushShorten(apps.map(\.title).joined(separator: " · ")))
         }
         var phones = android?.summary(summary) ?? 0
         for s in subscribers where vapid != nil {

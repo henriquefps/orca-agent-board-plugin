@@ -8,7 +8,7 @@ import { shell, shellIs } from './shell.js'
 import { silenceText } from './silence.js'
 
 export const DEFAULT_PREFS = {
-  needsYou: true, finished: false, failed: true,
+  needsYou: true, finished: false, failed: true, apps: true,
   topLevel: true, bots: true, children: 'failed', onlyProfile: false, profile: '',
 }
 /** What a child workspace notifies: only when it fails, like the others, or never. */
@@ -166,6 +166,7 @@ export function pushScreen(box, ui) {
       ['needsYou', t('Needs you'), t('A permission or a question waits for you.')],
       ['finished', t('Finished'), t('A chat finished with a message you have not read.')],
       ['failed', t('Failed'), t('A chat failed or was interrupted.')],
+      ['apps', t('Bot apps'), t("What a bot tells you from its app. Each app's menu mutes its own.")],
     ]
     if (state === 'unsupported') { sec.innerHTML = note(reason || t('This browser cannot show notifications from the board. Open it as the installed app in Chrome.'), true); return }
     sec.innerHTML = group(row(t('Notifications on this phone'), { on, sub: t('The computer sends them while Orca Agents runs there.'), data: { push: 'on' }, disabled: state === 'blocked' }),

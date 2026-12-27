@@ -28,6 +28,8 @@ public struct BotRowVM: Encodable {
     /// What the row opens: the Home Chat, or the bot in Orca mobile when it has none.
     var home: BotChatVM
     var ask: BotAskVM?
+    /// Its app on the phone (docs/bot-apps.md): a tap on the row opens it.
+    var app: BotAppTabVM?
 }
 /// `id`, `chat` and `mobile` as on a card (`CardVM`).
 public struct BotChatVM: Encodable { var id: String?; var chat: Bool?; var mobile: MobileVM? }
@@ -37,13 +39,14 @@ public struct BotAskVM: Encodable { var text: String; var time: String; var more
 extension ViewModels {
     public static func bots(_ i: BoardInputs) -> BotsVM {
         let rows = i.snapshot.workspaces.filter(\.isBot).map { w in (w: w, asks: w.staleSince == nil ? w.agents.filter(isWaiting) : []) }
-            .sorted { a, b in a.asks.isEmpty != b.asks.isEmpty ? !a.asks.isEmpty : a.w.lastAt > b.w.lastAt }
+            .map { (w: $0.w, asks: $0.asks, needs: !$0.asks.isEmpty || i.apps[$0.w.id].map { $0.count > 0 } ?? false) }
+            .sorted { a, b in a.needs != b.needs ? a.needs : a.w.lastAt > b.w.lastAt }
         let used = Set(rows.compactMap(\.w.botGroup))
         return BotsVM(groups: i.snapshot.botGroups.filter { used.contains($0.id) }.map { BotGroupVM(key: $0.id, name: $0.name) },
                       bots: rows.map { botRow($0.w, asks: $0.asks, i) })
     }
 
-    private static func botRow(_ w: BoardWorkspace, asks: [BoardAgent], _ i: BoardInputs) -> BotRowVM {
+    static func botRow(_ w: BoardWorkspace, asks: [BoardAgent], _ i: BoardInputs) -> BotRowVM {
         func chat(_ a: BoardAgent?) -> BotChatVM {
             BotChatVM(id: a?.id, chat: a.flatMap { i.mobileLinks && structuredSessionId($0) != nil && linked(w, i) ? true : nil }, mobile: mobile(w, a, i))
         }
@@ -51,11 +54,11 @@ extension ViewModels {
         let working = w.staleSince == nil && w.agents.contains { $0.state == .working }
         return BotRowVM(
             id: w.id, name: w.bot ?? w.name, avatar: avatar(w, i), host: w.host,
-            state: !asks.isEmpty ? "needsYou" : working ? "working" : w.botPaused ? "paused" : "idle", group: w.botGroup,
+            state: !asks.isEmpty || i.apps[w.id].map { $0.count > 0 } ?? false ? "needsYou" : working ? "working" : w.botPaused ? "paused" : "idle", group: w.botGroup,
             line: w.agents.lazy.compactMap(\.last).first.map { pushShorten($0) }, time: ago(w.lastAt, now: i.now), stale: stale(w),
             home: chat(w.agents.first(where: \.home)),
             ask: asks.first.map { a in
                 BotAskVM(text: pushShorten(a.last ?? a.prompt ?? a.title ?? ""), time: ago(a.updatedAt, now: i.now), more: asks.count - 1, open: chat(a))
-            })
+            }, app: i.apps[w.id])
     }
 }

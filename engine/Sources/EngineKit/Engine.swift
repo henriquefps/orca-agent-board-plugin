@@ -190,6 +190,8 @@ public final class Engine {
     public var onSent: ((_ cardId: String) -> Void)?
     /// `--serve`: the tasks' ledger, whose pull requests and releases are asked about too.
     weak var ledger: Tasks?
+    /// `--serve`: the bots' apps, for the Bots tab.
+    weak var botApps: BotApps?
     /// Tests: every chat's host is this port.
     var chatPortOverride: ChatPort?
     /// Tests, with `chatPortOverride`: the other machines.
@@ -218,6 +220,7 @@ public final class Engine {
         inputs.replyRevs = reply.textRevs
         inputs.orphans = reply.orphans(inputs.snapshot, loaded: inputs.loaded)
         inputs.suggestions = opts.demo ? demoSuggestions(now: 0) : (feed?.book ?? SuggestionBook())
+        inputs.apps = botApps?.tabs ?? [:]
         inputs.closeDirty = close.dirty
         inputs.closeSheet = close.sheet
         inputs.closeRun = close.run

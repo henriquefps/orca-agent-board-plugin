@@ -44,12 +44,15 @@ public struct PushPrefs: Codable, Equatable, Sendable {
     public var failed = true
     public var topLevel = true
     public var bots = true
+    /// What the bots' apps notify (docs/bot-apps.md).
+    public var apps = true
     public var children = ChildPush.failed
     /// Only the projects of `profile`, the profile the phone's board shows ("" is All).
     public var onlyProfile = false
     public var profile = ""
     public init(needsYou: Bool = true, finished: Bool = false, failed: Bool = true, topLevel: Bool = true, bots: Bool = true,
-                children: ChildPush = .failed, onlyProfile: Bool = false, profile: String = "") {
+                children: ChildPush = .failed, onlyProfile: Bool = false, profile: String = "", apps: Bool = true) {
+        self.apps = apps
         self.needsYou = needsYou; self.finished = finished; self.failed = failed
         self.topLevel = topLevel; self.bots = bots; self.children = children; self.onlyProfile = onlyProfile; self.profile = profile
     }
@@ -61,6 +64,7 @@ public struct PushPrefs: Codable, Equatable, Sendable {
         failed = bool(.failed, true)
         topLevel = bool(.topLevel, true)
         bots = bool(.bots, true)
+        apps = bool(.apps, true)
         children = (try? c.decodeIfPresent(ChildPush.self, forKey: .children)) ?? nil ?? .failed
         onlyProfile = bool(.onlyProfile, false)
         profile = String(((try? c.decodeIfPresent(String.self, forKey: .profile)) ?? nil ?? "").prefix(200))
@@ -68,10 +72,16 @@ public struct PushPrefs: Codable, Equatable, Sendable {
     public func wants(_ k: PushKind) -> Bool {
         switch k { case .needsYou: needsYou; case .finished: finished; case .failed: failed }
     }
+    private func inProfile(_ n: PushNote, _ profiles: [BoardProfile]) -> Bool {
+        guard onlyProfile, let holds = profileFilter(profiles, active: profile) else { return true }
+        return holds(n.member)
+    }
+    /// Whether this phone gets a notification of a bot's app.
+    public func wantsApp(_ n: PushNote, profiles: [BoardProfile]) -> Bool { apps && inProfile(n, profiles) }
     /// Whether this phone gets `n`: its group's choice, then the profile when "Only the current profile's projects"
     /// is on (`profiles` are the board's; an unknown or empty profile is All).
     public func wants(_ n: PushNote, profiles: [BoardProfile]) -> Bool {
-        if onlyProfile, let holds = profileFilter(profiles, active: profile), !holds(n.member) { return false }
+        guard inProfile(n, profiles), !(n.byApp && apps) else { return false }
         switch n.group {
         case .topLevel: return topLevel && wants(n.kind)
         case .bot: return bots && wants(n.kind)
@@ -109,6 +119,8 @@ public struct PushNote: Equatable, Sendable {
     /// The Inbox row's turn end it is about, and whether a plain "go ahead" answers it (the Android app's buttons).
     public var turn: String?
     public var goAhead: Bool
+    /// The bot's app notified in this turn: a phone that takes those is not told that it finished too.
+    public var byApp = false
     public init(cardId: String, kind: PushKind, title: String, body: String, group: PushGroup = .topLevel, member: String = "", inbox: String? = nil,
                 turn: String? = nil, goAhead: Bool = false) {
         self.cardId = cardId; self.kind = kind; self.title = title; self.body = body; self.group = group; self.member = member; self.inbox = inbox
