@@ -1880,6 +1880,7 @@ function menuSheet() {
   const h = C.header
   ui.openSheet(h?.title || t('Chat'), (box) => {
     box.insertAdjacentHTML('beforeend', ui.group([
+      h ? ui.renameRow(ui.cardOf(C.key)?.rename ?? h.rename, 'chat-rename') : '',
       (h?.mobile || ui.cardOf(C.key)?.mobile) ? ui.row(t('Open in Orca mobile'), { icon: 'arrow-square-out', act: 'chat-orca' }) : '',
       h?.sessionRef ? ui.row(t('Copy Orca session id'), { icon: 'copy', act: 'copy', data: { text: h.sessionRef } }) : '',
       h ? ui.row(t('New chat'), { icon: 'plus', act: 'chat-new', data: { ws: h.workspaceId } }) : '',
@@ -1887,10 +1888,21 @@ function menuSheet() {
   }, null, h ? [h.workspace, h.machine].filter(Boolean).join(' · ') : '')
 }
 
+/** Puts a title on `key`'s header and its row among the workspace's chats, while that chat is still the open one. */
+const retitle = (key) => (title) => {
+  if (C?.key !== key || !C.header) return
+  C.header.title = title
+  const own = C.header.others?.find((o) => o.key === key)
+  if (own) own.title = title
+  render()
+  keepChat()
+}
+
 /** A sheet option of the chat's (app.js routes `chat-*` acts here). Returns true when it handled it. */
 export async function chatAct(act, d) {
   if (!C) return false
   switch (act) {
+    case 'chat-rename': ui.renameSheet({ id: C.key, title: C.header.title }, retitle(C.key)); return true
     case 'chat-photos': ui.closeSheet(); $('#chat-photos').click(); return true
     case 'chat-files': ui.closeSheet(); $('#chat-files').click(); return true
     case 'chat-commands': ui.closeSheet(); commandsSheet(); return true

@@ -197,6 +197,8 @@ public struct ChatHeader: Encodable, Equatable {
     var sessionRef: String?
     var mobile: MobileVM?
     var canMarkRead: Bool
+    /// Nil for a chat the board has not read yet.
+    var rename: RenameVM?
     var others: [ChatSibling]
     /// What the host offers: queued messages, attachments, full items, commands, options.
     var caps: [String]
@@ -241,9 +243,10 @@ extension Engine {
                         structured: structuredSessionId($0) != nil)
         }
         let header = ChatHeader(
-            key: key, title: agent?.title ?? L("New chat"), workspace: w.isMain ? w.repo : "\(w.repo)/\(w.name)", workspaceId: w.id,
+            key: key, title: agent.flatMap { inputs.pendingTitles[$0.id]?.title ?? $0.title } ?? L("New chat"), workspace: w.isMain ? w.repo : "\(w.repo)/\(w.name)", workspaceId: w.id,
             branch: w.branch, machine: w.host, agent: agent?.agent, sessionRef: agent.flatMap(orcaSessionRef) ?? "\(ORCA_SESSION_PREFIX)\(sessionId)",
-            mobile: ViewModels.mobile(w, agent, inputs), canMarkRead: agent.map { canMarkRead($0, w) } ?? false, others: others, caps: caps,
+            mobile: ViewModels.mobile(w, agent, inputs), canMarkRead: agent.map { canMarkRead($0, w) } ?? false,
+            rename: agent.map { ViewModels.rename($0, w, inputs) }, others: others, caps: caps,
             about: agent.map { _ in AndroidCenter.shown(key, inputs) })
         return ChatTarget(port: port, sessionId: sessionId, header: header, worktree: "id:\(w.worktreeId)")
     }

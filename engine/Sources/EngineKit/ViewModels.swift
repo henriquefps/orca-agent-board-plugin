@@ -150,7 +150,7 @@ public struct ChildrenVM: Encodable { var count: Int, working: Int, waiting: Int
 /// for an app without its picture.
 public struct AvatarVM: Encodable { var kind: String; var path: String?; var text: String?; var color: Int?; var mascot: String?; var tile: String?; var rim: Bool? }
 public struct ParentVM: Encodable { var before: String; var label: String; var after: String; var avatar: AvatarVM? }
-public struct RenameVM: Encodable { var available: Bool; var help: String }
+public struct RenameVM: Encodable, Equatable { var available: Bool; var help: String }
 
 public struct CardVM: Encodable {
     var kind = "card"
@@ -471,12 +471,16 @@ public enum ViewModels {
         return AgentBoardCore.renameAvailability(a, w, linked: st?.source == .link, capable: st?.rename ?? false)
     }
 
+    static func rename(_ a: BoardAgent, _ w: BoardWorkspace, _ i: BoardInputs) -> RenameVM {
+        let r = renameAvailability(a, w, i.links)
+        return RenameVM(available: r == .available, help: renameHelp(r))
+    }
+
     static func noProfile(_ key: String, _ i: BoardInputs) -> Bool? { inNoProfile(key, i.prefs.profiles) ? true : nil }
 
     public static func card(_ a: BoardAgent, _ w: BoardWorkspace, grouped: Bool, _ i: BoardInputs, _ f: Family) -> CardVM {
         let snap = i.snapshot
         let m = cardModel(a, w, snap, f, hidden: i.prefs.hidden, grouped: grouped, title: i.pendingTitles[a.id]?.title ?? a.title, now: i.now)
-        let ren = renameAvailability(a, w, i.links)
         let parent = m.parent.map { r -> ParentVM in
             let parts = parentLineParts(r)
             return ParentVM(before: parts.before, label: parts.label, after: parts.after, avatar: r.parent.isBot ? avatar(r.parent, i) : nil)
@@ -496,7 +500,7 @@ public enum ViewModels {
             mark: mark.map(markVM), draft: draft.map { draftVM($0, a, current, i) }, tail: m.tail,
             children: m.children.map { ChildrenVM(count: $0.count, working: $0.working, waiting: $0.waiting, failed: $0.failed, unread: $0.unread) },
             parent: parent, fork: m.fork.map { forkLineText($0, now: i.now) }, stale: stale(w), agentKind: a.kind.rawValue,
-            rename: RenameVM(available: ren == .available, help: renameHelp(ren)), canMarkRead: canMarkRead(a, w),
+            rename: rename(a, w, i), canMarkRead: canMarkRead(a, w),
             path: canCopyPath(w) ? w.path : nil, sessionRef: orcaSessionRef(a), profileKey: profileMemberKey(w),
             noProfile: noProfile(profileMemberKey(w), i), mobile: mobile(w, a, i), chat: i.mobileLinks && structuredSessionId(a) != nil && linked(w, i) ? true : nil)
     }

@@ -201,13 +201,25 @@ import Testing
         #expect(!afterB.contains { $0["board"]?["empty"] != nil })
 
         // What a browser may not do.
-        for t in ["quit", "machines.pair", "settings.set", "profiles.save", "agent.open", "agent.rename"] {
+        for t in ["quit", "machines.pair", "settings.set", "profiles.save", "agent.open"] {
             s.receive(ib, #"{"id":"x","type":"\#(t)","key":"local"}"#)
             let r = try await lines(b).first { $0["type"]?.string == "reply" }
             #expect(r?["error"]?["code"]?.string == "unknown_intent", "\(t)")
         }
         s.closed(ia); s.closed(ib)
         #expect(s.count == 0)
+    }
+
+    @Test func aPhoneRenamesAChat() async throws {
+        let (e, s) = await served()
+        let id = try #require(e.inputs.snapshot.workspaces.flatMap(\.agents).first { $0.id.hasSuffix("|c-keys") }).id
+        let a = EmbeddedChannel()
+        let ia = s.open(a)
+        s.receive(ia, #"{"type":"client.hello"}"#)
+        s.receive(ia, #"{"id":"r","type":"agent.rename","agentId":"\#(id)","title":"Renamed from a phone"}"#)
+        let r = try await lines(a) { ls in ls.contains { $0["type"]?.string == "reply" } }.first { $0["type"]?.string == "reply" }
+        #expect(r?["ok"] == .bool(true))
+        #expect(e.inputs.snapshot.workspaces.flatMap(\.agents).first { $0.id == id }?.title == "Renamed from a phone")
     }
 
     /// One project in no profile: its mark, the picker's count, the board with only it, and filing it from one phone, which
