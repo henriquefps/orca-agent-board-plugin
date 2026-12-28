@@ -66,7 +66,7 @@ Line breaks show, a blank line between paragraphs too; Markdown and HTML are dra
 
 - **`action`** is `{"event": {"name", "context"}}`, a decision (`context`: up to 10 texts recorded with it), or, in Actions,
   `{"functionCall": {"@call": "openUrl", "args": {"url": …}}}` (https only; without a link the button is left out) or `{"functionCall": {"@call": "openChat"}}`.
-- **`states`** on a Text or Actions: shown only for items in one of them; without it, for items in any state. To let the owner change their mind later, put another Actions with `states` on the card of that filter.
+- **`states`** on a Text or Actions: shown only for items in one of them; without it, for items in any state. To let the owner change their mind later (an item kept for later, one declined), put another Actions with `states` on the card of that filter.
 - **`reasons`** are never required of the owner, who can also write their own.
 - **`icon`:** `bell-simple`, `bookmark-simple`, `check`, `check-circle`, `circle-notch`, `clock`, `eye`, `file-text`, `folder`, `hand-palm`, `house`, `image`, `info`,
   `lightbulb`, `list-checks`, `paper-plane-right`, `pencil-simple`, `question`, `sparkle`, `warning-circle`, `x`. **`tone`:** `attention`, `progress`, `good`, `bad`, `quiet`.
@@ -79,7 +79,7 @@ A page of the bot's own, for what the blocks above can't show: a map, a comparis
 
 - **Self-contained.** Nothing loads from anywhere: no `<link>`, `src` or address outside, images as `data:`. Its scripts are in `<script>` elements in the page (up to 20), and handlers go
   through `addEventListener`; `onclick="…"` and `eval` don't run. No forms, frames, links or storage. Up to 128 KB, a name of letters, digits, `_` and `-`.
-- **Its data** is what `data` binds, and nothing else: `orca.onData((data) => …)` runs with it at once and again each time it changes (`orca.data` is the last). It is text from
+- **Its data** is what `data` binds, whole, and nothing else (bound to `/items` it gets the items of every state, so the page picks those it shows): `orca.onData((data) => …)` runs with it at once and again each time it changes (`orca.data` is the last). It is text from
   outside: put it in the page with `textContent`, never `innerHTML`.
 - **`orca.ask(itemId)`**, from a tap, opens that item on the phone: its Detail, or its card's words, with the buttons of the block's `actions` (without `actions` nothing opens). The page never decides: the
   owner does, there. Asked from a page, those buttons are for an item that waits for a decision, or, when the Actions has `states`, for one in them; any other item opens as a tap on its card does.

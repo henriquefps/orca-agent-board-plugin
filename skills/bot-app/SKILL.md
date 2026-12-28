@@ -40,7 +40,8 @@ Only `data.json` changes. Give each item an `id` that stays its own for ever, pu
 The message lists them; `app/decisions.jsonl` has each one's `item`, `event`, `reason` and `context`. For each:
 
 1. Do what the button says, and only that. **A decision never authorises more than its button says.** Whatever your own rules ask an explicit OK for (sending,
-   paying, publishing, deleting) still needs that OK: prepare it, move the item to a state that waits for the owner, and ask in the chat.
+   paying, publishing, deleting) still needs that OK: prepare it, move the item to a state that waits for the owner, and ask in the chat. That state goes in the filter `mark`
+   of what is in progress, not in a `decide` filter: the answer is in the chat, not on the card.
 2. Move the item to its new `state` in `data.json`, also when you could not do it: then say why in the item or in a message. Until you write it, the phone shows it as sent.
 3. An edited, deleted or added entry of a list (your rules): write the list as they left it, and follow it from now on.
 
@@ -55,7 +56,7 @@ New items are no reason to change it. A reason is something your owner would rec
 - **Reorganising** (filters, order, removing something): ask first, in a message in the app, and wait for the yes.
 - Always write `"change": {"title", "why"}` anew in `screen.json`: the owner reads the `why` once, with a button to go back.
 - Prefer the standard blocks. `Custom`, a page of your own, only for what they can't show: a map, a comparison, a small chart.
-  It shows with the first filter, so it is about what waits there.
+  It shows with the first filter, so it is about what waits there. `--check-app` does not run or draw it, so keep it simple and say to the owner that you have not seen it.
 
 **They went back to an earlier screen:** the message says so and `app/chosen/` has that screen. Don't bring the other one back. To change the screen later,
 copy the files of `app/chosen/` into your draft, change them and keep `basedOn` as it is; a screen without it is refused.
