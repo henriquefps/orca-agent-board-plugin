@@ -133,6 +133,9 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
         guard let options else { throw RPCError(code: "not_found", message: "") }
         return options
     }
+    /// The computer's setting for the changed-files card.
+    var turnDiffs = true
+    func chatTurnDiffs() async -> Bool { turnDiffs }
     func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String { "" }
     func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
     func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
@@ -435,6 +438,21 @@ extension ChatTests {
         #expect(reply(r, "on")?["error"]?["code"]?.string == "unsupported")
         #expect(host.autoContinue == [false])
         s.closed(id)
+    }
+
+    /// The computer's Orca turned the changed-files card off: the chat's options say so, and nothing otherwise.
+    @Test func theOptionsSayTheChangedFilesCardIsOff() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["a"])]
+        host.options = ChatOptions(LinkJSON([:]), permissionModes: false)
+        let (s, ch, id, key) = try await openOnFake(host)
+        s.receive(id, #"{"id":"o1","type":"chat.options","key":"\#(key)"}"#)
+        let on = try await lines(ch) { self.reply($0, "o1") != nil }
+        host.turnDiffs = false
+        s.receive(id, #"{"id":"o2","type":"chat.options","key":"\#(key)"}"#)
+        let off = try await lines(ch) { self.reply($0, "o2") != nil }
+        #expect(reply(on, "o1")?["ok"] == .bool(true) && reply(on, "o1")?["result"]?["turnDiffs"] == nil)
+        #expect(reply(off, "o2")?["result"]?["turnDiffs"] == .bool(false))
     }
 
     @Test func aModelOrEffortTheChatTookIsToldToTheHost() async throws {

@@ -53,6 +53,8 @@ public enum ChatMethod {
     /// A model or effort the phone picked in a chat, told to the host as Orca's phone does: a bot's Home Chat keeps it on the bot,
     /// and a Codex pick becomes the next new Codex chat's choice. No capability: an older host refuses it, and nothing changes.
     public static let rememberPicks = "settings.mutateNativeChatSessionOptions"
+    /// The computer's Orca settings a paired device may read.
+    public static let settings = "settings.get"
 }
 
 /// What the host advertises for each chat feature.
@@ -414,6 +416,13 @@ extension OrcaLinkConnection {
     /// The model and modes the next turn uses, and the models it may switch to.
     public func chatOptions(_ sessionId: String) async throws -> ChatOptions {
         ChatOptions(try await call(ChatMethod.options, params: ["sessionId": sessionId]), permissionModes: supports(ChatCapability.permissionModes))
+    }
+
+    /// Whether the computer's Orca shows each turn's changed files (its `nativeChatTurnDiffSummary`): on unless it says off, as an
+    /// older host, which leaves the setting out, or one that doesn't answer.
+    public func chatTurnDiffs() async -> Bool {
+        guard let on = (try? await call(ChatMethod.settings, timeout: 5))?["settings"].object["nativeChatTurnDiffSummary"] as? Bool else { return true }
+        return on
     }
 
     /// A `::orca-visual` page's HTML (at most 512 KiB on the host). nil when the host has none by that name.
@@ -941,6 +950,8 @@ public struct ChatLimit: Codable, Equatable, Sendable {
     public var resetsAt: Double?
     public var continueAt: Double?
     public var limitedAccount: String?
+    /// When the host expects to continue sooner, once another account's limit resets.
+    public var switchResetAt: Double?
     public var state: String?
     public var switching: String?
 
@@ -953,6 +964,7 @@ public struct ChatLimit: Codable, Equatable, Sendable {
         resetsAt = ChatUsage.number(c["resetsAt"])
         continueAt = ChatUsage.number(c["continueAt"])
         limitedAccount = c["limitedAccount"].optString
+        switchResetAt = ChatUsage.number(c["switchResetAt"])
         state = c["state"].optString
     }
 
@@ -1287,6 +1299,8 @@ public struct ChatOptions: Codable, Equatable, Sendable {
     /// The chat can go back to an earlier message (`ChatCapability.rewind` says whether a phone may ask). An earlier
     /// rewind still in doubt counts: the host settles it and says so when asked.
     public var rewind: Bool
+    /// false: the computer's Orca is set not to show each turn's changed files (`chatTurnDiffs`).
+    public var turnDiffs: Bool?
 
     public init(_ j: LinkJSON, permissionModes offered: Bool) {
         let cur = j["current"]
@@ -1460,7 +1474,10 @@ public struct ChatQueued: Codable, Equatable, Sendable {
     /// (`held`, `command`, `separate`, `settings`, `working`, … Orca's `QUEUE_BATCH_BLOCK_COPY` keys).
     public var batchRevision: String?
     public var batchBlock: String?
+    /// A usage limit holds the queue: the host refuses to send this one until the limit's card offers Continue.
+    public var limitHeld: Bool?
     public init(_ j: LinkJSON) {
+        limitHeld = j["limitHeld"].isTrue ? true : nil
         targetAgent = j["targetAgent"].optString
         steers = j["steers"].isTrue ? true : nil
         mail = j["body"]["from"]["kind"].string == "agent" ? true : nil

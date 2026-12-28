@@ -78,6 +78,8 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem
     func chatCommands(_ sessionId: String) async throws -> [ChatCommand]
     func chatOptions(_ sessionId: String) async throws -> ChatOptions
+    /// Whether the host's Orca shows each turn's changed files (its own setting).
+    func chatTurnDiffs() async -> Bool
     /// `/usage`: the chat's account and usage windows; `failed` when the host can't say.
     func chatAccountUsage(_ sessionId: String) async -> ChatUsage
     func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String
@@ -116,6 +118,7 @@ extension ChatPort {
     /// A port without dispatches: the chat lists its workspace's child workspaces instead.
     public func chatWorkers(_ sessionId: String, started: [ChatStart]) async throws -> [ChatWorker] { throw RPCError(code: "method_not_found", message: "No workers here.") }
     public func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome? { nil }
+    public func chatTurnDiffs() async -> Bool { true }
     public func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { throw RPCError(code: "method_not_found", message: "No history here.") }
     public func chatAccountUsage(_ sessionId: String) async -> ChatUsage { ChatUsage(LinkJSON(nil)) }
     public func chatLimitFeed() -> AsyncThrowingStream<[ChatLimitChange], Error> { AsyncThrowingStream { $0.finish() } }
@@ -473,7 +476,11 @@ public final class ChatHub {
             return try write(w)
         case "chat.item": return wire(withMascots([try await port.chatItem(sid, itemId: try Engine.str(m, "itemId"))])[0])
         case "chat.commands": return wire(try await port.chatCommands(sid))
-        case "chat.options": return wire(try await port.chatOptions(sid))
+        case "chat.options":
+            async let diffs = port.chatTurnDiffs()
+            var options = try await port.chatOptions(sid)
+            options.turnDiffs = await diffs ? nil : false
+            return wire(options)
         case "chat.mentions": return await mentions(o.target)
         case "chat.mentionPeers": return await mentionPeers(o.target)
         case "chat.mentionChats": return try await mentionChats(o.target, botId: try Engine.str(m, "botId"))

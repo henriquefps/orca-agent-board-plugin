@@ -577,6 +577,9 @@
 "Pending" = "Pending";
 "Queued" = "Queued";
 "Send all" = "Send all";
+"Delete all" = "Delete all";
+"%d queued messages" = "%d queued messages";
+"Nothing to report" = "Nothing to report";
 "Send now" = "Send now";
 "Interrupt & send" = "Interrupt & send";
 "Remove" = "Remove";

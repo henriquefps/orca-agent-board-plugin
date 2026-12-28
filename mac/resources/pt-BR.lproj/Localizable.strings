@@ -577,6 +577,9 @@
 "Pending" = "Pendente";
 "Queued" = "Na fila";
 "Send all" = "Enviar tudo";
+"Delete all" = "Apagar tudo";
+"%d queued messages" = "%d mensagens na fila";
+"Nothing to report" = "Nada a relatar";
 "Send now" = "Enviar agora";
 "Interrupt & send" = "Interromper e enviar";
 "Remove" = "Remover";
