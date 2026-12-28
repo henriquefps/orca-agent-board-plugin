@@ -3055,7 +3055,7 @@ for (const width of [320, 390]) {
   const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt'))
   const key = await page.evaluate(() => document.querySelector('.card[data-id$="c-hooks"]').dataset.id)
   await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, key)
-  await page.waitForSelector('#chat .row.r-limit', { timeout: 10000 }); await page.waitForTimeout(600)
+  await page.waitForSelector('#chat .row', { timeout: 10000 }); await page.waitForTimeout(600)
   const now = Date.now(), at = (more) => ({ rev: 1, idx: 0, at: now, sub: false, ...more })
   const push = async (o) => { toPage.send(JSON.stringify({ type: 'chat.frame', key, ...o })); await page.waitForTimeout(400) }
   const turn = (state, more) => at({ id: 'lim-t', seq: 401, kind: 'turn', state, startedAt: now, opener: 'lim-u', ...more }), say = (id, seq, text) => at({ id, seq, kind: 'message', role: 'assistant', turn: 'lim-t', text })
