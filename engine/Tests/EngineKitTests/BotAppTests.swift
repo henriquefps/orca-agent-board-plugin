@@ -673,7 +673,7 @@ import Testing
         w.restart()
         await w.pass(3)
         #expect(text("SKILL.md").contains("name: bot-app") && text("example/data.json").contains("items") && text("format.md").contains("screen.json") && text("notes.md") == "the bot's own")
-        #expect(try fm.contentsOfDirectory(atPath: dir).sorted() == ["SKILL.md", "example", "example-page", "format.md", "notes.md"] && text("example-page/parts/2026-05.json").contains("books"))
+        #expect(try fm.contentsOfDirectory(atPath: dir).sorted() == ["SKILL.md", "example", "example-page", "format.md", "notes.md", "try.py"] && text("example-page/parts/2026-05.json").contains("books"))
         // A newer engine's copy stays, another skill of that name too, and what a link leads to.
         for other in ["Orca Agents\n<!-- Orca Agents 2.11.0 -->\n", "Somebody's bot-app"] {
             try write("SKILL.md", other)
