@@ -15,7 +15,7 @@
 // Inbox's AI switch, models and AI costs, and the whole Inbox and Tasks off and on, followed by another page; with a shots dir, the Inbox's, the
 // chat card's and AI costs' screenshots), and the Bots tab (who needs you, the groups, the search, a bot that starts to wait, no tab without bots), a bot's app (its screens, a decision with a reason, undo, the detail, send), an app that is a page of the bot's own (its screens and back, a search and a correction by the bot's program, a part that changes under a field, offline, a hostile page), silencing the notifications (the notice on every tab and on a second phone, the periods), the line of tabs and search at the bottom (only the open tab's name, the search on each tab, 320 to 390 px, alone with one tab), and the Tasks (the list, a task's page, the corrections, Resume, Settings › Old chats), and Edit and resend (where it shows, a refusal, a rewind on two phones and after
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
-// that fails, nothing sent), a sent message held at the top while its reply streams, with folded notices, the usage of each account (its button on every tab, its sheet), and renaming a chat (from its card and from itself). Needs Playwright (`npm i playwright` somewhere, then
+// that fails, nothing sent), a sent message held at the top while its reply streams, with folded notices, the queue at a usage limit, the usage of each account (its button on every tab, its sheet), and renaming a chat (from its card and from itself). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
@@ -3032,6 +3032,87 @@ for (const [width, height, dark] of [[390, 800, false], [390, 800, true], [320, 
   }
   await menu(card.id); await page.click('.sheet [data-act="rename-id"]'); await page.fill(field, card.title); await page.press(field, 'Enter'); await page.waitForTimeout(600)
   ok(await title() === card.title, `${tag}: the demo's title is back`)
+  await ctx.close()
+}
+
+// At a usage limit the host queues what is sent: nothing is held at the top for it, the queue has no Send now the host would refuse,
+// and Delete all asks first, with how many go. Also a whole reply quoted, a silent answer that never shows, a file citation, the
+// computer's setting without the changed-files card, and a page folded too short to scroll that asks for older ones. The page's
+// own socket plays the host, so nothing reaches the demo.
+for (const width of [320, 390]) {
+  const { ctx, page } = await open(browser, { width, dark: width === 390 })
+  const tag = `usage limit's queue ${width}px`, sent = []
+  let toPage = null, older = null, options = null
+  await page.routeWebSocket(/\/ws$/, (ws) => { const server = ws.connectToServer(); toPage = ws
+    server.onMessage((x) => { let j; try { j = JSON.parse(x) } catch {} ws.send(j?.id && j.id === options ? JSON.stringify({ ...j, result: { ...j.result, turnDiffs: false } }) : x) })
+    ws.onMessage((x) => { let j; try { j = JSON.parse(x) } catch {}
+      const answer = (result) => { sent.push(j); ws.send(JSON.stringify({ type: 'reply', id: j.id, ok: true, result })) }
+      if (['chat.send', 'chat.queue.delete'].includes(j?.type)) return answer({})
+      if (j?.type === 'chat.older' && older) return answer(older())
+      if (j?.type === 'chat.options') options = String(j.id)
+      server.send(x) }) })
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items > *', { timeout: 15000 })
+  const pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt'))
+  const key = await page.evaluate(() => document.querySelector('.card[data-id$="c-hooks"]').dataset.id)
+  await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, key)
+  await page.waitForSelector('#chat .row', { timeout: 10000 }); await page.waitForTimeout(600)
+  const now = Date.now(), at = (more) => ({ rev: 1, idx: 0, at: now, sub: false, ...more })
+  const push = async (o) => { toPage.send(JSON.stringify({ type: 'chat.frame', key, ...o })); await page.waitForTimeout(400) }
+  const turn = (state, more) => at({ id: 'lim-t', seq: 401, kind: 'turn', state, startedAt: now, opener: 'lim-u', ...more }), say = (id, seq, text) => at({ id, seq, kind: 'message', role: 'assistant', turn: 'lim-t', text })
+  const long = Array.from({ length: 30 }, (_, i) => `- Line ${i + 1} of the notes.`).join('\n')
+  const cut = [at({ id: 'lim-u', seq: 400, kind: 'message', role: 'user', text: 'Write the notes' }), say('lim-a', 402, `The report is :codex-file-citation{path="/tmp/notes/Q 1.pdf" purpose="output"}.\n\n${long}`),
+    turn('completed', { outcome: 'failure', endedAt: now + 1 }), at({ id: 'lim-l', seq: 403, kind: 'status', turn: 'lim-t', text: 'Limit', limit: { window: 'session', resetsAt: now + 3_600_000 } })]
+  const limit = (more) => ({ turnItemId: 'lim-t', resetsAt: now + 3_600_000, state: 'failed', ...more })
+  await push({ items: cut, removed: [], queued: [], working: false }); await push({ limit: limit({ continueAt: now + 7_200_000 }) })
+  const clock = (ms) => page.evaluate((ms) => new Date(ms).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' }), ms)
+  const meta = await page.evaluate(() => document.querySelector('#chat [data-row="lim-l"] .meta').textContent)
+  ok(meta.includes(await clock(now + 7_200_000)), `${tag}: the card names the time the computer waits for (${meta})`)
+  const cited = await page.evaluate(() => document.querySelector('#chat [data-row="lim-a"] .md p').textContent)
+  ok(cited === 'The report is Q 1.pdf.', `${tag}: a file citation reads as the file's name (${cited})`)
+
+  for (const text of ['First thing after', 'Second thing after']) {
+    await page.fill('#chat-text', text); await page.evaluate(() => document.querySelector('#chat .cfield [data-c="send"]').click()); await page.waitForTimeout(300)
+    await push({ items: [], removed: [], working: false, queued: sent.filter((m) => m.type === 'chat.send').map((m, i) => ({ id: `lim-q${i}`, text: m.text, limitHeld: true })) })
+  }
+  const list = () => page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'), h = document.querySelector('#chat .queued .q-head')
+    return { rows: document.querySelectorAll('#chat .queued .q').length, send: document.querySelectorAll('#chat [data-c="sendqueued"]').length, all: !!document.querySelector('#chat [data-c="unqueue-all"]'),
+      room: document.querySelector('#chat .room').offsetHeight, below: Math.round(s.scrollHeight - s.scrollTop - s.clientHeight), fits: document.documentElement.scrollWidth <= innerWidth && (!h || h.scrollWidth <= h.clientWidth) } })
+  let q = await list()
+  ok(q.rows === 2 && q.room === 0 && q.below <= 1, `${tag}: a message the host queues leaves no empty room, the latest stays in view (${JSON.stringify(q)})`)
+  ok(q.send === 0 && q.all && q.fits, `${tag}: no Send now the host would refuse, and Delete all`)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-limit-queue-${width === 390 ? 'dark' : '320'}.png` })
+  await page.evaluate(() => document.querySelector('#chat [data-c="unqueue-all"]').click()); await page.waitForSelector('.sheet [data-act="chat-unqueue-all"]')
+  const asks = await page.evaluate(() => document.querySelector('.sheet').textContent)
+  ok(asks.includes(pt ? '2 mensagens na fila' : '2 queued messages') && !sent.some((m) => m.type === 'chat.queue.delete'), `${tag}: Delete all asks first and says how many`)
+  await page.click('.sheet [data-act="chat-unqueue-all"]'); await page.waitForTimeout(600)
+  ok(sent.filter((m) => m.type === 'chat.queue.delete').map((m) => m.messageId).join() === 'lim-q0,lim-q1' && (await list()).rows === 0, `${tag}: confirmed, it deletes the two`)
+  await push({ limit: limit({ resetsAt: now + 3_600_000, continueAt: now - 1000 }) })
+  await push({ items: [], removed: [], working: false, queued: [{ id: 'lim-q9', text: 'Later', limitHeld: true }] })
+  ok((await list()).send === 1, `${tag}: once the wait is over, Send now is back`)
+
+  await page.fill('#chat-text', 'About this:')
+  await page.evaluate(() => document.querySelector('#chat [data-row="lim-a"] [data-c="quote-reply"]').click()); await page.waitForTimeout(300)
+  const quoted = await page.evaluate(() => ({ text: document.querySelector('#chat-text').value, focus: document.activeElement.id, acts: (() => { const a = document.querySelector('#chat [data-row="lim-a"] .reply-acts'); return a.scrollWidth <= a.clientWidth })() }))
+  ok(quoted.text.startsWith('About this:\n\n> The report is') && quoted.text.endsWith('> - Line 30 of the notes.\n\n') && quoted.focus === 'chat-text' && quoted.acts, `${tag}: Quote under a reply adds all of it after the draft`)
+  await page.fill('#chat-text', '')
+
+  // A silent answer: held while it is written, then nothing but the word that there was nothing.
+  const ask = at({ id: 'sil-u', seq: 410, kind: 'message', role: 'user', text: 'Anything new?' }), silent = (state) => at({ id: 'sil-t', seq: 411, kind: 'turn', state, startedAt: now, endedAt: state === 'running' ? undefined : now + 2000, opener: 'sil-u' })
+  const word = (text) => at({ id: 'sil-a', rev: text.length, seq: 412, kind: 'message', role: 'assistant', turn: 'sil-t', text })
+  const shows = () => page.evaluate(() => ({ marker: /NO_/.test(document.querySelector('#chat .rows').textContent), quiet: document.querySelector('#chat .row.r-silent')?.textContent ?? null }))
+  await push({ items: [ask, silent('running'), word('NO_REP')], removed: [], working: true })
+  const writing = await shows()
+  await push({ items: [silent('completed'), word('NO_REPLY')], removed: [], working: false })
+  const ended = await shows()
+  ok(!writing.marker && writing.quiet === null && !ended.marker && ended.quiet === (pt ? 'Nada a relatar' : 'Nothing to report'), `${tag}: a silent answer never shows its marker (${JSON.stringify([writing, ended])})`)
+
+  // One long turn folds whole pages: the list asks for older ones until it can scroll, four at most.
+  const steps = (from) => Array.from({ length: 40 }, (_, i) => at({ id: `old-${from + i}`, seq: from + i, kind: 'tool-call', name: 'Edit', turn: 'old-t', state: 'completed', edits: [{ path: `n${from + i}.txt`, added: 1, removed: 0, patch: '+x' }] }))
+  let from = 5000; older = () => { from -= 40; return { items: steps(from), hasOlder: true, oldest: { epoch: 'e', sequence: from } } }
+  await push({ page: { items: steps(from), hasOlder: true, oldest: { epoch: 'e', sequence: from }, epoch: 'e', working: false, queued: [] } }); await page.waitForTimeout(800)
+  const asked = sent.filter((m) => m.type === 'chat.older').length
+  ok(asked === 4, `${tag}: a page folded into one row asks for older ones, four at most (${asked})`)
+  ok(await page.evaluate(() => !document.querySelector('#chat .row.r-files') && !!document.querySelector('#chat .row.r-steps')), `${tag}: no changed-files card where the computer's Orca turned it off`)
   await ctx.close()
 }
 

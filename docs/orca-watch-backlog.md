@@ -18,6 +18,7 @@ States:
 | Step details in sheets (each step is one line; a sheet rises from below with its full input and output, or an edit's diff with Copy diff and Open file) | #71165, #76535, #76685 | none (UI only) | waiting for a decision |
 | Attachments when answering an agent's question | #57313 | `question-answer-attachments.v1` | waiting for a decision |
 | Syntax colours and changed-word highlights in diffs | #57266 | none (UI only) | waiting for a decision |
+| A turn that still runs, opened so far into it that its own record is on an older page, reads as working and for how long (here it reads as finished, timed from the first step loaded) | #42496 | none (the frame's `latestTurn`) | next run |
 
 ## Big (proposals)
 

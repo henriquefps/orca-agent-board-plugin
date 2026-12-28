@@ -201,6 +201,7 @@ import Testing
         let head = ChatQueued(LinkJSON(["messageId": "a", "state": "waiting", "batchRevision": "rev-1", "batchBlock": "held",
                                         "body": ["kind": "message", "role": "user", "blocks": [["type": "text", "text": "one"]]]]))
         #expect(head.batchRevision == "rev-1" && head.batchBlock == "held" && head.mail == nil)
+        #expect(head.limitHeld == nil && ChatQueued(LinkJSON(["messageId": "l", "limitHeld": true, "body": ["blocks": []]])).limitHeld == true)
         let mail = ChatQueued(LinkJSON(["messageId": "b", "body": ["kind": "message", "role": "user", "blocks": [], "from": ["kind": "agent", "senders": []]]]))
         #expect(mail.mail == true && mail.batchRevision == nil)
         // A send of Orca's own names its automation or workspace; the words written for the agent stay out.
@@ -495,8 +496,8 @@ import Testing
         let a = try! #require(news[0].limit)
         #expect(a.turnItemId == "t1" && a.resetsAt == 1000 && a.continueAt == 2000 && a.limitedAccount == "Work" && a.state == "scheduled" && a.switching == nil)
         #expect(news[1].limit?.switching == "t2" && news[1].limit?.turnItemId == nil && news[2].limit == nil)
-        let status = ChatLimit.changes(LinkJSON(["type": "status", "session": ["sessionId": "a", "usageLimitContinue": ["turnItemId": "t1", "resetsAt": 1000, "state": "cancelled"]]]))
-        #expect(status.count == 1 && status[0].limit?.state == "cancelled")
+        let status = ChatLimit.changes(LinkJSON(["type": "status", "session": ["sessionId": "a", "usageLimitContinue": ["turnItemId": "t1", "resetsAt": 1000, "switchResetAt": 900, "state": "cancelled"]]]))
+        #expect(status.count == 1 && status[0].limit?.state == "cancelled" && status[0].limit?.switchResetAt == 900)
         let removed = ChatLimit.changes(LinkJSON(["type": "removed", "sessionIds": ["a"]]))
         #expect(removed.count == 1 && removed[0].sessionId == "a" && removed[0].limit == nil)
         #expect(ChatLimit.changes(LinkJSON(["type": "end"])).isEmpty)

@@ -239,12 +239,35 @@ export function filePaths(text) {
 const fileLink = (f, path, inner) =>
   `<button type="button" class="flink" data-c="file" data-t="${escapeHtml(f.token)}" data-path="${escapeHtml(path)}">${inner}</button>`
 
+/** What a Codex reply's file citation (`:codex-file-citation{path="…" purpose="source"}`) names, by Orca's rules: a file's
+ *  absolute `path` or a page's `href`, and its `label`; null for one that says anything else, which stays as written. */
+function citation(attrs) {
+  const a = {}
+  const rest = attrs.replace(/(?:^|[ \t])[ \t]*([a-z_][a-z0-9_]*)[ \t]*=[ \t]*"((?:\\"|\\(?!")|[^"\\])*)"/g, (_, k, v) => { if (k in a) return '!'; a[k] = v.replace(/\\"/g, '"'); return '' })
+  const { path } = a
+  if (rest.trim() || !path || 'mode' in a || !['source', 'output'].includes(a.purpose) || /^[\\/]{2}|\p{Cc}/u.test(path)) return null
+  if (/^https?:/i.test(path)) {
+    const url = safeHref(path) && URL.canParse(path) ? new URL(path) : null
+    return url && !url.username && !url.password ? { href: url.href, label: url.host } : null
+  }
+  const label = path[0] === '/' ? path.split('/').at(-1) : /^[A-Za-z]:[\\/]/.test(path) ? path.split(/[\\/]/).at(-1) : ''
+  return label ? { path, label } : null
+}
+
 function spans(text, o) {
   // Links before escaping (their URL is checked), everything else escaped. A bot's or an agent's mention is a chip.
-  const re = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g
+  const re = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|:codex-file-citation\{((?:[^"}\r\n]|"(?:\\"|\\(?!")|[^"\\\r\n])*")*)\}/g
   let html = '', last = 0, m
   while ((m = re.exec(text))) {
     html += paths(text.slice(last, m.index), o)
+    if (m[4] != null) {
+      last = re.lastIndex
+      const c = citation(m[4]), f = c?.path && o?.files?.get(c.path)
+      if (c?.path) o?.found?.add(c.path)
+      html += c?.href ? `<a href="${escapeHtml(c.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.label)}</a>`
+        : f ? fileLink(f, c.path, escapeHtml(c.label)) : escapeHtml(c ? c.label : m[0])
+      continue
+    }
     const bot = !m[3] && m[1].startsWith('Bot: ') && /^bot(?:-chat)?:/.test(m[2])
     if (bot) { html += paths(m[0], o); last = re.lastIndex; continue } // paths() draws its chip
     const label = m[3] ?? m[1], href = safeHref(m[3] ?? m[2])
@@ -424,10 +447,12 @@ const FORMING = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]*(?:\[[ xX]?\]?)?|#{1,6})[
 const PIPE_ROW = /^[ \t]*\|/
 
 /** A growing reply without the end that would show raw until its next words come, as Orca holds it back: a list item or
- *  heading with no word yet, a table before its `|---|` row, a card still being written. Code stays as it is. */
+ *  heading with no word yet, a table before its `|---|` row, a card or a file citation still being written. Code stays as it is. */
 export function withoutForming(text) {
   const card = text.lastIndexOf('\uE200')
   if (card >= 0 && !text.includes('\uE201', card)) text = text.slice(0, card)
+  const cite = text.lastIndexOf(':codex-file-citation{')
+  if (cite >= 0 && !/[}\n]/.test(text.slice(cite)) && blankCode(text)[cite] === ':') text = text.slice(0, cite)
   const lines = text.split('\n'), code = blankCode(text).split('\n')
   let end = lines.length
   while (end && !lines[end - 1].trim()) end--
@@ -798,11 +823,21 @@ export const steerItem = (q, n = 0) => ({ id: `steer:${q.id}`, kind: 'message', 
 /** A reply or a thought of only spaces and line breaks (some agents save them): it draws no row, as in Orca. */
 const blankText = (it) => it.kind === 'message' && it.role !== 'user' && !/\S/.test(it.text || '')
 
+/** A reply that is only `NO_REPLY`, a bot's word for staying silent, as Orca reads it: with Markdown around it, a few
+ *  characters stuck to it, or on several lines. `growing`: still being written, one that may yet become it. */
+export function silentReply(text, growing = false) {
+  const lines = String(text ?? '').trim().split(/\s*\n\s*/).map((l) => l.replace(/^[`*_]+/, ''))
+  const whole = (l) => /^NO_REPLY(?:[`*_.!]*|[^\s_]\S{0,15})$/u.test(l)
+  const last = growing ? lines.pop() : null
+  return lines.every(whole) && (last == null || whole(last) || 'NO_REPLY'.startsWith(last))
+}
+
 /** The transcript as rows: a person's messages, and per turn its steps (tool calls, reasoning, a subagent's rows and
  *  the replies before the last, collapsed as "Worked for …"), its prompts, its last reply and the files it changed.
  *  A message steered into a running turn (the host scopes it to that turn) shows where it came, as Orca: the turn's
  *  work before it reads as done, and what follows is its own part of the turn, whose first reply (the answer to a
- *  person's message) never folds into the steps. */
+ *  person's message) never folds into the steps. A reply that is only the silence marker (`silentReply`) is no row: a turn
+ *  with nothing else is gone, unless a person asked, who reads that there is nothing to report. */
 export function chatRows(itemsIn, now = Date.now()) {
   const items = [...itemsIn].filter((it) => !blankText(it)).sort(order)
   const rows = [], cur = new Map(), recs = new Map(), steers = new Map()
@@ -829,11 +864,15 @@ export function chatRows(itemsIn, now = Date.now()) {
     else if (it.kind === 'approval' || it.kind === 'question') rows.push({ kind: it.kind, id: it.id, item: it })
     else if (it.kind === 'status') { const n = statusRow(it); if (n) rows.push(n) }
   }
-  return rows.flatMap((r) => r.kind === 'turn' ? turnRows({ ...r.t, turn: recs.get(r.t.tid) ?? null }, now) : [r])
+  // A person asked when their message comes right before the turn: a Claude turn names its opener by the provider's id, not the message's.
+  return rows.flatMap((r, i) => r.kind === 'turn' ? turnRows({ ...r.t, turn: recs.get(r.t.tid) ?? null, asked: rows[i - 1]?.kind === 'user' }, now) : [r])
 }
 
 function turnRows(t, now) {
-  const running = t.turn?.state === 'running' && t.end == null
+  const running = t.turn?.state === 'running' && t.end == null, newest = t.items.at(-1)
+  const spoken = t.items.filter((it) => !(it.kind === 'message' && it.role === 'assistant' && !it.sub && silentReply(it.text, running && it === newest)))
+  const hush = !running && spoken.length < t.items.length
+  t = { ...t, items: spoken }
   const replies = t.items.filter((it) => it.kind === 'message' && it.role === 'assistant' && !it.sub)
   // Claude's words between its steps show as a reply while it works; they fold with the steps once the turn has its answer.
   const said = running || !replies.length ? t.items.filter((it) => replies.includes(it) || (it.narration && !it.sub)) : replies
@@ -851,7 +890,9 @@ function turnRows(t, now) {
   // Above the steps unless a tool ran before it; what the agent only thought first stays in the steps.
   const tool = steps.find((it) => it.kind === 'tool-call'), early = first && (!tool || order(first, tool) < 0)
   if (early) out.push({ kind: 'reply', id: first.id, item: first })
-  if (!under && (steps.length || running)) out.push(head)
+  const silent = hush && !replies.length && [undefined, null, 'success'].includes(t.turn?.outcome)
+  // What a silent turn only thought goes with it; what it did still shows.
+  if (!under && (steps.length || running) && !(silent && !tool)) out.push(head)
   // Its own row, so a running turn's ticking header never reloads them.
   const images = [...new Set(steps.flatMap((it) => it.kind === 'tool-call' ? it.images || [] : []))]
   const copies = Object.fromEntries(steps.filter((it) => it.imageCopy).map((it) => [it.images[0], it.imageCopy]))
@@ -863,6 +904,7 @@ function turnRows(t, now) {
   for (const s of t.items) if (s.kind === 'status') { const n = statusRow(s); if (n) out.push(n) }
   if (last) out.push({ kind: 'reply', id: last.id, item: last, live: running && last === t.items[t.items.length - 1] })
   if (under) out.push(head)
+  if (silent && t.asked) out.push({ kind: 'silent', id: `${t.id}:silent` })
   for (const p of late) out.push({ kind: p.kind, id: p.id, item: p })
   // A running turn's changed files wait for its end, as in Orca: a card under the words being read would grow and move.
   const files = running ? [] : changedFiles(t.items)
@@ -1103,20 +1145,22 @@ export function limitTitle(window, t) {
   }
 }
 
-/** What the limit card shows and offers, Orca's way. `at`: the reset Orca waits for (the cut's own, or the host's later
- *  `continueAt` while it continues by itself or the chat moved to an account that is out too); `passed`: it has come.
- *  `auto`: the Auto-continue switch (`on`, and whether a tap may flip it: `flips`, with the host's capability for
+/** What the limit card shows and offers, Orca's way. `at`: the reset Orca waits for (the host's `continueAt`, else the
+ *  cut's own); `passed`: it has come.
+ *  With room on another account before the cut's own reset there is no time to name (`at` null). `switchAt`: when Orca expects to
+ *  continue sooner, on another account. `auto`: the Auto-continue switch (`on`, and whether a tap may flip it: `flips`, with the host's capability for
  *  that); `continue`: Continue, from the cut's own reset on (earlier after an account switch). */
 export function limitCard(cut, published, caps = [], now = Date.now()) {
   const pub = limitFor(published, cut)
   const state = pub?.state, account = pub?.limitedAccount ?? null
   const auto = state === 'scheduled' || state === 'cancelled'
-  const at = (auto || account) ? (pub.continueAt ?? cut.resetsAt) : cut.resetsAt
-  const passed = at != null && now >= at
+  const waits = pub?.continueAt ?? cut.resetsAt, passed = waits != null && now >= waits
+  const at = passed && !account && waits < (cut.resetsAt ?? Infinity) ? null : waits
+  const switchAt = state === 'scheduled' && pub.switchResetAt > now ? pub.switchResetAt : null
   const resetAt = cut.resetsAt != null && pub?.continueAt != null ? (account ? pub.continueAt : Math.min(cut.resetsAt, pub.continueAt)) : cut.resetsAt
   const flips = state === 'scheduled' ? caps.includes('agent-session.usage-limit-auto-continue.phone-cancel.v1')
     : state === 'cancelled' && caps.includes('agent-session.usage-limit-auto-continue.phone-resume.v1')
-  return { at, passed, account, auto: auto && flips && (!passed || state === 'scheduled') ? { on: state === 'scheduled' } : null,
+  return { at, passed, account, ...(switchAt ? { switchAt } : {}), auto: auto && flips && (!passed || state === 'scheduled') ? { on: state === 'scheduled' } : null,
     continue: resetAt != null && now >= resetAt }
 }
 
@@ -1381,6 +1425,19 @@ export function viewerSwipe(dx, dy, ms, s) {
 
 /** The image `step` away from `i` in a set of `n`, or -1 past either end (no wrapping, as in Orca). */
 export const viewerStep = (i, n, step) => (i + step >= 0 && i + step < n ? i + step : -1)
+
+/** Whether the host would refuse to send queued message `q` now: a usage limit holds it (`limitHeld`) until a time the host names
+ *  for this very cut. One for another agent isn't held back by this agent's limit. */
+export function limitHolds(q, cut, published, agent, now = Date.now()) {
+  const pub = limitFor(published, cut)
+  return !!(q.limitHeld && pub && now < (pub.continueAt ?? cut.resetsAt) && !(q.targetAgent && agent && q.targetAgent !== agent))
+}
+
+/** When the limit card next changes by itself (ms), or null. */
+export const limitNext = (cut, published, now = Date.now()) => {
+  const pub = limitFor(published, cut), next = [cut?.resetsAt, pub?.continueAt, pub?.switchResetAt].filter((at) => at > now)
+  return next.length ? Math.min(...next) : null
+}
 
 // MARK: The composer's two states (as Orca mobile's): collapsed, one row (+, the field, Send), while it is empty and
 // unfocused; expanded, the field over a toolbar (+, the model chip, Copy all, Clear, Send), while it is focused or
@@ -2106,7 +2163,7 @@ export const withUsageCommand = (commands, offered, description) =>
 /** A draft that opens the usage sheet instead of going to the agent: `/usage` alone (with text after it, it is sent). */
 export const isUsageCommand = (text, offered) => !!offered && /^\/usage$/i.test(String(text).trim())
 
-const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode', muse: 'Muse', 'minimax-code': 'MiniMax Code' }
+const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode', muse: 'Muse', 'minimax-code': 'MiniMax Code', zcode: 'ZCode', dsh: 'DeepSeek Harness' }
 export const agentName = (id) => AGENT_NAMES[id] || id || 'Claude'
 
 /** The account a chat's usage is for, in Orca mobile's words (`agentSessionUsageAccountLabel`). */

@@ -1128,7 +1128,7 @@ test('markdown: the Wrap toggle sits beside a code block\'s Copy button, not a q
   assert.equal(w(markdown('```\nx\n```')), 0)
 })
 
-import { stepWords, stepFailed, failureLine, toolCategory, turnSummary, turnSummaryWords, usageLimitCut, limitFor, limitTitle, limitCard, tokenCount, compactionLabel } from './lib.js'
+import { stepWords, stepFailed, failureLine, toolCategory, turnSummary, turnSummaryWords, usageLimitCut, limitFor, limitTitle, limitCard, limitHolds, limitNext, tokenCount, compactionLabel } from './lib.js'
 const tw = (s, ...a) => format(s, a)
 
 test('steps: what each was for first, and a failure by its own fault only', () => {
@@ -1204,11 +1204,73 @@ test('usage limit: the card, its switch and Continue, as Orca mobile shows them'
   assert.deepEqual([moved.at, moved.passed, moved.account, moved.continue], [20_000, false, 'Work', false])
   // An earlier continue after an account switch.
   assert.equal(limitCard(cut, pub('scheduled', { continueAt: 4_000 }), caps, 5_000).continue, true)
+  // Turned off, it still names the time the host waits for; with room on another account first, there is none to name.
+  assert.equal(limitCard(cut, pub('cancelled', { continueAt: 20_000 }), caps, 5_000).at, 20_000)
+  assert.equal(limitCard(cut, pub('failed', { continueAt: 20_000 }), caps, 11_000).passed, false)
+  assert.equal(limitCard(cut, pub('scheduled', { continueAt: 4_000 }), caps, 5_000).at, null)
+  // Another account's limit resets sooner: Orca goes on then, and Continue still waits.
+  const sooner = limitCard(cut, pub('scheduled', { switchResetAt: 7_000 }), caps, 5_000)
+  assert.deepEqual([sooner.at, sooner.switchAt, sooner.continue], [10_000, 7_000, false])
+  assert.equal(limitCard(cut, pub('scheduled', { switchResetAt: 7_000 }), caps, 8_000).switchAt, undefined)
+  assert.equal(limitNext(cut, pub('scheduled', { switchResetAt: 7_000, continueAt: 20_000 }), 8_000), 10_000)
+  assert.equal(limitNext(cut, pub('scheduled', { continueAt: 20_000 }), 11_000), 20_000)
+  assert.equal(limitNext(null, null), null)
   // No word from the host: the card's own reset.
   assert.deepEqual(limitCard(cut, null, caps, 5_000), { at: 10_000, passed: false, account: null, auto: null, continue: false })
   assert.deepEqual(limitCard({ turnItemId: 't', resetsAt: null }, null, caps, 5_000), { at: null, passed: false, account: null, auto: null, continue: false })
   assert.equal(limitTitle('weeklyModel', tw), 'Weekly model limit')
   assert.equal(limitTitle(undefined, tw), 'Usage limit')
+})
+
+test('usage limit: a queued message the host would refuse now has no Send now', () => {
+  const cut = { turnItemId: 't', resetsAt: 10_000 }, pub = { turnItemId: 't', resetsAt: 10_000, continueAt: 20_000, state: 'scheduled' }, q = { id: 'q', limitHeld: true }
+  assert.equal(limitHolds(q, cut, pub, 'claude', 15_000), true)
+  assert.equal(limitHolds(q, cut, pub, 'claude', 20_000), false, 'the time the host named has come')
+  assert.equal(limitHolds({ id: 'q' }, cut, pub, 'claude', 15_000), false, 'an older host does not mark it')
+  assert.equal(limitHolds(q, cut, null, 'claude', 5_000), false, 'the host names no time')
+  assert.equal(limitHolds({ ...q, targetAgent: 'codex' }, cut, pub, 'claude', 15_000), false, 'another agent has its own limit')
+})
+
+test('a reply that is only NO_REPLY is no row, nor while it is written', () => {
+  const user = (more) => it('u', 1, 'message', { role: 'user', text: 'hi', ...more }), mail = user({ from: { kind: 'mail', senders: [] } })
+  const turn = (state, more) => it('T', 2, 'turn', { state, startedAt: 2000, endedAt: state === 'running' ? undefined : 5000, opener: 'claude:session:turn', ...more })
+  const say = (text, seq = 9) => it(`a${seq}`, seq, 'message', { role: 'assistant', text, turn: 'T' })
+  const thought = it('r', 3, 'message', { role: 'reasoning', text: 'nothing to do', turn: 'T' }), tool = it('b', 4, 'tool-call', { name: 'Bash', turn: 'T' })
+  const kinds = (...items) => chatRows(items, 9000).map((r) => r.kind)
+  for (const text of ['N', 'NO_', 'NO_REP', '**NO_REPLY']) assert.deepEqual(kinds(mail, turn('running'), say(text)), ['agent', 'steps'], text)
+  assert.deepEqual(kinds(mail, turn('running'), say('NO, that fails')), ['agent', 'reply', 'steps'])
+  assert.deepEqual(kinds(mail, turn('running'), say('NO', 3), tool), ['agent', 'steps', 'reply'], 'something came after it: it was whole')
+  assert.deepEqual(kinds(mail, turn('completed'), say('NO')), ['agent', 'reply'], 'a short answer, once the turn ends')
+  // Settled: a turn that only thought goes with it; one that did something keeps its steps; a person hears there was nothing.
+  for (const text of ['NO_REPLY', '`NO_REPLY`', 'NO_REPLYgm', 'NO_REPLY\n\nNO_REPLY']) assert.deepEqual(kinds(mail, turn('completed'), thought, say(text)), ['agent'], text)
+  assert.deepEqual(kinds(mail, turn('completed'), tool, say('NO_REPLY')), ['agent', 'steps'])
+  assert.deepEqual(kinds(user(), turn('completed'), thought, say('NO_REPLY')), ['user', 'silent'])
+  assert.deepEqual(kinds(mail, turn('completed', { outcome: 'failure' }), thought, say('NO_REPLY')), ['agent', 'steps'])
+  // Words before the marker are the answer; the marker's name inside other words is text.
+  const rows = chatRows([mail, turn('completed'), say('The build is green.', 8), say('NO_REPLY')], 9000)
+  assert.deepEqual(rows.map((r) => r.item?.id), ['u', 'a8'])
+  for (const text of ['NO_REPLY_TOKEN is set', 'NO_REPLY means silence']) assert.deepEqual(kinds(mail, turn('completed'), say(text)), ['agent', 'reply'], text)
+})
+
+test('a Codex file citation is a link by the file\'s name', () => {
+  const files = new Map([['/tmp/a_b/Q 1 [x].pdf', { token: 't1' }], ['C:\\Exports\\Q_1.xlsx', { token: 't2' }]]), found = new Set()
+  const html = (s) => markdown(s, { files, found })
+  assert.equal(html('See :codex-file-citation{path="/tmp/a_b/Q 1 [x].pdf" purpose="source"}.'),
+    '<p>See <button type="button" class="flink" data-c="file" data-t="t1" data-path="/tmp/a_b/Q 1 [x].pdf">Q 1 [x].pdf</button>.</p>')
+  assert.match(html(String.raw`:codex-file-citation{purpose="output" path="C:\Exports\Q_1.xlsx"}`), /data-t="t2"[^>]*>Q_1\.xlsx</)
+  assert.equal(html(':codex-file-citation{path="/tmp/gone.md" purpose="source"}'), '<p>gone.md</p>')
+  assert.deepEqual([...found], ['/tmp/a_b/Q 1 [x].pdf', 'C:\\Exports\\Q_1.xlsx', '/tmp/gone.md'])
+  assert.equal(html(':codex-file-citation{path="https://example.org/r?id=1#p" purpose="source"}'), '<p><a href="https://example.org/r?id=1#p" target="_blank" rel="noopener noreferrer">example.org</a></p>')
+  // Anything else stays as written, and stays text.
+  for (const s of ['path="/a.pdf" path="/b.pdf" purpose="source"', 'path="//server/a.pdf" purpose="source"', 'path="a.pdf" purpose="source"', 'path="/a.pdf"', 'path="/a.pdf" purpose="source" mode="live"',
+    'path="https://u:p@example.org/" purpose="source"', 'path="javascript:alert(1)" purpose="source"', 'path="/<img src=x>" purpose="other"']) {
+    const out = html(`:codex-file-citation{${s}}`)
+    assert.ok(out.includes(':codex-file-citation{') && !/<(?!\/?p>)/.test(out.replace(/<a href="https:[^>]*>|<\/a>/g, '')), out)
+  }
+  assert.ok(html('`:codex-file-citation{path="/tmp/gone.md" purpose="source"}`').includes('<code>:codex'))
+  // Half written, it waits.
+  assert.equal(withoutForming('See the report :codex-file-citation{path="/tmp/a'), 'See the report ')
+  assert.equal(withoutForming('See :codex-file-citation{path="/tmp/a.md" purpose="source"} and'), 'See :codex-file-citation{path="/tmp/a.md" purpose="source"} and')
 })
 
 test('compaction: sizes as Orca writes them', () => {

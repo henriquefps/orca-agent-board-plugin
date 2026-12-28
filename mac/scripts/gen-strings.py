@@ -423,7 +423,7 @@ PT.update({
 "Open chat": "Abrir chat", "Or write an answer": "Ou escreva uma resposta", "Permission": "Permissão", "Permissions": "Permissões",
 "Photos": "Fotos", "Pick an answer first.": "Escolha uma resposta primeiro.", "Plan first": "Planejar antes", "Question": "Pergunta",
 "Plan": "Plano", "Completed": "Concluído", "In progress": "Em andamento", "Pending": "Pendente",
-"Queued": "Na fila", "Send all": "Enviar tudo", "Send now": "Enviar agora", "Interrupt & send": "Interromper e enviar", "Remove": "Remover", "Send answer": "Enviar resposta", "Show full message": "Mostrar a mensagem inteira",
+"Queued": "Na fila", "Send all": "Enviar tudo", "Delete all": "Apagar tudo", "%d queued messages": "%d mensagens na fila", "Nothing to report": "Nada a relatar", "Send now": "Enviar agora", "Interrupt & send": "Interromper e enviar", "Remove": "Remover", "Send answer": "Enviar resposta", "Show full message": "Mostrar a mensagem inteira",
 "Show full output": "Mostrar a saída inteira", "Skill": "Skill", "Stop": "Parar",
 "Structured chats open here; terminal agents open in Orca mobile.": "Os chats estruturados abrem aqui; agentes em terminal abrem no Orca mobile.",
 "Tapping a card opens": "Tocar em um cartão abre",

@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.85 (2026-12-27). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.85 (2026-12-28). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -288,7 +288,10 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Files changed:** a turn that edited files ends with a card once it settles, as in Orca mobile: "2 files
   changed +42 −1" over the files, each with its name, folder and counts (the first 5, then **Show N more**). A file written
   again shows only the lines that changed, where the chat's host sends the edit's real diff. A tap on a file opens its diff in
-  the card, with **Open file** under it; a tap on the card's header folds it.
+  the card, with **Open file** under it; a tap on the card's header folds it. There is no card where the chat's computer has
+  Orca's own setting for it off (read when the chat opens).
+- **Silent answers:** `NO_REPLY`, a bot's word for having nothing to say, never shows, nor while it is written. A turn that
+  did nothing else leaves no row; one that ran tools keeps its steps; and when you were the one who asked, it reads "Nothing to report".
 
   | The files card (light) | (dark) |
   |---|---|
@@ -325,7 +328,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   while the agent works (where the host takes that, `agent-session.queue-batch-live.v1`; else it waits for the turn to
   end). While it can't, the button is disabled with Orca's reason under it ("Answer the pending request before sending
   the queue.", "A queued message must be delivered separately." for another agent's mail or a send of Orca's own, …; lib.js `sendAllOffer`,
-  `sendAllWhy`). A send of Orca's own waiting there (an automation's run, say while a usage limit holds the queue) says
+  `sendAllWhy`). At a usage limit the computer would refuse a queued message until the time the limit's card names, so its Send now is
+  not there until then, and with two or more the header has **Delete all**, which asks first and says how many go. A send of Orca's own waiting there (an automation's run, say while a usage limit holds the queue) says
   what it is ("Automation · Morning triage"; lib.js `queuedLabel`). **Send empties the field at once** (and its draft, and
   closes the open box): the message shows in the transcript right away as a dimmed bubble with a small clock, or in
   Queued with the clock while the agent is busy, without waiting for the computer to take it. When the computer's copy
@@ -373,7 +377,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 
   ![The composer with the expand button](screenshots/phone-composer-expand-light.png)
   ![The full-screen editor, dark](screenshots/phone-editor-dark.png)
-- **Quote:** selecting text in a message (Android's handles) shows a bar above the field, as in Orca: the quote mark,
+- **Quote:** the quote mark under a finished reply, next to its Copy, adds the whole reply to the end of the message (not in a group
+  member's chat). For a part of one, selecting text in a message (Android's handles) shows a bar above the field, as in Orca: the quote mark,
   the selection on one line and **Quote**. Its tap adds the selection to the end of the message as a Markdown quote,
   every line starting with `> `, after a blank line, with an empty line below where the caret waits; the draft is
   saved and the selection cleared. Only text in the transcript counts (not the header, the field or a sheet); the
@@ -602,9 +607,11 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   |---|---|---|---|
   | ![](screenshots/phone-chat-rewind-light.png) | ![](screenshots/phone-chat-rewind-dark.png) | ![](screenshots/phone-chat-rewound-light.png) | ![](screenshots/phone-chat-rewound-dark.png) |
 - **Usage limits:** a turn a usage limit stopped ends in a card, as in Orca mobile: the limit ("Session limit",
-  "Weekly limit"…) and when it resets ("Resets 3:40 PM", "Reset" once past). On the latest one, while nothing was
+  "Weekly limit"…) and when it resets ("Resets 3:40 PM", "Reset" once past): the time the chat's computer really waits for, when it
+  says another than the limit's own, and none once another account has room before that. On the latest one, while nothing was
   sent since (a background task's notice alone doesn't count, as in Orca): when the chat's computer will continue the chat by itself at the reset, an **Auto-continue** switch
-  turns that off and back on (only where that computer takes the change from a paired device); from the reset on,
+  turns that off and back on (only where that computer takes the change from a paired device), with the time on it when another
+  account's limit resets sooner ("Auto-continue at 2:10 PM"); from the reset on,
   **Continue** sends Orca's own words ("Continue where you left off. Retry with the same models you were using,
   including for subagents."). When the chat moved to another account that is out too, the card names that account and
   its reset. While Orca moves the chat to another saved account, one line says so ("Claude hit its usage limit ·
@@ -630,7 +637,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Files the agent cites:** a path in a reply or another agent's message (in `code` or plain text: absolute,
   `~/…`, a Windows drive, or relative to the chat's folder with an extension, like `docs/shot.png`) is a link when
   the file is on the chat's computer, inside the workspace or anywhere else on it (Downloads included); a path that
-  isn't there stays text. A tap opens an image full screen (pinch or double tap to zoom, drag to pan, a swipe down or
+  isn't there stays text. A file a Codex reply cites in its own notation (`:codex-file-citation{…}`) is the same link, by the file's
+  name. A tap opens an image full screen (pinch or double tap to zoom, drag to pan, a swipe down or
   Back closes), a video or a sound in the player (it seeks), a text, code or Markdown file in a
   scrollable view; a PDF and anything else download with their name (the phone offers to open them). A long press on the link, or **⋯** in the viewer, offers
   **Download** and **Copy path**. Orca on that computer decides what may be read (see Files in the chat below); the
@@ -1373,6 +1381,12 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   the first reply after it stays out of the steps (lib.js `chatRows()`). `agentSession.rewind`'s `filesPartlyRestored
   {folder, backupDir}` names what a restore left half done. A `/usage` window whose reset passed reads 0% (lib.js
   `usageNow()`). The `@` list's files are asked again after 30 s.
+- **The queue at a limit, silent answers, citations** (Orca mobile 0.0.85, #85992, #84392, #49658, #86464): a queued message's `limitHeld`
+  and the limit's `continueAt` (`switchResetAt` for the switch's time) decide lib.js `limitHolds()`, `limitCard()` and `limitNext()`, the
+  card's next redraw. **Delete all** sends one `chat.queue.delete` per message it counted. `silentReply()` reads the `NO_REPLY` marker and
+  `citation()` a Codex citation. `chat.options` carries `turnDiffs: false` where the host's `settings.get` says `nativeChatTurnDiffSummary` is off;
+  a host that leaves it out or refuses shows the card. A sent message the host queues instead lets go of the view (`followPin()`), and
+  a transcript too short to scroll asks for older pages itself, four at most, then when pulled.
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
