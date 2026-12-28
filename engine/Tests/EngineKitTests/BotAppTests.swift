@@ -67,7 +67,10 @@ import Testing
         init(_ root: String) { self.root = root }
         private func fail(_ s: String) -> RPCError { RPCError(code: "runtime_error", message: s) }
 
+        /// The engine asks for several parts at once.
+        private let lock = NSRecursiveLock()
         func answer(_ method: String, _ p: LinkJSON) throws -> LinkJSON {
+            lock.lock(); defer { lock.unlock() }
             let rel = p["relativePath"].string, path = rel.isEmpty ? root : "\(root)/\(rel)", fm = FileManager.default
             calls.append("\(method) \(rel)")
             before("\(method) \(rel)")
@@ -834,15 +837,22 @@ import Testing
         #expect(await w.ask("search", ["text": "flood"])["error"]?["code"]?.string == "failed")
         #expect(Date().timeIntervalSince(started) < 5)
         func child() throws -> pid_t { try #require(pid_t(String(contentsOfFile: "\(w.home)/child", encoding: .utf8))) }
+        /// Runs still: in a container without an init, one that was killed stays as a zombie.
+        func runs() throws -> Bool {
+            let pid = try child()
+            guard kill(pid, 0) == 0 else { return false }
+            let stat = (try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8)) ?? ""
+            return stat.isEmpty || !(stat.components(separatedBy: ") ").last ?? "").hasPrefix("Z")
+        }
         #expect(await w.ask("search", ["text": "leave"])["ok"]?.bool == true)
         try await Task.sleep(nanoseconds: 200_000_000)
-        #expect(kill(try child(), 0) != 0, "what it left running went with it")
+        #expect(try !runs(), "what it left running went with it")
         // Its declared time, then it goes.
         try World.edit("\(w.home)/app/screen.json") { $0.replacingOccurrences(of: #""label": "Searches every book""#, with: #""label": "Searches every book", "seconds": 1"#) }
         await w.pass(3)
         #expect(await w.ask("search", ["text": "hang"])["error"]?["code"]?.string == "timeout")
         try await Task.sleep(nanoseconds: 200_000_000)
-        #expect(kill(try child(), 0) != 0)
+        #expect(try !runs())
     }
 
     @Test(arguments: [false, true]) func aPartIsNeverHalfReadAndTheLastGoodPageStays(far: Bool) async throws {
