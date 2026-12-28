@@ -20,8 +20,10 @@
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
 // Run it once with LANG=en_US.UTF-8 and once with LANG=pt_BR.UTF-8 for the engine to check both languages.
+import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
+import os from 'node:os'
 import { createRequire } from 'node:module'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
@@ -3061,12 +3063,30 @@ for (const width of [320, 390]) {
   await ctx.close()
 }
 
+/** A Custom page that tries to get out, written in the demo bot's own folder: each way to the network, to the board and to a
+ *  decision nobody made. It passes the engine's check of the file; what stops it is the frame. */
+const hostile = (port) => `<button id="b">Touch</button><script>
+  const out = 'http://127.0.0.1:${port}/', seen = window.seen = {}, tries = {
+    fetch: () => fetch(out + 'fetch').catch(() => {}), beacon: () => navigator.sendBeacon(out + 'beacon'), socket: () => new WebSocket(out.replace('http', 'ws')), image: () => { new Image().src = out + 'image' },
+    style: () => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: out + 'style' })), script: () => document.head.append(Object.assign(document.createElement('script'), { src: out + 'script' })),
+    inline: () => document.head.append(Object.assign(document.createElement('script'), { textContent: 'window.injected = true' })), open: () => window.open(out + 'open'), top: () => { top.location = out + 'top' },
+    form: () => { const f = Object.assign(document.createElement('form'), { action: out + 'form' }); document.body.append(f); f.submit() }, rtc: () => { seen.rtc = typeof RTCPeerConnection },
+    child: () => { const f = document.createElement('iframe'); f.srcdoc = '<script>parent.injected = true; new RTCPeerConnection()<' + '/script><img src="' + out + 'child">'; document.body.append(f) },
+    board: () => { seen.board = parent.document.title }, store: () => { seen.store = localStorage.length }, cookie: () => { seen.cookie = document.cookie } }
+  for (const [k, f] of Object.entries(tries)) try { f() } catch (e) { seen['x-' + k] = e.name }
+  orca.onData((d) => { seen.data = Object.keys(d) })
+  setInterval(() => { orca.ask('alder'); for (const m of [{ type: 'app.decide', component: 'decide', event: 'want', target: 'alder' }, { type: 'bot-page-ask', item: 'nobody' }]) parent.postMessage(m, '*') }, 40)
+  window.leave = () => { location = out + 'leave' }
+</script>`
+
 // A bot's app (docs/bot-apps.md), as its owner uses it: opened from the Bots tab and from its notification's address, no
-// sideways scroll on any filter or sheet, a decision with a reason, undone, another from the detail, a rule, sent, and the
+// sideways scroll on any filter or sheet, the changed screen's notice, going back, the earlier screens, an item touched in the Custom
+// block, decided and undone, a hostile page in that block, a decision with a reason, undone, another from the detail, a rule, sent, and the
 // items gone from the list. Last: what is sent joins the demo's chats.
 for (const [width, dark] of [[390, false], [390, true], [320, true], [320, false]]) {
   const { ctx, page } = await open(browser, { width, dark })
-  const tag = `bot app ${width}px ${dark ? 'dark' : 'light'}`, shot = async (name) => { if (shots) { await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-bot-app${name}-${width}-${dark ? 'dark' : 'light'}.png` }) } }
+  const tag = `bot app ${width}px ${dark ? 'dark' : 'light'}`, shot = async (name) => { if (shots) { await page.waitForTimeout(300); await page.evaluate(() => { document.querySelector('#toast').hidden = true }); await page.screenshot({ path: `${shots}/phone-bot-app${name}-${width}-${dark ? 'dark' : 'light'}.png` }) } }
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message))
   const fits = () => page.evaluate(() => [document.documentElement, document.querySelector('#botapp .set-scroll'), document.querySelector('.sheet')].every((e) => !e || e.scrollWidth <= e.clientWidth))
   const texts = (sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => e.textContent.trim()), sel)
   const count = () => page.evaluate(() => +document.querySelector('#ba-filters [data-v="new"] > span:last-child').textContent)
@@ -3078,8 +3098,15 @@ for (const [width, dark] of [[390, false], [390, true], [320, true], [320, false
   ok(/^4 /.test((await texts(`${row} .bline`))[0]), `${tag}: Need you says what there is to decide (${await texts(`${row} .bline`)})`)
   await page.click(row); await page.waitForSelector('#ba-body .ba-card')
   ok(await page.evaluate(() => location.hash.startsWith('#app=')) && await count() === 4 && await fits(), `${tag}: a tap opens the app, with its four flats`)
+  const note = '[data-act="ba-keep"]', bars = () => page.frames().find((f) => f.url().includes('/chat/app')), menu = async (act) => { await page.click('[data-act="ba-menu"]'); await page.click(`.sheet [data-act="${act}"]`) }
+  await page.waitForFunction(() => document.querySelector('.ba-page')?.offsetHeight > 150); await bars().waitForSelector('button')
+  ok(await page.isVisible(note) && !await page.locator('[data-e="accept_rule"]').count() && await bars().locator('button').count() === 3 && await bars().evaluate(() => document.documentElement.scrollWidth <= innerWidth) && await fits(),
+    `${tag}: it says the screen changed, its question waits for that, and the Custom block is drawn`)
   await shot('')
   const wide = []
+  await menu('ba-screens'); await page.waitForSelector('.ba-used'); if (!await fits()) wide.push('screens')
+  ok(await page.locator('.sheet .ba-row').count() === 3 && await page.locator('.ba-used').count() === 1, `${tag}: the earlier screens, with the one in use marked`)
+  await shot('-screens'); await closeSheet()
   for (const id of ['going', 'later', 'declined', 'new']) { await filter(id); if (!await fits()) wide.push(id); if (id === 'going') await shot('-going') }
   await page.click('#ba-body .ba-main'); await page.waitForSelector('.ba-detail .ba-foot'); if (!await fits()) wide.push('detail')
   await shot('-detail'); await closeSheet()
@@ -3090,6 +3117,47 @@ for (const [width, dark] of [[390, false], [390, true], [320, true], [320, false
   await closeSheet()
 
   if (width === 320 && !dark) {
+    const used = () => page.evaluate(() => [...document.querySelectorAll('.sheet .ba-row')].findIndex((e) => e.querySelector('.ba-used'))), pending = () => page.isVisible('#ba-bar')
+    await page.locator('#ba-body .ba-note [data-act="ba-use"]').click(); await page.waitForSelector('.ba-page', { state: 'detached' })
+    ok(!await page.locator(note).count() && await count() === 4 && await page.locator('[data-e="accept_rule"]').count() === 1 && await pending(), `${tag}: back to how it was, the notice gives way to the question, and the bot will hear of it`)
+    await menu('ba-screens'); const second = await used(); await page.locator('.sheet .ba-row').last().locator('button').click(); await page.waitForSelector('#ba-filters [data-v="other-states"]')
+    await page.waitForSelector('.sheet', { state: 'detached' }); await filter('other-states')
+    ok(second === 1 && (await texts('#ba-body .ba-row')).some((x) => /Willow Bend/.test(x)) && await fits(), `${tag}: the first screen has no place for a flat kept for later, and still shows it`)
+    await shot('-others'); await filter('new')
+    await menu('ba-screens'); await page.locator('.sheet .ba-row').first().locator('button').click(); await page.waitForSelector('.ba-page'); await page.waitForSelector('.sheet', { state: 'detached' })
+    ok(!await pending() && !await page.locator(note).count(), `${tag}: the latest screen again, and there is nothing to tell the bot`)
+
+    await page.waitForFunction(() => document.querySelector('.ba-page')?.offsetHeight > 150); await bars().waitForSelector('button')
+    await bars().locator('button').first().tap(); await page.waitForSelector('.ba-asked [data-e="want"]')
+    ok(!await pending() && await fits(), `${tag}: a touch in the Custom block opens the flat with its buttons, and decides nothing`)
+    await shot('-asked'); await page.waitForTimeout(600); await page.click('.ba-asked [data-e="want"]')
+    await page.waitForSelector('#ba-body [data-act="ba-undo"]'); await page.waitForTimeout(200)
+    ok(await card('Alder Row').locator('[data-act="ba-undo"]').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight }) && await pending(), `${tag}: decided there, it lands on the line with Undo`)
+    await card('Alder Row').locator('[data-act="ba-undo"]').click(); await page.waitForSelector('#ba-bar', { state: 'hidden' })
+
+    // The demo's folder is on this computer: the engine reads the page as it reads any bot's.
+    const file = `${os.tmpdir()}/agent-board-demo-apps-${target.port}/scout/app/metres.html`, good = fs.readFileSync(file), hits = []
+    const outside = http.createServer((q, r) => { hits.push(q.url); r.setHeader('Access-Control-Allow-Origin', '*'); r.end() }); outside.on('upgrade', (q, s) => { hits.push('socket'); s.destroy() })
+    await new Promise((r) => outside.listen(0, '127.0.0.1', r)); await fetch(`http://127.0.0.1:${outside.address().port}/control`)
+    const becomes = async (html, sel) => { fs.writeFileSync(file, html); await page.waitForSelector(note); await page.click(note); await page.waitForSelector(note, { state: 'detached' }); if (sel) await (await (await page.waitForSelector('.ba-page')).contentFrame()).waitForSelector(sel) }
+    const quiet = async () => { await page.waitForTimeout(500); return !await page.locator('.sheet').count() && !await pending() && !(await texts('#ba-body .ba-done')).length }
+    await becomes(hostile(outside.address().port), '#b')
+    const alone = await quiet(); await filter('later'); await filter('new'); await (await (await page.waitForSelector('.ba-page')).contentFrame()).waitForSelector('#b')
+    ok(alone && await quiet(), `${tag}: a page that asks by itself, or after a touch elsewhere, gets nothing`)
+    await bars().locator('#b').tap(); await page.waitForSelector('.ba-asked'); const opened = !await pending()
+    await page.waitForTimeout(600); await closeSheet()
+    ok(opened && await quiet(), `${tag}: touched, it opens one item once, and decides nothing`)
+    const seen = await bars().evaluate(() => ({ ...window.seen, injected: window.injected }))
+    await bars().evaluate(() => window.leave()).catch(() => {}); await page.waitForTimeout(400)
+    ok(hits.join() === '/control' && seen.rtc === 'undefined' && !seen.injected && seen['x-board'] && seen['x-store'] && seen['x-cookie'] && seen.data?.join() === 'metres' && await page.evaluate(() => location.hash.startsWith('#app=')),
+      `${tag}: it reaches no network, board or storage, and has only the data bound to it (${hits} ${JSON.stringify(seen)})`)
+    await becomes('<script>throw new Error("broken")</script>'); await page.waitForSelector('.ba-off')
+    ok(await count() === 4 && await page.locator('#ba-body .ba-card').count() === 4 && await fits(), `${tag}: a page that breaks is one line, and the rest works`)
+    fs.writeFileSync(file, good); outside.close(); await page.waitForFunction(() => document.querySelector('.ba-page')?.offsetHeight > 150)
+
+    await page.evaluate(() => { location.hash = '#app=Local%7Cfolder%3Anobody' }); await page.waitForFunction(() => !location.hash && document.documentElement.classList.contains('tab-bots'))
+    ok(true, `${tag}: the address of an app that is gone leads to the Bots tab`)
+    await page.click(row); await page.waitForSelector('#ba-body .ba-card')
     await card('Lantern Street').locator('[data-e="decline"]').click()
     const reason = card('Lantern Street').locator('[data-act="ba-why"]').nth(1); await reason.waitFor()
     const why = await reason.textContent(); await reason.click()
@@ -3114,6 +3182,7 @@ for (const [width, dark] of [[390, false], [390, true], [320, true], [320, false
     await page.click('[data-act="ba-back"]'); await page.waitForSelector(row)
     ok(/^2 /.test((await texts(`${row} .bline`))[0]), `${tag}: the Bots tab counts what is left`)
   }
+  ok(errors.every((e) => e === 'broken'), `${tag}: the page threw nothing (${errors.filter((e) => e !== 'broken')})`)
   await ctx.close()
 }
 

@@ -37,7 +37,11 @@ public enum WireValue: Codable, Equatable, Sendable {
 
     public static func parse(_ data: Data) -> WireValue? { try? JSONDecoder().decode(WireValue.self, from: data) }
 
-    public func encoded() -> Data { (try? Wire.encoder.encode(self)) ?? Data("null".utf8) }
+    public func encoded(pretty: Bool = false) -> Data {
+        let e = Wire.encoder
+        if pretty { e.outputFormatting.insert(.prettyPrinted) }
+        return (try? e.encode(self)) ?? Data("null".utf8)
+    }
 
     public subscript(_ key: String) -> WireValue? { if case .object(let o) = self { o[key] } else { nil } }
     public var string: String? { if case .string(let s) = self { s } else { nil } }

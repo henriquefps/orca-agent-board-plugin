@@ -1,0 +1,20 @@
+{"version": "1.0", "createSurface": {
+  "surfaceId": "main",
+  "catalogId": "https://github.com/henriquefps/orca-agent-board-plugin/bot-apps/v1",
+  "components": [
+    {"id": "root", "component": "Column", "children": ["note", "question", "flats", "rules"]},
+    {"id": "note", "component": "Message", "title": "A note", "value": {"@path": "/note"}},
+    {"id": "question", "component": "Message", "title": "A question", "value": {"@path": "/question"}, "answers": [{"label": "Yes", "variant": "primary", "icon": "check", "tone": "good", "action": {"event": {"name": "accept_rule"}}}, {"label": "No", "icon": "x", "tone": "bad", "action": {"event": {"name": "refuse_rule"}}}]},
+    {"id": "flats", "component": "List", "children": {"path": "/items", "componentId": "row"}, "filters": [{"id": "new", "label": "New", "states": ["new"], "decide": true, "componentId": "flat", "empty": "Nothing waits for you."}, {"id": "going", "label": "In progress", "states": ["asked", "ready"], "mark": ["ready"]}, {"id": "declined", "label": "Declined", "states": ["declined"]}]},
+    {"id": "flat", "component": "Card", "detail": "flat_detail", "children": ["title", "rent", "catch", "decide"]},
+    {"id": "title", "component": "Text", "variant": "title", "text": {"@path": "title"}},
+    {"id": "rent", "component": "Text", "variant": "strong", "text": {"@path": "rent"}, "empty": "Rent not stated"},
+    {"id": "catch", "component": "Text", "icon": "warning-circle", "tone": "attention", "text": {"@path": "catch"}},
+    {"id": "decide", "component": "Actions", "buttons": [{"label": "Decline", "icon": "x", "tone": "bad", "to": "declined", "reasons": ["Rent", "No lift", "Too far"], "action": {"event": {"name": "decline"}}}, {"label": "I want it", "variant": "primary", "icon": "check", "tone": "good", "to": "asked", "done": "I write to the agency; you check it before it goes out.", "action": {"event": {"name": "want", "context": {"link": {"@path": "url"}}}}}]},
+    {"id": "flat_detail", "component": "Detail", "title": {"@path": "title"}, "facts": [{"label": "Rent", "value": {"@path": "rent"}}], "children": ["catch", "about", "open"], "actions": "decide"},
+    {"id": "about", "component": "Text", "label": "The flat", "text": {"@path": "about"}},
+    {"id": "open", "component": "Actions", "buttons": [{"label": "Open the ad", "variant": "small", "action": {"functionCall": {"@call": "openUrl", "args": {"url": {"@path": "url"}}}}}]},
+    {"id": "row", "component": "Card", "variant": "row", "detail": "flat_detail", "children": ["title", "line"]},
+    {"id": "line", "component": "Text", "variant": "caption", "text": {"@path": "line"}},
+    {"id": "rules", "component": "EditableList", "icon": "lightbulb", "title": "What I learned", "text": "The rules I search with", "value": {"@path": "/rules"}, "add": "Add a rule"}
+  ]}}

@@ -1097,6 +1097,7 @@ html.in-app #top, html.in-app #board, html.in-app #pull, html.in-app #tasks, htm
 /* Equal widths, on two lines when their words need it. */
 :is(.ba-card, .ba-foot) .btn:not(.small, .quiet) { flex: 1 1 0; min-width: max-content; }
 .ba-main { display: block; width: 100%; padding: 13px 14px; text-align: left; overflow-wrap: anywhere; }
+.bx, .ba-note p { white-space: pre-line; }
 .bx { margin-top: 3px; } .bx:first-child { margin-top: 0; }
 .v-title { font-size: 0.96875rem; font-weight: 600; line-height: 1.3; }
 .v-strong { font-weight: 600; } .v-strong .dim { font-weight: 400; }
@@ -1126,6 +1127,10 @@ html.in-app #top, html.in-app #board, html.in-app #pull, html.in-app #tasks, htm
 #ba-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px max(14px, calc((100% - 640px) / 2)) calc(env(safe-area-inset-bottom) + 12px); background: var(--group); border-top: 1px solid var(--hairline); }
 #ba-bar b { font-weight: 600; } #ba-bar .btn { flex: none; }
 /* Its sheets: an item whole, with its buttons at the bottom; an editable list. */
+.ba-h { margin: 0; padding: 12px 14px 4px; font-size: 0.875rem; font-weight: 500; }
+.ba-page { display: block; width: 100%; height: 120px; border: 0; }
+.ba-off { display: flex; align-items: center; gap: 8px; padding: 0 4px 8px 14px; color: var(--muted-fg); }
+.ba-used { padding: 0 10px; color: var(--muted-fg); font-size: 0.8125rem; white-space: nowrap; }
 .ba-detail { font-size: 0.875rem; overflow-wrap: anywhere; }
 .ba-detail h4 { margin: 18px 2px 4px; font-size: 0.875rem; font-weight: 600; }
 .ba-detail > .bx { margin-inline: 2px; } .ba-detail h4 + .bx { margin-top: 0; }

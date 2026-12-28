@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
@@ -34,7 +35,7 @@ class ShellPlugin : Plugin() {
     private val work = Executors.newSingleThreadExecutor()
     private val computer by lazy { Computer(context) }
 
-    /** `{on, blocked, lost, reason, version, versionCode, debug}`; `reason` says why this build can't have notifications,
+    /** `{on, blocked, lost, reason, pins, version, versionCode, debug}`; `pins` that the home screen takes icons, `reason` says why this build can't have notifications,
      *  `lost` that the computer no longer knows this phone. */
     @PluginMethod
     fun status(call: PluginCall) = call.resolve(state())
@@ -44,6 +45,7 @@ class ShellPlugin : Plugin() {
         return JSObject().put("on", computer.registered && allowed).put("lost", computer.lost)
             // Before the first question Android says "not allowed" too: only a refusal is one.
             .put("blocked", !allowed && (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") in listOf(PermissionState.DENIED, PermissionState.GRANTED)))
+            .put("pins", activity !is BubbleActivity && ShortcutManagerCompat.isRequestPinShortcutSupported(context))
             .put("reason", if (hasPush()) "" else context.getString(R.string.push_no_firebase))
             .put("version", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE).put("debug", BuildConfig.DEBUG)
     }
@@ -134,6 +136,10 @@ class ShellPlugin : Plugin() {
         if (Chat.fetch(context, o)) Chat.publish(context, o, id, Chat.person(context, o))
         call.resolve()
     }
+
+    /** An icon on the home screen for a bot's app (`{bot, name}` and its picture); Android asks the person. */
+    @PluginMethod
+    fun pin(call: PluginCall) = run(call) { Chat.pin(context, call.data); call.resolve() }
 
     /** Asks for another computer's address. */
     @PluginMethod

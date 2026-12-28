@@ -1,7 +1,8 @@
+import AgentBoardCore
 import Foundation
 
 // `--demo`: the app of the demo's Flat Scout (docs/bot-apps.md), with invented flats for rent, as the bot itself would write it:
-// two files in a temporary folder that the engine reads like any other bot's. `⟦English¦Português⟧` is the text in the
+// its files in a temporary folder that the engine reads like any other bot's. `⟦English¦Português⟧` is the text in the
 // engine's language.
 
 extension Demo {
@@ -12,21 +13,48 @@ extension Demo {
     static func writeApp(_ home: String, pt: Bool = StringsFile.language().hasPrefix("pt")) -> String? {
         do {
             try FileManager.default.createDirectory(atPath: "\(home)/app", withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            for (name, text) in [(BotAppFolder.screen, appScreen), (BotAppFolder.data, appData)] {
+            for (name, text) in [(BotAppFolder.screen, appScreen), (BotAppFolder.data, appData), ("metres.html", appPage)] {
                 try Data(text.replacingOccurrences(of: "⟦([^¦⟧]*)¦([^⟧]*)⟧", with: pt ? "$2" : "$1", options: .regularExpression).utf8).write(to: URL(fileURLWithPath: "\(home)/app/\(name)"))
             }
             return home
         } catch { log("demo: no bot app (\(error))"); return nil }
     }
 
+    /// Its screen as it was before: two earlier ones, and the latest not answered yet.
+    @MainActor static func writeScreens(_ home: String, kept: String, pt: Bool = StringsFile.language().hasPrefix("pt")) {
+        guard let folder = BotAppFolder(home: home), case .success(let app) = BotApp.load(folder) else { return }
+        func without(_ gone: Set<String>, _ all: [WireValue]) -> [WireValue] {
+            all.filter { !gone.contains($0["id"]?.string ?? "") }.map { c in
+                guard var o = c.object else { return c }
+                for k in ["children", "filters", "buttons"] { if let a = o[k]?.array { o[k] = .array(a.filter { !gone.contains($0.string ?? $0["id"]?.string ?? $0["to"]?.string ?? "") }) } }
+                return .object(o)
+            }
+        }
+        func screen(_ days: Int64, _ title: String, _ why: String, _ components: [WireValue], _ pages: [String: String] = [:]) -> BotApps.Screen {
+            let id = BotApp(components: components, data: .null, parts: [:], pages: pages).screenId
+            return BotApps.Screen(id: id, at: Engine.clock - days * 86_400_000, title: title, why: why, components: components, pages: pages)
+        }
+        let second = without(["metres"], app.components)
+        let all = [screen(9, L("First screen"), "", without(["catch", "later"], second)),
+                   screen(4, pt ? "Marca o porém de cada imóvel" : "Marks the catch of each flat", pt ? "Você perguntou pelo elevador e pelo barulho em três imóveis." : "You asked about the lift and the noise of three flats.", second),
+                   screen(0, app.title ?? "", app.why ?? "", app.components, app.pages)]
+        var saved = BotApps.Saved()
+        saved.latest = all[2].id
+        saved.back = all[1].id
+        let bot = "Local|folder:bot-scout"
+        for (kind, d) in [("screens", try? Wire.encoder.encode(all)), ("state", try? Wire.encoder.encode(saved))] { if let d { _ = PushSubscriberFile.write(d, to: BotApps.file(kept, bot, kind)) } }
+    }
+
     static let appScreen = #"""
-    {"version": "1.0", "createSurface": {"surfaceId": "main", "catalogId": "https://github.com/henriquefps/orca-agent-board-plugin/bot-apps/v1", "components": [
-      {"id": "root", "component": "Column", "children": ["review", "note", "question", "flats", "rules"]},
+    {"version": "1.0", "change": {"title": "⟦Compares the price of a square metre¦Compara o preço do metro quadrado⟧", "why": "⟦The new flats now start with what a square metre costs in each, because you declined two for being too small for the rent.¦Os novos agora começam pelo preço do metro quadrado de cada um, porque você recusou dois por serem pequenos demais para o aluguel.⟧"},
+     "createSurface": {"surfaceId": "main", "catalogId": "https://github.com/henriquefps/orca-agent-board-plugin/bot-apps/v1", "components": [
+      {"id": "root", "component": "Column", "children": ["review", "note", "question", "metres", "flats", "rules"]},
       {"id": "review", "component": "Message", "value": {"@path": "/review"}},
       {"id": "note", "component": "Message", "title": "⟦A note from Flat Scout¦Recado do Flat Scout⟧", "value": {"@path": "/note"}},
       {"id": "question", "component": "Message", "title": "⟦Flat Scout asks¦Flat Scout pergunta⟧", "value": {"@path": "/question"}, "answers": [
         {"label": "⟦Yes¦Pode⟧", "variant": "primary", "icon": "check", "tone": "good", "action": {"event": {"name": "accept_rule"}}},
         {"label": "⟦No¦Não⟧", "icon": "x", "tone": "bad", "action": {"event": {"name": "refuse_rule"}}}]},
+      {"id": "metres", "component": "Custom", "title": "⟦What a square metre costs a month¦Quanto custa o metro quadrado por mês⟧", "page": "metres.html", "data": {"metres": {"@path": "/metres"}}, "actions": "decide"},
       {"id": "flats", "component": "List", "children": {"path": "/items", "componentId": "row"}, "filters": [
         {"id": "new", "label": "⟦New¦Novos⟧", "states": ["new"], "decide": true, "componentId": "flat", "empty": "⟦No flat waits for you. The next search is tomorrow at 9.¦Nenhum apartamento esperando você. A próxima busca é amanhã às 9h.⟧"},
         {"id": "going", "label": "⟦In progress¦Em andamento⟧", "states": ["review", "preparing", "sent"], "mark": ["review"], "componentId": "going"},
@@ -90,10 +118,38 @@ extension Demo {
       {"id": "willow", "state": "later", "title": "⟦Two bedrooms¦Dois quartos⟧, Willow Bend", "line": "⟦Maple Lettings. Kept 3 days ago¦Maple Lettings. Guardado há 3 dias⟧"},
       {"id": "tunnel", "state": "declined", "title": "⟦Studio¦Estúdio⟧, Tunnel Road", "line": "⟦Corner & Key. On a noisy road¦Corner & Key. Em rua barulhenta⟧"},
       {"id": "kiln", "state": "declined", "title": "⟦One bedroom¦Um quarto⟧, Kiln Street", "line": "⟦Bluegate Homes. Too small¦Bluegate Homes. Pequeno demais⟧"}],
+     "metres": {"note": "⟦Quarry Lane does not state the rent. Tap a flat to decide.¦Quarry Lane não informa o aluguel. Toque em um imóvel para decidir.⟧", "flats": [
+      {"item": "alder", "name": "Alder Row", "size": "68 m²", "cost": 16.9, "text": "€ 17"}, {"item": "lantern", "name": "Lantern Street", "size": "55 m²", "cost": 17.8, "text": "€ 18"}, {"item": "mill", "name": "Old Mill Yard", "size": "31 m²", "cost": 23.2, "text": "€ 23"}]},
      "rulesLine": "⟦3 rules from what you declined¦3 regras tiradas das suas recusas⟧",
      "rules": [
       {"id": "kitchen", "text": "⟦Nothing with a shared kitchen.¦Nada com cozinha compartilhada.⟧", "note": "⟦From 3 declined flats¦De 3 recusas⟧"},
       {"id": "noise", "text": "⟦Nothing on a main road.¦Nada em avenida movimentada.⟧", "note": "⟦From 2 declined flats¦De 2 recusas⟧"},
       {"id": "old", "text": "⟦An ad older than three months only when it is still open.¦Anúncio com mais de três meses, só se ainda estiver aberto.⟧", "note": "⟦From 1 declined flat¦De 1 recusa⟧"}]}
+    """#
+
+    /// The Custom block: a bar per flat, each a button that asks the app about it.
+    static let appPage = #"""
+    <style>
+      ol { list-style: none; margin: 0; padding: 0 } p { margin: 4px 0 0; font-size: 13px; color: var(--muted-foreground) }
+      button { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-content: center; width: 100%; min-height: 52px; padding: 0; border: 0; background: none; text-align: left }
+      small { font-size: 13px; color: var(--muted-foreground); margin-left: 8px; white-space: nowrap } b { font-weight: 500 } i { grid-column: 1 / -1; height: 8px; border-radius: 0 4px 4px 0; background: var(--series-1) }
+    </style>
+    <ol></ol><p></p>
+    <script>
+      const make = (tag, text = '') => Object.assign(document.createElement(tag), { textContent: text })
+      orca.onData(({ metres }) => {
+        const most = Math.max(...metres.flats.map((f) => f.cost))
+        document.querySelector('ol').replaceChildren(...metres.flats.map((f) => {
+          const row = make('li'), tap = make('button'), name = make('span'), bar = make('i')
+          name.append(make('b', f.name), make('small', f.size))
+          bar.style.width = `${100 * f.cost / most}%`
+          tap.append(name, make('b', f.text), bar)
+          tap.addEventListener('click', () => orca.ask(f.item))
+          row.append(tap)
+          return row
+        }))
+        document.querySelector('p').textContent = metres.note
+      })
+    </script>
     """#
 }

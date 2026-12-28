@@ -215,7 +215,7 @@ public enum EngineMain {
             // The bots' apps: the demo's in a temporary folder, with what is kept of them.
             // One folder per port, made anew at each start.
             let demoDir = NSTemporaryDirectory() + "agent-board-demo-apps-\(port)"
-            if opts.demo { try? FileManager.default.removeItem(atPath: demoDir); Demo.appHome = Demo.writeApp("\(demoDir)/scout") }
+            if opts.demo { try? FileManager.default.removeItem(atPath: demoDir); Demo.appHome = Demo.writeApp("\(demoDir)/scout"); Demo.writeScreens("\(demoDir)/scout", kept: "\(demoDir)/kept") }
             let apps = BotApps(engine: engine, dir: opts.demo ? "\(demoDir)/kept" : "\(paths.config)/bot-apps")
             apps.onChange = { [unowned engine] in engine.changed() }
             apps.connect(push)

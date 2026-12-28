@@ -149,6 +149,8 @@ open class MainActivity : BridgeActivity() {
 
         /** `#chat=<card id>`, as the pages write it. */
         fun chatHash(card: String) = CHAT + Uri.encode(card, "!'()*")
+        /** `#app=<bot>`, a bot's app, likewise. */
+        fun appHash(bot: String) = "#app=" + Uri.encode(bot, "!'()*")
 
         /** What is in front on that card's chat, the app or its bubble, or null. Called off the main thread. */
         fun showing(card: String): MainActivity? {
