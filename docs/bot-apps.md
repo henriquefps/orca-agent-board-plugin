@@ -15,9 +15,13 @@ instead of chatting, or a [page of the bot's own design](#a-page-as-the-whole-ap
 |---|
 | ![](screenshots/phone-bot-app-away-320-pt.png) |
 
-| A page as the whole app | Another of its screens | A sheet of the page | A correction, with Undo | Without a connection |
-|---|---|---|---|---|
-| ![](screenshots/phone-page-app-dark.png) | ![](screenshots/phone-page-app-books-dark.png) | ![](screenshots/phone-page-app-book-320-pt.png) | ![](screenshots/phone-page-app-undo-320-pt.png) | ![](screenshots/phone-page-app-offline-320-pt.png) |
+| A page as the whole app | The change it tells of, whole | Both lines, at 320 px | Another of its screens |
+|---|---|---|---|
+| ![](screenshots/phone-page-app-dark.png) | ![](screenshots/phone-page-app-change-320-pt.png) | ![](screenshots/phone-page-app-lines-320-pt.png) | ![](screenshots/phone-page-app-books-dark.png) |
+
+| A sheet of the page | A correction, with Undo | Without a connection |
+|---|---|---|
+| ![](screenshots/phone-page-app-book-320-pt.png) | ![](screenshots/phone-page-app-undo-320-pt.png) | ![](screenshots/phone-page-app-offline-320-pt.png) |
 
 Demo data (`agent-board-engine --serve <port> --demo`): Flat Scout, whose flats are invented; Plant Sitter, whose computer is away; and Shelf Keeper, whose app is a page over a few hundred invented books (the skill's
 [`example-page/`](../skills/bot-app/example-page/), which needs Python 3).
@@ -53,7 +57,9 @@ Demo data (`agent-board-engine --serve <port> --demo`): Flat Scout, whose flats 
 For what is looked around in more than cleared: the bot draws its own screens, search and corrections below a slim bar of the app.
 
 - **The bar** always has the way back, the page's title, the chat and ⋯; the page may add two buttons. When the page breaks, a line says so with **Try again**, and the arrow leaves the app.
-- **Things to decide** stay beside it, as described above: while something waits, a line under the bar says so and a tap opens the list; back is the page as you left it. Need you counts them as in any app.
+- **Things to decide** stay beside it, as described above: while something waits, a line under the bar says so and a tap opens the list; back is the page as you left it. A page with a place of its own for them has no such line. ⋯ › **Things to decide** always has them, and Need you counts them as in any app.
+- **The bot changed the screen:** one line under the bar, until you answer; a tap opens the whole text with its two buttons. It and the line above take 88 px at most, together.
+- **A link** of the page (a post, an ad) opens in the browser, as in any app.
 - **Back** closes the page's sheet or goes to its previous screen before it leaves the app. A notification or a link can open one of its screens.
 - **Corrections take effect at once**, by a program of the bot's and without its model, with **Undo** for eight seconds where there is a way back. ⋯ › **What this app does directly** lists all it can do so. Sending, paying, publishing and deleting for good are never among them.
 - **Without a connection** the last version opens with the data it had, and says from when. A search or a correction says that it needs the computer.
@@ -110,7 +116,7 @@ its Home Chat, once.
   - *It can break.* One that throws, or says nothing for 8 seconds, is a line with **Try again**. The page's name is kept while it loads, so one that froze the whole app (Android's WebView runs it in the same process) is not loaded the next time without a tap.
 - **WebSocket** (the page's own, the same access as the chat's): `app.open {bot}` is followed by `app` lines, the whole app each time something in it
   changes: `name`, `avatar`, `screen`, `data`, `decisions` (each with its `stage`: `pending`, `sending`, `sent`), `left` (ms), `held`, `late`, `muted`, `working`,
-  `open` (the notification's), `parts` (name and hash), `direct` (its program can run here), `screens` (the kept ones: `id`, `at`, `title`, `used`), `change` (until answered: `back`, `title`, `why`) and `home`; `gone` when it has none. `app.decide {bot, component, event, target, text}`, `app.undo {bot, decision}`, `app.send`,
+  `open` (the notification's), `parts` (name and hash), `typed` (the addresses its page sent in actions), `direct` (its program can run here), `screens` (the kept ones: `id`, `at`, `title`, `used`), `change` (until answered: `back`, `title`, `why`) and `home`; `gone` when it has none. `app.decide {bot, component, event, target, text}`, `app.undo {bot, decision}`, `app.send`,
   `app.hold {bot, on}`, `app.mute {bot, on}`, `app.use {bot, screen}`, `app.keep {bot}` (the change was seen), `app.close`. The engine takes only what the screen declares for an item that is there, in its state.
 - **Addresses:** `#app=<bot>`, `#app=<bot>/<item>` and `#app=<bot>?<screen of its page>`. A notification's id is `app:<bot>`, so both kinds of phone open `#chat=app:<bot>`, which the page takes to
   the app at what the notification opens. A pinned icon opens `#app=<bot>` (`Chat.pin`, `OrcaShell.pin`; `status().pins` says the app and the launcher can).
@@ -119,7 +125,7 @@ its Home Chat, once.
 
 ### How a page as the whole app works
 
-- **The same isolation** as a Custom page: the opaque origin, the policy, its scripts by their hash, no WebRTC. The app (`web/botpage.js`) takes its messages as a stranger's: a screen's name, a title, two buttons, 4 KB to remember, the name of a part, a request. The app draws its own bar, lines, sheets and toasts outside the frame.
+- **The same isolation** as a Custom page: the opaque origin, the policy, its scripts by their hash, no WebRTC. The app (`web/botpage.js`) takes its messages as a stranger's: a screen's name, a title, two buttons, 4 KB to remember, the name of a part, a request, an address. The app draws its own bar, lines, sheets and toasts outside the frame.
 - **The frame** is made once per version of the screen, below the bar, and stays while the list is over it. New data and parts are sent into it. The app sends the page Inter's bytes, as nothing loads there, and the theme each time it changes.
 - **Steps back** are the app's: each `orca.go` after a touch is an entry of its history (`#app=<bot>?<screen>`), 20 at most; without a touch it replaces the current one. So a page can't fill the way back.
 - **A page that froze the app:** the app's mark that a page runs (`baLoading`) goes when the phone leaves the app. One still there at the next start means the page never let go, and it waits for a tap.
@@ -132,6 +138,8 @@ its Home Chat, once.
   - *How many:* two queries and one action at a time for each bot, eight waiting, 120 queries and 20 actions a minute.
   - *What it is not:* a sandbox. The program is the bot's own and can do what the bot can on that computer, which includes reading what the same user may read.
 - **An action needs a touch:** the frame has the focus and the touch is seconds old (`navigator.userActivation`), checked by the app, where the page can't reach. The app can't know what was touched, so a page can use a touch for any action it declares: that is why they are declared, listed in the menu, recorded and limited to what can come back.
+- **An address** (`orca.open`) opens from a touch, one for each, and only when it is, whole, a text of what the page was given: the bound data or a part it asked for, as the app has them, so also without a connection. The page picks among the bot's addresses and can't put what it knows into one.
+  What it sends in an action may end in the data by the bot's program, so the engine keeps the addresses in there that the bot had not written (`typed` in the `app` line, the last 200), and the app opens none of them. What is left: which of the bot's addresses was opened says something, and a program that builds an address out of other words is the bot's own.
 - **Once.** The phone numbers each action. When the answer is lost it asks again under the same number, and the engine answers with what came of it; after a restart of the engine it says that it does not know.
 - **Written down:** `app/actions.jsonl`, by the engine, whatever came of it; an action that can't be written there is not done. **Undo** runs the action the answer named, from the engine's memory, never from the page. The declarations with `tell` reach the Home Chat in one message two minutes after the last action.
 - **Without a connection:** the phone keeps the ten apps of this kind opened last (IndexedDB `agent-board-apps`: the last `app` line, the parts used, the page and its policy). Their frame loads from the service worker (`/chat/app?…&kept=1`), under the engine's own policy, whose `sandbox` keeps the origin opaque.

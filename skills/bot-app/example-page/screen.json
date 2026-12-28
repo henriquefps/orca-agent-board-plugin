@@ -1,5 +1,5 @@
 {"version": "1.0", "createSurface": {"surfaceId": "main", "catalogId": "https://github.com/henriquefps/orca-agent-board-plugin/bot-apps/v1", "components": [
-  {"id": "root", "component": "Page", "page": "index.html", "title": "Library", "data": {"library": {"@path": "/library"}}, "list": "ideas", "actions": "choose",
+  {"id": "root", "component": "Page", "page": "index.html", "title": "Library", "data": {"library": {"@path": "/library"}, "ideas": {"@path": "/items"}}, "list": "ideas", "showsList": true, "actions": "choose",
    "program": ["python3", "app/books.py"], "requests": {
     "search": {"kind": "query", "label": "Searches every book", "params": {"text": {"type": "text", "max": 80, "optional": true}, "genre": {"type": "text", "max": 40, "optional": true}, "book": {"type": "text", "max": 40, "optional": true}}},
     "set_genre": {"kind": "action", "label": "Changes the genre of a book", "tell": true, "params": {"book": {"type": "text", "max": 40}, "genre": {"type": "text", "max": 40}}},

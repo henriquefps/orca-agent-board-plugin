@@ -3,7 +3,7 @@
 // countdown; it sends the whole app as an `app` line and takes `app.*`. Everything the bot wrote is drawn as text, but a
 // Custom block's page, which runs in a sandboxed frame and can only ask this page to show an item with its buttons.
 import { appHash, bindingOf, linkOf } from './lib.js'
-import { atScreen, barOf, broken as pageBroken, closePage, deep, drawPage, hasList, initPage, openKept, pageApp, press, requests, retry } from './botpage.js'
+import { atScreen, barOf, broken as pageBroken, closePage, deep, drawPage, hasList, initPage, openKept, pageApp, press, requests, retry, showsList } from './botpage.js'
 import { shell, shellApp } from './shell.js'
 
 let ui = null
@@ -211,8 +211,8 @@ function drawOwn(v, a) {
   $('h1', v).textContent = bar.title || text(part('root').title) || a.name
   $('.ba-name .sub', v).textContent = ''
   set($('#ba-btns'), (bar.buttons || []).map((b) => `<button class="icon-btn" data-act="ba-press" data-v="${esc(b.id)}" aria-label="${esc(b.label)}">${icon(b.icon)}${b.dot ? '<i class="ba-dot"></i>' : ''}</button>`).join(''))
-  set($('#ba-lines'), [A.savedAt ? ui.offlineLine(false, A.savedAt) : '', a.away ? `<div class="ba-away">${icon('wifi-slash')}<span>${esc(t('%@ is away. This is the last it had.', a.away))}</span></div>` : '', a.change ? changed() : '',
-    n ? `<button class="ba-todo" data-act="ba-list-open"><span class="ba-dot"></span><span class="grow">${esc(t('%d %@ to decide', n, a.data.noun?.[n === 1 ? 'one' : 'other'] || ''))}</span>${icon('caret-right')}</button>` : ''].join(''))
+  set($('#ba-lines'), [A.savedAt ? ui.offlineLine(false, A.savedAt) : '', a.away ? `<div class="ba-away">${icon('wifi-slash')}<span>${esc(t('%@ is away. This is the last it had.', a.away))}</span></div>` : '', a.change ? changedLine() : '',
+    n && !showsList() ? `<button class="ba-line ba-todo" data-act="ba-list-open"><span class="ba-dot"></span><span class="grow">${esc(t('%d %@ to decide', n, a.data.noun?.[n === 1 ? 'one' : 'other'] || ''))}</span>${icon('caret-right')}</button>` : ''].join(''))
 }
 /** The items that wait for the owner. */
 const waiting = () => items().filter((x) => filterOf(x)?.decide && !decisionOf('item', x.id)).length
@@ -220,8 +220,21 @@ const waiting = () => items().filter((x) => filterOf(x)?.decide && !decisionOf('
 /** The bot changed the screen: said once, until the owner answers. */
 function changed() {
   const { t, esc, icon } = ui, c = A.app.change
-  return `<div class="ba-box ba-note"><div class="who">${icon('sparkle')}${esc(t('I changed the screen'))}</div><p>${esc(c.why || c.title)}</p>
-    <div class="ba-acts"><button class="btn" data-act="ba-use" data-v="${esc(c.back)}">${esc(t('Go back to how it was'))}</button><button class="btn" data-act="ba-keep">${esc(t('OK'))}</button></div></div>`
+  return `<div class="ba-box ba-note"><div class="who">${icon('sparkle')}${esc(t('I changed the screen'))}</div><p>${esc(c.why || c.title)}</p><div class="ba-acts">${changedActs(c)}</div></div>`
+}
+const changedActs = (c) => `<button class="btn" data-act="ba-use" data-v="${ui.esc(c.back)}">${ui.esc(ui.t('Go back to how it was'))}</button><button class="btn" data-act="ba-keep">${ui.esc(ui.t('OK'))}</button>`
+/** The same over a page, which keeps its room: one line, and the whole of it a tap away. */
+function changedLine() {
+  const { t, esc, icon } = ui, c = A.app.change
+  return `<button class="ba-line" data-act="ba-changed">${icon('sparkle')}<span class="grow">${esc(t('I changed the screen'))}${c.why ? ` <span class="dim">${esc(c.title)}</span>` : ''}</span>${icon('caret-right')}</button>`
+}
+function changedSheet() {
+  const { t, esc } = ui, c = A.app.change
+  if (!c) return
+  ui.openSheet(t('I changed the screen'), (box) => {
+    box.classList.add('ba-detail')
+    box.insertAdjacentHTML('beforeend', `${c.why ? `<h4>${esc(c.title)}</h4>` : ''}<div class="bx">${esc(c.why || c.title)}</div><div class="ba-acts ba-foot">${changedActs(c)}</div>`)
+  }, () => { if (A.app && !A.app.change) ui.closeSheet() })
 }
 
 /** Lands on the line of what was just decided from a Custom page, where Undo is. */
@@ -529,7 +542,8 @@ export async function appAct(act, d) {
       if (r.ok) { ui.closeSheet(); ui.toast(ui.t('Screen in use: %@', s?.title || ''), 'success') }
       break
     }
-    case 'ba-keep': ui.act('app.keep', { bot: A.bot }); break
+    case 'ba-changed': changedSheet(); break
+    case 'ba-keep': ui.closeSheet(); ui.act('app.keep', { bot: A.bot }); break
     case 'ba-pin': ui.closeSheet(); shell()?.pin({ bot: A.bot, name: a.name, ...picture(a.avatar) }).catch((e) => ui.toast(e.message, 'danger')); break
     case 'ba-again': broken.delete(d.v); stuck.delete(d.v); draw(); break
     case 'ba-mute': ui.act('app.mute', { bot: A.bot, on: !a.muted }); break

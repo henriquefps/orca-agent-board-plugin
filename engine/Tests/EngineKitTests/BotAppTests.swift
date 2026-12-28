@@ -902,7 +902,7 @@ import Testing
         try await pageApp(w)
         let good = try String(contentsOfFile: "\(w.home)/app/screen.json", encoding: .utf8)
         for (old, new, says) in [(#"["python3", "app/books.py"]"#, #"["../other/x.sh"]"#, "inside your home"), (#"["python3", "app/books.py"]"#, #"["/bin/sh", "-c", "x"]"#, "inside your home"), (#""kind": "query""#, #""kind": "run""#, "must be one of"),
-                                 (#""list": "ideas""#, #""list": "next""#, "Allowed there: Column"), (#""tell": true"#, #""tell": 1"#, "true or false"), (#""type": "text", "max": 80"#, #""type": "file", "max": 80"#, "must be one of"), (#""id": "root""#, #""id": "page""#, "\"root\"")] {
+                                 (#""list": "ideas""#, #""list": "next""#, "Allowed there: Column"), (#""tell": true"#, #""tell": 1"#, "true or false"), (#""showsList": true"#, #""showsList": "yes""#, "true or false"), (#""type": "text", "max": 80"#, #""type": "file", "max": 80"#, "must be one of"), (#""id": "root""#, #""id": "page""#, "\"root\"")] {
             #expect(good.contains(old))
             try good.replacingOccurrences(of: old, with: new).write(toFile: "\(w.home)/app/screen.json", atomically: true, encoding: .utf8)
             guard case .failure(let e) = BotApp.load(BotAppFolder("\(w.home)/app")!) else { Issue.record("\(says)"); continue }

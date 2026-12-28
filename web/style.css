@@ -1149,12 +1149,16 @@ html.in-app #top, html.in-app #board, html.in-app #pull, html.in-app #tasks, htm
 #botapp.own .set-head { min-height: 3rem; padding-block: 2px; }
 #botapp.own .ba-name { padding-left: 4px; }
 #botapp.own #ba-own { display: flex; flex: 1; min-height: 0; }
-#botapp.own #ba-lines { display: grid; gap: 8px; flex: none; padding: 0 14px; }
-#botapp.own #ba-lines:not(:empty) { padding-bottom: 8px; }
+#botapp.own #ba-lines { display: block; flex: none; }
+#ba-lines > :is(.ba-away, .saved-state) { margin: 0 14px 8px; }
 #ba-own iframe { flex: 1; width: 100%; min-width: 0; height: 100%; border: 0; }
 #ba-own .ba-off { align-self: start; flex: 1; padding: 14px; }
 #ba-btns { display: contents; }
 #ba-btns .icon-btn { position: relative; }
 #ba-btns .ba-dot { position: absolute; top: 9px; right: 9px; }
-.ba-todo { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 2.75rem; padding: 0 12px; border-radius: 12px; background: var(--group); border: 1px solid var(--hairline); font-weight: 500; text-align: left; }
-.ba-todo .i { color: var(--muted-fg); }
+/* 44 px each with its border, whatever the text size: over a page every pixel is the page's. */
+.ba-line { display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 max(14px, calc((100% - 640px) / 2)); background: var(--group); border-top: 1px solid var(--hairline); font-weight: 500; text-align: left; }
+.ba-line:last-child { border-bottom: 1px solid var(--hairline); }
+.ba-line .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ba-line .dim { font-weight: 400; margin-left: 4px; }
+.ba-line .i { flex: none; color: var(--muted-fg); }

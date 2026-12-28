@@ -15,12 +15,26 @@ extension Demo {
             for (name, quote) in [("index.html", "'"), ("books.py", "'"), ("screen.json", "\"")] {
                 var text = try String(contentsOfFile: "\(example)/\(name)", encoding: .utf8)
                 if pt { for (en, word) in words { text = text.replacingOccurrences(of: quote + en + quote, with: quote + word + quote) } }
+                if name == "screen.json" { text = text.replacingOccurrences(of: #""version": "1.0","#, with: #""version": "1.0", "change": {"title": "\#(changed(pt).title)", "why": "\#(changed(pt).why)"},"#) }
                 try Data(text.utf8).write(to: URL(fileURLWithPath: "\(home)/app/\(name)"))
             }
             try library(pt, now).encoded().write(to: URL(fileURLWithPath: "\(home)/library.json"))
         } catch { log("demo: no library (\((error as NSError).code))"); return nil }
         guard Shell.run("/usr/bin/env", ["python3", "\(home)/app/books.py", "build"]).ok else { log("demo: no library (its program did not run)"); return nil }
         return home
+    }
+
+    private static func changed(_ pt: Bool) -> (title: String, why: String) {
+        pt ? ("As sugestões ficam no Resumo", "O que eu sugiro agora aparece no Resumo, abaixo do livro que você está lendo, porque era de lá que você sempre abria a lista. A linha acima do app saiu, e o menu continua com a lista.")
+            : ("Suggestions are in the Overview", "What I suggest now shows in the Overview, under the book you are reading, because you always opened the list from there. The line over the app is gone, and the menu still has the list.")
+    }
+
+    /// Its screen before the change, which left the suggestions to the line over the page; the owner has not answered.
+    @MainActor static func writeLibraryScreens(_ home: String, kept: String) {
+        guard let folder = BotAppFolder(home: home), case .success(let app) = BotApp.load(folder) else { return }
+        let before = app.components.map { c in c.object.map { o in .object(o.filter { $0.key != "showsList" }) } ?? c }
+        keep([.init(id: BotApp(components: before, data: .null, parts: [:], pages: app.pages).screenId, at: Engine.clock - 6 * 86_400_000, title: L("First screen"), why: "", components: before, pages: app.pages),
+              .init(id: app.screenId, at: Engine.clock, title: app.title ?? "", why: app.why ?? "", components: app.components, pages: app.pages)], of: "Local|folder:bot-shelf", in: kept)
     }
 
     private static let words: [(String, String)] = [
@@ -31,7 +45,7 @@ extension Demo {
         (" book", " livro"), (" books", " livros"), (" pages", " páginas"), (" of 5", " de 5"), (" found", " na busca"), (" latest shown", " mais recentes na tela"), ("Nothing matches. Try an author, a genre or a word of your notes.", "Nada encontrado. Tente um autor, um gênero ou uma palavra das suas notas."), ("Month", "Mês"),
         ("Changes the page you are on", "Muda a página em que você está"), ("Page you are on, of ", "Página em que você está, de "), ("Save the page", "Salvar a página"), ("Page ", "Página "), ("New · ", "Novo · "), ("Books", "Livros"), ("Pages", "Páginas"), ("Read in ", "Lidos em "), (" in the year before", " no ano anterior"),
         ("Reading now", "Lendo agora"), ("Finished lately", "Terminados há pouco"), ("Searching…", "Buscando…"), ("Opening…", "Abrindo…"), ("Nothing finished this month.", "Nenhum livro terminado neste mês."),
-        ("Overview", "Resumo"), ("Genres", "Gêneros"), ("Search every book", "Buscar em todos os livros"), ("Clear", "Limpar"), ("Every month", "Todos os meses"), ("Month before", "Mês anterior"), ("Month after", "Mês seguinte"),
+        ("Suggested for you", "Sugestões para você"), ("About this book", "Sobre este livro"), ("Overview", "Resumo"), ("Genres", "Gêneros"), ("Search every book", "Buscar em todos os livros"), ("Clear", "Limpar"), ("Every month", "Todos os meses"), ("Month before", "Mês anterior"), ("Month after", "Mês seguinte"),
         ("What stayed with you?", "O que ficou com você?"), ("Your note", "Sua nota"), ("Save the note", "Salvar a nota"), ("Close", "Fechar"), ("Finished on", "Terminado em"), ("Genre", "Gênero"),
     ]
 
@@ -64,7 +78,7 @@ extension Demo {
             // A step that shares no factor with their number visits each title once.
             let title = all[(n * 7 + g) % all.count]
             books.append(.object(["id": .string("b\(books.count + 1)"), "title": .string(title), "author": .string(authors[pick(authors.count)]), "genre": .string(genres[g]), "pages": .int(Int64(g == 3 ? 70 + pick(70) : 160 + pick(380))),
-                                  "rating": .int(Int64([2, 3, 3, 4, 4, 4, 5, 5][pick(8)])), "finished": .string(day(now.addingTimeInterval(-86_400 * Double(back)))),
+                                  "rating": .int(Int64([2, 3, 3, 4, 4, 4, 5, 5][pick(8)])), "url": .string("https://books.example.com/b\(books.count + 1)"), "finished": .string(day(now.addingTimeInterval(-86_400 * Double(back)))),
                                   "note": .string(books.count % 9 == 2 ? s("The last chapter alone was worth it.", "Só o último capítulo já valeu.") : "")]))
             back += 1 + pick(6)
         }

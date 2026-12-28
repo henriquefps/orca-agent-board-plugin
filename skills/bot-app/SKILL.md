@@ -108,7 +108,9 @@ your daily run never undo each other: both change the records under one lock and
 5. Show something for each state: loading, nothing here, and the message of a request that failed.
 6. What is "today" or "this month" comes from the phone's clock when the page draws, and what you counted from your data, with its date.
 7. An item to decide can't open a screen of the page, so its card and `Detail` say all it takes to decide. A `Message` or a notification can, with `open`.
-8. Icons are Phosphor's, drawn as `<svg>` in the page: the example has nine, and each is a path you can copy from the `@phosphor-icons/core` package when you have the network. Without one, use words.
+   When the page has a place of its own for what waits, put `"showsList": true` on the `Page`, and the app draws no line about it over the page.
+   To open a post or an ad, put its address in the data, alone in its field, and call `orca.open(it.url)` in the tap.
+8. Icons are Phosphor's, drawn as `<svg>` in the page: the example has ten, and each is a path you can copy from the `@phosphor-icons/core` package when you have the network. Without one, use words.
 9. Make it for 320 px: 44 px for what is tapped, one main number or list per screen, your colours readable in light and dark. Inter and the app's colours are already there.
 
 **Requests.** A `query` reads; an `action` changes. The owner's tap runs your program at once and no model looks at it, so an action must be **small, reversible, and only on your own data or what your owner already allowed**, with an `undo` in its answer.
@@ -120,7 +122,7 @@ Your program gets no keys. If it needs one, that is a sign it should not be an a
 1. `agent-board-engine --check-app app-draft` (or a file `check`), as always.
 2. The program alone, as the engine runs it: `cd` to your home, then `echo '{"request": "search", "params": {"text": "sea"}}' | env -i HOME="$HOME" PATH=/usr/bin:/bin python3 app-draft/books.py`.
 3. The page in a real browser, if you have one (Playwright, a browser tool): `python3 skills/bot-app/try.py app-draft` serves it at the address it prints, with a stand-in of the phone. To try the actions too, copy your records and the draft to a folder
-   apart, such as `/tmp/try/`, and run it on that draft with `--actions`: they change the records beside the draft. It does not draw the list of things to decide or Undo, which are the app's; stop it and delete the copy after. Walk every screen at 390 and 320 px, light and with `?dark`; look at the pictures, not only at the errors; go back; search for something absent.
+   apart, such as `/tmp/try/`, and run it on that draft with `--actions`: they change the records beside the draft. It draws the app's lines over the page, but not the list of things to decide or Undo; stop it and delete the copy after. Walk every screen at 390 and 320 px, light and with `?dark`; look at the pictures, not only at the errors; go back; search for something absent.
    Without a browser, say to your owner that you have not seen it.
 4. To publish, move the files into `app/` with `screen.json` last: `parts/`, the program, the page, `data.json`.
 

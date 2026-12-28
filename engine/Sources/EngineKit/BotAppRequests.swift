@@ -33,7 +33,7 @@ import OrcaLink
 
 extension BotApps {
     static var busy: IntentError { IntentError("busy", L("Too many requests at once. Try again in a moment.")) }
-    static let perMinute = ["query": 120, "action": 20], maxAnswer = ["query": 256 * 1024, "action": 16 * 1024], keptRuns = 50
+    static let perMinute = ["query": 120, "action": 20], maxAnswer = ["query": 256 * 1024, "action": 16 * 1024], keptRuns = 50, keptTyped = 200
 
     /// `app.request {name, params, run, again}`: `run` numbers an action; `again` asks for the answer of one that was sent before.
     func request(_ id: String?, _ m: WireValue) async throws -> WireValue {
@@ -80,6 +80,9 @@ extension BotApps {
     private func act(_ b: Bot, _ program: [String], _ name: String, _ r: WireValue, _ params: WireValue, run: String, undoes: String?) async throws -> WireValue {
         // Nothing is done that could not be written down.
         guard BotAppFolder(home: b.home)?.record([], in: BotAppFolder.actions) == true else { throw IntentError("failed", L("The computer could not save it.")) }
+        // Before the program can write it anywhere. What an undo brings back was there before.
+        let typed = undoes == nil ? Self.addresses(params, notIn: b.app) : []
+        guard typed.isEmpty || update(b, { s in s.typed = Array(((s.typed ?? []).filter { !typed.contains($0) } + typed).suffix(Self.keptTyped)) }) else { throw IntentError("failed", L("The computer could not save it.")) }
         let id = "a-" + AndroidCenter.random(9), at = clock()
         var line: [String: WireValue] = ["id": .string(id), "at": .string(ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: Double(at) / 1000))),
                                          "request": .string(name), "label": r["label"] ?? .null, "params": params]
@@ -103,6 +106,19 @@ extension BotApps {
         }
         out["name"] = .string(name); out["params"] = params
         return .object(out)
+    }
+
+    /// The addresses in an action's parameters, but those the bot itself had written: a page may name a post by its address.
+    private static func addresses(_ params: WireValue, notIn app: BotApp?) -> [String] {
+        let all = (params.object ?? [:]).values.compactMap(\.string).flatMap { $0.split(whereSeparator: \.isWhitespace).map(String.init) }.filter { $0.lowercased().contains("https:") }
+        guard !all.isEmpty, let app else { return all }
+        var texts: Set<String> = []
+        func read(_ v: WireValue) {
+            if let s = v.string { texts.insert(s) } else if let a = v.array { a.forEach(read) } else { v.object?.values.forEach(read) }
+        }
+        read(app.data)
+        for p in app.pieces.values { WireValue.parse(p.json).map(read) }
+        return Set(all).subtracting(texts).sorted()
     }
 
     /// The program's answer: `{"result", "said", "undo"}`, or `{"error"}` in words for the owner.

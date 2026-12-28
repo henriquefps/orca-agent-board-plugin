@@ -357,7 +357,7 @@ struct BotAppCheck {
         "Actions": ["buttons*", "states"],
         "EditableList": ["value*", "title*", "text", "description", "icon", "add"],
         "Custom": ["page*", "title*", "data", "actions"],
-        "Page": ["page*", "title*", "data", "actions", "list", "program", "requests"],
+        "Page": ["page*", "title*", "data", "actions", "list", "showsList", "program", "requests"],
     ]
     static let holds = ["Column": ["Text", "Message", "List", "EditableList", "Custom"], "Card": ["Text", "Actions"], "Detail": ["Text", "Actions"]]
 
@@ -547,6 +547,7 @@ struct BotAppCheck {
     private mutating func whole(_ id: String, _ o: BotApp.Part, _ at: String) {
         if id != "root" { fail(at, "is a Page, which is only the \"root\"; for a page among other blocks use \"Custom\".") }
         if let l = o["list"] { child(l, "\(at).list", ["Column"]) } else if o["actions"] != nil { fail("\(at).actions", "needs \"list\", the Column with the List whose items the page may ask for.") }
+        if let s = o["showsList"], s.bool == nil || o["list"] == nil { fail("\(at).showsList", "must be true or false, and only with \"list\": true says that the page shows itself what waits there.") }
         if (o["program"] == nil) != (o["requests"] == nil) { fail(at, "needs \"program\" and \"requests\" together.") }
         if let p = o["program"] {
             let words = p.strings ?? []
