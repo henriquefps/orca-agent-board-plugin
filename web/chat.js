@@ -632,7 +632,7 @@ const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|svg|heic|avif)$/i
 const AGENT_TYPE = { worker_done: () => t('done'), question: () => t('question'), status: () => t('status'), handoff: () => t('handoff'),
   escalation: () => t('escalation'), decision_gate: () => t('decision'), merge_ready: () => t('merge ready'), dispatch: () => t('dispatch'),
   task: () => t('task'), automation: () => t('automation') }
-const AGENT_KIND = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', amp: 'Amp', muse: 'Muse', 'minimax-code': 'MiniMax Code' }
+const AGENT_KIND = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', amp: 'Amp', muse: 'Muse', 'minimax-code': 'MiniMax Code', zcode: 'ZCode', dsh: 'DeepSeek Harness' }
 
 /** The sender's mark: a bot's mascot, emoji or initial, an agent's initial in its tile, else a generic agent. */
 function senderMark(a) {

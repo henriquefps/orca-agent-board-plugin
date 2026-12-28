@@ -2163,7 +2163,7 @@ export const withUsageCommand = (commands, offered, description) =>
 /** A draft that opens the usage sheet instead of going to the agent: `/usage` alone (with text after it, it is sent). */
 export const isUsageCommand = (text, offered) => !!offered && /^\/usage$/i.test(String(text).trim())
 
-const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode', muse: 'Muse', 'minimax-code': 'MiniMax Code' }
+const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode', muse: 'Muse', 'minimax-code': 'MiniMax Code', zcode: 'ZCode', dsh: 'DeepSeek Harness' }
 export const agentName = (id) => AGENT_NAMES[id] || id || 'Claude'
 
 /** The account a chat's usage is for, in Orca mobile's words (`agentSessionUsageAccountLabel`). */
