@@ -15,9 +15,9 @@ In the bot's home (the folder with `SOUL.md` and `bot.json`), in `app/`. Each fi
 | `app/decisions.jsonl` | the engine | every decision that went out, one JSON object per line, only ever added to |
 | `app/chosen/` | the engine | the files of the earlier screen the owner went back to; not there otherwise |
 
-**Check before publishing:** write the files in another folder beside `app/`, `app-draft` or a name that starts so, check it, and move them into `app/` when the check says `ok`.
+**Check before publishing:** write the files in another folder beside `app/`, `app-draft` or a name that starts so, check it, and move them into `app/` when the check's answer starts with `ok`.
 On a computer that has `agent-board-engine`, `agent-board-engine --check-app <folder>` checks (exit 0 or 1). On any other, a file named `check` in the draft's folder
-asks the computer that serves the phone, which writes `result.txt` there and takes `check` away ([`SKILL.md`](SKILL.md#checking-a-draft) has the steps). Both say the same: `ok`, or one error per line with where, what is wrong and what is allowed, for example:
+asks the computer that serves the phone, which writes `result.txt` there and takes `check` away ([`SKILL.md`](SKILL.md#checking-a-draft) has the steps). Both say the same: `ok: ` and what was counted, or one error per line with where, what is wrong and what is allowed, for example:
 
 ```
 screen.json "rules": unknown component "Chart". Allowed: "Actions", "Card", "Column", "Custom", "Detail", "EditableList", "List", "Message", "Page", "Text".
@@ -53,11 +53,11 @@ Line breaks show, a blank line between paragraphs too; Markdown and HTML are dra
 | `Text` | `text*`; `variant`: `title`, `body` (default), `strong`, `caption`; `detail`: more, quieter, after a comma; `empty`: what to say without words; `label`: a heading above it; `icon`, `tone`; `states` |
 | `Message` | `value*`: where the message is; `title`; `answers`: up to 3 buttons with an `event` |
 | `List` | `children*`: `{"path": "/items", "componentId": <Card>}`; `filters*`. One per screen |
-| a filter | `id*`, `label*`, `states*`: the item states it shows; `decide`: they wait for the owner; `mark`: states that put a dot on it; `componentId`: another Card; `empty` |
+| a filter | `id*`, `label*`, `states*`: the item states it shows; `decide`: they wait for the owner, all of its states, each with its own Actions when the buttons differ; `mark`: states that put a dot on it; `componentId`: another Card; `empty` |
 | `Card` | `children*`: Text, Actions; `variant`: `card` (default) or `row`, a line of a compact list; `detail`: the Detail a tap opens |
 | `Detail` | `title*`, `subtitle`; `facts`: `[{"label", "value"}]`; `children`: Text, Actions; `actions`: the Actions kept at the bottom |
 | `Actions` | `buttons*`: 1 to 4; `states` |
-| a button | `label*`, `action*`; `variant`: `primary`, `small`, `quiet`; `to`: the state the decision leads to; `reasons`: ready reasons, which also offer the owner's own; `icon`, `tone`, `done`: how the decided line looks |
+| a button | `label*`, `action*`; `variant`: `primary`, `small`, `quiet`; `to`: the state the decision leads to; `reasons`: ready reasons, which also offer the owner's own; `icon`, `tone`, `done`: how the decided line looks (`done` is its words, a literal, no `@path`) |
 | `Custom` | `page*`: the `.html` file; `title*`: the heading above it; `data`: `{"name": {"@path": "/…"}}`, up to 10; `actions`: the id of the Actions the page may ask for. Up to 4 per screen |
 | `Page` | the whole app, only as `root`: [below](#a-page-as-the-whole-app) |
 | `EditableList` | `value*`: where the entries are; `title*`; `text`: under the title; `description`; `icon`; `add`: the label of the button that adds one |

@@ -20,7 +20,7 @@ Orca Agents keeps this skill's files at its own version and writes over changes 
 
 1. Copy your files of `app/` (`screen.json`, `data.json`, the pages, and with a page of your own `parts/` and its program) to `app-draft/` beside it and change the copy (for the first app, copy `example/` there). If `app/chosen/` exists the owner went back to an earlier screen: for a change of
    the **screen**, start from the files in there instead (below). For new data only, leave `screen.json` as it is.
-2. Check it ([below](#checking-a-draft)). Fix every line it says, until it says `ok`.
+2. Check it ([below](#checking-a-draft)). Fix every line it says, until it starts with `ok`.
 3. Move the files that changed into `app/` (make it the first time), pages first, then `data.json` and `screen.json` together. Delete `app-draft/`.
 
 If two of your chats can write (a daily run and this one), give each draft a folder name of its own that starts with `app-draft` (`app-draft-daily`), and take `data.json` afresh right before you change and move it, or one undoes the other.
@@ -39,9 +39,9 @@ Look for the program that checks, `agent-board-engine`, on your computer:
 
 **It is not** (always so on Windows, and on a computer that does not serve the phone): the computer that serves the phone does the same check.
 
-1. When every file of the draft is written, and not before, write an empty file named `check` in the draft's folder.
+1. When every file of the draft is written, and not before, write an empty file named `check` in the draft's folder (PowerShell: `New-Item app-draft\check`).
 2. Look every few seconds until `check` is gone. That takes about ten seconds, up to half a minute with your first draft.
-3. Read `result.txt` in the same folder: `ok`, or the errors. After fixing them, write `check` again.
+3. Read `result.txt` in the same folder: a line that starts with `ok` and counts what it found (`ok: 27 components, 6 items`), or the errors. After fixing them, write `check` again.
 
 When `check` is still there after two minutes, that computer is off or away from yours. Take `check` out, read the draft once more against `format.md`, and publish it: while your
 files have errors the phone keeps the last version that worked, and your Home Chat is told what is wrong.
