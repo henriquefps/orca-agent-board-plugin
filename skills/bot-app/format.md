@@ -67,6 +67,7 @@ Line breaks show, a blank line between paragraphs too; Markdown and HTML are dra
 - **`action`** is `{"event": {"name", "context"}}`, a decision (`context`: up to 10 texts recorded with it), or, in Actions,
   `{"functionCall": {"@call": "openUrl", "args": {"url": …}}}` (https only; without a link the button is left out) or `{"functionCall": {"@call": "openChat"}}`.
 - **`states`** on a Text or Actions: shown only for items in one of them; without it, for items in any state. To let the owner change their mind later (an item kept for later, one declined), put another Actions with `states` on the card of that filter.
+  A `Detail` follows the same: its `actions` is one Actions, so buttons that differ by state are several Actions with `states` among its `children`, or a Detail for each filter's card.
 - **`reasons`** are never required of the owner, who can also write their own.
 - **`icon`:** `bell-simple`, `bookmark-simple`, `check`, `check-circle`, `circle-notch`, `clock`, `eye`, `file-text`, `folder`, `hand-palm`, `house`, `image`, `info`,
   `lightbulb`, `list-checks`, `paper-plane-right`, `pencil-simple`, `question`, `sparkle`, `warning-circle`, `x`. **`tone`:** `attention`, `progress`, `good`, `bad`, `quiet`.

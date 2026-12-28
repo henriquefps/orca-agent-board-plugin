@@ -19,6 +19,8 @@ Write in the owner's language, for a phone 320 px wide: short titles, one idea p
    `"$HOME/Library/Application Support/agent-board/server/bin/agent-board-engine"`). Fix every line it prints, until it says `ok`.
 3. Move the files that changed into `app/` (make it the first time), pages first, then `data.json` and `screen.json` together. Delete `app-draft/`.
 
+If two of your chats can write (a daily run and this one), give each draft a folder name of its own, and take `data.json` afresh right before you change and move it, or one undoes the other.
+
 Never write `app/decisions.jsonl` or `app/chosen/`; they are the engine's. Never edit in `app/` directly: half a change is a broken app.
 
 ## The first app
@@ -31,12 +33,14 @@ Never write `app/decisions.jsonl` or `app/chosen/`; they are the engine's. Never
    the owner writes. No `change` in a first screen: there is nothing it changed from.
 5. Give an item that went away before the owner decided (sold, expired, closed) a state of its own in the filter of what is over, and say so in its line; don't show it as refused.
 6. Where your `SOUL.md`, a skill or an automation of yours says to report such things in the chat, tell your owner it now goes in the app, and change it with their yes. Otherwise they get
-   both. The first app may notify when there is something to decide.
+   both. The first app may notify when there is something new to
+   decide, not for what the owner already knows.
 
 ## New items
 
 Only `data.json` changes. Give each item an `id` that stays its own for ever, put the best first, and take out what nobody needs any more. Update
-`status` ("Searched today, 9:12"). When nothing is worth deciding, add nothing.
+`status` ("Searched today, 9:12"). When nothing is worth deciding, add nothing. What a date changes (a deadline that passed) is only right on the days
+you write, so show the date itself, not "3 days left".
 
 ## Decisions
 
