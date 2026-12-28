@@ -164,7 +164,7 @@ last list stays on the phone and reads offline.
 Your Orca bots on every computer, whatever the Agents tab's filters, profile and picked machine are. The tab shows while some
 computer has a bot, and its badge counts the bots that need you. The Agents tab keeps its Bots group.
 
-A bot, of any computer the board reads over OrcaLink, may have an **app**, a screen of its own where you decide by tapping: [`bot-apps.md`](bot-apps.md). It stays in the list, and opens, while its computer is away.
+A bot, of any computer the board reads over OrcaLink, may have an **app**, a screen of its own where you decide by tapping, or a whole small app of its own design: [`bot-apps.md`](bot-apps.md). It stays in the list, and opens, while its computer is away.
 
 - **Need you**, first, with its count: each bot with a chat that waits on you (a question, an approval, blocked). A row has the
   bot's picture, its name, the start of what it says there, "+1" when another of its chats waits too, and since when. A tap
@@ -683,6 +683,7 @@ The app opens at once and reads without a connection, from what it keeps in the 
   when it closes. Reopening one shows it at once and fills in what arrived since: the engine joins its first page to
   what the phone has, as when a stream reconnects. Offline, the chat reads with "Offline · saved …"; the composer keeps
   the draft, and Send says it needs a connection.
+- **The bots' apps that are [a page of their own](bot-apps.md#a-page-as-the-whole-app):** the ten opened last, each with its page and the data it had used, under a line that says from when. What the page remembers (4 KB) is kept too.
 - **Text only:** messages, steps and prompts. No images, attachments, visual pages, cited files (or their links:
   a saved chat shows the paths as text until it is connected), tool output or diffs: a photo
   that can't load (or a step's image) shows the image placeholder, a visual shows its title and "Shows once the chat is connected.",
@@ -690,7 +691,7 @@ The app opens at once and reads without a connection, from what it keeps in the 
 - **Dropped:** a chat not opened for 30 days, a chat whose card is no longer on the board (checked when the board
   shows every card: List or Projects, no pill, search, machine or profile), and the oldest beyond 20.
 - **The drafts and the messages saved for later** (see The chat).
-- **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the tasks, the chats, the
+- **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the tasks, the chats, the bots' apps, the
   drafts, the messages saved for later and what was shared and is not in a draft yet from this phone. Settings, the Orca mobile ids and notifications stay.
 
 ### Open chats in Orca mobile: one id per machine
@@ -1380,7 +1381,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   attachment store with `agentSessionAttachment.read`, any other path with `files.readChatImage {worktree, path}`
   under the host's chat-image rule, as Orca mobile reads them; two reads at a time, an image type from a fixed list
   (no SVG), `no-store`; 404 when the host refuses or lacks the method, 502 or 503 when it did not answer) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
-  chat), and `GET /chat/app?bot=&page=&dark=` (a page of a bot's app; [bot-apps.md](bot-apps.md#how-it-works)).
+  chat), and `GET /chat/app?bot=&page=&dark=` (a page of a bot's app, or with `part=` one part of its data; [bot-apps.md](bot-apps.md#how-it-works)).
 - **Mentions** (`engine/Sources/EngineKit/ChatMentions.swift`; the PWA's `mention*` functions in `lib.js`):
   - `chat.mentions {key}` → `{agents: [{ref, name, agent, place, machine, at}], bots: [{id, name, purpose, avatar}],
     chats}`. The agents are the engine's own board snapshot: every machine it reads (OrcaLink or the CLI), each

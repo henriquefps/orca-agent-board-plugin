@@ -1,30 +1,32 @@
 // What the phone keeps between launches (docs/phone.md, "Kept on this phone"): the last board and tasks the engine sent and
-// the newest page of the 20 most recently opened chats, as text, in IndexedDB (`agent-board`). The chat drafts and the messages
+// the newest page of the 20 most recently opened chats, as text, in IndexedDB (`agent-board`), and the last bots' apps that are a page (`agent-board-apps`). The chat drafts and the messages
 // saved for later live in localStorage (chat.js); clearSaved() removes them too. lib.js decides what is kept and what is dropped. Every call
 // fails quietly: without IndexedDB (a private window) the app works as before, it just keeps nothing.
 import { chatsToDrop } from './lib.js'
 
-const DB = 'agent-board'
+const DB = 'agent-board', APPS = 'agent-board-apps' // apart, so an open page of an older version never holds the board's back
+const MAX_APPS = 10, APP_MEMORY = 'ab.baMemory'
 const DRAFTS = 'ab.chat-drafts', LATER = 'ab.chat-later', SENT = 'ab.chat-later-sent'
-let opening = null
+const opening = {}
 
-function db() {
-  opening ??= new Promise((done, fail) => {
-    const r = indexedDB.open(DB, 1)
+function db(name) {
+  opening[name] ??= new Promise((done, fail) => {
+    const r = indexedDB.open(name, 1)
     r.onupgradeneeded = () => {
+      if (name === APPS) return void r.result.createObjectStore('apps', { keyPath: 'bot' })
       r.result.createObjectStore('board')
       r.result.createObjectStore('chats', { keyPath: 'key' })
     }
     r.onsuccess = () => done(r.result)
     r.onerror = () => fail(r.error)
-  }).catch(() => { opening = null; return null })
-  return opening
+  }).catch(() => { opening[name] = null; return null })
+  return opening[name]
 }
 
 /** Runs `fn(store)` in one transaction; resolves with the request's result (or null when anything fails). */
 async function run(name, mode, fn) {
   try {
-    const d = await db()
+    const d = await db(name === 'apps' ? APPS : DB)
     if (!d) return null
     return await new Promise((done) => {
       const tx = d.transaction(name, mode)
@@ -88,14 +90,26 @@ export async function pruneChats(cards) {
 
 export const dropChat = (key) => run('chats', 'readwrite', (s) => s.delete(key))
 
+// MARK: The bots' apps that are a page of their own (botpage.js). The service worker reads `doc` from here too.
+
+/** `bot`'s app as it last was (`{ bot, savedAt, line, parts: [[name, hash, json]], doc: { html, csp } }`), or null. */
+export const loadApp = (bot) => run('apps', 'readonly', (s) => s.get(bot))
+export async function saveApp(entry) {
+  await run('apps', 'readwrite', (s) => s.put(entry))
+  const all = await run('apps', 'readonly', (s) => s.getAll())
+  const drop = (all || []).sort((a, b) => b.savedAt - a.savedAt).slice(MAX_APPS)
+  if (drop.length) await run('apps', 'readwrite', (s) => { for (const a of drop) s.delete(a.bot) })
+}
+
 // MARK: Clearing
 
-/** Removes the saved board, the tasks, the chats and the drafts. Settings and push are not touched. */
+/** Removes the saved board, the tasks, the chats, the drafts, and the bots' apps with what their pages remember. Settings and push are not touched. */
 export async function clearSaved() {
   clearTimeout(boardTimer)
   boardTimer = 0
   boardNext = null
-  try { localStorage.removeItem(DRAFTS); localStorage.removeItem(LATER); localStorage.removeItem(SENT) } catch { /* nothing kept */ }
+  try { localStorage.removeItem(DRAFTS); localStorage.removeItem(LATER); localStorage.removeItem(SENT); localStorage.removeItem(APP_MEMORY) } catch { /* nothing kept */ }
   await run('board', 'readwrite', (s) => s.clear())
   await run('chats', 'readwrite', (s) => s.clear())
+  await run('apps', 'readwrite', (s) => s.clear())
 }

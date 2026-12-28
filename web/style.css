@@ -1142,3 +1142,19 @@ html.in-app #top, html.in-app #board, html.in-app #pull, html.in-app #tasks, htm
 .ba-list { margin-top: 14px; }
 .ba-edit { padding: 12px 14px; } .ba-edit textarea { display: block; resize: vertical; } .ba-edit .ba-acts { margin-top: 8px; }
 .ba-add { margin-top: 4px; }
+/* An app that is a page of the bot's own (botpage.js): a slim bar, the lines the app must say, and the page to the edge. */
+#ba-own, #ba-lines { display: none; }
+#ba-safe { position: absolute; visibility: hidden; height: env(safe-area-inset-bottom); }
+#botapp.own :is(.set-scroll, #ba-bar, .sub, #ba-pic) { display: none; }
+#botapp.own .set-head { min-height: 3rem; padding-block: 2px; }
+#botapp.own .ba-name { padding-left: 4px; }
+#botapp.own #ba-own { display: flex; flex: 1; min-height: 0; }
+#botapp.own #ba-lines { display: grid; gap: 8px; flex: none; padding: 0 14px; }
+#botapp.own #ba-lines:not(:empty) { padding-bottom: 8px; }
+#ba-own iframe { flex: 1; width: 100%; min-width: 0; height: 100%; border: 0; }
+#ba-own .ba-off { align-self: start; flex: 1; padding: 14px; }
+#ba-btns { display: contents; }
+#ba-btns .icon-btn { position: relative; }
+#ba-btns .ba-dot { position: absolute; top: 9px; right: 9px; }
+.ba-todo { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 2.75rem; padding: 0 12px; border-radius: 12px; background: var(--group); border: 1px solid var(--hairline); font-weight: 500; text-align: left; }
+.ba-todo .i { color: var(--muted-fg); }

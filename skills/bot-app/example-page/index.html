@@ -1,0 +1,248 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --accent: light-dark(#12594b, #7fd1ba); --on-accent: light-dark(#ffffff, #06251e); --soft: light-dark(#dcece7, #1d3a33); --quiet: light-dark(#c3cdc9, #46534f) }
+  body { display: flex; flex-direction: column; max-width: 640px; margin: 0 auto; font-variant-numeric: tabular-nums }
+  main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 14px 24px; display: grid; gap: 12px; align-content: start; grid-auto-rows: max-content; grid-template-columns: minmax(0, 1fr) }
+  h2, p { margin: 0 } h2 { font-size: 15px; font-weight: 600 }
+  button { border: 0; padding: 0; background: none; text-align: left }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px }
+  svg { width: 22px; height: 22px; fill: currentColor; display: block; flex: none }
+  .card { background: var(--background); border: 1px solid var(--border); border-radius: 16px; overflow: hidden }
+  .pad { padding: 16px } .card h2 { padding: 14px 16px 4px }
+  .dim { color: var(--muted-foreground) } small { font-size: 13px } .big { font-size: 44px; line-height: 1; font-weight: 600; letter-spacing: -.03em; color: var(--accent) }
+  .line { display: flex; align-items: center; gap: 12px } .grow { flex: 1; min-width: 0 }
+  .seg { display: flex; background: var(--muted); border-radius: 12px; padding: 2px } .seg button { min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 500; color: var(--muted-foreground) }
+  .seg [aria-pressed=true] { background: var(--background); color: var(--foreground); box-shadow: 0 1px 2px #0002 }
+  .bars { display: flex; margin: 16px -4px 0 } .bars button { flex: 1; min-width: 0; padding: 0 4px; font-size: 12px; text-align: center; color: var(--muted-foreground) }
+  .bars i { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; height: 128px; margin-bottom: 6px; font-style: normal } .bars b { border-radius: 4px 4px 0 0; background: var(--quiet); min-height: 2px } .bars .now b { background: var(--accent) } .bars .now { color: var(--foreground); font-weight: 600 }
+  .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 68px; padding: 8px 16px } .row + .row { border-top: 1px solid var(--border) }
+  .row b, .row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .row b { font-weight: 500 }
+  .cover { flex: none; width: 34px; height: 50px; border-radius: 3px 6px 6px 3px; background: linear-gradient(90deg, #0003 3px, #0000 3px 5px, #fff3 5px 6px, #0000 6px), oklch(.56 .09 var(--hue)); display: grid; place-items: center; color: #fff; font-weight: 600; font-size: 14px }
+  .cover.large { width: 72px; height: 106px; font-size: 28px }
+  .stars { display: inline-flex; gap: 1px; color: var(--accent) } .stars svg { width: 14px; height: 14px } .stars .off { color: var(--quiet) }
+  .meter { height: 8px; border-radius: 4px; background: var(--muted); margin-top: 8px } .meter i { display: block; height: 100%; border-radius: 4px; background: var(--accent) }
+  .tools { flex: none; padding: 0 14px 10px; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) } .tools:empty { display: none } .step { display: flex; align-items: center } .step b, .step select { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; text-align: center; text-align-last: center; font-weight: 600; appearance: none }
+  select option { background: var(--background); color: var(--foreground) } .step b { line-height: 44px }
+  .icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; flex: none } .icon:disabled { visibility: hidden }
+  .find { display: flex; align-items: center; gap: 8px; height: 46px; padding-left: 12px; border: 1px solid var(--quiet); border-radius: 12px; background: var(--background); color: var(--muted-foreground) }
+  .find input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--foreground) } .find input::-webkit-search-cancel-button { display: none } .find:focus-within { outline: 2px solid var(--accent) }
+  nav { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); padding-bottom: var(--safe-bottom); border-top: 1px solid var(--border); background: var(--behind) }
+  nav button { min-height: 58px; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: var(--muted-foreground) } nav [aria-current] { color: var(--accent) }
+  html[data-keyboard] nav { display: none }
+  .veil { position: fixed; inset: 0; background: #0007; animation: fade .15s }
+  .sheet { position: fixed; inset: auto 0 0; max-width: 640px; margin: 0 auto; max-height: 94%; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(20px + var(--safe-bottom)); background: var(--behind); border-radius: 20px 20px 0 0; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); animation: up .2s ease-out }
+  .sheet h2 { font-size: 19px; line-height: 1.25 } .sheet .close { position: sticky; top: 4px; justify-self: end; margin: 4px -10px -44px 0; z-index: 1 }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px } .chips button { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); font-size: 14px; font-weight: 500 } .chips [aria-pressed=true] { background: var(--soft); border-color: var(--accent) }
+  textarea, .field { width: 100%; min-height: 88px; padding: 10px 12px; border: 1px solid var(--quiet); border-radius: 12px; background: var(--background); resize: vertical; display: block }
+  .save { min-height: 44px; padding: 0 18px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 500; justify-self: start } .save:disabled { background: var(--muted); color: var(--muted-foreground) }
+  .field { min-height: 48px; max-width: 120px } .none { padding: 32px 20px; text-align: center; color: var(--muted-foreground) } .new { color: var(--accent); font-weight: 500 }
+  @keyframes up { from { transform: translateY(30%); opacity: 0 } } @keyframes fade { from { opacity: 0 } } @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+</style>
+</head>
+<body>
+<div class="tools" id="tools"></div>
+<main id="main"></main>
+<nav id="tabs"></nav>
+<div id="over"></div>
+<script>
+// Everything of the data goes in as text: `h` never takes HTML.
+const h = (tag, props = {}, ...inside) => {
+  const e = document.createElement(tag)
+  for (const [k, v] of Object.entries(props)) if (k === 'on') e.addEventListener('click', v); else if (k === 'style') e.style.cssText = v; else if (k === 'disabled') e.disabled = v; else if (v != null) e.setAttribute(k, v)
+  e.append(...inside.flat().filter((x) => x != null && x !== false))
+  return e
+}
+const PATHS = { // Phosphor (MIT)
+  house: 'M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V160h32v56a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H160V152a8,8,0,0,0-8-8H104a8,8,0,0,0-8,8v56H48V120l80-80,80,80Z',
+  books: 'M231.65,194.55,198.46,36.75a16,16,0,0,0-19-12.39L132.65,34.42a16.08,16.08,0,0,0-12.3,19l33.19,157.8A16,16,0,0,0,169.16,224a16.25,16.25,0,0,0,3.38-.36l46.81-10.06A16.09,16.09,0,0,0,231.65,194.55ZM136,50.15c0-.06,0-.09,0-.09l46.8-10,3.33,15.87L139.33,66Zm6.62,31.47,46.82-10.05,3.34,15.9L146,97.53Zm6.64,31.57,46.82-10.06,13.3,63.24-46.82,10.06ZM216,197.94l-46.8,10-3.33-15.87L212.67,182,216,197.85C216,197.91,216,197.94,216,197.94ZM104,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V48A16,16,0,0,0,104,32ZM56,48h48V64H56Zm0,32h48v96H56Zm48,128H56V192h48v16Z',
+  tag: 'M243.31,136,144,36.69A15.86,15.86,0,0,0,132.69,32H40a8,8,0,0,0-8,8v92.69A15.86,15.86,0,0,0,36.69,144L136,243.31a16,16,0,0,0,22.63,0l84.68-84.68a16,16,0,0,0,0-22.63Zm-96,96L48,132.69V48h84.69L232,147.31ZM96,84A12,12,0,1,1,84,72,12,12,0,0,1,96,84Z',
+  left: 'M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z',
+  right: 'M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z',
+  x: 'M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z',
+  glass: 'M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z',
+  pencil: 'M227.31,73.37,182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68,147.31,64l24-24L216,84.68Z',
+  star: 'M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z',
+}
+const icon = (name) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 256 256'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', PATHS[name]); s.append(p); return s }
+const $ = (id) => document.getElementById(id)
+const lang = () => document.documentElement.lang || 'en'
+const num = (n) => n.toLocaleString(lang())
+const upper = (s) => s[0].toUpperCase() + s.slice(1)
+const day = (d, o) => new Date(d + 'T12:00').toLocaleDateString(lang(), o)
+const month = (m) => upper(day(m + '-01', { month: 'long', year: 'numeric' }))
+const books = (n) => num(n) + (n === 1 ? ' book' : ' books')
+
+// Where the owner is: `<view>/<what>#<book in the sheet>`. The app keeps it, for back and for a notification's link.
+let L = null, at = { view: '', what: '', book: '' }, by = 'books', query = '', results = null, since = '', byId = new Map()
+const where = (view, what = '', book = '') => view + (what ? '/' + what : '') + (book ? '#' + book : '')
+const tab = (view, what) => orca.go(where(view, what), { replace: at.view !== '' }) // back from any tab is the first one
+const open = (b) => { byId.set(b.id, b); orca.go(where(at.view, at.what, b.id)) }
+const know = (list) => { for (const b of list) byId.set(b.id, b); return list }
+
+const cover = (b, large) => h('span', { class: large ? 'cover large' : 'cover', style: `--hue:${(L.genres.map((g) => g.genre).sort().indexOf(b.genre) * 47 + 150) % 360}`, 'aria-hidden': 'true' }, upper(b.title.replace(/^(The|A|An|O|Os|As|Um|Uma) /, ''))[0])
+const stars = (n) => h('span', { class: 'stars', role: 'img', 'aria-label': n + ' of 5' }, [1, 2, 3, 4, 5].map((i) => { const s = icon('star'); if (i > n) s.setAttribute('class', 'off'); return s }))
+const row = (b) => h('button', { class: 'row', 'data-book': b.id, on: () => open(b) }, cover(b),
+  h('span', { class: 'grow' }, h('b', {}, b.title), h('span', { class: 'line' }, h('small', { class: 'dim grow' }, b.author), stars(b.rating)), h('small', { class: 'dim' }, b.finished > since && h('span', { class: 'new' }, 'New · '), `${day(b.finished, { day: 'numeric', month: 'short' })} · ${b.genre}`)))
+const card = (title, ...inside) => h('section', { class: 'card' }, title && h('h2', {}, title), ...inside)
+const none = (text) => h('p', { class: 'none' }, text)
+
+/** The program gives so many at once: said, never cut in silence. */
+const most = (r) => r.books.length < r.count ? h('small', { class: 'dim' }, ' · ' + num(r.books.length) + ' latest shown') : null
+
+const views = {
+  ''() {
+    const year = L.today.slice(0, 4), sum = (y) => L.months.filter((m) => m.month.startsWith(y)).reduce((s, m) => s + m[by], 0), last = L.months.slice(-6), top = Math.max(...last.map((m) => m[by]))
+    const seg = h('div', { class: 'seg' }, [['books', 'Books'], ['pages', 'Pages']].map(([k, name]) => h('button', { 'aria-pressed': String(by === k), on: () => { by = k; remember(); draw() } }, name)))
+    const latest = L.months.at(-1).month
+    return [
+      card(null, h('div', { class: 'pad' }, h('div', { class: 'line' }, h('div', { class: 'grow' }, h('small', { class: 'dim' }, 'Read in ' + year), h('p', { class: 'big' }, num(sum(year)))), seg),
+        h('p', { class: 'dim', style: 'margin-top:6px' }, h('small', {}, num(sum(String(year - 1))) + ' in the year before')),
+        h('div', { class: 'bars' }, last.map((m) => h('button', { class: m.month === latest ? 'now' : '', 'aria-label': `${month(m.month)}: ${num(m[by])}`, on: () => orca.go(where('books', m.month)) }, h('i', {}, num(m[by]), h('b', { style: `height:${100 * m[by] / top}px` })), upper(day(m.month + '-01', { month: 'short' }))))))),
+      L.reading && card('Reading now', h('button', { class: 'row', 'data-book': 'reading', 'aria-label': `${L.reading.title}, ${L.reading.page} / ${L.reading.pages}`, on: () => orca.go(where(at.view, at.what, 'reading')) }, cover(L.reading), h('span', { class: 'grow' }, h('b', {}, L.reading.title), h('small', { class: 'dim' }, L.reading.author),
+        h('div', { class: 'meter' }, h('i', { style: `width:${100 * L.reading.page / L.reading.pages}%` }))), h('small', { class: 'dim' }, `${L.reading.page} / ${L.reading.pages}`), icon('pencil'))),
+      card('Finished lately', h('div', { id: 'latest' }, part(latest, (p) => know(p.books).slice(0, 5).map(row)))),
+    ]
+  },
+  books() {
+    if (query) return [results?.error ? none(results.error) : !results ? none('Searching…') : results.count ? h('small', { class: 'dim', 'aria-live': 'polite' }, num(results.count) + ' found', most(results)) : none('Nothing matches. Try an author, a genre or a word of your notes.'), results?.books?.length ? card(null, know(results.books).map(row)) : null]
+    const m = L.months.find((x) => x.month === at.what)
+    return [h('small', { class: 'dim' }, `${books(m?.books || 0)} · ${num(m?.pages || 0)}` + ' pages'), m ? card(null, part(at.what, (p) => know(p.books).map(row))) : none('Nothing finished this month.')]
+  },
+  genres() {
+    const top = L.genres[0].books
+    return [card(null, L.genres.map((g) => h('button', { class: 'row', on: () => orca.go(where('genre', g.genre)) }, h('span', { class: 'grow' }, h('b', {}, g.genre), h('div', { class: 'meter' }, h('i', { style: `width:${100 * g.books / top}%` }))), h('span', {}, num(g.books)), icon('right'))))]
+  },
+  genre() {
+    const g = L.genres.find((x) => x.genre === at.what)
+    ask({ genre: at.what })
+    return [h('small', { class: 'dim' }, `${books(g?.books || 0)} · ${num(g?.pages || 0)}` + ' pages'), results?.error ? none(results.error) : results ? [most(results), card(null, know(results.books).map(row))] : none('Searching…')].flat()
+  },
+}
+
+/** What a part of the data gives, drawn when it is here. */
+const loaded = new Map()
+const part = (name, make) => {
+  if (loaded.has(name)) return make(loaded.get(name))
+  orca.part(name).then((p) => { if (p) { loaded.set(name, p); draw() } }, (e) => { if (at.what === name) $('main').replaceChildren(none(e.message)) })
+  return none('Opening…')
+}
+orca.onPart((name, p) => { if (p) { loaded.set(name, p); know(p.books) } else loaded.delete(name); asked = '' })
+
+/** The bot's program searches every month at once; only the last answer counts. */
+let asked = '', kept = '', timer = 0
+function ask(params) {
+  const key = JSON.stringify(params)
+  if (key === asked) return
+  if (key !== kept) results = null // the same question again keeps its last answer on screen
+  asked = kept = key
+  orca.request('search', params).then((r) => { if (key === asked) { results = r; draw() } }, (e) => { if (key === asked) { results = { error: e.message }; draw() } })
+}
+
+const TABS = [['', 'Overview', 'house'], ['books', 'Books', 'books'], ['genres', 'Genres', 'tag']]
+const remember = () => orca.remember({ by, seen: L.today })
+
+function tools() {
+  const months = L.months.map((m) => m.month), i = months.indexOf(at.what), step = (n, name, ic) => h('button', { class: 'icon', 'aria-label': name, disabled: !months[i + n], on: () => orca.go(where('books', months[i + n]), { replace: true }) }, icon(ic))
+  if (at.view !== 'books') return $('tools').replaceChildren()
+  // The field stays the same element while its owner types.
+  if (!$('find')) {
+    const field = h('input', { id: 'find', type: 'search', placeholder: 'Search every book', 'aria-label': 'Search every book', enterkeyhint: 'search', autocomplete: 'off' })
+    field.value = query
+    field.addEventListener('input', () => { query = field.value.trim(); results = null; asked = ''; clearTimeout(timer); if (query) timer = setTimeout(() => ask({ text: query }), 250); $('main').scrollTop = 0; draw() })
+    $('tools').replaceChildren(h('div', { id: 'step' }), h('label', { class: 'find' }, icon('glass'), field, h('button', { class: 'icon', id: 'clear', 'aria-label': 'Clear', on: () => { field.value = query = ''; asked = ''; draw(); field.focus() } }, icon('x'))))
+  }
+  $('clear').disabled = !query
+  $('step').replaceChildren(h('div', { class: 'step' }, query ? h('b', {}, 'Every month') : [step(-1, 'Month before', 'left'), h('select', { 'aria-label': 'Month' }, [...months].reverse().map((m) => h('option', { value: m }, month(m)))), step(1, 'Month after', 'right')]))
+  const pick = $('step').querySelector('select')
+  if (pick) { pick.value = at.what; pick.addEventListener('change', () => orca.go(where('books', pick.value), { replace: true })) }
+}
+
+function draw() {
+  if (!L) return
+  tools()
+  $('main').replaceChildren(...views[at.view]().filter(Boolean))
+  $('tabs').replaceChildren(...TABS.map(([view, name, ic]) => h('button', { 'aria-current': view === at.view || (view === 'genres' && at.view === 'genre') ? 'page' : null, on: () => { query = ''; if (view !== at.view) tab(view, view === 'books' ? L.months.at(-1).month : '') } }, icon(ic), name)))
+  orca.bar({ title: at.view === 'genre' ? at.what : TABS.find((x) => x[0] === at.view)[1], buttons: at.view === 'books' ? [] : [{ id: 'find', icon: 'magnifying-glass', label: 'Search every book' }] })
+  sheet()
+}
+
+/** A book, over the view it was opened from, drawn again only when it is another or changed. What was written and not saved waits in `drafts`. */
+let shown = '', editing = false, from = null
+const drafts = new Map()
+function sheet() {
+  const reading = at.book === 'reading', b = reading ? L.reading : byId.get(at.book), key = b ? JSON.stringify([at.book, b, editing]) : ''
+  if (key === shown) return
+  const fresh = !shown || JSON.parse(shown)[0] !== at.book
+  shown = key
+  for (const id of ['tools', 'main', 'tabs']) $(id).inert = !!b
+  if (!b) { $('over').replaceChildren(); document.querySelector(`[data-book="${from}"]`)?.focus({ preventScroll: true }); return }
+  from = at.book
+  const box = h('div', { class: 'sheet', id: 'sheet', role: 'dialog', tabindex: '-1', 'aria-modal': 'true', 'aria-label': b.title }, h('button', { class: 'icon close', 'aria-label': 'Close', on: () => orca.back() }, icon('x')),
+    h('div', { class: 'line', style: 'margin-top:20px;align-items:flex-start;padding-right:40px' }, cover(b, true), h('div', { class: 'grow' }, h('h2', {}, b.title), h('p', { class: 'dim', style: 'margin:2px 0 8px' }, b.author), b.rating && stars(b.rating))),
+    reading ? page(b) : details(b))
+  if (!fresh) box.style.animation = 'none'
+  $('over').replaceChildren(h('div', { class: 'veil', style: fresh ? '' : 'animation:none', on: () => orca.back() }), box)
+  if (fresh) box.focus({ preventScroll: true })
+}
+
+function page(b) {
+  const field = h('input', { id: 'page', class: 'field', type: 'number', inputmode: 'numeric', min: 0, max: b.pages, value: b.page })
+  return [h('label', { style: 'display:grid;gap:6px' }, h('small', { class: 'dim' }, 'Page you are on, of ' + b.pages), field), h('button', { class: 'save', on: () => change('set_page', { page: Math.max(0, Math.round(+field.value) || 0) }) }, 'Save the page')]
+}
+
+function details(b) {
+  const note = h('textarea', { id: 'note', maxlength: 600, placeholder: 'What stayed with you?', 'aria-label': 'Your note' })
+  note.value = drafts.get(b.id) ?? b.note ?? ''
+  const save = h('button', { class: 'save', on: () => change('set_note', { book: b.id, note: note.value }) }, 'Save the note'), dirty = () => { save.disabled = note.value.trim() === (b.note || '') }
+  note.addEventListener('input', () => { drafts.set(b.id, note.value); dirty() })
+  dirty()
+  return [
+    card(null, h('div', { class: 'row', style: 'min-height:56px' }, h('span', { class: 'grow' }, h('small', { class: 'dim' }, 'Finished on'), h('b', {}, day(b.finished, { day: 'numeric', month: 'short', year: 'numeric' }))), h('span', {}, num(b.pages) + ' pages')),
+      h('button', { class: 'row', id: 'genre', style: 'min-height:56px', 'aria-expanded': String(editing), on: () => { editing = !editing; sheet() } }, h('span', { class: 'grow' }, h('small', { class: 'dim' }, 'Genre'), h('b', {}, b.genre)), icon('pencil'))),
+    editing && h('div', { class: 'chips', id: 'genres' }, L.genres.map((g) => g.genre).sort((x, y) => x.localeCompare(y)).map((g) => h('button', { 'aria-pressed': String(g === b.genre), on: () => { if (g !== b.genre) change('set_genre', { book: b.id, genre: g }) } }, g))),
+    note, save]
+}
+
+let failure = 0
+async function change(name, params) {
+  try { await orca.request(name, params) } catch (e) {
+    const p = h('p', { role: 'alert', style: 'color:var(--bad)' }, e.message)
+    $('sheet')?.append(p)
+    clearTimeout(failure)
+    failure = setTimeout(() => p.remove(), 5000)
+  }
+}
+// Done, by the page or by the app's Undo: shown at once, before the files follow.
+orca.onDone((name, params, b) => {
+  if (name === 'set_page') { L.reading = b; return draw() }
+  if (name === 'set_note') drafts.delete(b.id)
+  byId.set(b.id, b)
+  for (const [m, p] of loaded) loaded.set(m, { books: p.books.map((x) => x.id === b.id ? b : x) })
+  if (results?.books) results.books = results.books.map((x) => x.id === b.id ? b : x)
+  if (name === 'set_genre') editing = false
+  draw()
+})
+
+orca.onButton(() => { tab('books', L.months.at(-1).month); $('find').focus() })
+orca.onData(({ library }) => {
+  if (!L) { by = orca.memory.by || 'books'; since = orca.memory.seen || library.today }
+  L = library
+  if (at.view === 'genre') asked = ''
+  remember()
+  draw()
+})
+orca.onScreen((name) => {
+  const [place, book = ''] = name.split('#'), [view, ...what] = place.split('/'), moved = place !== where(at.view, at.what)
+  if (moved && (view === 'genre' || at.view === 'genre')) { results = null; asked = '' }
+  if (at.book !== book) editing = false
+  at = { view: views[view] ? view : '', what: what.join('/') || (view === 'books' && L ? L.months.at(-1).month : ''), book }
+  draw()
+  if (moved) $('main').scrollTop = 0
+  if (book && book !== 'reading' && !byId.has(book)) orca.request('search', { book }).then((r) => { know(r.books); draw() }, () => {}) // a link to a book not read yet
+})
+</script>
+</body>
+</html>

@@ -825,7 +825,7 @@ PT.update({
 "Open the chat": "Abrir o chat", "%@'s app": "App do %@", "Notifications of this app": "Notificações deste app",
 "%d decision": "%d decisão", "%d decisions": "%d decisões", "%@ gets them in %@": "%@ recebe em %@", "%@ gets them once you finish here": "%@ recebe quando você terminar aqui",
 "%@ gets them as soon as Orca answers": "%@ recebe assim que o Orca responder",
-"%@ is away. What you decide waits until it is back.": "%@ está fora do ar. O que você decidir espera ele voltar.", "Two plants are dry.": "Duas plantas estão secas.", "%@ gets them when %@ is back": "%@ recebe quando %@ voltar", "Tell it now": "Avisar agora",
+"%@ is away. What you decide waits until it is back.": "%@ está fora do ar. O que você decidir espera ele voltar.", "Two plants are dry.": "Duas plantas estão secas.", "Two new suggestions for your next book.": "Duas sugestões novas para o seu próximo livro.", "%@ gets them when %@ is back": "%@ recebe quando %@ voltar", "Tell it now": "Avisar agora",
 "Decision sent to %@": "Decisão enviada ao %@", "%d decisions sent to %@": "%d decisões enviadas ao %@",
 "Why? (optional)": "Por quê? (opcional)", "Other": "Outro", "Another reason": "Outro motivo", "Sent to %@": "Enviado ao %@", "Sending…": "Enviando…",
 "Nothing here.": "Nada aqui.", "Edit “%@”": "Editar “%@”", "Delete “%@”": "Apagar “%@”", "Written by you": "Escrita por você",
@@ -834,7 +834,13 @@ PT.update({
 "In use": "Em uso", "Use this one": "Usar esta", "Screen in use: %@": "Tela em uso: %@", "Pin to home screen": "Fixar na tela inicial",
 "Went back to an earlier screen": "Voltou a uma tela anterior", "Uses your latest screen again": "Usa de novo a sua última tela",
 "The phone does not show your app/screen.json now. The screen in use is in app/chosen/: to change the screen, copy its files, change the copy and keep its basedOn.": "O celular não mostra o seu app/screen.json agora. A tela em uso está em app/chosen/: para mudar a tela, copie os arquivos dela, mude a cópia e mantenha o basedOn.",
-"This block did not load.": "Este bloco não carregou.",
+"This block did not load.": "Este bloco não carregou.", "This page did not load.": "Esta página não carregou.", "Things to decide": "Para decidir", "Undone": "Desfeito",
+"What this app does directly": "O que este app faz direto", "A tap in the app does these at once, without asking the bot. Each change is written down for it.": "Um toque no app faz isto na hora, sem perguntar ao bot. Cada mudança fica anotada para ele.",
+"%@ is away. This is the last it had.": "%@ está fora do ar. Isto é o último que ele tinha.", "Not available here: this bot lives on another computer.": "Não disponível aqui: este bot fica em outro computador.",
+"Too many requests at once. Try again in a moment.": "Pedidos demais de uma vez. Tente de novo em instantes.", "It may not have been done. Look before you try again.": "Pode não ter sido feito. Confira antes de tentar de novo.",
+"This can no longer be undone.": "Isto não pode mais ser desfeito.", "The bot's program took too long, and was stopped.": "O programa do bot demorou demais e foi parado.", "The bot's program failed (%@).": "O programa do bot falhou (%@).",
+"%d change made directly in your app:": "%d mudança feita direto no seu app:", "%d changes made directly in your app:": "%d mudanças feitas direto no seu app:",
+"Your program already did them. They are in app/actions.jsonl.": "Seu programa já as fez. Estão em app/actions.jsonl.",
 "Bot apps": "Apps dos bots", "What a bot tells you from its app. Each app's menu mutes its own.": "O que um bot avisa pelo app dele. O menu de cada app silencia o seu.",
 })
 used = set()

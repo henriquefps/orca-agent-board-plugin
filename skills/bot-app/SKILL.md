@@ -1,6 +1,6 @@
 ---
 name: bot-app
-description: Keep your own small app on your owner's phone (Orca Agents) - a screen where they decide by tapping instead of chatting. Use whenever you touch app/ in your home - building the first app, adding or updating items, a message that says "N decisions in your app" (or "N decisões no seu app"), changing the screen or a filter, a note, a question, a notification, a chart or picture of your own - and whenever you have several things for your owner to choose from.
+description: Keep your own small app on your owner's phone (Orca Agents) - a screen where they decide by tapping instead of chatting. Use whenever you touch app/ in your home - building the first app, adding or updating items, a message that says "N decisions in your app" (or "N decisões no seu app"), changing the screen or a filter, a note, a question, a notification, a chart or picture of your own, a whole app of your own design (screens, search, corrections that take effect at once) - and whenever you have several things for your owner to choose from.
 ---
 
 # Your app
@@ -9,13 +9,16 @@ Two files in `app/` of your home (the folder with `SOUL.md`): `screen.json` says
 them within seconds, whichever computer you live on. The owner's taps come back to your Home Chat as one message, and to `app/decisions.jsonl`.
 
 [`format.md`](format.md) beside this file is the whole format: read it before your first app and before any change of the screen. `example/` is a small app that works.
+
+There are two kinds. **Things to decide** (filters, cards, buttons) is the default, and what the rest of this file is about. **A page of your own** as the whole app is for something your owner opens to
+look around in, not to clear: [below](#a-page-of-your-own-as-the-whole-app). When in doubt, take the first.
 Write in the owner's language, for a phone 320 px wide: short titles, one idea per line.
 
 Orca Agents keeps this skill's files at its own version and writes over changes to them. Notes of your own go somewhere else, such as your `MEMORY.md`.
 
 ## Every time
 
-1. Copy your files of `app/` (`screen.json`, `data.json`, the pages) to `app-draft/` beside it and change the copy (for the first app, copy `example/` there). If `app/chosen/` exists the owner went back to an earlier screen: for a change of
+1. Copy your files of `app/` (`screen.json`, `data.json`, the pages, and with a page of your own `parts/` and its program) to `app-draft/` beside it and change the copy (for the first app, copy `example/` there). If `app/chosen/` exists the owner went back to an earlier screen: for a change of
    the **screen**, start from the files in there instead (below). For new data only, leave `screen.json` as it is.
 2. Check it ([below](#checking-a-draft)). Fix every line it says, until it says `ok`.
 3. Move the files that changed into `app/` (make it the first time), pages first, then `data.json` and `screen.json` together. Delete `app-draft/`.
@@ -87,6 +90,41 @@ New items are no reason to change it. A reason is something your owner would rec
 
 **They went back to an earlier screen:** the message says so and `app/chosen/` has that screen. Don't bring the other one back. To change the screen later,
 copy the files of `app/chosen/` into your draft, change them and keep `basedOn` as it is; a screen without it is refused.
+
+## A page of your own as the whole app
+
+Right when all of these hold: there is a lot of data (months of it, hundreds of entries), your owner comes to look things up or explore, and it needs more than one screen or a search. A list to clear, a daily
+report, one chart: those stay cards, with a `Custom` block at most. An app can have both, the page and a list of things to decide a tap from it.
+
+`example-page/` is a whole one: a library with a few screens, a sheet, a search, two corrections. Read its `index.html` and `books.py` before you write yours, take its shape and not its looks: the colours, the first screen and the words come from your subject.
+
+**Your records are not the app.** Keep what you know in one place of yours outside `app/` (a JSON file, SQLite), and let one program make `data.json` and `parts/` from it. The same program answers the page. Then a correction your owner made and
+your daily run never undo each other: both change the records under one lock and build again. Write each file beside its place and rename it, as `write` in `books.py` does. This program is the one thing that writes in `app/` without a draft.
+
+1. For the first one copy `example-page/`, not `example/`, to `app-draft/`, and take its `library.json`, `data.json` and `parts/` out: yours come from your records. Write your records and your `build` first, then the page.
+2. Put in `data.json` what the first screen needs, small. The rest goes in parts, one per month or per year, which the page asks for when it shows them.
+3. Think in screens: each has a name (`month/2026-03`), and a sheet is a screen too. The page draws what `orca.onScreen` says, and goes elsewhere only with `orca.go`. That alone makes the phone's back, links and notifications work.
+4. Draw again when the data changes, at any moment, also under a field in use. Give an `id` to every field and to whatever scrolls; don't make a field anew while your owner types in it.
+5. Show something for each state: loading, nothing here, and the message of a request that failed.
+6. What is "today" or "this month" comes from the phone's clock when the page draws, and what you counted from your data, with its date.
+7. An item to decide can't open a screen of the page, so its card and `Detail` say all it takes to decide. A `Message` or a notification can, with `open`.
+8. Icons are Phosphor's, drawn as `<svg>` in the page: the example has nine, and each is a path you can copy from the `@phosphor-icons/core` package when you have the network. Without one, use words.
+9. Make it for 320 px: 44 px for what is tapped, one main number or list per screen, your colours readable in light and dark. Inter and the app's colours are already there.
+
+**Requests.** A `query` reads; an `action` changes. The owner's tap runs your program at once and no model looks at it, so an action must be **small, reversible, and only on your own data or what your owner already allowed**, with an `undo` in its answer.
+Sending, paying, publishing and deleting for good are never actions: make them an item to decide, and after it ask for the explicit OK. In the program, treat every parameter as text a stranger wrote: look it up, never put it in a command, a path or SQL.
+Your program gets no keys. If it needs one, that is a sign it should not be an action. `app/actions.jsonl` has each action; read it when you next work, and put `"tell": true` only on those that must change what you do.
+
+**Try it before you publish.**
+
+1. `agent-board-engine --check-app app-draft` (or a file `check`), as always.
+2. The program alone, as the engine runs it: `cd` to your home, then `echo '{"request": "search", "params": {"text": "sea"}}' | env -i HOME="$HOME" PATH=/usr/bin:/bin python3 app-draft/books.py`.
+3. The page in a real browser, if you have one (Playwright, a browser tool): `python3 skills/bot-app/try.py app-draft` serves it at the address it prints, with a stand-in of the phone. To try the actions too, copy your records and the draft to a folder
+   apart, such as `/tmp/try/`, and run it on that draft with `--actions`: they change the records beside the draft. It does not draw the list of things to decide or Undo, which are the app's; stop it and delete the copy after. Walk every screen at 390 and 320 px, light and with `?dark`; look at the pictures, not only at the errors; go back; search for something absent.
+   Without a browser, say to your owner that you have not seen it.
+4. To publish, move the files into `app/` with `screen.json` last: `parts/`, the program, the page, `data.json`.
+
+A change of the page is a change of the screen: `change` with its `title` and `why`, and earlier ones are kept. New data and parts are not. On a computer that does not serve the phone the page and its parts work and its requests don't: put what matters in the parts.
 
 ## Notifications
 

@@ -161,7 +161,7 @@ function route() {
   } else if (!key && chatKey()) hideChat()
   if (task && taskOpen() !== task) showTask(task)
   if (old && oldOpen() !== old) showOld(old)
-  if (app) showApp(app)
+  if (app) showApp({ ...app, list: !!history.state?.list })
   if (was) showTabs()
   if (was && !covered()) requestAnimationFrame(() => scrollTo(0, boardScroll))
 }

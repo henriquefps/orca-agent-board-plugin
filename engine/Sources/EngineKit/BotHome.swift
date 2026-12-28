@@ -194,13 +194,37 @@ struct BotAppCopy: BotAppFiles {
     var stamp: String { parts.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value.stamp)" }.joined(separator: "|") }
 
     func stamp(_ pages: [String]) -> String { stamp }
+    func stamp(of name: String) -> String? { parts[name]?.stamp }
+    func partFiles() -> Result<[String], BotAppError> {
+        if case .failure(let e)? = parts[BotAppFolder.parts]?.content { return .failure(e) }
+        return .success(parts.keys.filter { $0.hasPrefix(BotAppFolder.parts + "/") }.sorted())
+    }
     func read(_ name: String) -> Result<Data, BotAppError> { parts[name]?.content ?? .failure(.missing(name)) }
 
     /// Reads the folder; what `old` has and did not change is not read again. Nil when there is no such folder.
     init?(_ home: BotHome, _ dir: String, old: BotAppCopy? = nil) async throws {
         guard let names = try await home.list(dir) else { return nil }
         for name in [BotAppFolder.screen, BotAppFolder.data] { parts[name] = try await Self.part(home, dir, name, names[name], old?.parts[name]) }
-        for name in pageNames() { parts[name] = try await Self.part(home, dir, name, names[name], old?.parts[name]) }
+        let (pages, whole) = pageNames()
+        for name in pages { parts[name] = try await Self.part(home, dir, name, names[name], old?.parts[name]) }
+        guard whole, let folder = names[BotAppFolder.parts] else { return }
+        guard folder.isFolder else { parts[BotAppFolder.parts] = Part(stamp: "link", content: .failure(.notFolder(BotAppFolder.parts))); return }
+        let there = try await home.list("\(dir)/\(BotAppFolder.parts)") ?? [:]
+        switch BotAppFolder.partFiles(there.keys) {
+        case .failure(let e): parts[BotAppFolder.parts] = Part(stamp: e.text, content: .failure(e))
+        case .success(let all):
+            // One too many is read, for the check to say so. Eight at a time: each is a call over the link.
+            let files = Array(all.prefix(BotAppFolder.maxParts + 1)), last = old?.parts ?? [:]
+            for at in stride(from: 0, to: files.count, by: 8) {
+                try await withThrowingTaskGroup(of: (String, Part).self) { group in
+                    for f in files[at..<min(at + 8, files.count)] {
+                        let entry = there[String(f.dropFirst(BotAppFolder.parts.count + 1))], old = last[f]
+                        group.addTask { (f, try await Self.part(home, dir, f, entry, old)) }
+                    }
+                    for try await (f, p) in group { parts[f] = p }
+                }
+            }
+        }
     }
     private static func part(_ home: BotHome, _ dir: String, _ name: String, _ entry: BotEntry?, _ old: Part?) async throws -> Part {
         let missing = Part(stamp: "-", content: .failure(.missing(name)))
@@ -249,7 +273,7 @@ struct BotSkill {
         for (path, data) in files.sorted(by: { $0.key < $1.key }) {
             let sub = (path as NSString).deletingLastPathComponent, name = (path as NSString).lastPathComponent
             if folders[sub] == nil {
-                if let e = have[sub], !e.isFolder { continue }
+                if let e = have[String(sub.prefix { $0 != "/" })], !e.isFolder { continue }
                 folders[sub] = try await home.list("\(Self.dir)/\(sub)") ?? [:]
             }
             let old = folders[sub]![name], full = "\(Self.dir)/\(path)"
