@@ -1245,6 +1245,7 @@
 "Your app's files have errors, so the phone keeps the last version that worked:" = "Your app's files have errors, so the phone keeps the last version that worked:";
 "Check a corrected copy as your skill bot-app says, and then write them again." = "Check a corrected copy as your skill bot-app says, and then write them again.";
 "This bot has no app." = "This bot has no app.";
+"The computer is still reading its bots. Try again in a moment." = "The computer is still reading its bots. Try again in a moment.";
 "This is no longer in the app." = "This is no longer in the app.";
 "The bot already has this one." = "The bot already has this one.";
 "Send these decisions first." = "Send these decisions first.";

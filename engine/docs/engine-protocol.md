@@ -466,6 +466,7 @@ Error codes:
 |---|---|
 | `bad_request` | the line is not JSON, or a parameter is missing or has the wrong type |
 | `unknown_intent` | the engine does not know this `type` |
+| `not_ready` | `app.*`: the engine just started and has not read the bots yet; ask again |
 | `not_found` | the agent, workspace, group, profile or machine is not on the board |
 | `unavailable` | the action is not possible now (Rename on a machine read through the CLI, no Orca CLI, `close.confirm` with no dialog open) |
 | `busy` | the same machine is already pairing |

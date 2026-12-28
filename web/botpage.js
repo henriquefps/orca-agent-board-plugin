@@ -34,7 +34,7 @@ export function initPage(u, state, h) {
   // While its page runs the app is marked, and not when the phone leaves it: one that froze the app is not opened again by itself.
   const mark = () => { if (P.live) hooks.loading(key(), !document.hidden) }
   document.addEventListener('visibilitychange', () => { mark(); if (document.hidden) save() })
-  addEventListener('pagehide', () => { if (P.live) hooks.loading(key(), false); save() })
+  addEventListener('pagehide', save)
 }
 
 const root = () => A.app?.screen.find((c) => c.id === 'root' && c.component === 'Page')

@@ -3439,10 +3439,25 @@ for (const [width, dark] of [[390, true], [320, false]]) {
   fs.cpSync(`${repo}web`, web, { recursive: true, dereference: true }); fs.cpSync(`${repo}skills`, `${folder}/skills`, { recursive: true })
   const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)) }) })
   const lang = await (await fetch(`${base}/strings.json`)).json().then((j) => j.locale.startsWith('pt') ? 'pt_BR.UTF-8' : 'en_US.UTF-8')
-  const engine = spawn(process.env.AGENT_BOARD_ENGINE || `${repo}engine/.build/debug/agent-board-engine`, ['--serve', String(port), '--demo', '--web', web], { stdio: 'ignore', env: { ...process.env, LANG: lang, AGENT_BOARD_OWNER: owner, AGENT_BOARD_STRINGS: `${repo}mac/resources` } })
+  const begin = () => spawn(process.env.AGENT_BOARD_ENGINE || `${repo}engine/.build/debug/agent-board-engine`, ['--serve', String(port), '--demo', '--web', web], { stdio: 'ignore', env: { ...process.env, LANG: lang, AGENT_BOARD_OWNER: owner, AGENT_BOARD_STRINGS: `${repo}mac/resources` } })
+  const up = async () => { for (let i = 0; i < 1200 && !(await fetch(base).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 25)) }
+  let engine = begin()
   try {
-    target.port = port
-    for (let i = 0; i < 120 && !(await fetch(base).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 250))
+    // An engine that has just started has not read its bots: an app opened then waits for it, and one that is open goes on following its bot.
+    target.port = port; await up()
+    const early = await browser.newContext({ viewport: { width: 320, height: 640 } }), first = await early.newPage(); await first.goto(`${base}/#app=${encodeURIComponent('Local|folder:bot-shelf')}?genres`)
+    const came = await first.waitForSelector('#ba-own iframe', { timeout: 15000 }).then(() => true, () => false)
+    await first.goto('about:blank'); await first.goto(`${base}/#app=${encodeURIComponent('Local|folder:bot-shelf')}`); await first.waitForSelector('#ba-own iframe')
+    // The app loaded again while the bot's page was still on its way: nothing froze, so it is not held back.
+    await early.route('**/chat/app?**', async (r) => { await new Promise((d) => setTimeout(d, 1500)); await r.continue().catch(() => {}) })
+    await first.reload(); await first.waitForSelector('#ba-own iframe'); await first.reload(); await first.waitForSelector('#ba-own iframe, #ba-own .ba-off')
+    const held = await first.locator('#ba-own .ba-off').count(); await early.unrouteAll({ behavior: 'ignoreErrors' })
+    ok(!held, `the app loaded again while a bot's page was loading: the page is not taken for one that froze it (${held})`)
+    engine.kill(); await new Promise((r) => engine.on('exit', r)); engine = begin(); await up(); await first.waitForTimeout(4000)
+    const screen = `${os.tmpdir()}/agent-board-demo-apps-${port}/shelf/app/screen.json`; fs.writeFileSync(screen, fs.readFileSync(screen, 'utf8').replace(' "showsList": true,', ''))
+    const follows = await first.waitForSelector('.ba-todo', { timeout: 20000 }).then(() => true, () => false); await early.close()
+    ok(came && follows, `engine just started: a bot's app opened then comes up, and one that was open follows its bot (${came}, ${follows})`)
+
     const start = async () => { const { ctx, page } = await open(browser, { width: 320, height: 640 }); await page.evaluate(() => navigator.serviceWorker.ready); const loads = []; page.on('load', () => loads.push(1)); return { ctx, page, loads } }
     const [free, typing] = await Promise.all([start(), start()]), shelf = `#app=${encodeURIComponent('Local|folder:bot-shelf')}`
     await free.page.evaluate((h) => { location.hash = h }, `${shelf}?genres`)

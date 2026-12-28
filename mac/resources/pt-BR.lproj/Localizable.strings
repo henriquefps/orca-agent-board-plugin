@@ -1245,6 +1245,7 @@
 "Your app's files have errors, so the phone keeps the last version that worked:" = "Os arquivos do seu app têm erros, então o celular mantém a última versão que funcionou:";
 "Check a corrected copy as your skill bot-app says, and then write them again." = "Confira uma cópia corrigida como a sua skill bot-app explica, e então escreva de novo.";
 "This bot has no app." = "Este bot não tem app.";
+"The computer is still reading its bots. Try again in a moment." = "O computador ainda está lendo os bots. Tente de novo em instantes.";
 "This is no longer in the app." = "Isto não está mais no app.";
 "The bot already has this one." = "O bot já recebeu esta.";
 "Send these decisions first." = "Envie estas decisões primeiro.";

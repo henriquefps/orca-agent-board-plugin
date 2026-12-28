@@ -117,7 +117,7 @@ its Home Chat, once.
 - **WebSocket** (the page's own, the same access as the chat's): `app.open {bot}` is followed by `app` lines, the whole app each time something in it
   changes: `name`, `avatar`, `screen`, `data`, `decisions` (each with its `stage`: `pending`, `sending`, `sent`), `left` (ms), `held`, `late`, `muted`, `working`,
   `open` (the notification's), `parts` (name and hash), `typed` (the addresses its page sent in actions), `direct` (its program can run here), `screens` (the kept ones: `id`, `at`, `title`, `used`), `change` (until answered: `back`, `title`, `why`) and `home`; `gone` when it has none. `app.decide {bot, component, event, target, text}`, `app.undo {bot, decision}`, `app.send`,
-  `app.hold {bot, on}`, `app.mute {bot, on}`, `app.use {bot, screen}`, `app.keep {bot}` (the change was seen), `app.close`. The engine takes only what the screen declares for an item that is there, in its state.
+  `app.hold {bot, on}`, `app.mute {bot, on}`, `app.use {bot, screen}`, `app.keep {bot}` (the change was seen), `app.close`. While the engine has not read the bots yet (it just started) each is refused with `not_ready`, and the page asks again. The engine takes only what the screen declares for an item that is there, in its state.
 - **Addresses:** `#app=<bot>`, `#app=<bot>/<item>` and `#app=<bot>?<screen of its page>`. A notification's id is `app:<bot>`, so both kinds of phone open `#chat=app:<bot>`, which the page takes to
   the app at what the notification opens. A pinned icon opens `#app=<bot>` (`Chat.pin`, `OrcaShell.pin`; `status().pins` says the app and the launcher can).
 - **The page** (`web/botapp.js`) draws everything the bot wrote as text, but a Custom page, and checks a link again before it makes one.

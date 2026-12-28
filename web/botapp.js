@@ -11,7 +11,7 @@ let ui = null
 /** The app on screen: its bot, the engine's last line, and what is only this page's (`why`: the item decided last, which
  *  asks for a reason; `other`: in the owner's own words; `show`: the item just decided from a Custom page). Of an app that is a page of the bot's own
  *  (botpage.js): `screen`, where that page is; `list`, whether its list of things to decide is over it; `savedAt`, of the version kept here, until the engine's comes. */
-const A = { screen: '', list: false, savedAt: 0, opened: false, bot: null, app: null, open: null, filter: null, why: null, other: false, endsAt: 0, tappedAt: 0, timer: 0, tick: 0, error: '', show: null }
+const A = { screen: '', list: false, savedAt: 0, opened: false, bot: null, app: null, open: null, filter: null, why: null, other: false, endsAt: 0, tappedAt: 0, timer: 0, tick: 0, again: 0, error: '', show: null }
 /** Where each app was left: its filter and scroll. */
 const left = new Map(place?.app ? [place.app] : [])
 const $ = (sel, el = document) => el.querySelector(sel)
@@ -24,6 +24,8 @@ export function initBotApp(u) {
   // Pages that were loading when this page last ended: one of them may be what froze it, so they wait for a tap.
   stuck = new Set(ui.store.get('baLoading', []))
   ui.store.set('baLoading', [])
+  // One that froze the app never gets here: a page still loading when the app reloads or closes did nothing wrong.
+  addEventListener('pagehide', () => ui.store.set('baLoading', []))
   initPage(u, A, { draw, value, loading, stuck: (key) => stuck.has(key), freed: (key) => stuck.delete(key), onList: () => openList(), ask: (f, id, actions) => askFor(f, id, part(actions)) })
   addEventListener('message', (e) => {
     const f = [...document.querySelectorAll('#botapp .ba-page')].find((x) => x.contentWindow === e.source)
@@ -82,10 +84,13 @@ export function hideApp() {
 }
 
 async function ask() {
+  clearTimeout(A.again)
   const bot = A.bot, r = await ui.send('app.open', { bot })
   if (A.bot !== bot || r.ok || r.error?.code === 'offline') return
+  // The engine just started and has not read its bots: until it says yes the open app would hear nothing more, also one that is on screen.
   // Opened by its icon or an old link: the best place there is, once the board says which.
-  if (!A.app && !ui.appGone(bot)) return void setTimeout(() => { if (A.bot === bot && !A.app && ui.connected()) ask() }, 1000)
+  if (r.error?.code === 'not_ready' || (!A.app && !ui.appGone(bot))) return void (A.again = setTimeout(() => { if (A.bot === bot && ui.connected()) ask() }, 1000))
+  A.app = null
   A.error = r.error?.message || ''
   draw()
 }
