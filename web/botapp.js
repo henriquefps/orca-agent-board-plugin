@@ -147,14 +147,15 @@ export function draw() {
     const mark = mine.some((x) => f.mark?.includes(stateOf(x)) && !decisionOf('item', x.id))
     return `<button aria-pressed="${f.id === A.filter}" data-act="ba-filter" data-v="${esc(f.id)}">${mark ? `<span class="ba-dot"></span><span class="sr-only">${esc(t('Needs you'))}</span>` : ''}${esc(f.label)} <span>${n}</span></button>`
   }).join(''))
-  // The blocks in order; what is not the list or an editable list belongs to the first filter.
+  // The blocks in order, under a line when the bot's computer is away; what is not the list or an editable list belongs to the first filter.
   const blocks = part('root').children.map(part).filter((c) => ['List', 'EditableList'].includes(c.component) || A.filter === (filters[0]?.id ?? null))
   const first = A.filter === (filters[0]?.id ?? null), leads = (c) => c.component === 'Message' && value(c.value)?.open
   // While the bot's change of the screen waits for the owner's answer, its questions wait too.
   const now = blocks.filter((c) => !(a.change && c.component === 'Message' && c.answers && !leads(c)))
   const rows = now.flatMap((c) => c.component === 'List' ? listRows(c, bySt) : [{ id: `block:${c.id}`, html: () => block(c) }])
+  if (a.away) rows.unshift({ id: 'away', html: () => `<div class="ba-away">${icon('wifi-slash')}<span>${esc(t('%@ is away. What you decide waits until it is back.', a.away))}</span></div>` })
   if (first) {
-    if (a.change) rows.splice(Math.max(0, now.findIndex((c) => !leads(c))), 0, { id: 'change', html: changed })
+    if (a.change) rows.splice(Math.max(0, now.findIndex((c) => !leads(c))) + (a.away ? 1 : 0), 0, { id: 'change', html: changed })
     // A decision not sent yet whose block this screen does not have still shows, with its Undo.
     rows.push(...a.decisions.filter((d) => d.stage === 'pending' && d.kind !== 'item' && !blocks.some((c) => c.id === d.component)).map((d) => ({ id: `decision:${d.id}`, html: () => doneHtml(d, d.title || d.text) })))
   }
@@ -336,10 +337,11 @@ function bar() {
   el.hidden = !n
   if (!n) return
   const s = Math.max(0, Math.ceil((A.endsAt - Date.now()) / 1000)), clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-  const says = a.late ? t('%@ gets them as soon as Orca answers', a.name) : a.held ? t('%@ gets them once you finish here', a.name) : t('%@ gets them in %@', a.name, clock)
+  const says = a.away ? t('%@ gets them when %@ is back', a.name, a.away) : a.late ? t('%@ gets them as soon as Orca answers', a.name) : a.held ? t('%@ gets them once you finish here', a.name) : t('%@ gets them in %@', a.name, clock)
   if (!el._built) { el._built = true; el.innerHTML = `<div class="grow"><b></b><div class="sub"></div></div><button class="btn primary" data-act="ba-send">${esc(t('Tell it now'))}</button>` }
   $('b', el).textContent = t(n === 1 ? '%d decision' : '%d decisions', n)
   $('.sub', el).textContent = says
+  $('button', el).hidden = !!a.away
 }
 
 // MARK: Sheets. While one is open the engine's countdown waits.

@@ -38,7 +38,7 @@ public struct BotAskVM: Encodable { var text: String; var time: String; var more
 
 extension ViewModels {
     public static func bots(_ i: BoardInputs) -> BotsVM {
-        let rows = i.snapshot.workspaces.filter(\.isBot).map { w in (w: w, asks: w.staleSince == nil ? w.agents.filter(isWaiting) : []) }
+        let rows = (i.snapshot.workspaces.filter(\.isBot) + i.absentBots).map { w in (w: w, asks: w.staleSince == nil ? w.agents.filter(isWaiting) : []) }
             .map { (w: $0.w, asks: $0.asks, needs: !$0.asks.isEmpty || i.apps[$0.w.id].map { $0.count > 0 } ?? false) }
             .sorted { a, b in a.needs != b.needs ? a.needs : a.w.lastAt > b.w.lastAt }
         let used = Set(rows.compactMap(\.w.botGroup))

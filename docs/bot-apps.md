@@ -11,7 +11,11 @@ instead of chatting. The phone draws it ([`phone.md`](phone.md#the-bots)); what 
 |---|---|---|---|
 | ![](screenshots/phone-bot-app-screens-dark.png) | ![](screenshots/phone-bot-app-asked-320-pt.png) | ![](screenshots/phone-bot-app-others-320-pt.png) | ![](screenshots/android-pin-light.png) |
 
-Demo data (`agent-board-engine --serve <port> --demo`): Flat Scout, whose flats are invented.
+| The bot's computer is away |
+|---|
+| ![](screenshots/phone-bot-app-away-320-pt.png) |
+
+Demo data (`agent-board-engine --serve <port> --demo`): Flat Scout, whose flats are invented, and Plant Sitter, whose computer is away.
 
 ## Using it
 
@@ -36,14 +40,15 @@ Demo data (`agent-board-engine --serve <port> --demo`): Flat Scout, whose flats 
 - **A block of the bot's own** (a chart, a map) may be among the others. A touch on an item there opens that item with its buttons; you decide there, and land on its line with **Undo**.
 - **Pin to home screen** (⋯, in the Android app): an icon with the bot's picture and name that opens its app. When the bot has no app any more it opens its
   chat, or the Bots tab when the bot is gone. The row is not in a browser, nor in an Android app from before it.
-- **Only bots of the computer that serves the phone** have their app there.
+- **Bots of every computer** the board reads over OrcaLink have their app there, Windows included. A computer that is only read through the CLI (not paired in Settings › Connection) gives none.
+- **The bot's computer is off or away** for more than a minute: the app says so and shows the last it had. You decide as always; the bot gets it, once, when its computer is back.
 
 ## For a bot
 
-The skill [`bot-app`](../skills/bot-app/SKILL.md) teaches a bot to build its app and keep it: copy the folder into the bot's `skills/`. The format of its files, the check to run before
+The skill [`bot-app`](../skills/bot-app/SKILL.md) teaches a bot to build its app and keep it: copy the folder into the bot's `skills/`, once. From then on the engine that serves the phone keeps it at its own version. The format of its files, the check to run before
 publishing and what comes back are in the skill's [`format.md`](../skills/bot-app/format.md), the only description of them, with a whole app in [`example/`](../skills/bot-app/example/).
 
-The engine looks at the folder each second and runs the same check as `--check-app`. While the files have errors the phone keeps the last version
+The engine looks at the folder each second, on another computer [as below](#a-bot-of-another-computer), and runs the same check as `--check-app`. While the files have errors the phone keeps the last version
 that passed, also after a restart of the engine. A version that stays broken for 10 seconds with no chat of the bot at work is told to
 its Home Chat, once.
 
@@ -61,10 +66,10 @@ its Home Chat, once.
 
 ## How it works
 
-- **Engine** (`BotAppFormat.swift`: the folder and the check; `BotApps.swift`: the rest). The bots are those of this computer in the board's last
-  read; a bot's folder is opened once per look and its files by name under it, without following links.
+- **Engine** (`BotAppFormat.swift`: the folder and the check; `BotHome.swift`: a bot's home on this or another computer, and the skill; `BotApps.swift`: the rest). The bots are those in the board's last
+  read; on this computer a bot's folder is opened once per look and its files by name under it, without following links.
 - **Kept** in `bot-apps/` of the config folder (0600), per bot: the last version that passed with its pages, the last 10 screens with theirs, which one the owner chose, the decisions waiting, the messages on their way,
-  the delivered ones the bot has not dealt with, the notification ids already sent, and the mute.
+  the delivered ones the bot has not dealt with, the notification ids already sent, and the mute; for a bot of another computer also its name, picture and Home Chat.
 - **Neither lost nor twice.** A tap is saved before the phone hears it worked. When the countdown ends and the Home Chat answers, the decisions become one
   message, saved with an operation id before it is sent. Without a clear answer (Orca away, an engine restart in the middle) the
   same message goes again under the same id to the same chat, and Orca takes it once. A refusal means it was not taken: it
@@ -92,3 +97,20 @@ its Home Chat, once.
   the app at what the notification opens. A pinned icon opens `#app=<bot>` (`Chat.pin`, `OrcaShell.pin`; `status().pins` says the app and the launcher can).
 - **The page** (`web/botapp.js`) draws everything the bot wrote as text, but a Custom page, and checks a link again before it makes one.
 - **Logs** have counts and codes only.
+
+### A bot of another computer
+
+- **The calls** are Orca's own, over the pairing the board already has: `files.readDir`, `files.stat` and `files.readChunk` to read; `files.write`, `files.writeBase64Chunk` and `files.delete` to
+  write, which carry `expectedExecutionHostId: "local"` as Orca's clients do (the workspace is that computer's own; Orca refuses the write when it is not). The engine reaches the names in the
+  bot's home, and what is under `app/`, `app-draft…/` and `skills/bot-app/`.
+- **Links.** Orca follows a link in a bot's folder, also out of it. The engine reads only what the folder's list says is a plain file in plain folders, and checks the list and the file's stamp again before it uses what it read.
+- **When it looks:** every 5 seconds while a phone has the app open or the bot works (and 15 seconds after); every 5 minutes otherwise. A bot without an app: one list of its home, every 15 seconds while it works, else every 10 minutes.
+- **What a look costs:** two lists, and the size and times of each file. A file is read when these changed, and only that one.
+- **Never a mix.** A version counts when two looks, 2 seconds apart, find the same names, sizes and times. An `app/` that is gone counts the same way; a file that is locked, or a home that is not there, says nothing.
+- **Away** is a pairing that is down or does not answer. What the engine has stays, also after a restart and after the board dropped that computer's rows (30 minutes); the row in Bots comes back from
+  what is kept. It goes when the computer answers without that bot. Messages go out once the board has read the computer again.
+- **What is written there** (`decisions.jsonl`, `app/chosen/`) is written before the message that speaks of it. A computer that went away in the middle keeps the message waiting, and what was written is not
+  written twice. A locked file is tried four times, 15 seconds apart; then the message, which has all of it, goes without.
+- **A draft** (on every computer): a file `check` in `app-draft…/` is answered with `result.txt`, by the function behind `--check-app`, and removed.
+- **The skill** (on every computer): at the engine's start and every 6 hours, `skills/bot-app/` of each bot that has it gets the files of this version (`skills/bot-app` beside the web app's
+  folder). Other files there stay. The last line of its `SKILL.md` says the version, so an older engine never takes a newer one's back. A folder that is a link, or a skill of that name that is not ours, is left alone.

@@ -34,7 +34,7 @@ public final class SuggestionFeed {
 
     /// The person sent the chat a message (a reply field, the phone's chat): its suggestion answered the turn before.
     public func sent(_ sessionId: String) {
-        if book.drop(sessionId) { log("suggestion on \(bareSessionId(sessionId).prefix(8)) dropped: a message was sent"); onChange() }
+        if book.drop(sessionId) { log("suggestion dropped: a message was sent"); onChange() }
     }
 
     /// A frame of another stream of the chat (the phone's open chat) said something about its suggestion.
@@ -82,13 +82,13 @@ public final class SuggestionFeed {
         case .frame(let c, let working, let latency):
             changed = book.apply(t.sessionId, c, working: working, now: now)
             if changed, let s = book.suggestion(t.sessionId), s.id != before?.id {
-                log("suggestion on \(t.host) \(t.sessionId.prefix(8)): \(redactedSuggestion(s.text))\(latency.map { ", \($0) ms after the turn ended" } ?? ", cached by the host")")
+                log("suggestion of \(s.text.count) characters\(latency.map { ", \($0) ms after the turn ended" } ?? ", cached by the host")")
             }
         case .ended:
             changed = false // the chat stays as the host left it: a new turn, a send or the host's null drops it
         }
         if changed {
-            if before != nil, book.suggestion(t.sessionId) == nil { log("suggestion on \(t.host) \(t.sessionId.prefix(8)) dropped") }
+            if before != nil, book.suggestion(t.sessionId) == nil { log("suggestion dropped") }
             onChange()
         }
     }

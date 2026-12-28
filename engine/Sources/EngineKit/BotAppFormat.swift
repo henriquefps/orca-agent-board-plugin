@@ -5,10 +5,26 @@ import Foundation
 // that folder and checked before anything of them is used. `--check-app` runs the same check for a bot. The format is a
 // subset of A2UI 1.0; its texts are for a model that corrects its file, so they stay in English.
 
+/// Where an app's files are read from.
+protocol BotAppFiles {
+    /// Differs when a file was written or replaced (`pages`: the Custom blocks').
+    func stamp(_ pages: [String]) -> String
+    /// A plain file's content, or what is wrong with it.
+    func read(_ name: String) -> Result<Data, BotAppError>
+}
+extension BotAppFiles {
+    /// The pages that screen.json's Custom blocks name now.
+    func pageNames() -> [String] {
+        guard case .success(let d) = read(BotAppFolder.screen), let all = BotApp.json(d)?["createSurface"]?["components"]?.array else { return [] }
+        return Set(all.filter { $0["component"]?.string == "Custom" }.compactMap { $0["page"]?.string }.filter(BotAppPage.named)).sorted()
+    }
+}
+
 /// A bot's `app/` folder, held open: each file is opened by its name in it, never through a link.
-final class BotAppFolder {
+final class BotAppFolder: BotAppFiles {
     static let screen = "screen.json", data = "data.json", record = "decisions.jsonl"
     static let limits = [screen: 64 * 1024, data: 512 * 1024], pageLimit = 128 * 1024
+    static func limit(_ name: String) -> Int { limits[name] ?? pageLimit }
     /// Where the engine puts the screen the owner went back to.
     static let chosen = "chosen"
     private let fd: Int32
@@ -18,46 +34,45 @@ final class BotAppFolder {
         fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         if fd < 0 { return nil }
     }
-    /// `app` in a bot's home; nil when it has none, or when it is a link.
-    init?(home: String) {
-        let h = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard h >= 0 else { fd = -1; return nil }
-        fd = openat(h, "app", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        close(h)
+    /// `app` (or another folder) in a bot's home; nil when it has none, or when a step to it is a link.
+    init?(home: String, _ path: String = "app") {
+        var at = open(home, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        for step in path.split(separator: "/") where at >= 0 {
+            let next = openat(at, String(step), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            close(at)
+            at = next
+        }
+        fd = at
         if fd < 0 { return nil }
     }
     deinit { if fd >= 0 { close(fd) } }
 
-    /// Differs when a file was written or replaced (`pages`: the Custom blocks').
-    func stamp(_ pages: [String]) -> String {
-        ([Self.screen, Self.data] + pages).map { name in
-            var s = stat()
-            guard fstatat(fd, name, &s, AT_SYMLINK_NOFOLLOW) == 0 else { return "-" }
-            #if canImport(Darwin)
-            let t = s.st_mtimespec
-            #else
-            let t = s.st_mtim
-            #endif
-            return "\(s.st_ino).\(s.st_size).\(t.tv_sec).\(t.tv_nsec)"
-        }.joined(separator: "|")
+    func using<T>(_ f: (Int32) -> T) -> T { withExtendedLifetime(self) { f(fd) } }
+
+    func stamp(_ pages: [String]) -> String { ([Self.screen, Self.data] + pages).map { stamp(of: $0) ?? "-" }.joined(separator: "|") }
+    func stamp(of name: String) -> String? {
+        var s = stat()
+        guard fstatat(fd, name, &s, AT_SYMLINK_NOFOLLOW) == 0 else { return nil }
+        #if canImport(Darwin)
+        let t = s.st_mtimespec
+        #else
+        let t = s.st_mtim
+        #endif
+        return "\(s.st_ino).\(s.st_size).\(t.tv_sec).\(t.tv_nsec)"
     }
 
-    /// A plain file's content, or what is wrong with it.
     func read(_ name: String) -> Result<Data, BotAppError> {
+        guard let d = bytes(name, max: Self.limit(name)) else { return .failure(errno == ENOENT ? .missing(name) : .notPlain(name)) }
+        return d.count > Self.limit(name) ? .failure(.large(name)) : .success(d)
+    }
+    /// The first `max` + 1 bytes of a plain file; nil with `errno` when it is none.
+    func bytes(_ name: String, max: Int) -> Data? {
         let f = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard f >= 0 else { return .failure(BotAppError("\(name): " + (errno == ENOENT ? "is missing. Write it in this folder." : "can't be read. It must be a plain file, not a link."))) }
+        guard f >= 0 else { return nil }
         let h = FileHandle(fileDescriptor: f, closeOnDealloc: true)
         var s = stat()
-        guard fstat(f, &s) == 0, s.st_mode & S_IFMT == S_IFREG else { return .failure(BotAppError("\(name): must be a plain file.")) }
-        let max = Self.limits[name] ?? Self.pageLimit
-        guard let d = try? h.read(upToCount: max + 1) ?? Data() else { return .failure(BotAppError("\(name): can't be read.")) }
-        return d.count > max ? .failure(BotAppError("\(name): is larger than \(max / 1024) KB, the most allowed.")) : .success(d)
-    }
-
-    /// The pages that screen.json's Custom blocks name now.
-    func pageNames() -> [String] {
-        guard case .success(let d) = read(Self.screen), let all = WireValue.parse(d)?["createSurface"]?["components"]?.array else { return [] }
-        return Set(all.filter { $0["component"]?.string == "Custom" }.compactMap { $0["page"]?.string }.filter(BotAppPage.named)).sorted()
+        guard fstat(f, &s) == 0, s.st_mode & S_IFMT == S_IFREG, let d = try? h.read(upToCount: max + 1) ?? Data() else { errno = EINVAL; return nil }
+        return d
     }
 
     /// Writes the screen the owner went back to in `chosen/`, or takes it away (nil); `pages`: names it may have written before.
@@ -85,13 +100,22 @@ final class BotAppFolder {
         // A delivery tried again after a restart: its lines are at the end.
         try? h.seek(toOffset: UInt64(max(0, Int64(s.st_size) - (2 << 20))))
         let tail = String(decoding: (try? h.readToEnd()) ?? Data(), as: UTF8.self)
+        let new = Self.unrecorded(lines, after: tail)
+        return new.isEmpty || (try? h.write(contentsOf: new)) != nil
+    }
+    /// What to add after `tail`, the end of the record.
+    static func unrecorded(_ lines: [(id: String, line: String)], after tail: String) -> Data {
         let new = lines.filter { !tail.contains("\"id\":\"\($0.id)\"") }.map { $0.line + "\n" }.joined()
-        if new.isEmpty { return true }
-        return (try? h.write(contentsOf: Data(((tail.isEmpty || tail.hasSuffix("\n") ? "" : "\n") + new).utf8))) != nil
+        return Data((new.isEmpty || tail.isEmpty || tail.utf8.last == 0x0A ? new : "\n" + new).utf8)
     }
 }
 
-struct BotAppError: Error, Equatable { var text: String; init(_ text: String) { self.text = text } }
+struct BotAppError: Error, Equatable {
+    var text: String
+    static func missing(_ name: String) -> Self { .init(text: "\(name): is missing. Write it in this folder.") }
+    static func notPlain(_ name: String) -> Self { .init(text: "\(name): can't be read. It must be a plain file, not a link.") }
+    static func large(_ name: String) -> Self { .init(text: "\(name): is larger than \(BotAppFolder.limit(name) / 1024) KB, the most allowed.") }
+}
 struct BotAppErrors: Error { var list: [String] }
 
 /// A checked app.
@@ -114,7 +138,7 @@ struct BotApp {
     }
 
     /// Reads and checks the folder's files.
-    static func load(_ folder: BotAppFolder) -> Result<BotApp, BotAppErrors> {
+    static func load(_ folder: BotAppFiles) -> Result<BotApp, BotAppErrors> {
         var errors: [String] = [], files: [String: Data] = [:]
         for name in [BotAppFolder.screen, BotAppFolder.data] {
             switch folder.read(name) {
@@ -133,10 +157,26 @@ struct BotApp {
         return check(screen: screen, data: data, pages: files)
     }
 
+    /// What a file has; Windows' editors may start it with a byte order mark.
+    static func json(_ d: Data) -> WireValue? { WireValue.parse(unmarked(d)) }
+    static func unmarked(_ d: Data) -> Data { d.starts(with: [0xEF, 0xBB, 0xBF]) ? Data(d.dropFirst(3)) : d }
+
     static func check(screen: Data, data: Data, pages: [String: Data] = [:]) -> Result<BotApp, BotAppErrors> {
+        let screen = unmarked(screen), data = unmarked(data), pages = pages.mapValues(unmarked)
         var c = BotAppCheck(pages: pages)
         let app = c.app(screen, data)
         return app.map { c.errors.isEmpty ? .success($0) : .failure(BotAppErrors(list: c.errors)) } ?? .failure(BotAppErrors(list: c.errors))
+    }
+
+    /// What a bot is told of files it has not published. `token`: of the earlier screen the owner went back to; `now`: the blocks
+    /// of its own screen, which it may keep.
+    static func verdict(_ files: BotAppFiles, token: String?, now: [WireValue]?) -> (ok: Bool, text: String) {
+        switch load(files) {
+        case .failure(let e): return (false, e.list.joined(separator: "\n"))
+        case .success(let app):
+            if let token, app.basedOn != token, now != app.components { return (false, notBased(on: token)) }
+            return (true, "ok: \(app.components.count) components, \(app.items.count) items")
+        }
     }
 
     /// What a bot hears when its new screen would undo the owner's choice by accident.

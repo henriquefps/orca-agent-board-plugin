@@ -164,7 +164,7 @@ last list stays on the phone and reads offline.
 Your Orca bots on every computer, whatever the Agents tab's filters, profile and picked machine are. The tab shows while some
 computer has a bot, and its badge counts the bots that need you. The Agents tab keeps its Bots group.
 
-A bot may have an **app**, a screen of its own where you decide by tapping: [`bot-apps.md`](bot-apps.md).
+A bot, of any computer the board reads over OrcaLink, may have an **app**, a screen of its own where you decide by tapping: [`bot-apps.md`](bot-apps.md). It stays in the list, and opens, while its computer is away.
 
 - **Need you**, first, with its count: each bot with a chat that waits on you (a question, an approval, blocked). A row has the
   bot's picture, its name, the start of what it says there, "+1" when another of its chats waits too, and since when. A tap
@@ -1560,6 +1560,7 @@ sudo needs `tailscale set --operator=$USER` once. On a Mac the script finds Tail
 | The config folder | `~/.config/agent-board/` | `~/Library/Application Support/agent-board/` |
 | The engine and its start script | `~/.local/libexec/agent-board/` | `server/bin/` in the config folder |
 | The web app, and the Android app it offers | `~/.local/share/agent-board/web`, `…/android` | `server/share/agent-board/web`, `…/android` in the config folder |
+| The skill it keeps up to date at the bots that have it ([bot-apps.md](bot-apps.md#a-bot-of-another-computer)) | `~/.local/share/agent-board/skills` | `server/share/agent-board/skills` in the config folder |
 | Bot pictures | `~/.cache/agent-board/avatars/` | `~/Library/Caches/agent-board/avatars/` |
 | Its log | `~/.local/state/agent-board/serve.log`, and `journalctl --user -u agent-board-serve` | `~/Library/Logs/agent-board/serve.log`, and `start.log` for what failed before it |
 | The settings it shares with the computer's app | `settings.json` in the config folder | the Mac app's preferences, `dev.hfps.agent-board` |
@@ -1675,7 +1676,7 @@ node --test web/*.test.mjs                                                      
 - **CI** (`.github/workflows/ci.yml`, every pull request and push to `main`): `swift build` and `swift test` in
   `mac/` and `engine/` on macOS, and the engine's release build that a Mac installs; on Linux (the `swift:6.4.3-noble` image) the strings check, `node --test web/*.test.mjs`,
   `check-contrast.mjs`, the shared package's and the engine's tests, and `check-phone.mjs` in headless Chromium
-  against two `--demo` engines (English and Portuguese); and the Android app's unit tests, lint and debug build. The Keychain and Secret Service tests are skipped there
+  against two `--demo` engines, English and Portuguese at the same time; and the Android app's unit tests, lint and debug build. The Keychain and Secret Service tests are skipped there
   (`ORCALINK_SKIP_KEYCHAIN_TESTS=1`); they run on the developers' machines.
 - The PWA's own words go through `t("…")` and are checked by `mac/scripts/gen-strings.py` like the apps' strings.
 - `tailscale serve` must sit in front for any request to pass: without `Tailscale-User-Login`, even a local `curl`

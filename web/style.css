@@ -1086,6 +1086,7 @@ html.in-app #top, html.in-app #board, html.in-app #pull, html.in-app #tasks, htm
 #ba-body > div:empty { display: none; }
 .ba-box { background: var(--group); border: 1px solid var(--hairline); border-radius: 14px; overflow: hidden; }
 .ba-learned { margin-top: 6px; }
+.ba-away { display: flex; align-items: center; gap: 8px; padding: 2px 4px; font-size: 0.8125rem; color: var(--muted-fg); overflow-wrap: anywhere; } .ba-away .i { flex: none; font-size: 1.125rem; }
 .ba-note { padding: 12px 14px; overflow-wrap: anywhere; } .ba-note p { margin: 0; }
 .ba-note .who { display: flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--muted-fg); margin-bottom: 3px; }
 .ba-acts { display: flex; flex-wrap: wrap; gap: 8px; }

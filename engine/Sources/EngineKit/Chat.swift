@@ -92,6 +92,8 @@ public protocol ChatPort: AnyObject, Sendable {
     func resolveChatPath(worktree: String, sessionId: String, pathText: String) async throws -> PathResolution
     func fileStat(_ source: FileSource) async throws -> FileStat
     func fileChunk(_ source: FileSource, offset: Int64, length: Int) async throws -> FileChunk
+    /// Orca's `files.<method>` in a workspace, for a bot's app (BotHome.swift): its answer as it is.
+    func hostFiles(_ method: String, _ params: LinkJSON) async throws -> LinkJSON
     /// `started`: the workers the chat's own `worker-start` calls printed, oldest first.
     func chatWorkers(_ sessionId: String, started: [ChatStart]) async throws -> [ChatWorker]
     /// Where a Dispatch runs, when this machine runs it (a worker another machine's chat sent here).
@@ -109,6 +111,8 @@ public protocol ChatPort: AnyObject, Sendable {
 }
 
 extension ChatPort {
+    /// A port without files is a computer that is away.
+    public func hostFiles(_ method: String, _ params: LinkJSON) async throws -> LinkJSON { throw RPCError(code: "remote_runtime_unavailable", message: "No files here.") }
     /// A port without dispatches: the chat lists its workspace's child workspaces instead.
     public func chatWorkers(_ sessionId: String, started: [ChatStart]) async throws -> [ChatWorker] { throw RPCError(code: "method_not_found", message: "No workers here.") }
     public func chatWorkerHome(_ dispatchId: String) async throws -> ChatWorkerHome? { nil }
@@ -129,6 +133,8 @@ extension ChatPort {
 }
 
 extension OrcaLinkConnection: ChatPort {
+    public func hostFiles(_ method: String, _ params: LinkJSON) async throws -> LinkJSON { try await call("files.\(method)", params: params.raw, timeout: 20) }
+
     public func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage {
         ChatPage(try await call(ChatMethod.history, params: ["sessionId": sessionId, "direction": "tail", "limit": limit])["page"])
     }

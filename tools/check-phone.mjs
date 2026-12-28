@@ -3082,7 +3082,7 @@ const hostile = (port) => `<button id="b">Touch</button><script>
 // A bot's app (docs/bot-apps.md), as its owner uses it: opened from the Bots tab and from its notification's address, no
 // sideways scroll on any filter or sheet, the changed screen's notice, going back, the earlier screens, an item touched in the Custom
 // block, decided and undone, a hostile page in that block, a decision with a reason, undone, another from the detail, a rule, sent, and the
-// items gone from the list. Last: what is sent joins the demo's chats.
+// items gone from the list; and one whose computer is away. Last: what is sent joins the demo's chats.
 for (const [width, dark] of [[390, false], [390, true], [320, true], [320, false]]) {
   const { ctx, page } = await open(browser, { width, dark })
   const tag = `bot app ${width}px ${dark ? 'dark' : 'light'}`, shot = async (name) => { if (shots) { await page.waitForTimeout(300); await page.evaluate(() => { document.querySelector('#toast').hidden = true }); await page.screenshot({ path: `${shots}/phone-bot-app${name}-${width}-${dark ? 'dark' : 'light'}.png` }) } }
@@ -3181,6 +3181,13 @@ for (const [width, dark] of [[390, false], [390, true], [320, true], [320, false
       `${tag}: sent, the items leave the list for where the decision takes them (${left})`)
     await page.click('[data-act="ba-back"]'); await page.waitForSelector(row)
     ok(/^2 /.test((await texts(`${row} .bline`))[0]), `${tag}: the Bots tab counts what is left`)
+
+    // Plant Sitter's computer is away: its last app, a line that says so, and a decision that waits.
+    await page.click('#bt-body .brow.asks[data-id$="bot-plants"]'); await page.waitForSelector('#ba-body .ba-away')
+    ok(/Build server/.test((await texts('.ba-away'))[0]) && await page.locator('#ba-body .ba-card').count() === 2 && await fits(), `${tag}: a bot whose computer is away shows its last app and says so (${await texts('.ba-away')})`)
+    await page.locator('#ba-body [data-e="water"]').first().click(); await page.waitForSelector('#ba-bar:not([hidden])'); await shot('-away')
+    ok(/Build server/.test((await texts('#ba-bar .sub'))[0]) && !await page.isVisible('[data-act="ba-send"]') && await fits(), `${tag}: what is decided there waits for it (${await texts('#ba-bar .sub')})`)
+    await page.waitForTimeout(350); await page.click('#ba-body [data-act="ba-undo"]'); await page.waitForSelector('#ba-bar', { state: 'hidden' })
   }
   ok(errors.every((e) => e === 'broken'), `${tag}: the page threw nothing (${errors.filter((e) => e !== 'broken')})`)
   await ctx.close()

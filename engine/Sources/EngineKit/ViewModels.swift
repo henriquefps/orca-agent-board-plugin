@@ -46,6 +46,8 @@ public struct BoardInputs {
     public var mobileLinks = false
     /// `--serve`: the bots' apps by workspace id (`BotApps.tabs`).
     public var apps: [String: BotAppTabVM] = [:]
+    /// And the bots with one that the board no longer has, their computer being away (`BotApps.absent`).
+    public var absentBots: [BoardWorkspace] = []
     public init() {}
 
     public struct Note: Equatable, Sendable { public var text: String; public var tone: ToastTone

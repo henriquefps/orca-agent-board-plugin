@@ -256,6 +256,7 @@ linux/install.sh
   | `~/.local/share/icons/hicolor/scalable/apps/dev.hfps.agent-board.svg` | the Mac app's icon |
   | `~/.local/share/knotifications6/agent-board.notifyrc` | the notification event (System Settings › Notifications › Orca Agents) |
   | `~/.local/share/agent-board/fonts`, `…/strings` | Inter and the shared `Localizable.strings` |
+  | `~/.local/share/agent-board/skills` | the skill the engine keeps up to date at the bots that have it ([`bot-apps.md`](bot-apps.md#a-bot-of-another-computer)) |
   | `~/.config/autostart/dev.hfps.agent-board.desktop` | starts the tray at login (`agent-board --hidden`) |
   | `~/.local/share/agent-board/web`, `~/.config/systemd/user/agent-board-serve.service` | the board for the phone ([`phone.md`](phone.md)), off until `engine/phone-setup.sh` |
 

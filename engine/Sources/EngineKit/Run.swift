@@ -218,6 +218,15 @@ public enum EngineMain {
             if opts.demo { try? FileManager.default.removeItem(atPath: demoDir); Demo.appHome = Demo.writeApp("\(demoDir)/scout"); Demo.writeScreens("\(demoDir)/scout", kept: "\(demoDir)/kept") }
             let apps = BotApps(engine: engine, dir: opts.demo ? "\(demoDir)/kept" : "\(paths.config)/bot-apps")
             apps.onChange = { [unowned engine] in engine.changed() }
+            if opts.demo { // its Build server's bot, whose computer is away
+                Demo.keepAwayApp("\(demoDir)/plants", kept: "\(demoDir)/kept")
+                let port = apps.port
+                apps.port = { $0 == "Build server" ? nil : await port($0) }
+                apps.grace = 0
+            } else {
+                apps.skill = BotSkill(URL(fileURLWithPath: web).deletingLastPathComponent().path + "/" + BotSkill.dir)
+                if apps.skill == nil { log("bot apps: the skill was not found beside the web app, so bots' copies are left alone") }
+            }
             apps.connect(push)
             s.apps = apps
             // The clock starts and ends a silence: looked at each second, and the phones hear of it. The apps' files and countdowns too.

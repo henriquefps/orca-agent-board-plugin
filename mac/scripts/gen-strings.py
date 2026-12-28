@@ -815,7 +815,7 @@ PT.update({
 # The bots' apps on the phone (web/botapp.js, the engine's BotApps.swift; docs/bot-apps.md).
 PT.update({
 "Your app's files have errors, so the phone keeps the last version that worked:": "Os arquivos do seu app têm erros, então o celular mantém a última versão que funcionou:",
-"Check them with `agent-board-engine --check-app <folder>` and write them again.": "Confira com `agent-board-engine --check-app <pasta>` e escreva de novo.",
+"Check a corrected copy as your skill bot-app says, and then write them again.": "Confira uma cópia corrigida como a sua skill bot-app explica, e então escreva de novo.",
 "This bot has no app.": "Este bot não tem app.", "This is no longer in the app.": "Isto não está mais no app.", "The bot already has this one.": "O bot já recebeu esta.",
 "Send these decisions first.": "Envie estas decisões primeiro.", "The computer could not save it.": "O computador não conseguiu salvar.",
 "Edited": "Editada", "Deleted": "Apagada", "Added": "Acrescentada", "Reason: %@": "Motivo: %@",
@@ -824,7 +824,8 @@ PT.update({
 "%d bot apps have news": "%d apps de bots têm novidades", "%d %@ to decide": "%d %@ para decidir", "Four new flats are in the app.": "Quatro apartamentos novos estão no app.",
 "Open the chat": "Abrir o chat", "%@'s app": "App do %@", "Notifications of this app": "Notificações deste app",
 "%d decision": "%d decisão", "%d decisions": "%d decisões", "%@ gets them in %@": "%@ recebe em %@", "%@ gets them once you finish here": "%@ recebe quando você terminar aqui",
-"%@ gets them as soon as Orca answers": "%@ recebe assim que o Orca responder", "Tell it now": "Avisar agora",
+"%@ gets them as soon as Orca answers": "%@ recebe assim que o Orca responder",
+"%@ is away. What you decide waits until it is back.": "%@ está fora do ar. O que você decidir espera ele voltar.", "Two plants are dry.": "Duas plantas estão secas.", "%@ gets them when %@ is back": "%@ recebe quando %@ voltar", "Tell it now": "Avisar agora",
 "Decision sent to %@": "Decisão enviada ao %@", "%d decisions sent to %@": "%d decisões enviadas ao %@",
 "Why? (optional)": "Por quê? (opcional)", "Other": "Outro", "Another reason": "Outro motivo", "Sent to %@": "Enviado ao %@", "Sending…": "Enviando…",
 "Nothing here.": "Nada aqui.", "Edit “%@”": "Editar “%@”", "Delete “%@”": "Apagar “%@”", "Written by you": "Escrita por você",

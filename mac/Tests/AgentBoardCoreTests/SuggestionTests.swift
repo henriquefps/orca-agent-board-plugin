@@ -171,12 +171,6 @@ private func visible(_ ws: [BoardWorkspace]) -> [VisibleWorkspace] {
         #expect(!showsSuggestionLine(chat("t", kind: .terminal), w, suggestion: s, replyOpen: false))
         #expect(!showsSuggestionLine(chat("d"), ws("a", [], stale: 1), suggestion: s, replyOpen: false))
     }
-
-    @Test func logsKeepOnlyTwoWords() {
-        let r = redactedSuggestion("Rotate the production signing keys tonight")
-        #expect(r == "“Rotate the …” (42 chars)")
-        #expect(!r.contains("production"))
-    }
 }
 
 @Suite struct SuggestionReplyFieldTests {

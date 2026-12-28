@@ -2,18 +2,28 @@ import AgentBoardCore
 import Foundation
 
 // `--demo`: the app of the demo's Flat Scout (docs/bot-apps.md), with invented flats for rent, as the bot itself would write it:
-// its files in a temporary folder that the engine reads like any other bot's. `⟦English¦Português⟧` is the text in the
+// its files in a temporary folder that the engine reads like any other bot's; and a small one of a bot whose computer is away. `⟦English¦Português⟧` is the text in the
 // engine's language.
 
 extension Demo {
     /// Flat Scout's home; nil outside `--serve --demo`, where nothing reads it.
     @MainActor static var appHome: String?
 
+    /// Plant Sitter, on Build server.
+    static let awayBot = "Build server|folder:bot-plants"
+
+    /// Its app as the engine kept it before that computer went away.
+    @MainActor static func keepAwayApp(_ home: String, kept: String) {
+        guard writeApp(home, [(BotAppFolder.screen, awayScreen), (BotAppFolder.data, awayData)]) != nil, let folder = BotAppFolder(home: home), case .success(let app) = BotApp.load(folder) else { return }
+        _ = PushSubscriberFile.write(BotApps.good(app), to: BotApps.file(kept, awayBot, "good"))
+    }
+
     /// Writes the app's folder and returns the bot's home.
-    static func writeApp(_ home: String, pt: Bool = StringsFile.language().hasPrefix("pt")) -> String? {
+    static func writeApp(_ home: String, _ files: [(String, String)] = [(BotAppFolder.screen, appScreen), (BotAppFolder.data, appData), ("metres.html", appPage)],
+                         pt: Bool = StringsFile.language().hasPrefix("pt")) -> String? {
         do {
             try FileManager.default.createDirectory(atPath: "\(home)/app", withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            for (name, text) in [(BotAppFolder.screen, appScreen), (BotAppFolder.data, appData), ("metres.html", appPage)] {
+            for (name, text) in files {
                 try Data(text.replacingOccurrences(of: "⟦([^¦⟧]*)¦([^⟧]*)⟧", with: pt ? "$2" : "$1", options: .regularExpression).utf8).write(to: URL(fileURLWithPath: "\(home)/app/\(name)"))
             }
             return home
@@ -44,6 +54,28 @@ extension Demo {
         let bot = "Local|folder:bot-scout"
         for (kind, d) in [("screens", try? Wire.encoder.encode(all)), ("state", try? Wire.encoder.encode(saved))] { if let d { _ = PushSubscriberFile.write(d, to: BotApps.file(kept, bot, kind)) } }
     }
+
+    static let awayScreen = #"""
+    {"version": "1.0", "createSurface": {"surfaceId": "main", "catalogId": "https://github.com/henriquefps/orca-agent-board-plugin/bot-apps/v1", "components": [
+      {"id": "root", "component": "Column", "children": ["plants"]},
+      {"id": "plants", "component": "List", "children": {"path": "/items", "componentId": "plant"}, "filters": [
+        {"id": "dry", "label": "⟦Dry¦Secas⟧", "states": ["dry"], "decide": true, "empty": "⟦No plant needs you.¦Nenhuma planta precisa de você.⟧"},
+        {"id": "fine", "label": "⟦Fine¦Bem⟧", "states": ["fine", "watering"]}]},
+      {"id": "plant", "component": "Card", "children": ["name", "line", "water"]},
+      {"id": "name", "component": "Text", "variant": "title", "text": {"@path": "title"}},
+      {"id": "line", "component": "Text", "text": {"@path": "line"}},
+      {"id": "water", "component": "Actions", "states": ["dry"], "buttons": [
+        {"label": "⟦Not today¦Hoje não⟧", "icon": "x", "tone": "quiet", "to": "fine", "action": {"event": {"name": "skip"}}},
+        {"label": "⟦Water it¦Regar⟧", "variant": "primary", "icon": "check", "tone": "good", "to": "watering", "action": {"event": {"name": "water"}}}]}
+    ]}}
+    """#
+
+    static let awayData = #"""
+    {"status": "⟦Measured at 8:00¦Mediu às 8h⟧", "noun": {"one": "⟦plant to water¦planta para regar⟧", "other": "⟦plants to water¦plantas para regar⟧"}, "items": [
+      {"id": "basil", "state": "dry", "title": "⟦Basil¦Manjericão⟧", "line": "⟦Kitchen window. Dry since yesterday.¦Janela da cozinha. Seco desde ontem.⟧"},
+      {"id": "fern", "state": "dry", "title": "⟦Fern¦Samambaia⟧", "line": "⟦Hallway. Dry since this morning.¦Corredor. Seca desde hoje cedo.⟧"},
+      {"id": "cactus", "state": "fine", "title": "⟦Cactus¦Cacto⟧", "line": "⟦Next water in two weeks.¦Próxima rega em duas semanas.⟧"}]}
+    """#
 
     static let appScreen = #"""
     {"version": "1.0", "change": {"title": "⟦Compares the price of a square metre¦Compara o preço do metro quadrado⟧", "why": "⟦The new flats now start with what a square metre costs in each, because you declined two for being too small for the rent.¦Os novos agora começam pelo preço do metro quadrado de cada um, porque você recusou dois por serem pequenos demais para o aluguel.⟧"},
