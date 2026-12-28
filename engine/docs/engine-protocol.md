@@ -49,7 +49,7 @@ The engine exits when stdin closes or on the `quit` intent.
 - **Settings:** `settings.json` is read, and read again when it changes; only its `profiles` are written (`profiles.toggleMember`, and a folder that
   gained its Git remote).
 - **Each WebSocket frame is one line.** The browser's first line is `{"type":"client.hello","view":ClientView|null}`;
-  the engine answers `hello` (`protocol`, `engine`, `locale` only) and a full `state` computed with that view (a new
+  the engine answers `hello` (`protocol`, `engine`, `locale` and `web`, the hash of its web files, only) and a full `state` computed with that view (a new
   browser gets the settings' view). After every change in the browser's view it sends
   `{"type":"client.view","view":ClientView}`, which the browser keeps and sends back on its next `client.hello`.
 - **ClientView:** `{"view","search","host","filters","profile","closedGroups","expandedBots","expandedRuns","showOlderRuns"}`
@@ -466,6 +466,7 @@ Error codes:
 |---|---|
 | `bad_request` | the line is not JSON, or a parameter is missing or has the wrong type |
 | `unknown_intent` | the engine does not know this `type` |
+| `not_ready` | `app.*`: the engine just started and has not read the bots yet; ask again |
 | `not_found` | the agent, workspace, group, profile or machine is not on the board |
 | `unavailable` | the action is not possible now (Rename on a machine read through the CLI, no Orca CLI, `close.confirm` with no dialog open) |
 | `busy` | the same machine is already pairing |

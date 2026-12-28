@@ -535,7 +535,15 @@ public final class BotApps {
 
     // MARK: What the phone may do
 
+    /// Whether it can't be said yet that a bot has no app: the board has not read the bots, or nobody has read this one's folder.
+    private func unread(_ id: String?) -> Bool {
+        guard let b = bots[id ?? ""] else { return !engine.inputs.loaded }
+        if b.app != nil || !b.broken.isEmpty { return false }
+        return b.far ? b.copy == nil && b.lostAt == nil && (b.lookedAt == nil || b.looking || b.fresh != nil) : b.stamp.isEmpty && BotAppFolder(home: b.home) != nil
+    }
+
     func bot(_ id: String?) throws -> (Bot, BotApp) {
+        if unread(id) { throw IntentError("not_ready", L("The computer is still reading its bots. Try again in a moment.")) }
         guard let b = bots[id ?? ""], let app = b.app else { throw IntentError.notFound(L("This bot has no app.")) }
         return (b, app)
     }
@@ -816,8 +824,9 @@ extension Server {
         let bot = m["bot"]?.string
         switch type {
         case "app.open":
-            // Kept for a bot the board has not read yet: the page asks again.
-            guard let bot, apps.line(bot) != nil else { throw IntentError.notFound(L("This bot has no app.")) }
+            // `not_ready`: the page asks again.
+            let bot = try apps.bot(bot).0.id
+            guard apps.line(bot) != nil else { throw IntentError.notFound(L("This bot has no app.")) }
             c.app = bot; c.appSent = nil; engine.changed()
         case "app.close": c.app = nil; apps.release(client: id)
         case "app.decide": try apps.decide(bot, m)

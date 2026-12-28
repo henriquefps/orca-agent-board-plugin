@@ -90,6 +90,8 @@ const stars = (n) => h('span', { class: 'stars', role: 'img', 'aria-label': n + 
 const row = (b) => h('button', { class: 'row', 'data-book': b.id, on: () => open(b) }, cover(b),
   h('span', { class: 'grow' }, h('b', {}, b.title), h('span', { class: 'line' }, h('small', { class: 'dim grow' }, b.author), stars(b.rating)), h('small', { class: 'dim' }, b.finished > since && h('span', { class: 'new' }, 'New · '), `${day(b.finished, { day: 'numeric', month: 'short' })} · ${b.genre}`)))
 const card = (title, ...inside) => h('section', { class: 'card' }, title && h('h2', {}, title), ...inside)
+/** What the owner answered, until the bot moves the item: a tap then opens its line, where Undo is. */
+const chosen = (d) => d && h('small', {}, h('span', { class: 'new' }, d.label), d.reason && ': ' + d.reason, d.undo && h('span', { class: 'dim' }, ' · Tap to undo'))
 const none = (text) => h('p', { class: 'none' }, text)
 
 /** The program gives so many at once: said, never cut in silence. */
@@ -106,7 +108,7 @@ const views = {
         h('div', { class: 'bars' }, last.map((m) => h('button', { class: m.month === latest ? 'now' : '', 'aria-label': `${month(m.month)}: ${num(m[by])}`, on: () => orca.go(where('books', m.month)) }, h('i', {}, num(m[by]), h('b', { style: `height:${100 * m[by] / top}px` })), upper(day(m.month + '-01', { month: 'short' }))))))),
       L.reading && card('Reading now', h('button', { class: 'row', 'data-book': 'reading', 'aria-label': `${L.reading.title}, ${L.reading.page} / ${L.reading.pages}`, on: () => orca.go(where(at.view, at.what, 'reading')) }, cover(L.reading), h('span', { class: 'grow' }, h('b', {}, L.reading.title), h('small', { class: 'dim' }, L.reading.author),
         h('div', { class: 'meter' }, h('i', { style: `width:${100 * L.reading.page / L.reading.pages}%` }))), h('small', { class: 'dim' }, `${L.reading.page} / ${L.reading.pages}`), icon('pencil'))),
-      ideas.length > 0 && card('Suggested for you', ideas.map((i) => h('button', { class: 'row', on: () => orca.ask(i.id) }, h('span', { class: 'grow' }, h('b', {}, i.title), h('small', { class: 'dim' }, i.author)), icon('right')))),
+      ideas.length > 0 && card('Suggested for you', ideas.map((i) => h('button', { class: 'row', 'data-idea': i.id, on: () => orca.ask(i.id) }, h('span', { class: 'grow' }, h('b', {}, i.title), chosen(orca.decided[i.id]) || h('small', { class: 'dim' }, i.author)), icon('right')))),
       card('Finished lately', h('div', { id: 'latest' }, part(latest, (p) => know(p.books).slice(0, 5).map(row)))),
     ]
   },

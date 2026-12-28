@@ -12,7 +12,7 @@ const ICONS = new Set(['bell-simple', 'bookmark-simple', 'check', 'check-circle'
 
 let ui = null, A = null, hooks = null
 /** `parts`: what was asked for or kept, by name (`{hash, json, asked}`); `ran`: the version the frame has; `opened`: when a touch that may still count was spent on an address. */
-const P = { bot: null, frame: null, ran: null, live: false, bar: {}, parts: new Map(), sent: '', syncing: Promise.resolve(), again: false, off: false, doc: null, timer: 0, late: 0, opened: -TOUCH, tall: 0, wide: 0 }
+const P = { bot: null, frame: null, ran: null, live: false, bar: {}, parts: new Map(), sent: '', syncing: Promise.resolve(), again: false, off: false, doc: null, timer: 0, late: 0, opened: -TOUCH, typed: false, tall: 0, wide: 0 }
 const $ = (sel, el = document) => el.querySelector(sel)
 
 /** `u`: what app.js lends; `state`: botapp.js's; `h`: `{ask, draw, loading, stuck, freed, onList}`. */
@@ -34,7 +34,7 @@ export function initPage(u, state, h) {
   // While its page runs the app is marked, and not when the phone leaves it: one that froze the app is not opened again by itself.
   const mark = () => { if (P.live) hooks.loading(key(), !document.hidden) }
   document.addEventListener('visibilitychange', () => { mark(); if (document.hidden) save() })
-  addEventListener('pagehide', () => { if (P.live) hooks.loading(key(), false); save() })
+  addEventListener('pagehide', save)
 }
 
 const root = () => A.app?.screen.find((c) => c.id === 'root' && c.component === 'Page')
@@ -46,6 +46,8 @@ export const showsList = () => root()?.showsList === true && !P.off
 /** What the app can do by itself, in the bot's words. */
 export const requests = () => Object.values(root()?.requests || {})
 export const broken = () => P.off
+/** Something was written in the page since it was loaded. */
+export const typedIn = () => !!P.frame && P.typed
 export const barOf = () => P.bar
 const version = () => A.app.screens?.find((s) => s.used)?.id || ''
 const key = () => `${A.bot}|root|${version()}`
@@ -83,7 +85,7 @@ function drop() {
   clearTimeout(P.late)
   if (P.frame) hooks.loading(`${P.bot}|root|${P.ran}`, false)
   P.frame?.remove()
-  Object.assign(P, { frame: null, live: false, sent: '' })
+  Object.assign(P, { frame: null, live: false, sent: '', typed: false })
   $('#ba-own')?.replaceChildren()
 }
 function failed() { drop(); P.off = true; P.bar = {}; hooks.draw() }
@@ -112,6 +114,10 @@ function looks() {
 /** What `data` binds, as a Custom block's. */
 const bound = () => Object.fromEntries(Object.entries(root().data || {}).map(([k, v]) => [k, hooks.value(v) ?? null]))
 
+/** What the owner decided and the bot has not dealt with, by item, as a list's line says it (`decisionOf`: the first one counts). */
+const decided = () => Object.fromEntries(A.app.decisions.filter((d) => d.kind === 'item').reverse().map((d) => [d.target, { label: d.label, done: d.done || '', reason: d.text || '', undo: d.stage === 'pending' }]))
+const given = () => ({ data: bound(), parts: Object.keys(A.app.parts || {}), decided: decided() })
+
 let fonts = null
 const inter = () => fonts ??= Promise.all([[400, 'Regular'], [500, 'Medium'], [600, 'SemiBold']].map(async ([w, n]) => { const r = await fetch(`/fonts/Inter-${n}.ttf`); if (!r.ok) throw new Error('font'); return [String(w), await r.arrayBuffer()] }))
   .catch(() => { fonts = null; return [] })
@@ -122,10 +128,10 @@ async function start() {
   P.late = setTimeout(failed, SLOW)
   const bytes = await inter()
   if (P.frame !== f) return
-  const data = bound(), parts = Object.keys(A.app.parts || {})
-  P.sent = JSON.stringify([data, parts])
+  const now = given()
+  P.sent = JSON.stringify(now)
   P.live = true
-  post({ type: 'bot-page-start', data, parts, screen: A.screen, memory: ui.store.get('baMemory', {})[A.bot] || {}, fonts: bytes, lang: document.documentElement.lang, ...looks() })
+  post({ type: 'bot-page-start', ...now, screen: A.screen, memory: ui.store.get('baMemory', {})[A.bot] || {}, fonts: bytes, lang: document.documentElement.lang, ...looks() })
   sync()
 }
 
@@ -147,8 +153,8 @@ function sync() {
       if (p.asked) changed.push([name, fresh ? JSON.parse(fresh.json) : null])
     }
     if (!P.live || !A.app || !root()) return
-    const data = bound(), parts = Object.keys(A.app.parts || {}), sent = JSON.stringify([data, parts])
-    if (changed.length || sent !== P.sent) { P.sent = sent; post({ type: 'bot-page-data', data, parts, changed }) }
+    const all = given(), sent = JSON.stringify(all)
+    if (changed.length || sent !== P.sent) { P.sent = sent; post({ type: 'bot-page-data', ...all, changed }) }
     later()
   }).catch(() => {})
 }
@@ -206,7 +212,12 @@ function from(m) {
       return
     }
     case 'bot-page-go': return ui.whenSettled(() => go(String(m.screen ?? '').slice(0, 200), m.replace === true || !touched()))
-    case 'bot-page-back': if (!A.list && history.state?.deep) history.back(); return
+    case 'bot-page-typed': P.typed = true; return
+    case 'bot-page-back': // A screen opened by its address may have nothing under it: the first one takes its place.
+      if (A.list) return
+      if (history.state?.deep) return history.back()
+      history.replaceState(history.state, '', appHash(A.bot))
+      return atScreen('')
     case 'bot-page-list': if (touched() && hasList()) hooks.onList(); return
     case 'bot-page-ask': if (touched()) hooks.ask(P.frame, m.item, root().actions); return
     case 'bot-page-call': {
@@ -257,7 +268,7 @@ async function part(name) {
  *  knows can't leave in one: not even through an action whose words the bot's program put in the data (`typed`). */
 async function open(url) {
   if (!touched() || performance.now() - P.opened < TOUCH) throw fault('touch', 'An address needs a touch in the page just before it, and each touch opens one.')
-  const given = [bound(), ...[...P.parts.values()].filter((p) => p.asked).map((p) => JSON.parse(p.json))], href = addressIn(url, given, A.app.typed || [])
+  const texts = [bound(), ...[...P.parts.values()].filter((p) => p.asked).map((p) => JSON.parse(p.json))], href = addressIn(url, texts, A.app.typed || [])
   if (!href) throw fault('address', 'Only an https address that is, whole, a text of what "data" binds or of a part the page asked for opens, and none that the page sent in an action.')
   window.open(href, '_blank', 'noopener,noreferrer')
   // The browser takes the touch with it; where it does not (Android's WebView), the touch counts until it is old.

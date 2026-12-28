@@ -776,6 +776,7 @@ PT.update({
 PT.update({
 "A new version of the Android app is ready.": "Uma nova versão do app Android está pronta.", "Update": "Atualizar",
 "Downloading the new version…": "Baixando a nova versão…", "Update to %@": "Atualizar para %@",
+"New screens are ready.": "Há telas novas.", "Load it": "Carregar", "Still sending. Try again in a moment.": "Ainda enviando. Tente de novo em instantes.",
 "Android app": "App Android", "Computer": "Computador", "Change computer…": "Trocar de computador…",
 "The computer offers new versions of the app; Android asks before it installs one. The screens update by themselves.":
     "O computador oferece novas versões do app; o Android pergunta antes de instalar. As telas se atualizam sozinhas.",
@@ -816,7 +817,7 @@ PT.update({
 PT.update({
 "Your app's files have errors, so the phone keeps the last version that worked:": "Os arquivos do seu app têm erros, então o celular mantém a última versão que funcionou:",
 "Check a corrected copy as your skill bot-app says, and then write them again.": "Confira uma cópia corrigida como a sua skill bot-app explica, e então escreva de novo.",
-"This bot has no app.": "Este bot não tem app.", "This is no longer in the app.": "Isto não está mais no app.", "The bot already has this one.": "O bot já recebeu esta.",
+"This bot has no app.": "Este bot não tem app.", "The computer is still reading its bots. Try again in a moment.": "O computador ainda está lendo os bots. Tente de novo em instantes.", "This is no longer in the app.": "Isto não está mais no app.", "The bot already has this one.": "O bot já recebeu esta.",
 "Send these decisions first.": "Envie estas decisões primeiro.", "The computer could not save it.": "O computador não conseguiu salvar.",
 "Edited": "Editada", "Deleted": "Apagada", "Added": "Acrescentada", "Reason: %@": "Motivo: %@",
 "%d decision in your app:": "%d decisão no seu app:", "%d decisions in your app:": "%d decisões no seu app:",

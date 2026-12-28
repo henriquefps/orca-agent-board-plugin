@@ -1,4 +1,5 @@
 import AgentBoardCore
+import Crypto
 import Foundation
 import NIOCore
 import NIOHTTP1
@@ -112,6 +113,11 @@ public struct Site: Sendable {
     /// The Android app itself (`android/scripts/build.sh` makes both files): `/android/app.json` says its version.
     public var androidDir = ""
 
+    /// What each of the app's files says of the whole set, so a page knows whether it runs today's (web/update.js).
+    let mark = WebMark()
+    /// The hash of the app's files as they are now.
+    public func webHash() -> String { mark.hash(webDir, strings) }
+
     public init(owner: String, webDir: String, avatarDir: String, strings: Data) {
         self.owner = owner; self.webDir = webDir; self.avatarDir = avatarDir; self.strings = strings
     }
@@ -156,7 +162,7 @@ public struct Site: Sendable {
         }
         guard let file = Self.file(path, in: webDir), let d = FileManager.default.contents(atPath: file) else { return notFound }
         let ext = (file as NSString).pathExtension.lowercased()
-        return Response(status: .ok, type: Self.types[ext] ?? "application/octet-stream", body: d)
+        return Response(status: .ok, type: Self.types[ext] ?? "application/octet-stream", body: WebMark.marks(file, in: webDir) ? WebMark.marked(d, ext, webHash()) : d)
     }
 
     static let androidFiles = ["/android/app.json": "application/json", "/android/orca-agents.apk": "application/vnd.android.package-archive"]
@@ -195,6 +201,43 @@ public struct Site: Sendable {
             dir = dir.deletingLastPathComponent()
         }
         return nil
+    }
+}
+
+/// One hash of the app's scripts, style, page and strings, read again only when one of them changed, and put in each as it is served.
+final class WebMark: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = (stamp: "", hash: "")
+
+    /// The files of the page itself; the service workers' have a life of their own.
+    static func marks(_ file: String, in dir: String) -> Bool {
+        let name = (file as NSString).lastPathComponent
+        return (file as NSString).deletingLastPathComponent == dir && ["js", "css", "html"].contains((name as NSString).pathExtension) && !name.hasSuffix("sw.js") && !name.contains(".test.")
+    }
+
+    static func marked(_ d: Data, _ ext: String, _ hash: String) -> Data {
+        switch ext {
+        case "js": d + Data("\n;(globalThis.webFiles ??= new Set()).add('\(hash)')\n".utf8)
+        case "css": d + Data("\n:root{--web:\"\(hash)\"}\n".utf8)
+        default: Data(String(decoding: d, as: UTF8.self).replacingOccurrences(of: "<html ", with: "<html data-web=\"\(hash)\" ").utf8)
+        }
+    }
+
+    func hash(_ dir: String, _ strings: Data) -> String {
+        let fm = FileManager.default
+        let files = ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).sorted().map { "\(dir)/\($0)" }.filter { Self.marks($0, in: dir) }
+        let stamp = files.map { f in
+            let a = try? fm.attributesOfItem(atPath: f)
+            return "\(f) \(a?[.size] ?? 0) \((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+        }.joined(separator: "\n")
+        lock.lock()
+        defer { lock.unlock() }
+        if last.stamp == stamp { return last.hash }
+        var h = SHA256()
+        for f in files { h.update(data: Data((f as NSString).lastPathComponent.utf8)); h.update(data: fm.contents(atPath: f) ?? Data()) }
+        h.update(data: strings)
+        last = (stamp, h.finalize().prefix(8).map { String(format: "%02x", $0) }.joined())
+        return last.hash
     }
 }
 
@@ -242,6 +285,8 @@ public final class Server {
     public var push: PushCenter?
     /// The bots' apps (`app` lines, `app.*` intents: BotApps.swift); nil sends none.
     public var apps: BotApps? { didSet { engine.botApps = apps; apps?.watched = { [weak self] in Set((self?.clients.values).map { $0.compactMap(\.app) } ?? []) } } }
+    /// `Site.webHash`, said in `hello`.
+    public var webHash: (@Sendable () -> String)?
     var clients: [Int: Client] = [:]
     /// The browsers' open chats (`chat.*`).
     public private(set) lazy var chats = ChatHub(engine: engine) { [weak self] id, line in
@@ -290,7 +335,7 @@ public final class Server {
             c.silence = nil
             c.app = nil
             send(c, Wire.line(["type": WireValue.string("hello"), "protocol": .int(Int64(PROTOCOL_VERSION)), "engine": .string(ENGINE_VERSION),
-                               "locale": .string(StringsFile.language())]))
+                               "locale": .string(StringsFile.language()), "web": webHash.map { .string($0()) } ?? .null]))
             engine.prepareInputs()
             push(c, full: true)
             return

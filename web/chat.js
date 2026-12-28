@@ -5,6 +5,7 @@
 // opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
+import { place } from './update.js'
 import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
@@ -42,11 +43,20 @@ export function initChat(u) {
 }
 
 export const chatKey = () => C?.key ?? null
+/** A message or a file is on its way, or did not go. */
+export const chatSending = () => !!C?.pending.length || [...aside.values(), C?.attach || []].some((list) => list.some((a) => a.state !== 'ready'))
 
 // MARK: Opening and closing
 
 /** Each chat's half-typed answers and notes to its questions and permissions, by item: leaving the chat keeps them. */
-const typing = new Map()
+const typing = new Map((place?.chat.typing || []).map(([key, answers, declines]) => [key, { declines: new Map(declines),
+  answers: new Map(answers.map(([item, st]) => [item, new Map(st.map(([q, ids, other]) => [q, { ids: new Set(ids), other }]))])) }]))
+/** What only this page knows, for when it loads new screens (update.js): the answers half given, and the message at the top. */
+export function chatPlace() {
+  if (C?.loaded) keepReading()
+  return { at: C?.loaded ? { key: reading.key, at: reading.at, atGap: reading.atGap } : null,
+    typing: [...typing].map(([key, x]) => [key, [...x.answers].map(([item, st]) => [item, [...st].map(([q, a]) => [q, [...a.ids], a.other])]), [...x.declines]]) }
+}
 
 /** Shows `key`'s chat (building the view once) and asks the engine for it. From the Inbox or a task: `at` the message (an item
  *  id) to show instead of the latest. `back`: no message was asked for, so a chat left for one of its tasks is where it was. */
@@ -100,7 +110,7 @@ export function showChat(key, { at = null, back = false } = {}) {
 }
 
 /** The chat about to be left for one of its tasks: the row at the top of the view (none at the latest) and what is unfolded. */
-let reading = null
+let reading = place?.chat.at || null
 export function keepReading() {
   const scroll = $('#chat .chat-scroll'), top = scroll.getBoundingClientRect().top
   const row = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight >= 80 &&

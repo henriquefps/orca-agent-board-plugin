@@ -9,15 +9,16 @@ import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
 import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings, tasksHistory, tasksLine } from './settings.js'
-import { chatAct, chatInboxCard, chatTasksPill, chatKey, chatLine, chatReconnected, chatRedraw, hideChat, initChat, showChat } from './chat.js'
+import { chatAct, chatInboxCard, chatPlace, chatTasksPill, chatKey, chatLine, chatReconnected, chatRedraw, chatSending, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
-import { appAct, appLine, appOpen, appReconnected, draw as drawApp, hideApp, initBotApp, showApp } from './botapp.js'
+import { appAct, appBusy, appLine, appOpen, appPlace, appReconnected, draw as drawApp, hideApp, initBotApp, showApp } from './botapp.js'
 import { botsAct, botsQuery, botsWaiting, hasBots, initBots, renderBots, searchBots } from './bots.js'
 import { initSilence, silenceAct, silenceBanner, silenceLine } from './silence.js'
+import { initUpdate, place, update, updateOffered, webNow } from './update.js'
 import { inboxAct, inboxLine, inboxOn, inboxWaiting, initInbox, renderInbox } from './inbox.js'
-import { hideOld, hideTask, initTasks, ledgerLine, redrawChatTasks, renderTask, renderTasks, searchTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksQuery, tasksWaiting } from './tasks.js'
+import { hideOld, hideTask, initTasks, ledgerLine, redrawChatTasks, renderTask, renderTasks, searchTasks, oldOpen, showOld, showSavedTasks, showTask, taskOpen, tasksAct, tasksOn, tasksPlace, tasksQuery, tasksWaiting } from './tasks.js'
 
 const SECTIONS = ['header', 'board', 'machines', 'profiles', 'settings', 'tray', 'close', 'bots']
 /** What the board draws from, as the phone saves it. */
@@ -198,6 +199,12 @@ let nextId = 1
 let hideTimer = null
 const pending = new Map()
 
+/** The socket is gone: nothing sent over it gets its answer any more. */
+function unanswered() {
+  for (const done of pending.values()) done({ ok: false, error: { code: 'offline', message: t('Not connected') } })
+  pending.clear()
+}
+
 function connect() {
   if (ws || document.hidden) return
   live = 'connecting'
@@ -211,8 +218,7 @@ function connect() {
     ws = null
     live = 'offline'
     down = true
-    for (const done of pending.values()) done({ ok: false, error: { code: 'offline', message: t('Not connected') } })
-    pending.clear()
+    unanswered()
     renderLive()
     chatRedraw()
     if (!document.hidden) setTimeout(connect, Math.min(15000, 500 * 2 ** retry++))
@@ -222,7 +228,7 @@ function connect() {
 // Hidden (Orca mobile in front, screen off): drop the socket after a while; back in front: connect at once.
 document.addEventListener('visibilitychange', () => {
   clearTimeout(hideTimer)
-  if (document.hidden) hideTimer = setTimeout(() => { const s = ws; ws = null; s?.close(); live = 'offline' }, 20000)
+  if (document.hidden) hideTimer = setTimeout(() => { const s = ws; ws = null; s?.close(); live = 'offline'; unanswered(); update() }, 20000)
   else connect()
 })
 
@@ -249,7 +255,7 @@ function onLine(text) {
   let m
   try { m = JSON.parse(text) } catch { return }
   switch (m.type) {
-    case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); appReconnected(); refreshSettings(); break
+    case 'hello': S.locale = m.locale; S.engine = m.engine; S.protocol = m.protocol; chatReconnected(); appReconnected(); refreshSettings(); webNow(m.web); break
     case 'chat.frame': chatLine(m); break
     case 'inbox': inboxLine(m); followTab('inbox', inboxOn()); chatInboxCard(); schedule(); break
     case 'silence': silenceLine(m); schedule(); break
@@ -428,8 +434,11 @@ const offlineLine = (fresh, savedAt) => down || live === 'offline'
 const lostBanner = () => !shellApp()?.lost ? '' : `<div class="banner notice"><div>${esc(t('The computer no longer knows this phone, so it sends no notifications here.'))}</div>
     <div class="acts"><button class="btn" data-act="shell-lost">${esc(t('Not now'))}</button><button class="btn primary" data-act="shell-lost" data-on="1">${esc(t('Turn on again'))}</button></div></div>`
 
+/** New screens the app could not load by itself yet. */
+const updateLine = () => updateOffered() ? `<button class="banner silence" data-act="web-update"><span class="grow">${esc(t('New screens are ready.'))}</span><span class="dim">${esc(t('Load it'))}</span></button>` : ''
+
 /** First on every tab. */
-const banners = () => silenceBanner() + lostBanner()
+const banners = () => silenceBanner() + lostBanner() + updateLine()
 
 // Above the cards: status, banners, replies whose chat left, Close merged, Collapse all, the empty state.
 function renderTop() {
@@ -1166,6 +1175,7 @@ document.addEventListener('click', async (e) => {
     case 'shell-update':
       toast(t('Downloading the new version…'))
       return shell().update().catch((e) => toast(e.message, 'danger', 5))
+    case 'web-update': if (losing()) toast(t('Still sending. Try again in a moment.')); else if (!await update(true)) toast(t('This needs a connection to the computer.'), 'danger'); return
     case 'shell-lost':
       return answerLost(!!d.on).catch((e) => toast(e.message, 'danger', 5)).finally(() => { schedule(); redrawSettings() })
     case 'shell-computer': return shell().changeComputer()
@@ -1266,6 +1276,29 @@ let installEvent = null
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e })
 addEventListener('appinstalled', () => { installEvent = null })
 
+// MARK: New screens (update.js)
+
+/** What a reload would lose for good; the drafts, comments and answers go with `placeNow`. */
+const losing = () => pending.size > 0 || chatSending()
+/** Something half done is on screen: a sheet, a file, words in a field, an Undo. A chat's draft is kept when the page goes, so with nobody looking it is not in the way. */
+const busy = () => losing() || !!sheet || shareOpen() || appBusy() || !!$('.viewer, #chat:not([hidden]) .editor:not([hidden]), #toast:not([hidden]) button') ||
+  [...document.querySelectorAll('input:not([type=checkbox], [type=radio], [type=file]), textarea')].some((e) => e.offsetParent && e.value !== e.defaultValue && !(document.hidden && e.id === 'chat-text'))
+const scrollers = () => [...document.querySelectorAll('.set-scroll')].filter((e) => e.offsetHeight)
+const placeNow = () => ({ chat: chatPlace(), tasks: tasksPlace(), app: appPlace(), top: covered() ? boardScroll : scrollY, tops: scrollers().map((e) => e.scrollTop) })
+/** Back to where the lists were, once they are drawn again. */
+function backTo({ top, tops }) {
+  boardScroll = top
+  const until = Date.now() + 3000
+  const step = () => {
+    const now = scrollers()
+    if (!covered()) scrollTo(0, top)
+    tops.forEach((y, i) => { if (now[i]) now[i].scrollTop = y })
+    const there = (covered() || Math.abs(scrollY - top) < 2) && tops.every((y, i) => now[i] && Math.abs(now[i].scrollTop - y) < 2)
+    if (!there && Date.now() < until) requestAnimationFrame(step)
+  }
+  step()
+}
+
 // MARK: Start
 
 async function start() {
@@ -1291,6 +1324,7 @@ async function start() {
   initBotApp({ store, appGone, t, esc, icon, act, send, sync, row, group, toast, openSheet, closeSheet, whenSettled, openCard, avatar: avatarHtml, offlineLine,
     connected: () => ws?.readyState === 1, offline: () => down || live === 'offline', quietly: (type, params) => { if (ws?.readyState === 1) send(type, params) } })
   initBots({ S, t, esc, icon, store, sync, avatar: avatarHtml, openCard, openApp: (id) => { location.hash = appHash(id) }, banner: banners, offlineLine })
+  initUpdate({ busy, place: placeNow, changed: schedule })
   initShare({ send, t, esc, icon, toast, store, row, group, goChat, avatar: avatarHtml, statusIcon: (s) => icon(STATUS_ICON[s] || 'check-circle', s === 'working' ? 'spin' : ''),
     connected: () => ws?.readyState === 1, atShare: () => location.hash === SHARE_HASH, leaveShare: () => history.back(),
     openShare: () => { if (location.hash !== SHARE_HASH) history.pushState(null, '', SHARE_HASH) } })
@@ -1306,7 +1340,8 @@ async function start() {
   addEventListener('hashchange', route)
   // Opened at a chat (a notification), a bot's app, a task or a share: the tab sits under it, so back leaves it, not the app. Opened at a Settings
   // screen: the list and the board sit under it.
-  if (location.hash.startsWith(CHAT_HASH) || appOfHash(location.hash) || taskOfHash(location.hash) || location.hash === SHARE_HASH) {
+  // After new screens the history is as it was.
+  if (place) { /* nothing to put under it */ } else if (location.hash.startsWith(CHAT_HASH) || appOfHash(location.hash) || taskOfHash(location.hash) || location.hash === SHARE_HASH) {
     const h = location.hash, from = history.state?.from
     history.replaceState(null, '', location.pathname + location.search)
     history.pushState(from ? { from, moved: true } : null, '', h)
@@ -1321,6 +1356,7 @@ async function start() {
   addEventListener('pagehide', flushBoard)
   connect()
   route()
+  if (place) backTo(place)
   if (location.hash !== SHARE_HASH) takeShares() // left from before: a file that did not go up, a chat not chosen yet
   suggestFirst()
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
