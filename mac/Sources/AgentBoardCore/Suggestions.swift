@@ -153,13 +153,6 @@ public func showsSuggestionLine(_ a: BoardAgent, _ w: BoardWorkspace, suggestion
     suggestion != nil && !replyOpen && canReply(a) && !isWaiting(a) && a.state != .working && w.staleSince == nil
 }
 
-/// The redacted head of a suggestion for logs: two words and the length, never the text.
-public func redactedSuggestion(_ text: String) -> String {
-    let words = text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" })
-    let head = words.prefix(2).map { $0.count > 16 ? String($0.prefix(16)) : String($0) }.joined(separator: " ")
-    return "“\(head) …” (\(text.count) chars)"
-}
-
 // MARK: The reply field
 
 /// The suggestion a reply field's text came from (prefilled from the card line, or accepted with Tab).

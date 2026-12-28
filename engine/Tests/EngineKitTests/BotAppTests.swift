@@ -16,6 +16,12 @@ import Testing
         /// `lost`: the message arrives and its answer does not.
         enum Way { case takes, lost, refuses }
         var way = Way.takes, got: [(id: String, text: String)] = []
+        /// The computer's own files, for a bot that lives there; and whether it is off.
+        var files: FarFiles?, away = false
+        func hostFiles(_ method: String, _ params: LinkJSON) async throws -> LinkJSON {
+            guard let files, !away else { throw RPCError(code: "remote_runtime_unavailable", message: "") }
+            return try files.answer(method, params)
+        }
         private let demo = DemoChat()
         func supports(_ capability: String) -> Bool { true }
         func chatTail(_ sessionId: String, limit: Int) async throws -> ChatPage { ChatPage(LinkJSON(["items": [Any]()])) }
@@ -54,7 +60,61 @@ import Testing
         func fileChunk(_ source: FileSource, offset: Int64, length: Int) async throws -> FileChunk { FileChunk(data: Data(), eof: true) }
     }
 
-    /// One bot ("Scout") with the demo's app, one phone on the page and one that gets its notifications.
+    /// Another computer's Orca over a real folder: what `files.*` answered when they were tried on one, links followed and all.
+    final class FarFiles: @unchecked Sendable {
+        let root: String
+        var calls: [String] = [], locked: Set<String> = [], before: (_ call: String) -> Void = { _ in }
+        init(_ root: String) { self.root = root }
+        private func fail(_ s: String) -> RPCError { RPCError(code: "runtime_error", message: s) }
+
+        func answer(_ method: String, _ p: LinkJSON) throws -> LinkJSON {
+            let rel = p["relativePath"].string, path = rel.isEmpty ? root : "\(root)/\(rel)", fm = FileManager.default
+            calls.append("\(method) \(rel)")
+            before("\(method) \(rel)")
+            guard p["worktree"].string == "id:folder:scout", !rel.contains(".."), !rel.hasPrefix("/"), !rel.contains("\\") else { throw fail("invalid_relative_path") }
+            let writes = ["write", "writeBase64Chunk", "delete"].contains(method)
+            if writes, p["expectedExecutionHostId"].string != "local" { throw fail("Remote file changes require a newer Orca client.") }
+            if locked.contains(rel), method != "stat" { throw fail("EBUSY: resource busy or locked, open 'C:\\Users\\me\\.orca\\bots\\scout\\\(rel)'") }
+            func times() throws -> [String: Any] {
+                var s = stat()
+                guard stat(path, &s) == 0 else { throw fail("ENOENT: no such file or directory, stat 'C:\\Users\\me\\\(rel)'") }
+                #if canImport(Darwin)
+                let t = s.st_mtimespec, c = s.st_ctimespec
+                #else
+                let t = s.st_mtim, c = s.st_ctim
+                #endif
+                return ["size": Int(s.st_size), "mtime": Double(t.tv_sec) * 1000 + Double(t.tv_nsec) / 1e6, "ctime": Double(c.tv_sec) * 1000 + Double(c.tv_nsec) / 1e6]
+            }
+            switch method {
+            case "readDir":
+                guard let names = try? fm.contentsOfDirectory(atPath: path) else { throw fail("ENOENT: no such file or directory, scandir 'C:\\Users\\me\\\(rel)'") }
+                return LinkJSON(names.map { n -> [String: Any] in
+                    let kind = (try? fm.attributesOfItem(atPath: "\(path)/\(n)"))?[.type] as? FileAttributeType
+                    return ["name": n, "isDirectory": kind == .typeDirectory, "isSymlink": kind == .typeSymbolicLink]
+                })
+            case "stat": return LinkJSON(try times())
+            case "readChunk":
+                let t = try times(), d = [UInt8](fm.contents(atPath: path) ?? Data()), from = min(Int(p["offset"].int), d.count), to = min(d.count, from + Int(p["length"].int))
+                return LinkJSON(t.merging(["contentBase64": Data(d[from..<to]).base64EncodedString(), "eof": to >= d.count]) { a, _ in a })
+            case "write": try Data(p["content"].string.utf8).write(to: URL(fileURLWithPath: path))
+            case "writeBase64Chunk":
+                let d = Data(base64Encoded: p["contentBase64"].string)!
+                try fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                if p["append"].isTrue, let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(d) } else {
+                    guard !fm.fileExists(atPath: path) else { throw fail("EEXIST: file already exists") }
+                    try d.write(to: URL(fileURLWithPath: path))
+                }
+            case "delete":
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue, !p["recursive"].isTrue { throw fail("Path is a directory: rm returned EISDIR") }
+                try? fm.removeItem(atPath: path)
+            default: throw RPCError(code: "method_not_found", message: method)
+            }
+            return LinkJSON(["ok": true])
+        }
+    }
+
+    /// One bot ("Scout", `far`: on another computer) with the demo's app, one phone on the page and one that gets its notifications.
     @MainActor final class World {
         static let bot = "Local|folder:scout"
         let dir = tempDir(), chat = HomeChat(), receiver = PushReceiver(), web = RecordingTransport()
@@ -62,12 +122,17 @@ import Testing
         private(set) var engine: Engine, server: Server, apps: BotApps, push: PushCenter
         private var channel = EmbeddedChannel(), phone = 0, line: WireValue?
         var home: String { "\(dir)/scout" }
+        let far: Bool, skill: BotSkill?
+        var files: FarFiles { chat.files! }
 
-        init(prefs: PushPrefs = PushPrefs(finished: true)) throws {
+        init(prefs: PushPrefs = PushPrefs(finished: true), far: Bool = false, skill: BotSkill? = nil) throws {
+            self.far = far; self.skill = skill
+            if far { chat.files = FarFiles("\(dir)/scout") }
             try FileManager.default.createDirectory(atPath: "\(dir)/scout/app", withIntermediateDirectories: true)
             (engine, server, apps, push) = Self.start(dir, chat, web)
             snap.workspaces = [BoardWorkspace(id: Self.bot, worktreeId: "folder:scout", project: BOTS_PROJECT, repo: BOTS_NAME, name: "Scout", path: home, bot: "Scout", agents: [
                 BoardAgent(id: "\(Self.bot)|h1", orcaSessionId: "h1", paneKey: "structured-agent-session-h1:leaf", state: .done, title: "Home", updatedAt: 1, home: true)])]
+            if far { snap.workspaces[0].host = "Office PC"; snap.workspaces[0].env = "Office PC"; snap.workspaces[0].path = #"C:\Users\me\.orca\bots\scout"# }
             PushSubscriberFile(path: "\(dir)/push.json").save([PushSubscriber(endpoint: "https://push.example.net/a", p256dh: receiver.p256dh, auth: receiver.authSecret, prefs: prefs, addedAt: 0)])
             try FileManager.default.copyItem(atPath: Self.demo + "/app/metres.html", toPath: "\(home)/app/metres.html")
             try write(data: Self.data())
@@ -89,6 +154,8 @@ import Testing
         func restart() {
             (engine, server, apps, push) = Self.start(dir, chat, web)
             apps.clock = { [unowned self] in now }
+            apps.skill = skill
+            if far { apps.port = { [chat] _ in chat.away ? nil : chat } }
             push.silence.clock = { [unowned self] in now }
             channel = EmbeddedChannel(); line = nil
             phone = server.open(channel)
@@ -125,7 +192,7 @@ import Testing
         func moves(_ states: [String: String]) throws {
             try write(data: Self.data { o in o["items"] = (o["items"] as! [[String: Any]]).map { x in var x = x; if let s = states[x["id"] as! String] { x["state"] = s }; return x } })
         }
-        var record: [WireValue] { (try? String(contentsOfFile: "\(home)/app/decisions.jsonl", encoding: .utf8))?.split(separator: "\n").compactMap { WireValue.parse(Data($0.utf8)) } ?? [] }
+        var record: [WireValue] { (try? String(contentsOfFile: "\(home)/app/decisions.jsonl", encoding: .utf8))?.split(whereSeparator: \.isNewline).compactMap { WireValue.parse(Data($0.utf8)) } ?? [] }
 
         // The phone's side.
         @discardableResult func send(_ type: String, _ o: [String: Any] = [:]) -> Bool {
@@ -152,7 +219,16 @@ import Testing
         /// The engine reads the board, then time goes by.
         private func read() { engine.inputs.snapshot = snap; apps.observe(snap); push.observe(snap); apps.rest(snap) }
         func turn(_ state: AgentState, unread: Bool = false) async { now += 1000; snap.workspaces[0].agents[0].state = state; snap.workspaces[0].agents[0].unread = unread; read(); await settle() }
-        func pass(_ seconds: Int64) async { for _ in 0..<seconds { now += 1000; apps.tick() }; await settle() }
+        func pass(_ seconds: Int64) async { for _ in 0..<seconds { now += 1000; apps.tick(); if far { await settle() } }; await settle() }
+        /// The other computer goes off, and the board drops its bots, as it does after half an hour.
+        func off() {
+            chat.away = true
+            snap.workspaces = []
+            var h = HostHealth(host: "Office PC"); h.lastFetchFailed = true; h.firstFailureAt = now
+            snap.health = [h]
+            read()
+        }
+        func on(_ w: [BoardWorkspace]) { chat.away = false; snap.workspaces = w; snap.health = [HostHealth(host: "Office PC")]; read() }
         func settle() async { for _ in 0..<500 where apps.inFlight + push.inFlight > 0 { try? await Task.sleep(nanoseconds: 2_000_000) } }
         func pushes() throws -> [[String: Any]] {
             let r = web.lock.withLock { let r = web.requests; web.requests = []; return r }
@@ -393,6 +469,210 @@ import Testing
         try FileManager.default.createSymbolicLink(atPath: file, withDestinationPath: "/etc/hostname")
         await w.pass(1)
         #expect(await served().contains("orca.ask(f.item)"))
+    }
+
+    // MARK: A bot of another computer
+
+    @Test func aFarBotsAppWorksAsAnyOther() async throws {
+        let w = try World(far: true)
+        await w.pass(3)
+        #expect(w.tab == "4 flats to decide")
+        #expect(w.app == nil && w.send("app.open") && w.app?["name"]?.string == "Scout")
+        let page = await w.server.chatHTTP(method: .GET, uri: "/chat/app?bot=Local%7Cfolder%3Ascout&page=metres.html", headers: ["Tailscale-User-Login": "me@example.com"], body: Data(), owner: "me@example.com")
+        #expect(String(decoding: page.body, as: UTF8.self).contains("orca.ask(f.item)"))
+
+        // While it is open what did not change is not fetched again, and what did shows within ten seconds.
+        w.files.calls = []
+        await w.pass(60)
+        #expect(!w.files.calls.contains { $0.hasPrefix("readChunk") } && w.files.calls.count < 100, "\(w.files.calls.count)")
+        try w.write(data: World.data { $0["status"] = "Reading" })
+        w.files.calls = []
+        await w.pass(9)
+        #expect(w.app?["data"]?["status"]?.string == "Reading" && w.files.calls.filter { $0.hasPrefix("readChunk") } .allSatisfy { !$0.contains("metres") })
+        // Nobody looks and it rests: a look now and then.
+        w.send("app.close")
+        await w.pass(20)
+        w.files.calls = []
+        await w.pass(240)
+        #expect(w.files.calls.count < 10, "\(w.files.calls)")
+
+        w.send("app.open")
+        let old = World.screen { o, all in o["change"] = ["title": "Rent first", "why": "You asked."]; all.removeAll { $0["id"] as? String == "nothing" }; let i = all.firstIndex { $0["id"] as? String == "title" }!; all[i]["variant"] = "strong" }
+        try w.write(screen: old, data: World.data())
+        await w.pass(9)
+        let back = try #require(w.app?["change"]?["back"]?.string)
+        #expect(w.send("app.use", ["screen": back]) && w.decide("lantern", "decline", "No lift"))
+        await w.pass(125)
+        #expect(w.chat.got.count == 1 && w.stage("lantern") == "sent" && w.record.map { $0["event"]?.string } == ["use_earlier", "decline"], "\(w.chat.got)")
+        let chosen = try #require(WireValue.parse(FileManager.default.contents(atPath: "\(w.home)/app/chosen/screen.json") ?? Data()))
+        #expect(chosen["basedOn"]?.string != nil && FileManager.default.fileExists(atPath: "\(w.home)/app/chosen/metres.html"))
+        // Its next screen starts from that one; the bot is told of one that does not, and of one that is broken.
+        try w.write(screen: old.replacingOccurrences(of: "Rent first", with: "Again").replacingOccurrences(of: #""variant":"strong""#, with: #""variant":"body""#), data: World.data())
+        await w.pass(30)
+        #expect(w.chat.got.count == 2 && w.chat.got[1].text.contains("app/chosen/"), "\(w.chat.got)")
+        try w.write(screen: String(decoding: chosen.encoded(), as: UTF8.self).replacingOccurrences(of: #""variant":"title""#, with: #""variant":"caption""#), data: World.data { $0["status"] = "Mine" })
+        await w.pass(9)
+        #expect(w.app?["data"]?["status"]?.string == "Mine" && !FileManager.default.fileExists(atPath: "\(w.home)/app/chosen"))
+        try FileManager.default.removeItem(atPath: "\(w.home)/app")
+        await w.pass(9)
+        #expect(w.tab == nil)
+    }
+
+    @Test func aFarComputerThatIsOffLosesNothing() async throws {
+        let w = try World(far: true), board = w.snap.workspaces
+        await w.pass(3)
+        w.send("app.open")
+        // A short drop is no event.
+        w.chat.away = true
+        await w.pass(40)
+        #expect(w.app?["away"] == .null && w.tab == "4 flats to decide")
+        w.chat.away = false
+        await w.pass(10)
+        w.off()
+        await w.pass(70)
+        #expect(w.app?["away"]?.string == "Office PC" && w.tab == "4 flats to decide")
+        #expect(w.decide("lantern", "decline", "No lift"))
+        await w.pass(200)
+        w.restart()
+        // Before the board read anything the app is not said to be gone: the page asks again.
+        let (all, health) = (w.engine.inputs.snapshot.workspaces, w.engine.inputs.snapshot.health)
+        w.send("app.close")
+        w.engine.inputs.snapshot = BoardSnapshot()
+        #expect(!w.send("app.open") && w.app?["gone"] == nil)
+        w.engine.inputs.snapshot.workspaces = all; w.engine.inputs.snapshot.health = health
+        #expect(w.send("app.open"))
+        await w.pass(70)
+        #expect(w.tab == "3 flats to decide" && w.app?["away"]?.string == "Office PC" && w.app?["name"]?.string == "Scout" && w.stage("lantern") == "pending")
+        #expect(w.decide("alder", "want") && w.chat.got.isEmpty)
+        await w.pass(200)
+
+        // Back, and gone again before it answered the message.
+        w.on(board)
+        w.chat.way = .lost
+        await w.pass(20)
+        w.chat.way = .takes
+        w.off()
+        w.restart()
+        await w.pass(70)
+        #expect(w.stage("alder") == "sending")
+        w.on(board)
+        await w.pass(40)
+        #expect(w.chat.got.count == 1 && w.chat.got[0].text.contains("2 decisions") && w.record.map { $0["item"]?.string } == ["lantern", "alder"])
+        #expect(w.app?["away"] == .null && w.stage("alder") == "sent")
+
+        // Off again: it is still there. The computer answers without the bot: it was deleted.
+        w.off()
+        #expect(w.tab == "2 flats to decide")
+        w.on([])
+        #expect(w.tab == nil)
+    }
+
+    @Test func aFarVersionIsNeverMixed() async throws {
+        let w = try World(far: true)
+        await w.pass(3)
+        w.send("app.open")
+        /// Version `n` says so in the screen and in the data.
+        func screen(_ n: Int) -> String { World.screen { _, all in let i = all.firstIndex { $0["id"] as? String == "note" }!; all[i]["title"] = "v\(n)" } }
+        func data(_ n: Int) -> String { World.data { $0["status"] = "v\(n)" } }
+        func put(_ name: String, _ text: String) { try! Data(text.utf8).write(to: URL(fileURLWithPath: "\(w.home)/app/\(name)"), options: .atomic) }
+        try w.write(screen: screen(0), data: data(0))
+        await w.pass(9)
+        // The bot replaces both files, one just after the engine read the other.
+        var n = 0, shown = 0, midway = false
+        w.files.before = { call in
+            if midway, call == "readChunk app/data.json" { midway = false; n += 1; put("data.json", data(n)) } else if call == "readDir app", n > shown { shown = n; put("screen.json", screen(n)) }
+        }
+        for _ in 0..<3 {
+            midway = true
+            put("data.json", data(n) + " ")
+            for _ in 0..<12 {
+                await w.pass(1)
+                #expect(w.block("note")?["title"]?.string == w.app?["data"]?["status"]?.string)
+            }
+            #expect(!midway && w.app?["data"]?["status"]?.string == "v\(n)")
+        }
+        // `app/` itself away for a moment, as when it is replaced whole.
+        try FileManager.default.moveItem(atPath: "\(w.home)/app", toPath: "\(w.home)/app-new")
+        w.files.before = { [home = w.home] call in if call == "readDir " { DispatchQueue.main.async { try? FileManager.default.moveItem(atPath: "\(home)/app-new", toPath: "\(home)/app") } } }
+        for _ in 0..<12 { await w.pass(1); #expect(w.tab == "4 flats to decide") }
+    }
+
+    @Test func aWindowsFolderWithLocksAndLinks() async throws {
+        let w = try World(far: true)
+        // As its editors write: a byte order mark, and lines that end in CR LF.
+        func windows(_ s: String) -> String { "\u{FEFF}" + s.replacingOccurrences(of: ",\"", with: ",\r\n\"") }
+        try w.write(screen: windows(World.screen { _, _ in }), data: windows(World.data { $0["status"] = "From Windows" }))
+        try Data("{\"id\":\"old\"}\r\n".utf8).write(to: URL(fileURLWithPath: "\(w.home)/app/decisions.jsonl"))
+        await w.pass(3)
+        w.send("app.open")
+        #expect(w.app?["data"]?["status"]?.string == "From Windows")
+        // Another program has the files open while they are replaced: the last version stays, and the record waits.
+        w.files.locked = ["app/data.json", "app/decisions.jsonl"]
+        try w.write(data: World.data { $0["status"] = "Later" })
+        w.decide("lantern", "later")
+        await w.pass(125)
+        #expect(w.app?["data"]?["status"]?.string == "From Windows" && w.chat.got.isEmpty)
+        w.files.locked = []
+        await w.pass(20)
+        #expect(w.app?["data"]?["status"]?.string == "Later" && w.chat.got.count == 1 && w.record.last?["item"]?.string == "lantern" && w.record.count == 2)
+        // A link leads nowhere, though Orca would follow it.
+        let secret = "\(w.dir)/secret.json"
+        try World.data { $0["status"] = "Secret" }.write(toFile: secret, atomically: true, encoding: .utf8)
+        for name in ["data.json", "decisions.jsonl"] {
+            try FileManager.default.removeItem(atPath: "\(w.home)/app/\(name)")
+            try FileManager.default.createSymbolicLink(atPath: "\(w.home)/app/\(name)", withDestinationPath: secret)
+        }
+        w.decide("alder", "want")
+        w.files.calls = []
+        await w.pass(125)
+        #expect(w.app?["data"]?["status"]?.string == "Later" && !w.files.calls.contains("readChunk app/data.json"))
+        #expect(try String(contentsOfFile: secret, encoding: .utf8).contains("alder\",\"event") == false && w.chat.got.contains { $0.text.contains("(alder)") })
+    }
+
+    @Test(arguments: [false, true]) func aDraftIsCheckedForABotWithoutTheProgram(far: Bool) async throws {
+        let w = try World(far: far), draft = "\(w.home)/app-draft-daily"
+        func answer(_ screen: String) async throws -> String? {
+            try FileManager.default.createDirectory(atPath: draft, withIntermediateDirectories: true)
+            for (name, text) in [("screen.json", screen), ("data.json", World.data()), ("metres.html", "<p>x</p>")] { try Data(text.utf8).write(to: URL(fileURLWithPath: "\(draft)/\(name)")) }
+            await w.pass(20)
+            #expect(!FileManager.default.fileExists(atPath: "\(draft)/result.txt"), "only when it is asked for")
+            try Data().write(to: URL(fileURLWithPath: "\(draft)/check"))
+            await w.pass(20)
+            defer { try? FileManager.default.removeItem(atPath: draft) }
+            #expect(!FileManager.default.fileExists(atPath: "\(draft)/check"))
+            return try? String(contentsOfFile: "\(draft)/result.txt", encoding: .utf8)
+        }
+        await w.turn(.working)
+        #expect(try await answer(World.screen.replacingOccurrences(of: #""component": "EditableList""#, with: #""component": "Chart""#))?.hasPrefix(#"screen.json "rules": unknown component "Chart". Allowed: "#) == true)
+        #expect(try await answer(World.screen)?.hasPrefix("ok: ") == true)
+    }
+
+    @Test(arguments: [false, true]) func theSkillIsKeptOnlyWhereItIs(far: Bool) async throws {
+        let shipped = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../skills/bot-app").standardized.path
+        let w = try World(far: far, skill: try #require(BotSkill(shipped, version: "2.10.0"))), fm = FileManager.default, dir = "\(w.home)/skills/bot-app"
+        func text(_ name: String) -> String { (try? String(contentsOfFile: "\(dir)/\(name)", encoding: .utf8)) ?? "" }
+        await w.pass(3)
+        #expect(!fm.fileExists(atPath: "\(w.home)/skills"))
+        func write(_ name: String, _ s: String) throws { try fm.createDirectory(atPath: dir, withIntermediateDirectories: true); try s.write(toFile: "\(dir)/\(name)", atomically: true, encoding: .utf8) }
+        try write("SKILL.md", "An older copy, of Orca Agents.")
+        try write("notes.md", "the bot's own")
+        w.restart()
+        await w.pass(3)
+        #expect(text("SKILL.md").contains("name: bot-app") && text("example/data.json").contains("items") && text("format.md").contains("screen.json") && text("notes.md") == "the bot's own")
+        #expect(try fm.contentsOfDirectory(atPath: dir).sorted() == ["SKILL.md", "example", "format.md", "notes.md"])
+        // A newer engine's copy stays, another skill of that name too, and what a link leads to.
+        for other in ["Orca Agents\n<!-- Orca Agents 2.11.0 -->\n", "Somebody's bot-app"] {
+            try write("SKILL.md", other)
+            w.restart()
+            await w.pass(3)
+            #expect(text("SKILL.md") == other)
+        }
+        try write("SKILL.md", "Orca Agents, older")
+        try fm.moveItem(atPath: dir, toPath: "\(w.dir)/elsewhere")
+        try fm.createSymbolicLink(atPath: dir, withDestinationPath: "\(w.dir)/elsewhere")
+        w.restart()
+        await w.pass(3)
+        #expect(text("SKILL.md") == "Orca Agents, older")
     }
 
     @Test func aNotificationGoesOutOnceInPlaceOfFinished() async throws {

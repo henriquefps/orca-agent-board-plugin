@@ -13,14 +13,9 @@ In the bot's home (the folder with `SOUL.md` and `bot.json`), in `app/`. Each fi
 | `app/decisions.jsonl` | the engine | every decision that went out, one JSON object per line, only ever added to |
 | `app/chosen/` | the engine | the files of the earlier screen the owner went back to; not there otherwise |
 
-**Check before publishing:** write the files in another folder beside `app/`, run
-
-```sh
-~/.local/libexec/agent-board/agent-board-engine --check-app <folder>
-```
-
-and move them into `app/` when it says `ok` (exit 0). Otherwise it prints one error per line: where, what is wrong, what is allowed
-(exit 1), for example:
+**Check before publishing:** write the files in another folder beside `app/`, `app-draft` or a name that starts so, check it, and move them into `app/` when the check says `ok`.
+On a computer that has `agent-board-engine`, `agent-board-engine --check-app <folder>` checks (exit 0 or 1). On any other, a file named `check` in the draft's folder
+asks the computer that serves the phone, which writes `result.txt` there and takes `check` away ([`SKILL.md`](SKILL.md#checking-a-draft) has the steps). Both say the same: `ok`, or one error per line with where, what is wrong and what is allowed, for example:
 
 ```
 screen.json "rules": unknown component "Chart". Allowed: "Actions", "Card", "Column", "Custom", "Detail", "EditableList", "List", "Message", "Text".
@@ -119,7 +114,7 @@ An object. The engine reads these names; anything else is the bot's own, for its
 - **`open`** is `{"item": id}`, `{"filter": id}` or `{"chat": true}`.
 
 **Limits:** a page 128 KB, `screen.json` 64 KB and 100 components, `data.json` 512 KB, 200 items, 100 entries, 8 filters, 12 reasons, 4000 characters in a text, labels of
-buttons 24. The files and `app` itself must be plain, not links.
+buttons 24. The files and `app` itself must be plain, not links. The files are UTF-8; a byte order mark and Windows line ends are fine.
 
 ## What the bot gets back
 

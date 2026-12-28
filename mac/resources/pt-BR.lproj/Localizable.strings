@@ -1237,7 +1237,7 @@
 "Hide bot homes" = "Ocultar chat principal dos bots";
 "Hide each bot's Home Chat. Its other chats and its workers stay." = "Oculta o chat principal de cada bot. Os outros chats e os workers dele continuam.";
 "Your app's files have errors, so the phone keeps the last version that worked:" = "Os arquivos do seu app têm erros, então o celular mantém a última versão que funcionou:";
-"Check them with `agent-board-engine --check-app <folder>` and write them again." = "Confira com `agent-board-engine --check-app <pasta>` e escreva de novo.";
+"Check a corrected copy as your skill bot-app says, and then write them again." = "Confira uma cópia corrigida como a sua skill bot-app explica, e então escreva de novo.";
 "This bot has no app." = "Este bot não tem app.";
 "This is no longer in the app." = "Isto não está mais no app.";
 "The bot already has this one." = "O bot já recebeu esta.";
@@ -1261,6 +1261,9 @@
 "%@ gets them in %@" = "%@ recebe em %@";
 "%@ gets them once you finish here" = "%@ recebe quando você terminar aqui";
 "%@ gets them as soon as Orca answers" = "%@ recebe assim que o Orca responder";
+"%@ is away. What you decide waits until it is back." = "%@ está fora do ar. O que você decidir espera ele voltar.";
+"Two plants are dry." = "Duas plantas estão secas.";
+"%@ gets them when %@ is back" = "%@ recebe quando %@ voltar";
 "Tell it now" = "Avisar agora";
 "Decision sent to %@" = "Decisão enviada ao %@";
 "%d decisions sent to %@" = "%d decisões enviadas ao %@";

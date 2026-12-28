@@ -1237,7 +1237,7 @@
 "Hide bot homes" = "Hide bot homes";
 "Hide each bot's Home Chat. Its other chats and its workers stay." = "Hide each bot's Home Chat. Its other chats and its workers stay.";
 "Your app's files have errors, so the phone keeps the last version that worked:" = "Your app's files have errors, so the phone keeps the last version that worked:";
-"Check them with `agent-board-engine --check-app <folder>` and write them again." = "Check them with `agent-board-engine --check-app <folder>` and write them again.";
+"Check a corrected copy as your skill bot-app says, and then write them again." = "Check a corrected copy as your skill bot-app says, and then write them again.";
 "This bot has no app." = "This bot has no app.";
 "This is no longer in the app." = "This is no longer in the app.";
 "The bot already has this one." = "The bot already has this one.";
@@ -1261,6 +1261,9 @@
 "%@ gets them in %@" = "%@ gets them in %@";
 "%@ gets them once you finish here" = "%@ gets them once you finish here";
 "%@ gets them as soon as Orca answers" = "%@ gets them as soon as Orca answers";
+"%@ is away. What you decide waits until it is back." = "%@ is away. What you decide waits until it is back.";
+"Two plants are dry." = "Two plants are dry.";
+"%@ gets them when %@ is back" = "%@ gets them when %@ is back";
 "Tell it now" = "Tell it now";
 "Decision sent to %@" = "Decision sent to %@";
 "%d decisions sent to %@" = "%d decisions sent to %@";

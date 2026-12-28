@@ -102,7 +102,11 @@ enum Demo {
         var scout = bot("scout", "Flat Scout", "🔑", [("", .done, 12, L("Four new flats are in the app."))])
         scout.botGroup = nil
         if let home = appHome { scout.path = home }
-        s.workspaces += [price, reviews, digest, scout]
+        // On Build server, which is away for its app only (`apps.port` in Run.swift).
+        var plants = bot("plants", "Plant Sitter", "🪴", [("", .done, 200, L("Two plants are dry."))])
+        plants.id = awayBot; plants.host = "Build server"; plants.env = "Build server"; plants.botGroup = nil
+        plants.agents[0].id = "\(awayBot)|b-plants-0"
+        s.workspaces += [price, reviews, digest, scout] + (appHome == nil ? [] : [plants])
         s.botGroups = [BotGroup(id: "\(LOCAL_HOST)|storefront", name: "Storefront helpers", botIds: [price, reviews, digest].compactMap(\.botId))]
     }
 

@@ -6,6 +6,7 @@
 #   ~/.config/autostart/dev.hfps.agent-board.desktop      starts the tray at login (--hidden)
 #   ~/.local/share/agent-board/web, ~/.config/systemd/user/agent-board-serve.service   the board for the phone
 #     (docs/phone.md; engine/phone-setup.sh turns it on once)
+#   ~/.local/share/agent-board/skills                     the skill it keeps up to date at the bots that have it (docs/bot-apps.md)
 #   ~/.local/share/agent-board/android                    the Android app it offers, when built here (android/README.md)
 # Re-running it updates the install and restarts a running board. Needs: swift (swiftly), cmake and ECM in ~/.local
 # (docs/linux.md, "Building on Linux"), Qt 6, Kirigami and the KDE Frameworks listed there.
@@ -42,6 +43,9 @@ rm -rf "$prefix/share/agent-board/web"
 mkdir -p "$prefix/share/agent-board"
 cp -RL "$root/web" "$prefix/share/agent-board/web"
 rm -f "$prefix/share/agent-board/web/"*.test.mjs
+# The skill the engine keeps up to date at the bots that have it.
+rm -rf "$prefix/share/agent-board/skills"
+cp -RL "$root/skills" "$prefix/share/agent-board/skills"
 # The Android app, for the computer to offer to phones, when android/scripts/build.sh made a signed one here.
 if [ -f "$root/android/dist/app.json" ]; then
     install -Dm644 "$root/android/dist/orca-agents.apk" "$prefix/share/agent-board/android/orca-agents.apk"

@@ -2,9 +2,10 @@ import AgentBoardCore
 import Foundation
 import OrcaLink
 
-// `--serve`: the apps bots keep on the phone (docs/bot-apps.md). Reads each local bot's `app/` folder (BotAppFormat.swift),
-// keeps what the owner decided until the bot's Home Chat has it, and says which app has something to decide or to notify.
-// What must outlive a restart is in `bot-apps/` of the config folder: the last good files and the decisions on their way.
+// `--serve`: the apps bots keep on the phone (docs/bot-apps.md). Reads each bot's `app/` folder, on this computer
+// (BotAppFormat.swift) or on another one (BotHome.swift, over its pairing), keeps what the owner decided until the bot's Home Chat has it, and says which app has something to decide or to notify.
+// What must outlive a restart is in `bot-apps/` of the config folder: the last good files, the decisions on their way, and who
+// a bot of another computer is, for when that computer is away.
 // Logs carry counts and codes only.
 
 @MainActor
@@ -73,10 +74,53 @@ public final class BotApps {
         var chosenBefore: Chosen?
         /// The bot changed the screen and the owner has not answered: the one in use before.
         var back: String?
+        /// `app/chosen/` on the bot's computer is not yet as `chosen` says.
+        var unplaced: Bool?
+    }
+    /// Who a bot of another computer is, as the board last had it.
+    struct Seat: Codable, Equatable {
+        var host: String, env: String, worktree: String, name: String
+        var botId: String?, group: String?, emoji: String?, mascot: String?, tile: String?, png: Data?, pngKey: String?
+        /// Its Home Chat.
+        var home: String?, session: String?, pane: String?, agent: String?, title: String?
+        var lastAt: Int64 = 0
+
+        init(_ w: BoardWorkspace) {
+            host = w.host; env = w.env; worktree = w.worktreeId; name = w.bot ?? w.name; botId = w.botId; group = w.botGroup; lastAt = w.lastAt
+            switch w.avatar { case .image(let k, let d): pngKey = k; png = d; case .emoji(let e): emoji = e; case .mascot(let m, let c, _): mascot = m; tile = c; case .initial: break }
+            if let a = w.agents.first(where: \.home) { home = a.id; session = a.orcaSessionId; pane = a.paneKey; agent = a.agent; title = a.title }
+        }
+        func same(_ o: Seat) -> Bool { var o = o; o.lastAt = lastAt; return o == self }
+        func workspace(_ id: String, since: Int64) -> BoardWorkspace {
+            var w = BoardWorkspace(id: id, host: host, env: env, worktreeId: worktree, project: BOTS_PROJECT, repo: BOTS_NAME, name: name, lastAt: lastAt, bot: name, staleSince: since)
+            w.botId = botId; w.botGroup = group
+            w.avatar = png.flatMap { d in pngKey.map { .image(key: $0, png: d) } } ?? emoji.map { .emoji($0) } ?? mascot.map { .mascot(id: $0, color: tile ?? MASCOT_COLOR, outfit: nil) } ?? .initial
+            if let home { w.agents = [BoardAgent(id: home, orcaSessionId: session, paneKey: pane, agent: agent, title: title, updatedAt: lastAt, home: true)] }
+            return w
+        }
     }
     final class Bot {
         let id: String
+        /// Its folder, for a bot of this computer.
         var home: String
+        /// Who it is, for a bot of another one.
+        var seat: Seat?
+        var far: Bool { seat != nil }
+        /// What was read of a far bot's `app/`: nil until its computer answered, `.none` when it has none.
+        var copy: BotAppCopy??
+        /// A version seen once, or `app/` missing once: taken when the next look finds the same.
+        var fresh: BotAppCopy??
+        /// The last look at its folder, whether one runs, and when its computer was last asked for.
+        var lookedAt: Int64?, looking = false, triedAt: Int64 = 0
+        /// Its computer does not answer since then.
+        var lostAt: Int64?, away = false
+        /// Looked at often until then: it works, or just did.
+        var activeUntil: Int64 = 0, activity: Int64 = 0
+        /// It has a draft's folder.
+        var drafts = false
+        var skillAt: Int64?
+        /// Deliveries held back because the record or `app/chosen/` could not be written.
+        var tries = 0
         /// What its files say, and what the phone shows: the same but for the screen when the owner chose an earlier one.
         var own: BotApp?, app: BotApp?
         var saved = Saved()
@@ -93,11 +137,16 @@ public final class BotApps {
         var busy = false, retryAt: Int64 = 0
         /// When the app last notified.
         var notedAt: Int64 = 0
-        init(id: String, home: String) { self.id = id; self.home = home }
+        init(id: String, home: String, seat: Seat? = nil) { self.id = id; self.home = home; self.seat = seat }
     }
 
     static let wait: Int64 = 120_000, holdMax: Int64 = 5 * 60_000, retry: Int64 = 15_000, settle: Int64 = 10_000
     static let maxPending = 200, maxText = 500, maxScreens = 10
+    /// Between two looks at a folder: while the owner looks or the bot works; at a working bot without an app; else, with
+    /// an app and without. And how long a computer is quiet before the phone says it is away.
+    static let near: Int64 = 5_000, first: Int64 = 15_000, idle: Int64 = 5 * 60_000, idleNone: Int64 = 10 * 60_000, again: Int64 = 2_000
+    static let skillEach: Int64 = 6 * 3_600_000
+    var grace: Int64 = 60_000
 
     unowned let engine: Engine
     private let dir: String
@@ -107,12 +156,28 @@ public final class BotApps {
     var onChange: () -> Void = {}
     /// Sends a notification to the phones; false when it is held because notifications are silenced.
     var notify: (_ n: PushNote, _ home: String) -> Bool = { _, _ in true }
+    /// The bots whose app is open on a phone.
+    var watched: () -> Set<String> = { [] }
+    /// The way to a computer; nil while it is away.
+    lazy var port: (_ host: String) async -> ChatPort? = { [unowned engine] in await engine.chatPort(host: $0) }
+    /// What bots' copies of the skill are kept at (none: they are left alone).
+    var skill: BotSkill?
     /// When each bot's chat was last seen not working.
     private var idleAt: [String: Int64] = [:]
     /// Deliveries running (tests wait on it).
     private(set) var inFlight = 0
 
-    init(engine: Engine, dir: String) { self.engine = engine; self.dir = dir }
+    init(engine: Engine, dir: String) {
+        self.engine = engine; self.dir = dir
+        // The bots of other computers, whether these answer or not.
+        struct Kept: Decodable { var id: String; var seat: Seat }
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where name.hasSuffix(".seat.json") {
+            guard let k = FileManager.default.contents(atPath: "\(dir)/\(name)").flatMap({ try? JSONDecoder().decode(Kept.self, from: $0) }) else { continue }
+            let b = Bot(id: k.id, home: "", seat: k.seat)
+            load(b)
+            bots[b.id] = b
+        }
+    }
 
     // MARK: Kept on disk
 
@@ -135,6 +200,11 @@ public final class BotApps {
         return true
     }
 
+    /// The last version that passed, as it is kept.
+    static func good(_ app: BotApp) -> Data {
+        WireValue.object(["screen": BotApp.file(app.components), "data": app.data, "pages": .object(app.pages.mapValues(WireValue.string))]).encoded()
+    }
+
     private func load(_ b: Bot) {
         if let d = FileManager.default.contents(atPath: file(b, "state")), let s = try? JSONDecoder().decode(Saved.self, from: d) { b.saved = s }
         if !b.saved.pending.isEmpty { b.left = Self.wait }
@@ -146,16 +216,32 @@ public final class BotApps {
 
     // MARK: Reading
 
-    /// A new snapshot: the bots of this computer. One that is not in it (Orca is away) keeps its app.
+    /// A new snapshot. A bot whose computer is away keeps its app.
     func observe(_ snap: BoardSnapshot) {
-        for w in snap.workspaces where w.isBot && w.env == "local" && w.sshHost == nil && w.staleSince == nil && w.path.hasPrefix("/") {
-            if let b = bots[w.id] { b.home = w.path } else {
-                let b = Bot(id: w.id, home: w.path)
-                load(b)
-                bots[w.id] = b
-            }
+        for w in snap.workspaces where w.isBot && w.staleSince == nil {
+            let far = w.env != "local"
+            guard far || w.sshHost == nil && w.path.hasPrefix("/") else { continue }
+            let b = bots[w.id] ?? Bot(id: w.id, home: far ? "" : w.path, seat: far ? Seat(w) : nil)
+            if bots[w.id] == nil { load(b); bots[w.id] = b }
+            if far { let now = Seat(w); if b.seat?.same(now) != true { b.seat = now; if b.app != nil { keepSeat(b) } } } else { b.home = w.path }
+            let at = w.agents.map(\.updatedAt).max() ?? 0
+            if at != b.activity { b.activity = at; b.activeUntil = clock() + 3 * Self.near }
         }
         tick()
+    }
+
+    private func keepSeat(_ b: Bot) {
+        guard let seat = b.seat, let v = try? Wire.encoder.encode(seat), let o = WireValue.parse(v) else { return }
+        if !PushSubscriberFile.write(WireValue.object(["id": .string(b.id), "seat": o]).encoded(), to: file(b, "seat")) { log("bot apps: could not save") }
+    }
+
+    /// The bots with an app that the board dropped because their computer is away for long.
+    var absent: [BoardWorkspace] {
+        let s = engine.inputs.snapshot
+        return bots.values.filter { b in b.far && b.app != nil && !s.workspaces.contains { $0.id == b.id } }.sorted { $0.id < $1.id }.compactMap { b in
+            guard let seat = b.seat, let h = s.health.first(where: { $0.host == seat.host }), h.lastFetchFailed else { return nil }
+            return seat.workspace(b.id, since: h.firstFailureAt ?? s.at)
+        }
     }
 
     /// Whether the app notified in the turn this chat just ended: that turn's "finished" is not told. Asked before `rest`.
@@ -172,7 +258,12 @@ public final class BotApps {
     func tick() {
         let now = clock(), passed = tickedAt == 0 ? 0 : max(0, now - tickedAt)
         tickedAt = now
+        let open = watched()
         for b in bots.values {
+            if working(b) { b.activeUntil = now + 3 * Self.near }
+            look(b, now, open.contains(b.id))
+            let away = b.lostAt.map { now - $0 >= grace } ?? false
+            if away != b.away { b.away = away; onChange() }
             scan(b, now)
             let held = !b.holds.isEmpty
             b.holds = b.holds.filter { $0.value > now }
@@ -182,9 +273,86 @@ public final class BotApps {
         }
     }
 
+    // MARK: Looking at a home now and then
+
+    /// Whether it is time, and the look: a far bot's app, then what is the same everywhere, its drafts and its skill.
+    private func look(_ b: Bot, _ now: Int64, _ open: Bool) {
+        guard !b.looking else { return }
+        let active = open || now < b.activeUntil, has = b.app != nil || b.copy.flatMap { $0 } != nil || b.drafts || !b.far
+        let each = b.fresh != nil ? Self.again : active ? has ? Self.near : Self.first : b.saved.unplaced == true ? Self.retry : has ? Self.idle : Self.idleNone
+        let due = b.lookedAt.map { now - $0 >= each } ?? true
+        // Whether a computer is there costs nothing to ask, so an app soon says that it is away, or is back.
+        let ask = b.far && now - b.triedAt >= Self.near && (due || b.app != nil)
+        guard due && b.lostAt == nil || ask else { return }
+        b.looking = true; b.triedAt = now
+        inFlight += 1
+        Task { @MainActor in
+            defer { b.looking = false; inFlight -= 1 }
+            let home: BotHome
+            if let seat = b.seat {
+                guard let port = await port(seat.host) else { return lose(b) }
+                guard due || b.lostAt != nil else { return }
+                home = FarBotHome(port: port, worktree: "id:\(seat.worktree)")
+            } else { home = LocalBotHome(path: b.home) }
+            b.lookedAt = clock()
+            do {
+                // A home that is not there says nothing about its app: a disk may be missing.
+                guard let top = try await home.list("") else { b.fresh = nil; return }
+                if let far = home as? FarBotHome {
+                    b.lostAt = nil
+                    try await read(b, far, top)
+                    if b.saved.unplaced == true, !b.busy { try await placeFar(b, far) }
+                }
+                try await answerDrafts(b, home, top)
+                if let skill, b.skillAt.map({ clock() - $0 >= Self.skillEach }) ?? true {
+                    let n = try await skill.keep(in: home)
+                    b.skillAt = clock()
+                    if n > 0 { log("bot apps: the skill of a bot was brought to this version (\(n) files)") }
+                }
+            } catch {
+                b.fresh = nil
+                if b.far, FarBotHome.unreached(error) { lose(b) } else { log("bot apps: a bot's folder could not be read or written (\(ChatHub.describe(error)))") }
+            }
+        }
+    }
+    private func lose(_ b: Bot) { if b.lostAt == nil { b.lostAt = clock() } }
+
+    /// A version counts when two looks find the same one, so one that is being replaced is never taken; the same for an
+    /// `app/` that is gone.
+    private func read(_ b: Bot, _ home: FarBotHome, _ top: [String: BotEntry]) async throws {
+        let last = b.fresh ?? b.copy
+        let now = top["app"]?.isFolder == true ? try await BotAppCopy(home, "app", old: last.flatMap { $0 }) : nil
+        if let copy = b.copy, copy?.stamp == now?.stamp { b.fresh = nil } else if let fresh = b.fresh, fresh?.stamp == now?.stamp {
+            b.copy = .some(now); b.fresh = nil
+            scan(b, clock())
+        } else { b.fresh = .some(now) }
+    }
+
+    /// A draft whose folder has a file `check` gets `result.txt`, and `check` goes: how a bot without the engine's program checks one.
+    private func answerDrafts(_ b: Bot, _ home: BotHome, _ top: [String: BotEntry]) async throws {
+        let drafts = top.filter { $0.key.hasPrefix("app-draft") && $0.value.isFolder }.keys.sorted()
+        b.drafts = !drafts.isEmpty
+        for dir in drafts {
+            guard let files = try await home.list(dir), files["check"]?.isFile == true, let copy = try await BotAppCopy(home, dir) else { continue }
+            let said = BotApp.verdict(copy, token: b.saved.chosen?.token, now: b.own?.components)
+            try await home.put("\(dir)/result.txt", Data((said.text + "\n").utf8), over: files["result.txt"])
+            try await home.remove("\(dir)/check")
+            log("bot apps: a draft was checked (\(said.ok ? "ok" : "errors"))")
+        }
+    }
+
     private func scan(_ b: Bot, _ now: Int64) {
-        guard let folder = BotAppFolder(home: b.home) else {
-            if b.app != nil || !b.broken.isEmpty { b.own = nil; b.app = nil; b.broken = []; b.stamp = ""; onChange() }
+        let files: BotAppFiles?
+        if b.far {
+            guard let copy = b.copy else { return }
+            files = copy
+        } else { files = BotAppFolder(home: b.home) }
+        guard let folder = files else {
+            if b.app != nil || !b.broken.isEmpty {
+                b.own = nil; b.app = nil; b.broken = []; b.stamp = ""
+                if b.far { for kind in ["good", "seat"] { try? FileManager.default.removeItem(atPath: file(b, kind)) } }
+                onChange()
+            }
             return
         }
         var stamp = folder.stamp(b.pages)
@@ -192,7 +360,7 @@ public final class BotApps {
             // Broken for a while with nobody at work on it: the bot is told, once for this version.
             if !b.broken.isEmpty, b.saved.told != stamp, now - b.stampAt >= Self.settle, !working(b) {
                 let text = ([L("Your app's files have errors, so the phone keeps the last version that worked:")] + b.broken.prefix(8).map { "- \($0)" }
-                    + [L("Check them with `agent-board-engine --check-app <folder>` and write them again.")]).joined(separator: "\n")
+                    + [L("Check a corrected copy as your skill bot-app says, and then write them again.")]).joined(separator: "\n")
                 update(b) { $0.told = stamp; $0.letters.append(Letter(op: ChatFingerprint.operationId(), text: text)) }
             }
             return
@@ -221,9 +389,9 @@ public final class BotApps {
     private func take(_ app: BotApp, _ b: Bot, _ now: Int64) {
         b.own = app
         takeScreen(app, b, now)
+        if b.far, b.app == nil { keepSeat(b) }
         b.app = shown(b)
-        let good = WireValue.object(["screen": BotApp.file(app.components), "data": app.data, "pages": .object(app.pages.mapValues(WireValue.string))])
-        if !PushSubscriberFile.write(good.encoded(), to: file(b, "good")) { log("bot apps: could not save") }
+        if !PushSubscriberFile.write(Self.good(app), to: file(b, "good")) { log("bot apps: could not save") }
         let n = app.data["notification"], id = n?["id"]?.string
         let new = id.map { !b.saved.noted.contains($0) } ?? false
         update(b) { s in
@@ -271,13 +439,20 @@ public final class BotApps {
 
     /// `app/chosen/`: the files of the screen the owner went back to, for the bot to start from; none while its own is in use.
     private func place(_ b: Bot) {
+        if b.far { update(b) { $0.unplaced = true }; b.lookedAt = nil; return } // with the next look, or before the next message
         guard let folder = BotAppFolder(home: b.home) else { return }
-        let names = Set(b.screens.flatMap(\.pages.keys))
-        let files = b.saved.chosen.flatMap { c in b.screens.first { $0.id == c.screen }.map { s in
+        if !folder.choose(chosenFiles(b), clear: Set(b.screens.flatMap(\.pages.keys))) { log("bot apps: could not write the chosen screen") }
+    }
+    private func placeFar(_ b: Bot, _ home: FarBotHome) async throws {
+        let chosen = b.saved.chosen
+        if try await !home.choose(chosenFiles(b), clear: Set(b.screens.flatMap(\.pages.keys))) { log("bot apps: could not write the chosen screen") }
+        if b.saved.chosen == chosen { update(b) { $0.unplaced = nil } }
+    }
+    private func chosenFiles(_ b: Bot) -> [(name: String, data: Data)]? {
+        b.saved.chosen.flatMap { c in b.screens.first { $0.id == c.screen }.map { s in
             // The pages first: a screen.json there is whole.
             s.pages.sorted { $0.key < $1.key }.map { ($0.key, Data($0.value.utf8)) } + [(BotAppFolder.screen, BotApp.file(s.components, basedOn: c.token).encoded(pretty: true))]
         } }
-        if !folder.choose(files, clear: names) { log("bot apps: could not write the chosen screen") }
     }
 
     /// The owner uses another of the kept screens. At once on the phone; the bot hears of it with the other decisions.
@@ -409,9 +584,9 @@ public final class BotApps {
 
     // MARK: To the Home Chat
 
-    private func workspace(_ b: Bot) -> BoardWorkspace? { engine.inputs.snapshot.workspaces.first { $0.id == b.id } }
+    private func workspace(_ b: Bot) -> BoardWorkspace? { engine.inputs.snapshot.workspaces.first { $0.id == b.id } ?? (b.far ? absent.first { $0.id == b.id } : nil) }
     private func home(_ b: Bot) -> (agent: BoardAgent, w: BoardWorkspace)? { workspace(b).flatMap { w in w.agents.first(where: \.home).map { ($0, w) } } }
-    private func working(_ b: Bot) -> Bool { workspace(b)?.agents.contains { $0.state == .working } ?? false }
+    private func working(_ b: Bot) -> Bool { engine.inputs.snapshot.workspaces.first { $0.id == b.id && $0.staleSince == nil }?.agents.contains { $0.state == .working } ?? false }
 
     /// Something to send, and nothing that says to wait.
     private func due(_ b: Bot) -> Bool { !b.saved.letters.isEmpty || !b.saved.pending.isEmpty && b.left == 0 && b.holds.isEmpty }
@@ -431,7 +606,8 @@ public final class BotApps {
 
     /// Sends the oldest letter, writing one from what is pending when there is none. False: try again later.
     private func deliver(_ b: Bot) async -> Bool {
-        guard let (home, w) = home(b), let port = await engine.chatPort(host: w.host), port.supports(ChatCapability.structured) else { return false }
+        // A far bot's Home Chat of today is known once the board read its computer again.
+        guard let (home, w) = home(b), !b.far || w.staleSince == nil, let port = await port(w.host), port.supports(ChatCapability.structured) else { return false }
         let queue = port.supports(ChatCapability.queued)
         let fresh = b.saved.letters.first?.session == nil
         // A host that can't queue would put it into the running turn.
@@ -440,6 +616,10 @@ public final class BotApps {
         let page = try? await port.chatTail(session, limit: 1)
         // Until the chat answers nothing is on its way, so all of it can still be undone.
         if fresh, page == nil { return false }
+        guard due(b) else { return true }
+        let far = b.seat.map { FarBotHome(port: port, worktree: "id:\($0.worktree)") }
+        while far != nil, b.looking { try? await Task.sleep(nanoseconds: 20_000_000) } // it may be writing app/chosen/
+        if let far, b.saved.unplaced == true, await !held(b, { try await placeFar(b, far) }) { return false }
         guard due(b) else { return true }
         let wrote = update(b) { s in
             if s.letters.isEmpty {
@@ -451,7 +631,12 @@ public final class BotApps {
         }
         guard wrote else { return false }
         let letter = b.saved.letters[0]
-        if !letter.decisions.isEmpty, BotAppFolder(home: b.home)?.record(letter.decisions.map { ($0.id, Self.line($0)) }) != true { log("bot apps: could not write the record") }
+        if !letter.decisions.isEmpty {
+            let lines = letter.decisions.map { (id: $0.id, line: Self.line($0)) }
+            var ok = false
+            if let far { if await !held(b, { ok = try await far.record(lines) }) { return false } } else { ok = BotAppFolder(home: b.home)?.record(lines) ?? false }
+            if !ok { log("bot apps: could not write the record") }
+        }
         do {
             let r = try await port.chatSend(session, fence: page?.fence, text: letter.text, imagePaths: [], queue: letter.queue, continuing: nil, operationId: letter.op)
             // `conflict`: the chat has a message under this id, so it arrived.
@@ -475,6 +660,19 @@ public final class BotApps {
             engine.onSent?(home.id)
         }
         return true
+    }
+
+    /// A write in a far bot's folder before its message goes. False: the message waits, for the computer to be back, or a few
+    /// tries for a file that is locked; then it goes without.
+    private func held(_ b: Bot, _ write: () async throws -> Void) async -> Bool {
+        do { try await write(); b.tries = 0; return true } catch {
+            if FarBotHome.unreached(error) { lose(b); return false }
+            log("bot apps: a bot's folder could not be written (\(ChatHub.describe(error)))")
+            b.tries += 1
+            if b.tries < 4 { return false }
+            b.tries = 0
+            return true
+        }
     }
 
     /// One line, without control or invisible characters, at most `max` characters.
@@ -569,6 +767,7 @@ public final class BotApps {
         let screens = b.screens.reversed().map { WireValue.object(["id": .string($0.id), "at": .int($0.at), "title": .string($0.title), "used": .bool($0.id == inUse)]) }
         return (["type": .string("app"), "bot": .string(id), "name": .string(row.name), "avatar": wire(row.avatar), "home": wire(row.home), "working": .bool(row.state == "working"),
                  "screen": .array(app.components), "data": .object(data), "open": open, "screens": .array(screens), "change": change ?? .null, "decisions": .array(decisions),
+                 "away": b.away ? .string(w.host) : .null,
                  "held": .bool(!b.holds.isEmpty), "late": .bool(b.retryAt > 0 && !b.saved.pending.isEmpty && b.left == 0), "muted": .bool(b.saved.muted)], b.left)
     }
 }
@@ -583,7 +782,10 @@ extension Server {
     func appIntent(_ apps: BotApps, _ id: Int, _ c: Client, _ type: String, _ m: WireValue) throws {
         let bot = m["bot"]?.string
         switch type {
-        case "app.open": _ = try apps.bot(bot); c.app = bot; c.appSent = nil; engine.changed()
+        case "app.open":
+            // Kept for a bot the board has not read yet: the page asks again.
+            guard let bot, apps.line(bot) != nil else { throw IntentError.notFound(L("This bot has no app.")) }
+            c.app = bot; c.appSent = nil; engine.changed()
         case "app.close": c.app = nil; apps.release(client: id)
         case "app.decide": try apps.decide(bot, m)
         case "app.undo": try apps.undo(bot, m["decision"]?.string)
@@ -612,16 +814,11 @@ extension EngineMain {
     /// `--check-app <folder>`: what is wrong with an app's files, for the bot that wrote them. 0: nothing.
     static func checkApp(_ path: String) -> Int32 {
         guard let folder = BotAppFolder(path) else { print("\(path): is not a folder. Pass the folder that has screen.json and data.json."); return 2 }
-        switch BotApp.load(folder) {
-        case .success(let app):
-            // The owner went back to an earlier screen: a new one in `app/`, or in a folder beside it, starts from that one.
-            let beside = BotAppFolder(path + "/../app") ?? folder
-            func named(_ f: BotAppFolder) -> WireValue? { if case .success(let d) = f.read(BotAppFolder.screen) { WireValue.parse(d) } else { nil } }
-            if let token = BotAppFolder(path + "/../app/" + BotAppFolder.chosen).flatMap(named)?["basedOn"]?.string, app.basedOn != token,
-               named(beside)?["createSurface"]?["components"]?.array != app.components { print(BotApp.notBased(on: token)); return 1 }
-            print("ok: \(app.components.count) components, \(app.items.count) items")
-            return 0
-        case .failure(let e): print(e.list.joined(separator: "\n")); return 1
-        }
+        // The owner went back to an earlier screen: a new one in `app/`, or in a folder beside it, starts from that one.
+        func named(_ f: BotAppFolder) -> WireValue? { if case .success(let d) = f.read(BotAppFolder.screen) { BotApp.json(d) } else { nil } }
+        let token = BotAppFolder(path + "/../app/" + BotAppFolder.chosen).flatMap(named)?["basedOn"]?.string
+        let said = BotApp.verdict(folder, token: token, now: named(BotAppFolder(path + "/../app") ?? folder)?["createSurface"]?["components"]?.array)
+        print(said.text)
+        return said.ok ? 0 : 1
     }
 }

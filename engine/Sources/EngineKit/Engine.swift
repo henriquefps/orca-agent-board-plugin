@@ -221,6 +221,7 @@ public final class Engine {
         inputs.orphans = reply.orphans(inputs.snapshot, loaded: inputs.loaded)
         inputs.suggestions = opts.demo ? demoSuggestions(now: 0) : (feed?.book ?? SuggestionBook())
         inputs.apps = botApps?.tabs ?? [:]
+        inputs.absentBots = botApps?.absent ?? []
         inputs.closeDirty = close.dirty
         inputs.closeSheet = close.sheet
         inputs.closeRun = close.run

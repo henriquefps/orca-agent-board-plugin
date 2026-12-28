@@ -62,6 +62,8 @@ codesign --force --sign "${identity:--}" --timestamp=none -i dev.hfps.agent-boar
 [[ $identity == "Developer ID"* ]] || echo "note: no Developer ID identity; macOS asks for access to the notification key and each pairing (Always Allow), and the phone app waits for the answer"
 cp -RL "$root/web" "$new/share/agent-board/web"
 rm -f "$new/share/agent-board/web/"*.test.mjs
+# The skill the engine keeps up to date at the bots that have it.
+cp -RL "$root/skills" "$new/share/agent-board/skills"
 cp -R "$root/mac/resources/en.lproj" "$root/mac/resources/pt-BR.lproj" "$new/share/agent-board/strings/"
 # The Android app, for this computer to offer to phones, when android/scripts/build.sh made a signed one here.
 if [[ -f "$root/android/dist/app.json" ]]; then

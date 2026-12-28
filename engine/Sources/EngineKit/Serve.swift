@@ -241,7 +241,7 @@ public final class Server {
     /// The phones' notifications (`silence` lines, `silence.*` intents: Silence.swift); nil sends none.
     public var push: PushCenter?
     /// The bots' apps (`app` lines, `app.*` intents: BotApps.swift); nil sends none.
-    public var apps: BotApps? { didSet { engine.botApps = apps } }
+    public var apps: BotApps? { didSet { engine.botApps = apps; apps?.watched = { [weak self] in Set((self?.clients.values).map { $0.compactMap(\.app) } ?? []) } } }
     var clients: [Int: Client] = [:]
     /// The browsers' open chats (`chat.*`).
     public private(set) lazy var chats = ChatHub(engine: engine) { [weak self] id, line in

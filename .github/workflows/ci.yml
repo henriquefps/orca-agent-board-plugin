@@ -100,8 +100,13 @@ jobs:
           done
           for p in 8445 8446; do
             for i in $(seq 60); do curl -fsS -o /dev/null -H 'Tailscale-User-Login: me@example.com' http://127.0.0.1:$p/ && break; sleep 1; done
-            node tools/check-phone.mjs http://127.0.0.1:$p
           done
+          # Both languages at once: most of the check is waiting.
+          node tools/check-phone.mjs http://127.0.0.1:8446 > /tmp/pt.log 2>&1 & pt=$!
+          node tools/check-phone.mjs http://127.0.0.1:8445 || failed=1
+          wait $pt || failed=1
+          cat /tmp/pt.log
+          [ -z "${failed:-}" ]
 
   android:
     name: Android app (unit tests, lint, debug build)
