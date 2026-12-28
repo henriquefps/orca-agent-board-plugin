@@ -3466,7 +3466,7 @@ for (const [width, dark] of [[390, true], [320, false]]) {
     await typing.page.waitForSelector('.card'); await typing.page.click('.card'); await typing.page.waitForSelector('#chat-text')
     ok(kept === 'Half a thought' && stale === undefined && before === 0 && !wide && asked && await words() === kept && typing.loads.length === 1 && free.loads.length === 1, `new screens: with words in a field they wait, a line offers them, and the words are there after (${JSON.stringify([kept, stale, before, asked, await words(), typing.loads.length, free.loads.length])})`)
     await free.ctx.close(); await typing.ctx.close()
-  } finally { engine.kill(); fs.rmSync(folder, { recursive: true, force: true }) }
+  } finally { engine.kill(); for (const f of [folder, `${os.tmpdir()}/agent-board-demo-apps-${port}`]) fs.rmSync(f, { recursive: true, force: true }) }
 }
 
 ok(!bare.size, `every icon button shows its icon${bare.size ? `: ${[...bare].join(' | ')}` : ''}`)
