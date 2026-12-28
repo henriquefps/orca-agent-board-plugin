@@ -1185,6 +1185,9 @@
 "Update" = "Update";
 "Downloading the new version…" = "Downloading the new version…";
 "Update to %@" = "Update to %@";
+"New screens are ready." = "New screens are ready.";
+"Load it" = "Load it";
+"Still sending. Try again in a moment." = "Still sending. Try again in a moment.";
 "Android app" = "Android app";
 "Computer" = "Computer";
 "Change computer…" = "Change computer…";

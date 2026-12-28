@@ -17,11 +17,13 @@
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
 // that fails, nothing sent), a sent message held at the top while its reply streams, with folded notices, the queue at a usage limit, the usage of each account (its button on every tab, its sheet), and renaming a chat (from its card and from itself). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
+// The last part starts an engine of its own (`AGENT_BOARD_ENGINE`, else engine/.build/debug) over a copy of web/, whose files change while the app is open.
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
 // Run it once with LANG=en_US.UTF-8 and once with LANG=pt_BR.UTF-8 for the engine to check both languages.
 import fs from 'node:fs'
 import http from 'node:http'
+import { spawn } from 'node:child_process'
 import net from 'node:net'
 import os from 'node:os'
 import { createRequire } from 'node:module'
@@ -33,9 +35,10 @@ const owner = process.env.AGENT_BOARD_OWNER || 'me@example.com'
 
 // `tailscale serve` adds the owner's login and the page's https origin; this small proxy stands in for it. With
 // `engineDown` it answers as tailscale serve does when the engine is stopped: 502, and no WebSocket.
-let engineDown = false
+let engineDown = false, filesDown = false // `filesDown`: only the WebSocket answers
+const sockets = new Set()
 const proxy = http.createServer((req, res) => {
-  if (engineDown) { req.resume(); return res.writeHead(502).end() }
+  if (engineDown || filesDown) { req.resume(); return res.writeHead(502).end() }
   const up = http.request({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: { ...req.headers, 'tailscale-user-login': owner, ...(req.headers.origin === base ? { host: target.host, origin: `https://${target.host}` } : {}) } },
     (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) })
   up.on('error', () => res.writeHead(502).end())
@@ -47,7 +50,7 @@ proxy.on('upgrade', (req, socket, head) => {
     const h = { ...req.headers, 'tailscale-user-login': owner, origin: `https://${req.headers.host.replace(/^[^:]*/, target.hostname)}` }
     h.host = `${target.hostname}:${target.port}`; h.origin = `https://${h.host}`
     up.write(`${req.method} ${req.url} HTTP/1.1\r\n${Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`)
-    up.write(head); up.pipe(socket); socket.pipe(up)
+    up.write(head); up.pipe(socket); socket.pipe(up); sockets.add(socket); socket.on('close', () => sockets.delete(socket))
   })
   up.on('error', () => socket.destroy()); socket.on('error', () => up.destroy())
 })
@@ -3327,6 +3330,16 @@ for (const [width, dark] of [[390, true], [320, false]]) {
   await page.goBack(); await f.waitForSelector('#latest'); const back = await title()
   ok(named === `genre/${genre}` && /^books\/\d{4}-\d\d$/.test(month) && inSheet.startsWith(`${month}#`) && under === month && back === first && !wide.length, `${tag}: back closes the sheet, then goes to the first screen; nothing scrolls sideways (${[named, month, inSheet, wide]})`)
 
+  // An item answered in the page's own place shows the answer there at once, also after a reload, and waits again after Undo.
+  const idea = () => f.locator('[data-idea="i1"]').textContent(), idle = await idea()
+  const answer = async () => { await f.tap('[data-idea="i1"]'); await page.waitForSelector('.ba-asked [data-e="want"]'); await page.waitForTimeout(600); const label = await page.textContent('.ba-asked [data-e="want"]'); await page.click('.ba-asked [data-e="want"]'); return label }
+  const until = (words) => f.waitForFunction((w) => document.querySelector('[data-idea="i1"]')?.textContent.includes(w), words)
+  const label = await answer(); await until(label); const answered = await idea(); await fits('answered'); await shot('-decided')
+  await page.click('#toast button'); await until(idle); await answer(); await until(label)
+  await page.reload(); f = await frame(); await until(label); const again = await idea()
+  await f.tap('[data-idea="i1"]'); await page.waitForSelector('#ba-body [data-act="ba-undo"]'); await page.waitForTimeout(350); await page.click('#ba-body [data-act="ba-undo"]'); await page.waitForSelector('#ba-bar', { state: 'hidden' }); await page.click('[data-act="ba-back"]'); await until(idle)
+  ok(answered === again && answered.includes(' · ') && !wide.length, `${tag}: an answer shows in the page at once and after a reload, and the item waits again after Undo (${answered}; ${idle})`)
+
   // The search, over every month, by the bot's program; a correction and its Undo.
   await page.tap('[data-act="ba-press"]'); await f.waitForSelector('#find'); await f.fill('#find', 'wrenfield'); await f.waitForSelector('main .row')
   const found = await f.locator('main .row').count(); await fits('search'); await shot('-search')
@@ -3378,6 +3391,16 @@ for (const [width, dark] of [[390, true], [320, false]]) {
     await page.goBack(); await f.waitForSelector('#latest')
     ok(true, `${tag}: a link opens one screen, and back is the first`)
 
+    // The X of a sheet opened by its address closes it: from outside the app, and with the app already open.
+    const newest = JSON.parse(fs.readFileSync(kept, 'utf8')).books[0], sheetAt = `#app=${encodeURIComponent('Local|folder:bot-shelf')}?${encodeURIComponent(`books/${newest.finished.slice(0, 7)}#${newest.id}`)}`, closed = []
+    for (const outside of [true, false]) {
+      if (outside) await page.evaluate(() => { location.hash = '' })
+      await page.evaluate((h) => { location.hash = h }, sheetAt); f = await frame(); await f.waitForSelector('#sheet'); await f.tap('#sheet .close')
+      closed.push(await f.waitForSelector('#sheet', { state: 'detached', timeout: 3000 }).then(() => true, () => false) && await at() === '')
+    }
+    ok(closed.every(Boolean), `${tag}: the X of a sheet opened by its address closes it (${closed})`)
+    await page.goBack(); await f.waitForSelector('#latest')
+
     // Without its word that it shows them, what waits has its line again; with the change's, 88 px at most.
     const screen = `${home}/app/screen.json`; fs.writeFileSync(screen, fs.readFileSync(screen, 'utf8').replace(' "showsList": true,', '').replace('"page": "index.html", "title": "', '$&My ')); await page.waitForSelector('.ba-todo'); await shot('-lines')
     const both = await page.evaluate(() => ({ lines: document.querySelectorAll('#ba-lines > *').length, tall: document.querySelector('#ba-lines').offsetHeight, at: document.querySelector('#ba-own').getBoundingClientRect().top - document.querySelector('#ba-lines').getBoundingClientRect().top }))
@@ -3407,6 +3430,43 @@ for (const [width, dark] of [[390, true], [320, false]]) {
   }
   ok(errors.every((e) => e === 'broken'), `${tag}: the page threw nothing (${errors.filter((e) => e !== 'broken')})`)
   await ctx.close()
+}
+
+// New screens on the computer while the app is open (docs/phone.md, "New screens"): an engine of its own over a copy of web/, whose files change. One page
+// with nothing to lose loads them at its next connection and stays where it was; one with words in a field waits, offers them, and loses none.
+{
+  const repo = new URL('..', import.meta.url).pathname, folder = fs.mkdtempSync(`${os.tmpdir()}/agent-board-web-`), web = `${folder}/web`
+  fs.cpSync(`${repo}web`, web, { recursive: true, dereference: true }); fs.cpSync(`${repo}skills`, `${folder}/skills`, { recursive: true })
+  const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)) }) })
+  const lang = await (await fetch(`${base}/strings.json`)).json().then((j) => j.locale.startsWith('pt') ? 'pt_BR.UTF-8' : 'en_US.UTF-8')
+  const engine = spawn(process.env.AGENT_BOARD_ENGINE || `${repo}engine/.build/debug/agent-board-engine`, ['--serve', String(port), '--demo', '--web', web], { stdio: 'ignore', env: { ...process.env, LANG: lang, AGENT_BOARD_OWNER: owner, AGENT_BOARD_STRINGS: `${repo}mac/resources` } })
+  try {
+    target.port = port
+    for (let i = 0; i < 120 && !(await fetch(base).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 250))
+    const start = async () => { const { ctx, page } = await open(browser, { width: 320, height: 640 }); await page.evaluate(() => navigator.serviceWorker.ready); const loads = []; page.on('load', () => loads.push(1)); return { ctx, page, loads } }
+    const [free, typing] = await Promise.all([start(), start()]), shelf = `#app=${encodeURIComponent('Local|folder:bot-shelf')}`
+    await free.page.evaluate((h) => { location.hash = h }, `${shelf}?genres`)
+    await (await (await free.page.waitForSelector('#ba-own iframe')).contentFrame()).waitForSelector('main .meter')
+    await typing.page.click('.card'); await typing.page.waitForSelector('#chat-text'); await typing.page.fill('#chat-text', 'Half a thought')
+    const change = (n) => fs.appendFileSync(`${web}/botpage.js`, `\nglobalThis.newest = ${n}\n`), reconnect = () => { for (const s of sockets) s.destroy() }, newest = (p) => p.page.evaluate(() => globalThis.newest).catch(() => null)
+    // Not by asking the page: each `evaluate` counts as a touch, and a touched page waits.
+    const became = async (p, n) => { for (let i = 0; i < 80 && !p.loads.length; i++) await new Promise((r) => setTimeout(r, 250)); return await newest(p) === n }
+
+    // Its files come only from the copy on the phone: it stays as it is, and does not go round.
+    change(1); filesDown = true; reconnect(); await free.page.waitForTimeout(4000)
+    const alone = free.loads.length; filesDown = false; reconnect()
+    const loaded = await became(free, 1), f = await (await free.page.waitForSelector('#ba-own iframe')).contentFrame(); await f.waitForSelector('main .meter')
+    await free.page.goBack(); await f.waitForSelector('#latest'); await free.page.goBack(); await free.page.waitForSelector('#botapp', { state: 'hidden' })
+    ok(alone === 0 && loaded && free.loads.length === 1, `new screens: loaded at the next connection, once, at the same screen of a bot's app, with its way back; not from the phone's copy (${alone}, ${loaded}, ${free.loads.length})`)
+
+    const words = () => typing.page.inputValue('#chat-text'), kept = await words(), stale = await newest(typing)
+    await typing.page.goBack(); await typing.page.waitForSelector('[data-act="web-update"]', { timeout: 45000 }); if (shots) await typing.page.screenshot({ path: `${shots}/phone-new-screens-320.png` })
+    const wide = await typing.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), before = typing.loads.length
+    await typing.page.click('[data-act="web-update"]'); const asked = await became(typing, 1)
+    await typing.page.waitForSelector('.card'); await typing.page.click('.card'); await typing.page.waitForSelector('#chat-text')
+    ok(kept === 'Half a thought' && stale === undefined && before === 0 && !wide && asked && await words() === kept && typing.loads.length === 1 && free.loads.length === 1, `new screens: with words in a field they wait, a line offers them, and the words are there after (${JSON.stringify([kept, stale, before, asked, await words(), typing.loads.length, free.loads.length])})`)
+    await free.ctx.close(); await typing.ctx.close()
+  } finally { engine.kill(); fs.rmSync(folder, { recursive: true, force: true }) }
 }
 
 ok(!bare.size, `every icon button shows its icon${bare.size ? `: ${[...bare].join(' | ')}` : ''}`)

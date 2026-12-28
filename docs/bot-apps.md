@@ -19,9 +19,9 @@ instead of chatting, or a [page of the bot's own design](#a-page-as-the-whole-ap
 |---|---|---|---|
 | ![](screenshots/phone-page-app-dark.png) | ![](screenshots/phone-page-app-change-320-pt.png) | ![](screenshots/phone-page-app-lines-320-pt.png) | ![](screenshots/phone-page-app-books-dark.png) |
 
-| A sheet of the page | A correction, with Undo | Without a connection |
-|---|---|---|
-| ![](screenshots/phone-page-app-book-320-pt.png) | ![](screenshots/phone-page-app-undo-320-pt.png) | ![](screenshots/phone-page-app-offline-320-pt.png) |
+| A sheet of the page | A correction, with Undo | Without a connection | An answer, in its place |
+|---|---|---|---|
+| ![](screenshots/phone-page-app-book-320-pt.png) | ![](screenshots/phone-page-app-undo-320-pt.png) | ![](screenshots/phone-page-app-offline-320-pt.png) | ![](screenshots/phone-page-app-decided-320-pt.png) |
 
 Demo data (`agent-board-engine --serve <port> --demo`): Flat Scout, whose flats are invented; Plant Sitter, whose computer is away; and Shelf Keeper, whose app is a page over a few hundred invented books (the skill's
 [`example-page/`](../skills/bot-app/example-page/), which needs Python 3).
@@ -57,10 +57,10 @@ Demo data (`agent-board-engine --serve <port> --demo`): Flat Scout, whose flats 
 For what is looked around in more than cleared: the bot draws its own screens, search and corrections below a slim bar of the app.
 
 - **The bar** always has the way back, the page's title, the chat and ⋯; the page may add two buttons. When the page breaks, a line says so with **Try again**, and the arrow leaves the app.
-- **Things to decide** stay beside it, as described above: while something waits, a line under the bar says so and a tap opens the list; back is the page as you left it. A page with a place of its own for them has no such line. ⋯ › **Things to decide** always has them, and Need you counts them as in any app.
+- **Things to decide** stay beside it, as described above: while something waits, a line under the bar says so and a tap opens the list; back is the page as you left it. A page with a place of its own for them has no such line, and shows there what you decided, until the bot deals with it. ⋯ › **Things to decide** always has them, and Need you counts them as in any app.
 - **The bot changed the screen:** one line under the bar, until you answer; a tap opens the whole text with its two buttons. It and the line above take 88 px at most, together.
 - **A link** of the page (a post, an ad) opens in the browser, as in any app.
-- **Back** closes the page's sheet or goes to its previous screen before it leaves the app. A notification or a link can open one of its screens.
+- **Back** closes the page's sheet or goes to its previous screen before it leaves the app. The X of a sheet that a link opened goes to the first screen. A notification or a link can open one of its screens.
 - **Corrections take effect at once**, by a program of the bot's and without its model, with **Undo** for eight seconds where there is a way back. ⋯ › **What this app does directly** lists all it can do so. Sending, paying, publishing and deleting for good are never among them.
 - **Without a connection** the last version opens with the data it had, and says from when. A search or a correction says that it needs the computer.
 - **It remembers** small things on this phone, such as the last visit. Settings › Clear saved data removes that and the kept version.
@@ -129,6 +129,7 @@ its Home Chat, once.
 - **The frame** is made once per version of the screen, below the bar, and stays while the list is over it. New data and parts are sent into it. The app sends the page Inter's bytes, as nothing loads there, and the theme each time it changes.
 - **Steps back** are the app's: each `orca.go` after a touch is an entry of its history (`#app=<bot>?<screen>`), 20 at most; without a touch it replaces the current one. So a page can't fill the way back.
 - **A page that froze the app:** the app's mark that a page runs (`baLoading`) goes when the phone leaves the app. One still there at the next start means the page never let go, and it waits for a tap.
+- **What was decided** goes in with the data (`orca.decided`): for each item with a decision its label, `done`, the reason and whether it can be undone, from the same `app` line the list is drawn from, so also from the kept one. The page can't change it.
 - **Parts** (`app/parts/*.json`): the `app` line has each one's name and hash. `GET /chat/app?bot=&part=<name>` gives one whole, with its hash in `X-Part`. The phone reads again those the page used when their hash changed, and hands them over with the new data in one step.
 - **Never half read.** An app with a `Page` is read once two looks a second apart find the same files, and only if they are still the same after; on another computer the [rule below](#a-bot-of-another-computer) says the same. A version that does not pass the check changes nothing. A part that did not change is not read again.
   The last good version is kept with its parts, each under its hash and written before the version that names them.

@@ -49,7 +49,7 @@ The engine exits when stdin closes or on the `quit` intent.
 - **Settings:** `settings.json` is read, and read again when it changes; only its `profiles` are written (`profiles.toggleMember`, and a folder that
   gained its Git remote).
 - **Each WebSocket frame is one line.** The browser's first line is `{"type":"client.hello","view":ClientView|null}`;
-  the engine answers `hello` (`protocol`, `engine`, `locale` only) and a full `state` computed with that view (a new
+  the engine answers `hello` (`protocol`, `engine`, `locale` and `web`, the hash of its web files, only) and a full `state` computed with that view (a new
   browser gets the settings' view). After every change in the browser's view it sends
   `{"type":"client.view","view":ClientView}`, which the browser keeps and sends back on its next `client.hello`.
 - **ClientView:** `{"view","search","host","filters","profile","closedGroups","expandedBots","expandedRuns","showOlderRuns"}`

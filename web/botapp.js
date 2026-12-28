@@ -3,7 +3,8 @@
 // countdown; it sends the whole app as an `app` line and takes `app.*`. Everything the bot wrote is drawn as text, but a
 // Custom block's page, which runs in a sandboxed frame and can only ask this page to show an item with its buttons.
 import { appHash, bindingOf, linkOf } from './lib.js'
-import { atScreen, barOf, broken as pageBroken, closePage, deep, drawPage, hasList, initPage, openKept, pageApp, press, requests, retry, showsList } from './botpage.js'
+import { atScreen, barOf, broken as pageBroken, closePage, deep, drawPage, hasList, initPage, openKept, pageApp, press, requests, retry, showsList, typedIn } from './botpage.js'
+import { place } from './update.js'
 import { shell, shellApp } from './shell.js'
 
 let ui = null
@@ -12,7 +13,7 @@ let ui = null
  *  (botpage.js): `screen`, where that page is; `list`, whether its list of things to decide is over it; `savedAt`, of the version kept here, until the engine's comes. */
 const A = { screen: '', list: false, savedAt: 0, opened: false, bot: null, app: null, open: null, filter: null, why: null, other: false, endsAt: 0, tappedAt: 0, timer: 0, tick: 0, error: '', show: null }
 /** Where each app was left: its filter and scroll. */
-const left = new Map()
+const left = new Map(place?.app ? [place.app] : [])
 const $ = (sel, el = document) => el.querySelector(sel)
 const set = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html } }
 const TONE = { attention: 'c-waiting', progress: 'c-working', good: 'c-passing', bad: 'c-failed', quiet: 'dim' }
@@ -30,6 +31,9 @@ export function initBotApp(u) {
   })
 }
 export const appOpen = () => A.bot
+/** For when the page loads new screens (update.js): where the open app is, and whether that would lose words written in the bot's page or the reasons just offered. */
+export const appPlace = () => A.bot && [A.bot, { filter: A.filter, top: $('#botapp .set-scroll').scrollTop }]
+export const appBusy = () => !!A.bot && (typedIn() || !!A.app?.decisions.some((d) => d.stage === 'pending' && d.target === A.why))
 
 /** Shows the app of `bot`. `item`: opened at one of its items; `note`: from its notification, at what that opens. */
 export function showApp({ bot, item, note, screen = '', list = false }) {

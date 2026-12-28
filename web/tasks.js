@@ -5,6 +5,7 @@
 // sheet from its pill (chat.js). Each correction is an intent, and shows when the engine sends the task back. The
 // phone keeps the last tasks (saved.js) to read without a connection, and what the person picked: the view, the filters
 // and what is folded.
+import { place } from './update.js'
 import { cutRecord, linkState as linkWords, resumeChat, taskRecord, TASKS_DONE_DAYS, TASKS_HIDDEN, TASKS_OLD_DAYS, TASK_STATES, TASK_STATE_NAME, applyTasks, chatTasks, inboxAge, mergeTargets, safeHref, shortWhen, taskChanged, taskCommentWords, taskEventWords, taskOld, taskShown, taskIn, taskTwin, tasksView } from './lib.js'
 import { keepTasks, loadTasks } from './saved.js'
 import { addTaskCard, chatKey, chatTakes, keepReading, removeTaskCard, tasksOnMessage } from './chat.js'
@@ -14,13 +15,15 @@ const tasks = new Map()
 /** The board's profile's tasks: the tab's, its badge's and what can be merged. */
 const listed = () => [...tasks.values()].filter((x) => !x.outside)
 /** `on`: the computer's switch (null before the first line). `live`: the engine's own tasks came, not the saved ones. */
-const T = { drafts: new Map(), sending: false, said: null, on: null, live: false, savedAt: 0, query: '', page: null, scroll: null, history: false, old: null,
+const T = { drafts: new Map(place?.tasks || []), sending: false, said: null, on: null, live: false, savedAt: 0, query: '', page: null, scroll: null, history: false, old: null,
   // What changed a moment ago (id → its state before, and when), and a finger or a moving list, which a change waits for.
   changed: new Map(), marked: new Set(), touch: false, scrolledAt: 0, wait: null }
 const CHANGED_MS = 6000
 /** The longest comment the engine takes (Tasks.commentChars). */
 const COMMENT_MAX = 2000
 const $ = (sel, el = document) => el.querySelector(sel)
+/** The comments not sent, for when the page loads new screens (update.js). */
+export const tasksPlace = () => [...T.drafts]
 
 /** What app.js lends: act, strings, icons, sheets, grouped rows, the chat's route and the tab store. */
 export function initTasks(u) { ui = u }

@@ -1185,6 +1185,9 @@
 "Update" = "Atualizar";
 "Downloading the new version…" = "Baixando a nova versão…";
 "Update to %@" = "Atualizar para %@";
+"New screens are ready." = "Há telas novas.";
+"Load it" = "Carregar";
+"Still sending. Try again in a moment." = "Ainda enviando. Tente de novo em instantes.";
 "Android app" = "App Android";
 "Computer" = "Computador";
 "Change computer…" = "Trocar de computador…";

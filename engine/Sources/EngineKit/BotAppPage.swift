@@ -43,7 +43,7 @@ enum BotAppPage {
     /// the fonts and where the owner is; what a page redraws when its data changes keeps the scroll and the field in use, by their ids.
     private static let wholeBridge = alone + #"""
     (() => {
-      let data = null, names = [], screen = '', memory = {}, live = false, ok = true, n = 0
+      let data = null, names = [], decided = {}, screen = '', memory = {}, live = false, ok = true, n = 0
       const on = { data: [], screen: [], part: [], button: [], done: [] }, parts = new Map(), calls = new Map(), root = document.documentElement
       const tell = (m) => parent.postMessage(m, '*'), bad = () => { ok = false; tell({ type: 'bot-page-failed' }) }
       const give = (fns, ...a) => { for (const f of fns) try { f(...a) } catch (e) { bad(); throw e } }
@@ -63,7 +63,7 @@ enum BotAppPage {
       }
       const listen = (list, now) => (fn) => { list.push(fn); if (live && now) give([fn], now()) }
       Object.defineProperty(window, 'orca', { value: Object.freeze({
-        get data() { return data }, get parts() { return [...names] }, get screen() { return screen }, get memory() { return memory },
+        get data() { return data }, get parts() { return [...names] }, get decided() { return decided }, get screen() { return screen }, get memory() { return memory },
         onData: listen(on.data, () => data), onScreen: listen(on.screen, () => screen), onPart: listen(on.part), onButton: listen(on.button), onDone: listen(on.done),
         part(name) {
           name = String(name)
@@ -80,6 +80,7 @@ enum BotAppPage {
         ask(item) { tell({ type: 'bot-page-ask', item: String(item) }) }, openList() { tell({ type: 'bot-page-list' }) },
       }) })
       addEventListener('error', () => { if (!live) bad() })
+      addEventListener('input', () => tell({ type: 'bot-page-typed' }), { capture: true, once: true })
       addEventListener('message', async (e) => {
         const m = e.data
         if (e.source !== parent || !m) return
@@ -87,11 +88,11 @@ enum BotAppPage {
           case 'bot-page-start':
             root.lang ||= m.lang; look(m)
             await Promise.all((m.fonts || []).map(([weight, bytes]) => new FontFace('Inter', bytes, { weight }).load().then((f) => document.fonts.add(f), () => {})))
-            data = m.data; names = m.parts; screen = m.screen; memory = m.memory; live = true
+            data = m.data; names = m.parts; decided = m.decided || {}; screen = m.screen; memory = m.memory; live = true
             give(on.data, data); give(on.screen, screen)
             return tell({ type: 'bot-page-live' })
           case 'bot-page-data':
-            data = m.data; names = m.parts
+            data = m.data; names = m.parts; decided = m.decided || {}
             for (const [k, v] of m.changed) if (v === null) parts.delete(k); else parts.set(k, Promise.resolve(v))
             return keep(() => { for (const [k, v] of m.changed) give(on.part, k, v); give(on.data, data) })
           case 'bot-page-screen': screen = m.screen; return give(on.screen, screen)

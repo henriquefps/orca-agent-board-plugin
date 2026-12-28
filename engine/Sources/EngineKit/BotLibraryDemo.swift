@@ -45,7 +45,7 @@ extension Demo {
         (" book", " livro"), (" books", " livros"), (" pages", " páginas"), (" of 5", " de 5"), (" found", " na busca"), (" latest shown", " mais recentes na tela"), ("Nothing matches. Try an author, a genre or a word of your notes.", "Nada encontrado. Tente um autor, um gênero ou uma palavra das suas notas."), ("Month", "Mês"),
         ("Changes the page you are on", "Muda a página em que você está"), ("Page you are on, of ", "Página em que você está, de "), ("Save the page", "Salvar a página"), ("Page ", "Página "), ("New · ", "Novo · "), ("Books", "Livros"), ("Pages", "Páginas"), ("Read in ", "Lidos em "), (" in the year before", " no ano anterior"),
         ("Reading now", "Lendo agora"), ("Finished lately", "Terminados há pouco"), ("Searching…", "Buscando…"), ("Opening…", "Abrindo…"), ("Nothing finished this month.", "Nenhum livro terminado neste mês."),
-        ("Suggested for you", "Sugestões para você"), ("About this book", "Sobre este livro"), ("Overview", "Resumo"), ("Genres", "Gêneros"), ("Search every book", "Buscar em todos os livros"), ("Clear", "Limpar"), ("Every month", "Todos os meses"), ("Month before", "Mês anterior"), ("Month after", "Mês seguinte"),
+        ("Suggested for you", "Sugestões para você"), (" · Tap to undo", " · Toque para desfazer"), ("About this book", "Sobre este livro"), ("Overview", "Resumo"), ("Genres", "Gêneros"), ("Search every book", "Buscar em todos os livros"), ("Clear", "Limpar"), ("Every month", "Todos os meses"), ("Month before", "Mês anterior"), ("Month after", "Mês seguinte"),
         ("What stayed with you?", "O que ficou com você?"), ("Your note", "Sua nota"), ("Save the note", "Salvar a nota"), ("Close", "Fechar"), ("Finished on", "Terminado em"), ("Genre", "Gênero"),
     ]
 

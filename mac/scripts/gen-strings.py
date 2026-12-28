@@ -776,6 +776,7 @@ PT.update({
 PT.update({
 "A new version of the Android app is ready.": "Uma nova versão do app Android está pronta.", "Update": "Atualizar",
 "Downloading the new version…": "Baixando a nova versão…", "Update to %@": "Atualizar para %@",
+"New screens are ready.": "Há telas novas.", "Load it": "Carregar", "Still sending. Try again in a moment.": "Ainda enviando. Tente de novo em instantes.",
 "Android app": "App Android", "Computer": "Computador", "Change computer…": "Trocar de computador…",
 "The computer offers new versions of the app; Android asks before it installs one. The screens update by themselves.":
     "O computador oferece novas versões do app; o Android pergunta antes de instalar. As telas se atualizam sozinhas.",

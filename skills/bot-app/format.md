@@ -77,7 +77,7 @@ Line breaks show, a blank line between paragraphs too; Markdown and HTML are dra
 A page of the bot's own, for what the blocks above can't show: a map, a comparison, a small chart. It is a block of the screen; inside a card or a detail there is none.
 
 - **Self-contained.** Nothing loads from anywhere: no `<link>`, `src` or address outside, images as `data:`. Its scripts are in `<script>` elements in the page (up to 20), and handlers go
-  through `addEventListener`; `onclick="…"` and `eval` don't run. No forms, frames, links or storage. Up to 128 KB, a name of letters, digits, `_` and `-`.
+  through `addEventListener`; `onclick="…"` and `eval` don't run. At the top of a script declare no `close`, `top`, `location`, `document`, `window` or `orca`: some browsers (Orca's, for `close`) refuse the whole script, and the check doesn't see it. No forms, frames, links or storage. Up to 128 KB, a name of letters, digits, `_` and `-`.
 - **Its data** is what `data` binds, whole, and nothing else (bound to `/items` it gets the items of every state, so the page picks those it shows): `orca.onData((data) => …)` runs with it at once and again each time it changes (`orca.data` is the last). It is text from
   outside: put it in the page with `textContent`, never `innerHTML`.
 - **`orca.ask(itemId)`**, from a tap, opens that item on the phone: its Detail, or its card's words, with the buttons of the block's `actions` (without `actions` nothing opens). The page never decides: the
@@ -113,7 +113,7 @@ A page of the bot's own, for what the blocks above can't show: a map, a comparis
 |---|---|
 | `page*`, `title*`, `data`, `actions` | as in `Custom`; `title` until the page sets its own |
 | `list` | the id of a `Column` with the things to decide. While something waits, a line over the page says so ("2 suggestions to decide") and opens it; the ⋯ menu always does. Need you counts it. Without `list`, `data.json` has no `items` |
-| `showsList` | `true`: the page shows itself what waits in `list`, so the line is not drawn. The ⋯ menu and Need you stay as they are. What the owner just decided is still in `items` until you move it |
+| `showsList` | `true`: the page shows itself what waits in `list`, so the line is not drawn. The ⋯ menu and Need you stay as they are. What the owner just decided is still in `items` until you move it: `orca.decided` says what they chose |
 | `program`, `requests` | what the page may ask the bot's own program: [below](#requests) |
 
 The page follows [what a Custom page does](#custom-pages) (self-contained, no network, no links but `orca.open`, scripts in the page, no forms or `onclick="…"`, data only as text, 128 KB), and differs in this:
@@ -128,10 +128,11 @@ The page follows [what a Custom page does](#custom-pages) (self-contained, no ne
 |---|---|
 | `orca.onData(fn)`, `orca.data` | what `data` binds, at the start and at each change; also when a part comes or goes. `orca.data` is null before the start |
 | `orca.parts`, `orca.part(name)` | the names of the parts there are, in no order; one part, as a promise of its JSON (null when there is none). It is kept, so asking again is free |
+| `orca.decided` | what the owner chose on the `items` you have not moved yet, by the item's id: `{label, done, reason, undo}`, the button's label, its `done`, the reason (the last two `''` when there is none) and whether it can still be undone. An item that is not in it waits. `onData` runs when it changes, also at Undo. The page only shows it: `orca.ask(item)` opens the line with **Undo** |
 | `orca.onPart(fn)` | `fn(name, value)` when a part the page asked for changed (null: gone). Then `onData` runs too |
 | `orca.onScreen(fn)`, `orca.screen` | the screen to draw, a text of the page's own up to 200 characters: `''` at the start, what a link or a notification names, and again at each `go` and each back |
 | `orca.go(name, {replace})` | goes to a screen: a step that back undoes. A sheet is a screen like any. `replace: true` takes the place of the current one: for another month, or another tab of a bottom bar. Without a touch it always replaces, and back takes 20 steps at most |
-| `orca.back()` | what the phone's back does, for the X of a sheet. On the first screen it does nothing |
+| `orca.back()` | what the phone's back does, for the X of a sheet. With nothing under it, as when a link opened the sheet, it goes to the first screen (`''`), where it does nothing |
 | `orca.bar({title, buttons})` | the title in the app's bar (60 characters), and up to two buttons `{id, icon, label, dot}`: `label` is read aloud, `dot` marks it. Icons: those of [`screen.json`](#screenjson), and `gear`, `magnifying-glass`, `plus`. Say both at each screen |
 | `orca.onButton(fn)` | `fn(id)` when one of them is tapped |
 | `orca.request(name, params)` | asks the bot's program: a promise of its `result`. It fails with an error whose `message` is for the owner and whose `code` is `offline`, `busy`, `timeout`, `failed`, `refused` (the program's own `error`), `unavailable` (the bot lives on another computer), `unknown` (it may or may not have been done), `touch`, `undeclared` or `bad_request` |

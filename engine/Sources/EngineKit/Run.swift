@@ -171,8 +171,10 @@ public enum EngineMain {
             if demo, path == "/android/demo", let inbox = await box.server?.inbox { return await Demo.live(body, engine: engine, inbox: inbox, android: android) }
             return await android.handle(path: path, headers: headers, body: body)
         }
+        let webHash: @Sendable () -> String = { [site] in site.webHash() }
         let server = await MainActor.run { () -> Server in
             let s = Server(engine: engine)
+            s.webHash = webHash
             box.server = s
             engine.inputs.mobileLinks = true
             engine.fanout = { [unowned s] full in s.fanout(full: full) }
