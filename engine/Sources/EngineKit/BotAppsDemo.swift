@@ -71,7 +71,7 @@ extension Demo {
     """#
 
     static let awayData = #"""
-    {"status": "⟦Measured at 8:00¦Mediu às 8h⟧", "noun": {"one": "⟦plant to water¦planta para regar⟧", "other": "⟦plants to water¦plantas para regar⟧"}, "items": [
+    {"status": "⟦Measured at 8:00¦Mediu às 8h⟧", "noun": {"one": "⟦plant¦planta⟧", "other": "⟦plants¦plantas⟧"}, "items": [
       {"id": "basil", "state": "dry", "title": "⟦Basil¦Manjericão⟧", "line": "⟦Kitchen window. Dry since yesterday.¦Janela da cozinha. Seco desde ontem.⟧"},
       {"id": "fern", "state": "dry", "title": "⟦Fern¦Samambaia⟧", "line": "⟦Hallway. Dry since this morning.¦Corredor. Seca desde hoje cedo.⟧"},
       {"id": "cactus", "state": "fine", "title": "⟦Cactus¦Cacto⟧", "line": "⟦Next water in two weeks.¦Próxima rega em duas semanas.⟧"}]}
