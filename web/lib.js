@@ -2405,6 +2405,12 @@ export function bindingOf(v, data, item) {
   return at
 }
 
+/** The address a bot's page asked to open: only one that is, whole, a text in what the page was `given`, and in none that it sent itself (`typed`); else ''. */
+export function addressIn(url, given, typed) {
+  const has = (v) => v === url || (v !== null && typeof v === 'object' && Object.values(v).some(has))
+  return url.length <= 2048 && !/\s/.test(url) && !typed.includes(url) && has(given) ? linkOf(url) : ''
+}
+
 /** A link a bot's app may open: https, or ''. */
 export function linkOf(url) {
   try { const u = new URL(url); return u.protocol === 'https:' && u.hostname && !u.username ? u.href : '' } catch { return '' }

@@ -40,7 +40,7 @@ of our own: a flat list of components with ids, one of them `root`.
 
 A whole app is in [`example/`](example/): [`screen.json`](example/screen.json) and [`data.json`](example/data.json).
 
-- **`change`**: what the owner reads once when the screen changed, `title` (up to 60 characters, also its name among the earlier screens) and `why` (up to 300). Written anew with each change.
+- **`change`**: what the owner reads once when the screen changed, `title` (up to 60 characters, also its name among the earlier screens) and `why` (up to 300). Over a `Page` it is one line with the `title`, which opens the rest. Written anew with each change.
 - **`basedOn`**: only in a screen that starts from `app/chosen/`, copied from there ([below](#the-screens)).
 
 A **text** property is a literal or `{"@path": "…"}`: with a leading `/` from the root of `data.json`, else inside the item being drawn.
@@ -113,9 +113,10 @@ A page of the bot's own, for what the blocks above can't show: a map, a comparis
 |---|---|
 | `page*`, `title*`, `data`, `actions` | as in `Custom`; `title` until the page sets its own |
 | `list` | the id of a `Column` with the things to decide. While something waits, a line over the page says so ("2 suggestions to decide") and opens it; the ⋯ menu always does. Need you counts it. Without `list`, `data.json` has no `items` |
+| `showsList` | `true`: the page shows itself what waits in `list`, so the line is not drawn. The ⋯ menu and Need you stay as they are. What the owner just decided is still in `items` until you move it |
 | `program`, `requests` | what the page may ask the bot's own program: [below](#requests) |
 
-The page follows [what a Custom page does](#custom-pages) (self-contained, no network, scripts in the page, no forms or `onclick="…"`, data only as text, 128 KB), and differs in this:
+The page follows [what a Custom page does](#custom-pages) (self-contained, no network, no links but `orca.open`, scripts in the page, no forms or `onclick="…"`, data only as text, 128 KB), and differs in this:
 
 - **Its room** is the whole screen below the bar, and it scrolls by itself: `html` and `body` are as tall as that room. No margin is given. Leave `var(--safe-bottom)` under what sits at the bottom. While the keyboard is up the room is what is left, and `html` has `data-keyboard`, to hide a bottom bar.
 - **Its look:** Inter (400, 500, 600) at 15 px and the variables of a Custom page, plus `--behind` (behind the cards; `--background` is a card's), `--primary`, `--primary-foreground` and `--link`. The theme changes under it: `html` has the class `dark` or `light` (the app's; one of yours there is dropped), and `light-dark(…)` follows. Fields are 16 px at least, so the phone does not zoom.
@@ -136,6 +137,7 @@ The page follows [what a Custom page does](#custom-pages) (self-contained, no ne
 | `orca.request(name, params)` | asks the bot's program: a promise of its `result`. It fails with an error whose `message` is for the owner and whose `code` is `offline`, `busy`, `timeout`, `failed`, `refused` (the program's own `error`), `unavailable` (the bot lives on another computer), `unknown` (it may or may not have been done), `touch`, `undeclared` or `bad_request` |
 | `orca.onDone(fn)` | `fn(name, params, result)` when an action was done, by the page or by the app's **Undo**: change what is on screen here, as the files follow a second or two later |
 | `orca.memory`, `orca.remember(object)` | a small memory on this phone (4 KB as JSON; a larger one is not kept), such as the last visit or the last filter. It can be empty at any time |
+| `orca.open(url)` | from a touch, once for each: opens an address in the browser. Only `https`, and only one that is, whole, a text of what `data` binds or of a part the page asked for (`orca.part`): not one the page puts together, one inside a longer text, one from a request's `result`, or one it sent in an action. A promise; refused, its error has the `code` `touch` or `address` and says why |
 | `orca.ask(item)`, `orca.openList()` | from a touch: opens that item of `items` with the buttons of `actions`, and the things to decide |
 
 When data comes, the app keeps each element's scroll and the field in use (its words, the cursor) by their `id`, also when the page drew them again. A page that throws while it draws, or is not up in 8 seconds, is a line with **Try again**.

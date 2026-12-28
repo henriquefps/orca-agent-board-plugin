@@ -2,7 +2,8 @@
 """Shows a draft's page in a browser before it is published: python3 skills/bot-app/try.py app-draft [port] [--actions]
 
 Open the address it prints at 390 and 320 px wide; `?dark` is the dark theme and `#name` opens a screen. The page gets a stand-in of the phone's `orca`, with the
-data and parts of the draft. Queries run the draft's program for real; actions only with --actions, because what they change is yours, not a copy.
+data and parts of the draft, and the lines the app puts over it: what waits, and the change when screen.json tells one (your first screen has none on the phone). `orca.open` refuses
+what the phone would and says in the console what it would open. Queries run the draft's program for real; actions only with --actions, because what they change is yours, not a copy.
 What the phone adds (the sandbox, the font, the touch an action needs) is not here, so an `ok` of the check still comes first."""
 import http.server, json, os, subprocess, sys
 from urllib.parse import unquote, urlparse
@@ -14,28 +15,39 @@ LIGHT = "--background:#ffffff;--foreground:#0a0a0a;--muted:#ebebeb;--muted-foreg
 DARK = "--background:#1e1e1e;--foreground:#f0f0f0;--muted:#262626;--muted-foreground:#acacac;--border:#333333;--attention:#fdba74;--progress:#facc15;--good:#00d294;--bad:#f87171;--series-1:#338ced;--series-2:#e76624;--behind:#0a0a0a;--primary:#e5e5e5;--primary-foreground:#171717;--link:#60a5fa;color-scheme:dark"
 STAND_IN = """(() => {
   const on = { data: [], screen: [], part: [], button: [], done: [] }, B = __START__, asked = new Set(), get = (p, o) => fetch(p, o).then((r) => r.json())
+  const inside = (v, s) => v === s || (v !== null && typeof v === 'object' && Object.values(v).some((x) => inside(x, s))), no = (code, m) => Promise.reject(Object.assign(new Error(m), { code })), held = new Map(), typed = []
+  let touch = false
+  for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { touch = true }, true)
   let screen = decodeURIComponent(location.hash.slice(1)), deep = 0, live = false, memory = JSON.parse(localStorage.tryMemory || '{}')
   const listen = (list, now) => (fn) => { list.push(fn); if (live && now) fn(now()) }, tell = (list, ...a) => list.forEach((f) => f(...a))
   window.orca = Object.freeze({
     get data() { return live ? B.data : null }, get parts() { return B.parts }, get screen() { return screen }, get memory() { return memory },
     onData: listen(on.data, () => B.data), onScreen: listen(on.screen, () => screen), onPart: listen(on.part), onButton: listen(on.button), onDone: listen(on.done),
-    part: (name) => { asked.add(name); return B.parts.includes(name) ? get('/part/' + name) : Promise.resolve(null) },
+    part: async (name) => { asked.add(name); if (!B.parts.includes(name)) return null; const p = await get('/part/' + name); held.set(name, p); return p },
     go(to, o) { if (to === screen) return; screen = String(to); history[o?.replace ? 'replaceState' : 'pushState']({}, '', '#' + encodeURIComponent(screen)); if (!o?.replace) deep++; tell(on.screen, screen) },
     back() { if (deep) history.back() }, remember(o) { memory = o; localStorage.tryMemory = JSON.stringify(o) },
     bar(o) { bar.replaceChildren(o?.title || B.title, ...(o?.buttons || []).map((b) => { const e = document.createElement('button'); e.textContent = b.label + (b.dot ? ' (dot)' : ''); e.onclick = () => tell(on.button, b.id); return e })) },
     async request(name, params = {}) {
+      if (B.actions.includes(name)) typed.push(...Object.values(params).flatMap((v) => String(v).split(/\\s+/)).filter((w) => /https:/i.test(w) && !inside([B.data, ...held.values()], w)))
       const r = await get('/request', { method: 'POST', body: JSON.stringify({ name, params }) })
       if (r.error) throw Object.assign(new Error(r.error), { code: 'failed' })
       if (r.kind === 'action') { console.info('said:', r.said, 'undo:', JSON.stringify(r.undo)); tell(on.done, name, params, r.result); setTimeout(again, 1500) }
       return r.result
     },
+    async open(url) {
+      url = String(url)
+      if (!touch || !navigator.userActivation.isActive) return no('touch', 'An address needs a touch in the page just before it, and each touch opens one.')
+      if (!/^https:/i.test(url) || /\\s/.test(url) || typed.includes(url) || !inside([B.data, ...held.values()], url)) return no('address', 'Only an https address that is, whole, a text of what "data" binds or of a part the page asked for opens, and none that the page sent in an action.')
+      touch = false; console.info('the app would open the address', url)
+    },
     ask(item) { console.info('the app would open', item) }, openList() { console.info('the app would open the list') },
   })
   // As on the phone: a moment after an action, the parts the page asked for and the data.
-  const again = async () => { Object.assign(B, await get('/start')); for (const p of asked) tell(on.part, p, B.parts.includes(p) ? await get('/part/' + p) : null); tell(on.data, B.data) }
-  const bar = Object.assign(document.createElement('div'), { id: 'try-bar' })
+  const again = async () => { Object.assign(B, await get('/start')); for (const p of asked) { const v = B.parts.includes(p) ? await get('/part/' + p) : null; if (v) held.set(p, v); else held.delete(p); tell(on.part, p, v) }; lines(); tell(on.data, B.data) }
+  const lines = () => { over.replaceChildren(...B.lines.map(([text, whole]) => { const e = document.createElement('button'); e.textContent = text; e.onclick = () => console.info('the app would open', whole); return e })); document.documentElement.style.paddingTop = 48 + 44 * B.lines.length + 'px' }
+  const bar = Object.assign(document.createElement('div'), { id: 'try-bar' }), over = Object.assign(document.createElement('div'), { id: 'try-lines' })
   addEventListener('popstate', () => { deep = Math.max(0, deep - 1); screen = decodeURIComponent(location.hash.slice(1)); tell(on.screen, screen) })
-  addEventListener('load', () => { document.documentElement.append(bar); live = true; bar.textContent = B.title; tell(on.data, B.data); tell(on.screen, screen) })
+  addEventListener('load', () => { document.documentElement.append(bar, over); lines(); live = true; bar.textContent = B.title; tell(on.data, B.data); tell(on.screen, screen) })
 })()"""
 
 
@@ -54,17 +66,31 @@ def bound(path, data):
     return data
 
 
+def lines(data):
+    """What the app says over the page, in its order: [the line, what a tap opens]."""
+    screen, r = json.loads(read("screen.json")), root()
+    parts, change = {c["id"]: c for c in screen["createSurface"]["components"]}, screen.get("change")
+    out = [["I changed the screen  " + change["title"] + "  >", change["why"]]] if change else []
+    filters = [f for c in parts.get(r.get("list"), {}).get("children", []) for f in parts[c].get("filters", []) if f.get("decide")]
+    n = sum(i["state"] in f["states"] for f in filters for i in data.get("items", []))
+    if n and not r.get("showsList"):
+        out.append([f"{n} {data['noun']['one' if n == 1 else 'other']} to decide  >", "the things to decide"])
+    return out
+
+
 def start():
     r, data, parts = root(), json.loads(read("data.json")), os.path.join(DRAFT, "parts")
     return {"title": r["title"] if isinstance(r["title"], str) else bound(r["title"], data), "data": {k: bound(v, data) for k, v in r.get("data", {}).items()},
-             "parts": sorted(n[:-5] for n in os.listdir(parts) if n.endswith(".json")) if os.path.isdir(parts) else []}
+             "parts": sorted(n[:-5] for n in os.listdir(parts) if n.endswith(".json")) if os.path.isdir(parts) else [],
+             "lines": lines(data), "actions": [k for k, q in r.get("requests", {}).items() if q["kind"] == "action"]}
 
 
 def page(dark):
     text = json.dumps(start()).replace("<", "\\u003c")
     return ("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><style>:root{" + (DARK if dark else LIGHT) + ";--safe-bottom:0px}*{box-sizing:border-box}"
             "html{height:100%;padding-top:48px;background:var(--behind);color:var(--foreground);font:400 15px/1.4 Inter,system-ui,sans-serif}body{margin:0;height:100%;overflow-wrap:anywhere}button,input,textarea,select{font:inherit;color:inherit}input,textarea,select{font-size:max(16px,1em)!important}"
-            "#try-bar{position:fixed;inset:0 0 auto;height:48px;padding:12px 16px;font-weight:600;display:flex;gap:12px}</style><script>" + STAND_IN.replace("__START__", text) + "</script>" + read(root()["page"]))
+            "#try-bar{position:fixed;inset:0 0 auto;height:48px;padding:12px 16px;font-weight:600;display:flex;gap:12px}"
+            "#try-lines{position:fixed;inset:48px 0 auto}#try-lines button{display:block;width:100%;height:44px;padding:0 14px;border:0;border-top:1px solid var(--border);background:var(--background);font-weight:500;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}</style><script>" + STAND_IN.replace("__START__", text) + "</script>" + read(root()["page"]))
 
 
 def request(asked):

@@ -75,6 +75,7 @@ enum BotAppPage {
         back() { tell({ type: 'bot-page-back' }) },
         bar(o) { tell({ type: 'bot-page-bar', title: o?.title, buttons: o?.buttons }) },
         request: (name, params) => call('request', { name: String(name), params: params || {} }),
+        open: (url) => call('open', { name: String(url) }),
         remember(o) { memory = JSON.parse(JSON.stringify(o ?? {})); tell({ type: 'bot-page-memory', memory }) },
         ask(item) { tell({ type: 'bot-page-ask', item: String(item) }) }, openList() { tell({ type: 'bot-page-list' }) },
       }) })

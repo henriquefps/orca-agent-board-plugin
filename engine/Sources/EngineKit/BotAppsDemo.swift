@@ -48,10 +48,14 @@ extension Demo {
         let all = [screen(9, L("First screen"), "", without(["catch", "later"], second)),
                    screen(4, pt ? "Marca o porém de cada imóvel" : "Marks the catch of each flat", pt ? "Você perguntou pelo elevador e pelo barulho em três imóveis." : "You asked about the lift and the noise of three flats.", second),
                    screen(0, app.title ?? "", app.why ?? "", app.components, app.pages)]
+        keep(all, of: "Local|folder:bot-scout", in: kept)
+    }
+
+    /// The screens of a bot as the engine kept them, oldest first, the last one not answered yet.
+    @MainActor static func keep(_ all: [BotApps.Screen], of bot: String, in kept: String) {
         var saved = BotApps.Saved()
-        saved.latest = all[2].id
-        saved.back = all[1].id
-        let bot = "Local|folder:bot-scout"
+        saved.latest = all.last?.id
+        saved.back = all.dropLast().last?.id
         for (kind, d) in [("screens", try? Wire.encoder.encode(all)), ("state", try? Wire.encoder.encode(saved))] { if let d { _ = PushSubscriberFile.write(d, to: BotApps.file(kept, bot, kind)) } }
     }
 

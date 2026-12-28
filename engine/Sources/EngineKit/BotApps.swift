@@ -80,6 +80,8 @@ public final class BotApps {
         /// The owner's direct actions the bot asked to hear of, by their label, and when the last was.
         var acted: [String: Int]?
         var actedAt: Int64?
+        /// The addresses a page sent in its actions, newest last: the bot's program may write them in the data, and the phone opens none of them for the page.
+        var typed: [String]?
     }
     /// Who a bot of another computer is, as the board last had it.
     struct Seat: Codable, Equatable {
@@ -796,7 +798,7 @@ public final class BotApps {
         } }
         let screens = b.screens.reversed().map { WireValue.object(["id": .string($0.id), "at": .int($0.at), "title": .string($0.title), "used": .bool($0.id == inUse)]) }
         let pieces = app.pieces.mapValues { WireValue.string($0.hash) }
-        return (["type": .string("app"), "parts": .object(pieces), "direct": .bool(!b.far), "bot": .string(id), "name": .string(row.name), "avatar": wire(row.avatar), "home": wire(row.home), "working": .bool(row.state == "working"),
+        return (["type": .string("app"), "parts": .object(pieces), "typed": .array((b.saved.typed ?? []).map(WireValue.string)), "direct": .bool(!b.far), "bot": .string(id), "name": .string(row.name), "avatar": wire(row.avatar), "home": wire(row.home), "working": .bool(row.state == "working"),
                  "screen": .array(app.components), "data": .object(data), "open": open, "screens": .array(screens), "change": change ?? .null, "decisions": .array(decisions),
                  "away": b.away ? .string(w.host) : .null,
                  "held": .bool(!b.holds.isEmpty), "late": .bool(b.retryAt > 0 && !b.saved.pending.isEmpty && b.left == 0), "muted": .bool(b.saved.muted)], b.left)

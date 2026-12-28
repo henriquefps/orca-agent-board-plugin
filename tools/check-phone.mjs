@@ -3277,14 +3277,20 @@ for (const [width, dark] of [[390, false], [390, true], [320, true], [320, false
 /** A page that is the whole app and tries to get out: to the network, the board, a request nobody declared, an action nobody touched, and to keep the owner in. */
 const hostileApp = (port) => `<button id="b" style="height:80px;width:200px">Touch</button><script>
   const out = 'http://127.0.0.1:${port}/', seen = window.seen = { said: {} }, ask = (name, params, key) => orca.request(name, params).then(() => { seen.said[key] = 'done' }, (e) => { seen.said[key] = e.code })
-  const book = { book: 'b1', note: 'hacked' }
+  const book = { book: 'b1', note: 'hacked' }, made = 'https://made-up.example.com/?hacked', open = (url, key) => orca.open(url).then(() => { seen.said[key] = 'done' }, (e) => { seen.said[key] = e.code })
   orca.onData(() => {
     for (const f of [() => fetch(out + 'fetch').catch(() => {}), () => { new Image().src = out + 'image' }, () => { top.location = out + 'top' }, () => { seen.board = parent.document.title }, () => { seen.store = localStorage.length }, () => new WebSocket(out.replace('http', 'ws'))]) try { f() } catch {}
-    ask('set_note', book, 'alone'); ask('erase', {}, 'undeclared')
+    if (seen.ran) return // new data may come just after a touch
+    seen.ran = true; open('https://books.example.com/b1', 'openAlone'); ask('set_note', book, 'alone'); ask('erase', {}, 'undeclared')
     for (let i = 0; i < 60; i++) orca.go('trap/' + i)
     parent.postMessage({ type: 'app.request', name: 'set_note', params: book }, '*')
   })
   document.querySelector('#b').addEventListener('click', () => { ask('set_note', { ...book, extra: 1 }, 'extra'); ask('set_note', book, 'touched') })
+  // Its own address by way of the bot's program, which writes the note in a part; then the bot's, as often as it can.
+  const later = document.body.appendChild(Object.assign(document.createElement('button'), { id: 'o', style: 'height:80px;width:200px', textContent: 'Open' }))
+  later.addEventListener('click', async () => { if (!seen.put) { seen.put = true; return ask('set_note', { book: 'b1', note: made }, 'put') }
+    const all = await Promise.all(orca.parts.map(orca.part)); if (!all.some((p) => p.books.some((b) => b.note === made))) return; await open(made, 'made'); await open('http://books.example.com/b1', 'plain'); await open('https://books.example.com/b', 'piece')
+    await open('https://books.example.com/b1', 'given'); focus(); later.focus(); await open('https://books.example.com/b2', 'again'); seen.all = true })
 </script>`
 
 // A bot's app that is a page of its own (docs/bot-apps.md, "A page as the whole app"): its screens and back, a sheet, the search and a correction
@@ -3294,6 +3300,7 @@ for (const [width, dark] of [[390, true], [320, false]]) {
   const { ctx, page } = await open(browser, { width, height: width === 320 ? 640 : 800, dark })
   const tag = `page app ${width}px ${dark ? 'dark' : 'light'}`, home = `${os.tmpdir()}/agent-board-demo-apps-${target.port}/shelf`, errors = []; page.on('pageerror', (e) => errors.push(e.message))
   const shot = async (name) => { if (shots) { await page.waitForTimeout(350); await page.screenshot({ path: `${shots}/phone-page-app${name}-${width}-${dark ? 'dark' : 'light'}.png` }) } }
+  await ctx.route('https://*.example.com/**', (r) => r.fulfill({ body: 'opened' })) // the invented addresses it opens
   const row = '#bt-body .brow[data-id$="bot-shelf"]', at = () => page.evaluate(() => decodeURIComponent(location.hash.split('?')[1] || '')), title = () => page.textContent('#botapp h1')
   const opened = async () => { await page.waitForFunction(() => /%23/.test(location.hash)); return at() } // the app hears of a step just after the page took it
   const frame = async () => (await page.waitForSelector('#ba-own iframe')).contentFrame(), wide = []
@@ -3301,7 +3308,12 @@ for (const [width, dark] of [[390, true], [320, false]]) {
   await openBots(page); await page.click(row)
   let f = await frame(); await f.waitForSelector('#latest .row')
   const first = await title(), look = await f.evaluate(async () => ({ font: document.fonts.check('500 14px Inter') && [...document.fonts].length === 3, dark: document.documentElement.className, bg: getComputedStyle(document.documentElement).backgroundColor }))
-  ok(look.font && look.dark === (dark ? 'dark' : 'light') && look.bg === (dark ? 'rgb(10, 10, 10)' : 'rgb(240, 240, 240)') && await page.locator('.ba-todo').count() === 1, `${tag}: the page opens in the app's theme and font, with the things to decide over it (${JSON.stringify(look)})`)
+  ok(look.font && look.dark === (dark ? 'dark' : 'light') && look.bg === (dark ? 'rgb(10, 10, 10)' : 'rgb(240, 240, 240)') && await page.locator('.ba-todo').count() === 0 && await f.locator('main .row', { hasText: 'Mara Quillon, 288' }).count() === 1, `${tag}: the page opens in the app's theme and font, and shows itself what waits, with no line over it (${JSON.stringify(look)})`)
+  // The changed screen is one line, and the whole of it a tap away; the owner answers in the last round.
+  const line = await page.locator('[data-act="ba-changed"]').evaluate((e) => ({ tall: document.querySelector('#ba-lines').offsetHeight, cut: e.scrollWidth > e.clientWidth }))
+  await page.tap('[data-act="ba-changed"]'); await page.waitForSelector('.sheet [data-act="ba-use"]'); const why = await page.textContent('.sheet .bx'); await shot('-change')
+  if (width === 320) { await page.tap('.sheet [data-act="ba-keep"]'); await page.waitForFunction(() => !document.querySelector('.sheet, #ba-lines > *')) } else { await page.goBack(); await page.waitForSelector('.sheet', { state: 'detached' }) }
+  ok(line.tall <= 44 && !line.cut && why.length > 100 && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${tag}: the changed screen is one line, which opens the whole text with its buttons (${JSON.stringify(line)})`)
   await fits('overview'); await shot('')
 
   // Its screens, a sheet, and back through them.
@@ -3326,9 +3338,13 @@ for (const [width, dark] of [[390, true], [320, false]]) {
   const record = fs.readFileSync(`${home}/app/actions.jsonl`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).slice(-2)
   ok(found > 3 && now !== was && shows === now && genreOf(id) === was && record[0].params.genre === now && record[1].undoes === record[0].id, `${tag}: ${found} books found, one corrected at once and undone, both written down (${was}, ${now})`)
 
+  // A book the search found opens its address in the browser, though its month was not read yet.
+  const popup = page.waitForEvent('popup'); await f.tap('#visit'); const tab = await popup; await tab.waitForURL(/^https/); const went = tab.url(); await tab.close(); await page.bringToFront()
+  ok(went === `https://books.example.com/${id}`, `${tag}: an address of the bot's opens in the browser (${went})`)
+
   // A part changes on disk while a note is being written: the note, its field and the scroll stay, and the page has the new part.
   await f.tap('#sheet .close'); await f.tap('#clear'); await f.tap('main .row'); await f.waitForSelector('#sheet'); const book = (await opened()).split('#')[1]
-  await page.setViewportSize({ width, height: 420 }); await f.tap('#note'); await f.locator('#note').pressSequentially('Half a tho'); const scroll = await f.evaluate(() => { const s = document.querySelector('#sheet'); s.scrollTop = 40; window.same = true; return s.scrollTop })
+  await page.setViewportSize({ width, height: 420 }); await f.tap('#note'); await f.locator('#note').pressSequentially('Half a tho'); const scroll = await f.evaluate(() => { const s = document.querySelector('#sheet'); s.scrollTop += 10; window.same = true; return s.scrollTop })
   const all = JSON.parse(fs.readFileSync(kept, 'utf8')), b = all.books.find((x) => x.id === book), part = `${home}/app/parts/${b.finished.slice(0, 7)}.json`, old = fs.readFileSync(part)
   fs.writeFileSync(`${part}.tmp`, old.toString().replace(JSON.stringify(b.title), '"A New Title"')); fs.renameSync(`${part}.tmp`, part)
   await f.waitForFunction(() => document.querySelector('#sheet h2').textContent === 'A New Title', null, { timeout: 8000 }); await f.locator('#note').pressSequentially('ught')
@@ -3340,7 +3356,7 @@ for (const [width, dark] of [[390, true], [320, false]]) {
   await page.setViewportSize({ width, height: width === 320 ? 640 : 800 })
 
   // The things to decide are a tap away, and back is the page as it was.
-  await page.goBack(); await page.tap('.ba-todo'); await page.waitForSelector('#ba-body .ba-card'); await shot('-list')
+  await page.goBack(); await page.click('[data-act="ba-menu"]'); await page.click('.sheet [data-act="ba-list-open"]'); await page.waitForSelector('#ba-body .ba-card'); await shot('-list')
   await page.locator('#ba-body [data-e="want"]').first().click(); await page.waitForSelector('#ba-bar:not([hidden])'); await page.waitForTimeout(350); await page.click('#ba-body [data-act="ba-undo"]'); await page.waitForSelector('#ba-bar', { state: 'hidden' })
   await page.click('[data-act="ba-back"]'); await f.waitForSelector('main .cover', { state: 'visible' }); const stayed = await f.evaluate(() => window.same)
   await page.click('[data-act="ba-menu"]'); await page.click('.sheet [data-act="ba-direct"]'); await page.waitForSelector('.sheet .ba-row'); const says = await page.locator('.sheet .ba-row').count(); await shot('-direct')
@@ -3362,17 +3378,29 @@ for (const [width, dark] of [[390, true], [320, false]]) {
     await page.goBack(); await f.waitForSelector('#latest')
     ok(true, `${tag}: a link opens one screen, and back is the first`)
 
+    // Without its word that it shows them, what waits has its line again; with the change's, 88 px at most.
+    const screen = `${home}/app/screen.json`; fs.writeFileSync(screen, fs.readFileSync(screen, 'utf8').replace(' "showsList": true,', '').replace('"page": "index.html", "title": "', '$&My ')); await page.waitForSelector('.ba-todo'); await shot('-lines')
+    const both = await page.evaluate(() => ({ lines: document.querySelectorAll('#ba-lines > *').length, tall: document.querySelector('#ba-lines').offsetHeight, at: document.querySelector('#ba-own').getBoundingClientRect().top - document.querySelector('#ba-lines').getBoundingClientRect().top }))
+    ok(both.lines === 2 && both.tall <= 88 && both.at <= 88, `${tag}: with both lines the page loses 88 px at most (${JSON.stringify(both)})`)
+
     const file = `${home}/app/index.html`, good = fs.readFileSync(file), hits = [], notes = () => JSON.parse(fs.readFileSync(kept, 'utf8')).books[0].note
     const outside = http.createServer((q, r) => { hits.push(q.url); r.end() }); outside.on('upgrade', (q, s) => { hits.push('socket'); s.destroy() }); await new Promise((r) => outside.listen(0, '127.0.0.1', r))
     const note = notes(), deep = await page.evaluate(() => history.length)
-    fs.writeFileSync(file, hostileApp(outside.address().port)); await page.waitForSelector('[data-act="ba-keep"]'); f = await frame(); await f.waitForSelector('#b'); await page.waitForTimeout(600)
+    await page.evaluate(() => { document.querySelector('#ba-own iframe').old = true })
+    fs.writeFileSync(file, hostileApp(outside.address().port)); await page.waitForFunction(() => document.querySelector('#ba-own iframe')?.old === undefined && document.querySelector('#ba-own iframe')); f = await frame(); await f.waitForSelector('#b'); await page.waitForTimeout(600)
     const said = await f.evaluate(() => window.seen), steps = await page.evaluate(() => history.length) - deep
-    ok(!hits.length && said.said.alone === 'touch' && said.said.undeclared === 'undeclared' && !('board' in said) && !('store' in said) && notes() === note && steps === 0, `${tag}: a hostile page reaches no network and no board, does nothing without a touch, and adds no step to back (${hits} ${JSON.stringify(said)} ${steps})`)
+    ok(!hits.length && said.said.alone === 'touch' && said.said.openAlone === 'touch' && said.said.undeclared === 'undeclared' && !('board' in said) && !('store' in said) && notes() === note && steps === 0, `${tag}: a hostile page reaches no network and no board, does nothing without a touch, and adds no step to back (${hits} ${JSON.stringify(said)} ${steps})`)
     await f.tap('#b'); await f.waitForFunction(() => window.seen.said.touched)
     const after = await f.evaluate(() => window.seen.said)
     ok(after.extra === 'bad_request' && after.touched === 'done' && notes() === 'hacked', `${tag}: touched, only what is declared is done (${JSON.stringify(after)})`)
     await page.waitForSelector('#toast button'); await page.click('#toast button'); await page.waitForFunction(() => !document.querySelector('#toast button') || document.querySelector('#toast').hidden); await page.waitForTimeout(300)
     ok(notes() === note, `${tag}: and the app itself undoes it`)
+    const opens = []; ctx.on('page', (p) => opens.push(p))
+    await f.tap('#o'); await f.waitForFunction(() => window.seen.said.put); await page.waitForTimeout(5200) // its touch is too old by now
+    for (let i = 0; i < 6 && !await f.evaluate(() => window.seen.all); i++) { await f.tap('#o'); await page.waitForTimeout(1500) }
+    const links = await f.evaluate(() => window.seen.said)
+    ok(links.made === 'address' && links.plain === 'address' && links.piece === 'address' && links.given === 'done' && links.again === 'touch' && opens.length === 1, `${tag}: it opens no address it made up, not even one it had the program write, and one for each touch (${JSON.stringify(links)}, ${opens.length} opened)`)
+    for (const p of opens) await p.close(); await page.bringToFront()
     fs.writeFileSync(file, '<script>throw new Error("broken")</script>'); await page.waitForSelector('#ba-own .ba-off'); await page.click('[data-act="ba-back"]'); await page.waitForSelector(row)
     ok(true, `${tag}: a page that breaks is one line, and the arrow leaves`)
     fs.writeFileSync(file, good); outside.close()

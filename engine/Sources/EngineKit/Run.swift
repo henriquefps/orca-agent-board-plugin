@@ -217,7 +217,7 @@ public enum EngineMain {
             let demoDir = NSTemporaryDirectory() + "agent-board-demo-apps-\(port)"
             if opts.demo { try? FileManager.default.removeItem(atPath: demoDir); Demo.appHome = Demo.writeApp("\(demoDir)/scout"); Demo.writeScreens("\(demoDir)/scout", kept: "\(demoDir)/kept") }
             let skill = URL(fileURLWithPath: web).deletingLastPathComponent().path + "/" + BotSkill.dir
-            if opts.demo { Demo.libraryHome = Demo.writeLibrary("\(demoDir)/shelf", example: "\(skill)/example-page") }
+            if opts.demo { Demo.libraryHome = Demo.writeLibrary("\(demoDir)/shelf", example: "\(skill)/example-page"); Demo.libraryHome.map { Demo.writeLibraryScreens($0, kept: "\(demoDir)/kept") } }
             let apps = BotApps(engine: engine, dir: opts.demo ? "\(demoDir)/kept" : "\(paths.config)/bot-apps")
             apps.onChange = { [unowned engine] in engine.changed() }
             if opts.demo { // its Build server's bot, whose computer is away

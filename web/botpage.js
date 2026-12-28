@@ -1,18 +1,18 @@
 // A page of a bot's own that is its whole app (docs/bot-apps.md, "A page as the whole app"): the frame, what goes to it and what it
 // may ask. The page is the bot's and runs in a sandboxed frame; everything here takes its words as those of a stranger: a
-// screen's name, a title, two buttons, a small memory, a part of the data or a request the app declares. An action needs a touch in the page.
+// screen's name, a title, two buttons, a small memory, a part of the data, a request the app declares or an address to open. An action and an address need a touch in the page.
 // With no connection the last version kept on the phone (saved.js) opens in the same frame, by way of the service worker.
-import { appHash } from './lib.js'
+import { addressIn, appHash } from './lib.js'
 import { loadApp, saveApp } from './saved.js'
 
-const SLOW = 8000, DEEP = 20, MEMORY = 4096, ONLINE = 10_000
+const SLOW = 8000, DEEP = 20, MEMORY = 4096, ONLINE = 10_000, TOUCH = 5000
 /** What a page may put on its two buttons (format.md). */
 const ICONS = new Set(['bell-simple', 'bookmark-simple', 'check', 'check-circle', 'circle-notch', 'clock', 'eye', 'file-text', 'folder', 'gear', 'hand-palm', 'house', 'image', 'info',
   'lightbulb', 'list-checks', 'magnifying-glass', 'paper-plane-right', 'pencil-simple', 'plus', 'question', 'sparkle', 'warning-circle', 'x'])
 
 let ui = null, A = null, hooks = null
-/** `parts`: what was asked for or kept, by name (`{hash, json, asked}`); `ran`: the version the frame has. */
-const P = { bot: null, frame: null, ran: null, live: false, bar: {}, parts: new Map(), sent: '', syncing: Promise.resolve(), again: false, off: false, doc: null, timer: 0, late: 0, tall: 0, wide: 0 }
+/** `parts`: what was asked for or kept, by name (`{hash, json, asked}`); `ran`: the version the frame has; `opened`: when a touch that may still count was spent on an address. */
+const P = { bot: null, frame: null, ran: null, live: false, bar: {}, parts: new Map(), sent: '', syncing: Promise.resolve(), again: false, off: false, doc: null, timer: 0, late: 0, opened: -TOUCH, tall: 0, wide: 0 }
 const $ = (sel, el = document) => el.querySelector(sel)
 
 /** `u`: what app.js lends; `state`: botapp.js's; `h`: `{ask, draw, loading, stuck, freed, onList}`. */
@@ -41,6 +41,8 @@ const root = () => A.app?.screen.find((c) => c.id === 'root' && c.component === 
 /** Whether the open app is a page of the bot's own. */
 export const pageApp = () => !!root()
 export const hasList = () => !!root()?.list
+/** The page says it shows itself what waits there, and it is up. */
+export const showsList = () => root()?.showsList === true && !P.off
 /** What the app can do by itself, in the bot's words. */
 export const requests = () => Object.values(root()?.requests || {})
 export const broken = () => P.off
@@ -209,7 +211,7 @@ function from(m) {
     case 'bot-page-ask': if (touched()) hooks.ask(P.frame, m.item, root().actions); return
     case 'bot-page-call': {
       const answer = (r) => post({ type: 'bot-page-answer', call: m.call, ...r })
-      ;(m.kind === 'part' ? part(String(m.name)) : request(String(m.name), m.params)).then((value) => answer({ value }), (e) => answer({ error: { code: e.code || 'failed', message: e.message } }))
+      ;(m.kind === 'part' ? part(String(m.name)) : m.kind === 'open' ? open(String(m.name)) : request(String(m.name), m.params)).then((value) => answer({ value }), (e) => answer({ error: { code: e.code || 'failed', message: e.message } }))
     }
   }
 }
@@ -249,6 +251,17 @@ async function part(name) {
   P.parts.set(name, { ...p, asked: true })
   later()
   return JSON.parse(p.json)
+}
+
+/** Opens an address the bot wrote, as the app's own buttons do. A page can choose among those it was given and make none up, so what it
+ *  knows can't leave in one: not even through an action whose words the bot's program put in the data (`typed`). */
+async function open(url) {
+  if (!touched() || performance.now() - P.opened < TOUCH) throw fault('touch', 'An address needs a touch in the page just before it, and each touch opens one.')
+  const given = [bound(), ...[...P.parts.values()].filter((p) => p.asked).map((p) => JSON.parse(p.json))], href = addressIn(url, given, A.app.typed || [])
+  if (!href) throw fault('address', 'Only an https address that is, whole, a text of what "data" binds or of a part the page asked for opens, and none that the page sent in an action.')
+  window.open(href, '_blank', 'noopener,noreferrer')
+  // The browser takes the touch with it; where it does not (Android's WebView), the touch counts until it is old.
+  P.opened = navigator.userActivation.isActive ? performance.now() : -TOUCH
 }
 
 /** Waits for the connection, some seconds at most. */

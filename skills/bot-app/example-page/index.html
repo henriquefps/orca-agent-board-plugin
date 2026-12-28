@@ -64,6 +64,7 @@ const PATHS = { // Phosphor (MIT)
   x: 'M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z',
   glass: 'M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z',
   pencil: 'M227.31,73.37,182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68,147.31,64l24-24L216,84.68Z',
+  out: 'M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z',
   star: 'M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z',
 }
 const icon = (name) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 256 256'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', PATHS[name]); s.append(p); return s }
@@ -73,10 +74,12 @@ const num = (n) => n.toLocaleString(lang())
 const upper = (s) => s[0].toUpperCase() + s.slice(1)
 const day = (d, o) => new Date(d + 'T12:00').toLocaleDateString(lang(), o)
 const month = (m) => upper(day(m + '-01', { month: 'long', year: 'numeric' }))
+/** The app opens only an address that stands in the data or in a part the page has: a book the search found may be of a month not read yet. */
+const visit = (b) => orca.part(b.finished.slice(0, 7)).then(() => orca.open(b.url)).catch(trouble)
 const books = (n) => num(n) + (n === 1 ? ' book' : ' books')
 
 // Where the owner is: `<view>/<what>#<book in the sheet>`. The app keeps it, for back and for a notification's link.
-let L = null, at = { view: '', what: '', book: '' }, by = 'books', query = '', results = null, since = '', byId = new Map()
+let L = null, ideas = [], at = { view: '', what: '', book: '' }, by = 'books', query = '', results = null, since = '', byId = new Map()
 const where = (view, what = '', book = '') => view + (what ? '/' + what : '') + (book ? '#' + book : '')
 const tab = (view, what) => orca.go(where(view, what), { replace: at.view !== '' }) // back from any tab is the first one
 const open = (b) => { byId.set(b.id, b); orca.go(where(at.view, at.what, b.id)) }
@@ -103,6 +106,7 @@ const views = {
         h('div', { class: 'bars' }, last.map((m) => h('button', { class: m.month === latest ? 'now' : '', 'aria-label': `${month(m.month)}: ${num(m[by])}`, on: () => orca.go(where('books', m.month)) }, h('i', {}, num(m[by]), h('b', { style: `height:${100 * m[by] / top}px` })), upper(day(m.month + '-01', { month: 'short' }))))))),
       L.reading && card('Reading now', h('button', { class: 'row', 'data-book': 'reading', 'aria-label': `${L.reading.title}, ${L.reading.page} / ${L.reading.pages}`, on: () => orca.go(where(at.view, at.what, 'reading')) }, cover(L.reading), h('span', { class: 'grow' }, h('b', {}, L.reading.title), h('small', { class: 'dim' }, L.reading.author),
         h('div', { class: 'meter' }, h('i', { style: `width:${100 * L.reading.page / L.reading.pages}%` }))), h('small', { class: 'dim' }, `${L.reading.page} / ${L.reading.pages}`), icon('pencil'))),
+      ideas.length > 0 && card('Suggested for you', ideas.map((i) => h('button', { class: 'row', on: () => orca.ask(i.id) }, h('span', { class: 'grow' }, h('b', {}, i.title), h('small', { class: 'dim' }, i.author)), icon('right')))),
       card('Finished lately', h('div', { id: 'latest' }, part(latest, (p) => know(p.books).slice(0, 5).map(row)))),
     ]
   },
@@ -201,20 +205,20 @@ function details(b) {
   dirty()
   return [
     card(null, h('div', { class: 'row', style: 'min-height:56px' }, h('span', { class: 'grow' }, h('small', { class: 'dim' }, 'Finished on'), h('b', {}, day(b.finished, { day: 'numeric', month: 'short', year: 'numeric' }))), h('span', {}, num(b.pages) + ' pages')),
-      h('button', { class: 'row', id: 'genre', style: 'min-height:56px', 'aria-expanded': String(editing), on: () => { editing = !editing; sheet() } }, h('span', { class: 'grow' }, h('small', { class: 'dim' }, 'Genre'), h('b', {}, b.genre)), icon('pencil'))),
+      h('button', { class: 'row', id: 'genre', style: 'min-height:56px', 'aria-expanded': String(editing), on: () => { editing = !editing; sheet() } }, h('span', { class: 'grow' }, h('small', { class: 'dim' }, 'Genre'), h('b', {}, b.genre)), icon('pencil')),
+      b.url && h('button', { class: 'row', id: 'visit', style: 'min-height:56px', on: () => visit(b) }, h('span', { class: 'grow' }, h('b', {}, 'About this book')), icon('out'))),
     editing && h('div', { class: 'chips', id: 'genres' }, L.genres.map((g) => g.genre).sort((x, y) => x.localeCompare(y)).map((g) => h('button', { 'aria-pressed': String(g === b.genre), on: () => { if (g !== b.genre) change('set_genre', { book: b.id, genre: g }) } }, g))),
     note, save]
 }
 
 let failure = 0
-async function change(name, params) {
-  try { await orca.request(name, params) } catch (e) {
-    const p = h('p', { role: 'alert', style: 'color:var(--bad)' }, e.message)
-    $('sheet')?.append(p)
-    clearTimeout(failure)
-    failure = setTimeout(() => p.remove(), 5000)
-  }
+function trouble(e) {
+  const p = h('p', { role: 'alert', style: 'color:var(--bad)' }, e.message)
+  $('sheet')?.append(p)
+  clearTimeout(failure)
+  failure = setTimeout(() => p.remove(), 5000)
 }
+const change = (name, params) => orca.request(name, params).catch(trouble)
 // Done, by the page or by the app's Undo: shown at once, before the files follow.
 orca.onDone((name, params, b) => {
   if (name === 'set_page') { L.reading = b; return draw() }
@@ -227,9 +231,10 @@ orca.onDone((name, params, b) => {
 })
 
 orca.onButton(() => { tab('books', L.months.at(-1).month); $('find').focus() })
-orca.onData(({ library }) => {
+orca.onData(({ library, ideas: all }) => {
   if (!L) { by = orca.memory.by || 'books'; since = orca.memory.seen || library.today }
   L = library
+  ideas = all.filter((i) => i.state === 'new')
   if (at.view === 'genre') asked = ''
   remember()
   draw()
