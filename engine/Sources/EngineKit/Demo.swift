@@ -102,11 +102,15 @@ enum Demo {
         var scout = bot("scout", "Flat Scout", "🔑", [("", .done, 12, L("Four new flats are in the app."))])
         scout.botGroup = nil
         if let home = appHome { scout.path = home }
+        // In no group either, with an app that is a page of its own (BotLibraryDemo.swift).
+        var shelf = bot("shelf", "Shelf Keeper", "📚", [("", .done, 25, L("Two new suggestions for your next book."))])
+        shelf.botGroup = nil
+        if let home = libraryHome { shelf.path = home }
         // On Build server, which is away for its app only (`apps.port` in Run.swift).
         var plants = bot("plants", "Plant Sitter", "🪴", [("", .done, 200, L("Two plants are dry."))])
         plants.id = awayBot; plants.host = "Build server"; plants.env = "Build server"; plants.botGroup = nil
         plants.agents[0].id = "\(awayBot)|b-plants-0"
-        s.workspaces += [price, reviews, digest, scout] + (appHome == nil ? [] : [plants])
+        s.workspaces += [price, reviews, digest, scout] + (appHome == nil ? [] : [plants]) + (libraryHome == nil ? [] : [shelf])
         s.botGroups = [BotGroup(id: "\(LOCAL_HOST)|storefront", name: "Storefront helpers", botIds: [price, reviews, digest].compactMap(\.botId))]
     }
 

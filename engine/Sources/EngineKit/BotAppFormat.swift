@@ -1,4 +1,5 @@
 import AgentBoardCore
+import Crypto
 import Foundation
 
 // A bot's app on the phone (docs/bot-apps.md): the files a bot writes in its home's `app/` folder, read without leaving
@@ -9,26 +10,43 @@ import Foundation
 protocol BotAppFiles {
     /// Differs when a file was written or replaced (`pages`: the Custom blocks').
     func stamp(_ pages: [String]) -> String
+    func stamp(of name: String) -> String?
     /// A plain file's content, or what is wrong with it.
     func read(_ name: String) -> Result<Data, BotAppError>
+    /// The files in `parts/`, as `parts/<name>.json`; none without that folder.
+    func partFiles() -> Result<[String], BotAppError>
 }
 extension BotAppFiles {
-    /// The pages that screen.json's Custom blocks name now.
-    func pageNames() -> [String] {
-        guard case .success(let d) = read(BotAppFolder.screen), let all = BotApp.json(d)?["createSurface"]?["components"]?.array else { return [] }
-        return Set(all.filter { $0["component"]?.string == "Custom" }.compactMap { $0["page"]?.string }.filter(BotAppPage.named)).sorted()
+    private var components: [WireValue] {
+        guard case .success(let d) = read(BotAppFolder.screen) else { return [] }
+        return BotApp.json(d)?["createSurface"]?["components"]?.array ?? []
+    }
+    /// The pages that screen.json names now, and whether one of them is the whole app: only such an app has parts.
+    func pageNames() -> (pages: [String], whole: Bool) {
+        let all = components.filter { ["Custom", "Page"].contains($0["component"]?.string) }
+        return (Set(all.compactMap { $0["page"]?.string }.filter(BotAppPage.named)).sorted(), all.contains { $0["component"]?.string == "Page" })
+    }
+    /// The files to watch beside screen.json and data.json. The folder of the parts is one: its stamp changes when a part comes or goes.
+    func others() -> (names: [String], whole: Bool) {
+        let (pages, whole) = pageNames()
+        return (pages + (whole ? [BotAppFolder.parts] + ((try? partFiles().get()) ?? []) : []), whole)
     }
 }
 
 /// A bot's `app/` folder, held open: each file is opened by its name in it, never through a link.
 final class BotAppFolder: BotAppFiles {
-    static let screen = "screen.json", data = "data.json", record = "decisions.jsonl"
+    static let screen = "screen.json", data = "data.json", record = "decisions.jsonl", actions = "actions.jsonl"
     static let limits = [screen: 64 * 1024, data: 512 * 1024], pageLimit = 128 * 1024
-    static func limit(_ name: String) -> Int { limits[name] ?? pageLimit }
+    /// Pieces of the data that a page of the bot's own asks for: `parts/<name>.json`.
+    static let parts = "parts", partLimit = 256 * 1024, maxParts = 120, maxPartsSize = 8 << 20
+    static func limit(_ name: String) -> Int { limits[name] ?? (name.hasPrefix(parts + "/") ? partLimit : pageLimit) }
+    static func isPart(_ file: String) -> Bool { file.range(of: #"^[A-Za-z0-9_-]{1,40}\.json$"#, options: .regularExpression) != nil }
     /// Where the engine puts the screen the owner went back to.
     static let chosen = "chosen"
     private let fd: Int32
+    private lazy var partsFolder = BotAppFolder(fd: openat(fd, Self.parts, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC))
 
+    private init?(fd: Int32) { self.fd = fd; if fd < 0 { return nil } }
     /// The folder itself (`--check-app`).
     init?(_ path: String) {
         fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
@@ -51,6 +69,7 @@ final class BotAppFolder: BotAppFiles {
 
     func stamp(_ pages: [String]) -> String { ([Self.screen, Self.data] + pages).map { stamp(of: $0) ?? "-" }.joined(separator: "|") }
     func stamp(of name: String) -> String? {
+        if name.hasPrefix(Self.parts + "/") { return partsFolder?.stamp(of: String(name.dropFirst(Self.parts.count + 1))) }
         var s = stat()
         guard fstatat(fd, name, &s, AT_SYMLINK_NOFOLLOW) == 0 else { return nil }
         #if canImport(Darwin)
@@ -61,12 +80,29 @@ final class BotAppFolder: BotAppFiles {
         return "\(s.st_ino).\(s.st_size).\(t.tv_sec).\(t.tv_nsec)"
     }
 
+    func partFiles() -> Result<[String], BotAppError> {
+        guard let folder = partsFolder else { return stamp(of: Self.parts) == nil ? .success([]) : .failure(.notFolder(Self.parts)) }
+        // A descriptor of its own: a listing moves the place it reads from.
+        guard let dir = fdopendir(openat(folder.fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)) else { return .failure(.notFolder(Self.parts)) }
+        defer { closedir(dir) }
+        var names: [String] = []
+        while let e = readdir(dir) { names.append(withUnsafePointer(to: &e.pointee.d_name) { $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) } }) }
+        return Self.partFiles(names)
+    }
+    /// A name that is not `.json` (one being written) is not looked at.
+    static func partFiles(_ names: some Sequence<String>) -> Result<[String], BotAppError> {
+        let all = names.filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }.sorted()
+        if let bad = all.first(where: { !isPart($0) }) { return .failure(BotAppError(text: "\(parts)/\(BotApps.flat(bad, 60)): its name must be letters, digits, _ and - (up to 40) and .json.")) }
+        return .success(all.map { "\(parts)/\($0)" })
+    }
+
     func read(_ name: String) -> Result<Data, BotAppError> {
         guard let d = bytes(name, max: Self.limit(name)) else { return .failure(errno == ENOENT ? .missing(name) : .notPlain(name)) }
         return d.count > Self.limit(name) ? .failure(.large(name)) : .success(d)
     }
     /// The first `max` + 1 bytes of a plain file; nil with `errno` when it is none.
     func bytes(_ name: String, max: Int) -> Data? {
+        if name.hasPrefix(Self.parts + "/") { return partsFolder?.bytes(String(name.dropFirst(Self.parts.count + 1)), max: max) }
         let f = openat(fd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard f >= 0 else { return nil }
         let h = FileHandle(fileDescriptor: f, closeOnDealloc: true)
@@ -90,9 +126,9 @@ final class BotAppFolder: BotAppFiles {
         return true
     }
 
-    /// Adds to the record the decisions it does not have yet (`id` and line); false when it can't be written.
-    func record(_ lines: [(id: String, line: String)]) -> Bool {
-        let f = openat(fd, Self.record, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
+    /// Adds to a record of the engine's the lines it does not have yet (`id` and line); false when it can't be written.
+    func record(_ lines: [(id: String, line: String)], in name: String = record) -> Bool {
+        let f = openat(fd, name, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard f >= 0 else { return false }
         let h = FileHandle(fileDescriptor: f, closeOnDealloc: true)
         var s = stat()
@@ -114,6 +150,7 @@ struct BotAppError: Error, Equatable {
     var text: String
     static func missing(_ name: String) -> Self { .init(text: "\(name): is missing. Write it in this folder.") }
     static func notPlain(_ name: String) -> Self { .init(text: "\(name): can't be read. It must be a plain file, not a link.") }
+    static func notFolder(_ name: String) -> Self { .init(text: "\(name): can't be read. It must be a plain folder, not a link.") }
     static func large(_ name: String) -> Self { .init(text: "\(name): is larger than \(BotAppFolder.limit(name) / 1024) KB, the most allowed.") }
 }
 struct BotAppErrors: Error { var list: [String] }
@@ -128,6 +165,9 @@ struct BotApp {
     let parts: [String: Part]
     /// The Custom blocks' pages, by file name.
     var pages: [String: String] = [:]
+    /// The files in `parts/`, by name without `.json`; `stamp`: of the file it was read from.
+    struct Piece: Equatable { var stamp: String; var hash: String; var json: Data }
+    var pieces: [String: Piece] = [:]
     /// The bot's words for its latest change of the screen, and the screen of the owner's it started from.
     var title: String?, why: String?, basedOn: String?
 
@@ -137,8 +177,8 @@ struct BotApp {
         return "s-" + inboxHash(String(decoding: whole.encoded(), as: UTF8.self))
     }
 
-    /// Reads and checks the folder's files.
-    static func load(_ folder: BotAppFiles) -> Result<BotApp, BotAppErrors> {
+    /// Reads and checks the folder's files. A part that `old` has and did not change is not read again.
+    static func load(_ folder: BotAppFiles, old: BotApp? = nil) -> Result<BotApp, BotAppErrors> {
         var errors: [String] = [], files: [String: Data] = [:]
         for name in [BotAppFolder.screen, BotAppFolder.data] {
             switch folder.read(name) {
@@ -146,15 +186,41 @@ struct BotApp {
             case .failure(let e): errors.append(e.text)
             }
         }
-        for name in folder.pageNames() {
+        let (pages, whole) = folder.pageNames()
+        for name in pages {
             switch folder.read(name) {
             case .success(let d): files[name] = d
             case .failure(let e): errors.append(e.text)
             }
         }
-        guard errors.isEmpty else { return .failure(BotAppErrors(list: errors)) }
+        var pieces: [String: Piece] = [:]
+        if whole {
+            switch folder.partFiles() {
+            case .failure(let e): errors.append(e.text)
+            case .success(let all):
+                if all.count > BotAppFolder.maxParts { errors.append("parts: has \(all.count) files; \(BotAppFolder.maxParts) is the most.") }
+                for file in all.prefix(BotAppFolder.maxParts) {
+                    let name = String(file.dropFirst(BotAppFolder.parts.count + 1).dropLast(5)), stamp = folder.stamp(of: file) ?? ""
+                    if let p = old?.pieces[name], !stamp.isEmpty, p.stamp == stamp { pieces[name] = p; continue }
+                    switch folder.read(file).flatMap({ piece($0, file, stamp) }) {
+                    case .success(let p): pieces[name] = p
+                    case .failure(let e): errors.append(e.text)
+                    }
+                }
+                if pieces.values.reduce(0, { $0 + $1.json.count }) > BotAppFolder.maxPartsSize { errors.append("parts: is larger than \(BotAppFolder.maxPartsSize >> 20) MB in all, the most allowed.") }
+            }
+        }
+        guard errors.isEmpty else { return .failure(BotAppErrors(list: Array(errors.prefix(BotAppCheck.maxErrors)))) }
         let screen = files.removeValue(forKey: BotAppFolder.screen)!, data = files.removeValue(forKey: BotAppFolder.data)!
-        return check(screen: screen, data: data, pages: files)
+        return check(screen: screen, data: data, pages: files).map { var app = $0; app.pieces = pieces; return app }
+    }
+    static func piece(_ d: Data, _ file: String, _ stamp: String) -> Result<Piece, BotAppError> {
+        let d = unmarked(d)
+        guard String(data: d, encoding: .utf8) != nil else { return .failure(BotAppError(text: "\(file): must be text in UTF-8.")) }
+        do { _ = try JSONSerialization.jsonObject(with: d) } catch {
+            return .failure(BotAppError(text: "\(file): is not a JSON object or list (\(BotApps.flat(((error as NSError).userInfo["NSDebugDescription"] as? String) ?? "it could not be parsed", 200)))."))
+        }
+        return .success(Piece(stamp: stamp, hash: SHA256.hash(data: d).prefix(12).map { String(format: "%02x", $0) }.joined(), json: d))
     }
 
     /// What a file has; Windows' editors may start it with a byte order mark.
@@ -175,7 +241,7 @@ struct BotApp {
         case .failure(let e): return (false, e.list.joined(separator: "\n"))
         case .success(let app):
             if let token, app.basedOn != token, now != app.components { return (false, notBased(on: token)) }
-            return (true, "ok: \(app.components.count) components, \(app.items.count) items")
+            return (true, "ok: \(app.components.count) components, \(app.items.count) items" + (app.page == nil ? "" : ", \(app.pieces.count) parts"))
         }
     }
 
@@ -211,14 +277,22 @@ struct BotApp {
             }
             parts[id]!["filters"] = .array(filters)
         }
-        if let children = parts["root"]?["children"]?.array {
-            parts["root"]!["children"] = .array(children.filter { c in c.string.flatMap { parts[$0] }.map { BotAppCheck.draws($0, data) } ?? false })
+        let column = Self.columnId(parts)
+        if let children = parts[column]?["children"]?.array {
+            parts[column]!["children"] = .array(children.filter { c in c.string.flatMap { parts[$0] }.map { BotAppCheck.draws($0, data) } ?? false })
         }
         let components = old.map { c in c["id"]?.string.flatMap { parts[$0] }.map(WireValue.object) ?? c }
-        return BotApp(components: components, data: data, parts: parts, pages: pages)
+        return BotApp(components: components, data: data, parts: parts, pages: pages, pieces: pieces)
     }
 
     // MARK: What the engine asks of it
+
+    /// The Page that is the whole app, when the bot made one.
+    var page: Part? { parts["root"].flatMap { $0["component"]?.string == "Page" ? $0 : nil } }
+    /// The Column with the blocks: the root, or the one a Page names as its `list`.
+    private static func columnId(_ parts: [String: Part]) -> String { parts["root"]?["component"]?.string == "Page" ? parts["root"]?["list"]?.string ?? "" : "root" }
+    /// What a page may ask the bot's program: its declaration.
+    func request(_ name: String) -> WireValue? { page?["requests"]?[name] }
 
     /// A literal, or what a `{"@path"}` points at: from the root with a leading `/`, else in `item`.
     func value(_ v: WireValue?, item: WireValue? = nil) -> WireValue? { Self.value(v, data: data, item: item) }
@@ -251,7 +325,7 @@ struct BotApp {
               let card = (f["componentId"] ?? list?["children"]?["componentId"])?.string.flatMap({ parts[$0] }) else { return nil }
         let detail = card["detail"]?.string.flatMap { parts[$0] }
         // A Custom page asks about an item, and the app shows it with these buttons: an item that waits for the owner, or in one of the block's `states`.
-        let asks = (parts["root"]?["children"]?.strings ?? []).compactMap { parts[$0] }.filter { $0["component"]?.string == "Custom" }.compactMap { $0["actions"]?.string }
+        let asks = ((parts[Self.columnId(parts)]?["children"]?.strings ?? []) + ["root"]).compactMap { parts[$0] }.filter { ["Custom", "Page"].contains($0["component"]?.string) }.compactMap { $0["actions"]?.string }
             .filter { parts[$0]?["states"] != nil || undecided.contains(state) }
         let shown = (card["children"]?.strings ?? []) + (detail?["children"]?.strings ?? []) + [detail?["actions"]?.string].compactMap { $0 } + asks
         guard shown.contains(component), let p = parts[component], p["component"]?.string == "Actions",
@@ -283,6 +357,7 @@ struct BotAppCheck {
         "Actions": ["buttons*", "states"],
         "EditableList": ["value*", "title*", "text", "description", "icon", "add"],
         "Custom": ["page*", "title*", "data", "actions"],
+        "Page": ["page*", "title*", "data", "actions", "list", "program", "requests"],
     ]
     static let holds = ["Column": ["Text", "Message", "List", "EditableList", "Custom"], "Card": ["Text", "Actions"], "Detail": ["Text", "Actions"]]
 
@@ -353,7 +428,7 @@ struct BotAppCheck {
             }
             parts[id] = o; kinds[id] = kind; order.append((id, o))
         }
-        if kinds["root"] != "Column" { fail("\(at) \"root\"", "is missing: one component has \"id\": \"root\" and \"component\": \"Column\".") }
+        if !["Column", "Page"].contains(kinds["root"]) { fail("\(at) \"root\"", "is missing: one component has \"id\": \"root\" and \"component\": \"Column\" (or \"Page\", for a page of your own as the whole app).") }
         let lists = order.filter { kinds[$0.0] == "List" }
         if lists.count > 1 { fail("\(at) \"\(lists[1].0)\"", "is a second List; a screen has one, with a filter for each group of states.") }
         for f in lists.first?.1["filters"]?.array ?? [] {
@@ -452,7 +527,8 @@ struct BotAppCheck {
         case "EditableList":
             if let add = o["add"] { plain(add, "\(at).add", max: 60) }
             entries(o["value"], at)
-        case "Custom":
+        case "Custom", "Page":
+            if kind == "Page" { whole(id, o, at) }
             if let a = o["actions"] { child(a, "\(at).actions", ["Actions"]) }
             if let d = o["data"] {
                 if let d = d.object, d.count <= 10 {
@@ -465,6 +541,59 @@ struct BotAppCheck {
             for p in BotAppPage.problems(html) { fail(name, p) }
         default: break
         }
+    }
+
+    /// The page that is the whole app: the list it leads to, and what it may ask the bot's program.
+    private mutating func whole(_ id: String, _ o: BotApp.Part, _ at: String) {
+        if id != "root" { fail(at, "is a Page, which is only the \"root\"; for a page among other blocks use \"Custom\".") }
+        if let l = o["list"] { child(l, "\(at).list", ["Column"]) } else if o["actions"] != nil { fail("\(at).actions", "needs \"list\", the Column with the List whose items the page may ask for.") }
+        if (o["program"] == nil) != (o["requests"] == nil) { fail(at, "needs \"program\" and \"requests\" together.") }
+        if let p = o["program"] {
+            let words = p.strings ?? []
+            if !(1...10).contains(words.count) || !words.allSatisfy({ (1...200).contains($0.count) && !$0.unicodeScalars.contains { $0.value < 0x20 } }) { fail("\(at).program", "must be a list of 1 to 10 texts: the program and its fixed arguments, such as [\"python3\", \"app/books.py\"].") }
+            else if words[0].hasPrefix("/") || words[0].split(separator: "/").contains("..") { fail("\(at).program", "must start with a path inside your home (\"app/books.py\") or a program's name (\"python3\").") }
+        }
+        guard let r = o["requests"] else { return }
+        guard let all = r.object, (1...20).contains(all.count) else { return fail("\(at).requests", "must be an object of 1 to 20 requests.") }
+        for (name, q) in all.sorted(by: { $0.key < $1.key }) {
+            let at = "\(at).requests.\(BotApps.flat(name, 40))"
+            if name.range(of: #"^[A-Za-z_][A-Za-z0-9_]{0,63}$"#, options: .regularExpression) == nil { fail(at, "its name must be letters, digits and _ (up to 64).") }
+            guard let q = object(q, at, ["kind*", "label*", "params", "seconds", "tell"]) else { continue }
+            word(q["kind"], "\(at).kind", ["query", "action"])
+            plain(q["label"], "\(at).label", max: 80)
+            if let s = q["seconds"], !(1...30).contains(s.int ?? 0) { fail("\(at).seconds", "must be 1 to 30.") }
+            if let t = q["tell"], t.bool == nil || q["kind"]?.string != "action" { fail("\(at).tell", "must be true or false, and only an action has it.") }
+            guard let ps = q["params"] else { continue }
+            guard let ps = ps.object, ps.count <= 10 else { fail("\(at).params", "must be an object of up to 10."); continue }
+            for (k, p) in ps.sorted(by: { $0.key < $1.key }) {
+                let at = "\(at).params.\(BotApps.flat(k, 40))"
+                guard let p = object(p, at, ["type*", "min", "max", "of", "optional"]) else { continue }
+                word(p["type"], "\(at).type", Self.paramTypes)
+                if let o = p["optional"], o.bool == nil { fail("\(at).optional", "must be true or false.") }
+                for k in ["min", "max"] where p[k] != nil && p[k]?.double == nil { fail("\(at).\(k)", "must be a number.") }
+                if p["type"]?.string == "text", let m = p["max"]?.int, !(1...Self.maxParam).contains(m) { fail("\(at).max", "must be 1 to \(Self.maxParam) characters.") }
+                if let of = p["of"], p["type"]?.string != "text" || !(1...200).contains(of.strings?.count ?? 0) { fail("\(at).of", "must be a list of 1 to 200 texts, for a \"text\".") }
+            }
+        }
+    }
+    static let paramTypes = ["text", "integer", "number", "boolean"], maxParam = 2000
+
+    /// What is wrong with the parameters a page gave a request, by its declaration; nil: nothing.
+    static func wrong(_ given: WireValue?, for request: WireValue) -> String? {
+        guard let given = (given ?? .object([:])).object else { return "The parameters must be an object." }
+        let declared = request["params"]?.object ?? [:]
+        if let k = given.keys.sorted().first(where: { declared[$0] == nil }) { return "\(shown(k)) is not a parameter of this request." }
+        for (k, p) in declared {
+            guard let v = given[k], v != .null else { if p["optional"]?.bool == true { continue }; return "\"\(k)\" is missing." }
+            let ok: Bool = switch p["type"]?.string {
+            case "text": v.string.map { s in s.count <= p["max"]?.int ?? 200 && s.count >= p["min"]?.int ?? 0 && p["of"]?.strings?.contains(s) ?? true && !s.unicodeScalars.contains { $0.value == 0 } } ?? false
+            case "boolean": v.bool != nil
+            case "integer", "number": v.double.map { n in (p["type"]?.string == "number" || v.int != nil) && n >= p["min"]?.double ?? -.infinity && n <= p["max"]?.double ?? .infinity } ?? false
+            default: false
+            }
+            if !ok { return "\"\(k)\" is not what the declaration allows." }
+        }
+        return nil
     }
 
     private mutating func child(_ v: WireValue, _ at: String, _ allowed: [String]) {
@@ -570,12 +699,13 @@ struct BotAppCheck {
     /// What a tap opens: one item, a filter of the list, or the chat.
     private mutating func opens(_ v: WireValue?, _ at: String) {
         guard let v, v != .null, !anywhere else { return }
-        guard let o = v.object, o.count == 1, let (k, x) = o.first else { return fail(at, "must be {\"item\": id}, {\"filter\": id} or {\"chat\": true}.") }
+        guard let o = v.object, o.count == 1, let (k, x) = o.first else { return fail(at, "must be {\"item\": id}, {\"filter\": id}, {\"screen\": name} or {\"chat\": true}.") }
         switch k {
         case "item": if !(data["items"]?.array ?? []).contains(where: { $0["id"]?.string != nil && $0["id"] == x }) { fail(at, "names an item that is not in items.") }
         case "filter": if !filterIds.contains(x.string ?? "") { fail(at, "names no filter. Allowed: \(Self.list(filterIds)).") }
         case "chat": if x != .bool(true) { fail(at, "\"chat\" must be true.") }
-        default: fail(at, "must be {\"item\": id}, {\"filter\": id} or {\"chat\": true}.")
+        case "screen": if kinds["root"] != "Page" || !(1...200).contains(x.string?.count ?? 0) { fail(at, "names a \"screen\" of your page: text of 1 to 200 characters, only with a Page.") }
+        default: fail(at, "must be {\"item\": id}, {\"filter\": id}, {\"screen\": name} or {\"chat\": true}.")
         }
     }
 

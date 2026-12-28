@@ -299,6 +299,12 @@ public final class Server {
         if c.ready, type.hasPrefix("chat.") { chats.handle(id, msg); return }
         if c.ready, type.hasPrefix("tasks."), tasks != nil { tasksIntent(id, rid, type, msg); return }
         if c.ready, type.hasPrefix("app."), let apps {
+            if let ask = appRequest(apps, type, msg) {
+                Task { @MainActor in
+                    do { chats.reply(id, rid, .success(try await ask())) } catch { chats.reply(id, rid, .failure(error as? IntentError ?? IntentError("failed", "\(error)"))) }
+                }
+                return
+            }
             do { try appIntent(apps, id, c, type, msg); chats.reply(id, rid, .success(.object([:]))) } catch {
                 chats.reply(id, rid, .failure(error as? IntentError ?? IntentError("failed", "\(error)")))
             }

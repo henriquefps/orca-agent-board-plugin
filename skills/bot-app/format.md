@@ -9,7 +9,9 @@ In the bot's home (the folder with `SOUL.md` and `bot.json`), in `app/`. Each fi
 |---|---|---|
 | `app/screen.json` | the bot | which blocks show which data |
 | `app/data.json` | the bot | the items, messages, lists and the notification |
-| `app/<name>.html` | the bot | the page of a [Custom block](#custom-pages) |
+| `app/<name>.html` | the bot | the page of a [Custom block](#custom-pages), or [the whole app](#a-page-as-the-whole-app) |
+| `app/parts/<name>.json` | the bot | pieces of the data that a page of the whole app asks for |
+| `app/actions.jsonl` | the engine | what the owner did [directly](#requests), one JSON object per line |
 | `app/decisions.jsonl` | the engine | every decision that went out, one JSON object per line, only ever added to |
 | `app/chosen/` | the engine | the files of the earlier screen the owner went back to; not there otherwise |
 
@@ -18,7 +20,7 @@ On a computer that has `agent-board-engine`, `agent-board-engine --check-app <fo
 asks the computer that serves the phone, which writes `result.txt` there and takes `check` away ([`SKILL.md`](SKILL.md#checking-a-draft) has the steps). Both say the same: `ok`, or one error per line with where, what is wrong and what is allowed, for example:
 
 ```
-screen.json "rules": unknown component "Chart". Allowed: "Actions", "Card", "Column", "Custom", "Detail", "EditableList", "List", "Message", "Text".
+screen.json "rules": unknown component "Chart". Allowed: "Actions", "Card", "Column", "Custom", "Detail", "EditableList", "List", "Message", "Page", "Text".
 data.json items[2].state: is "nwe", which no filter of screen.json shows. Allowed: "declined", "later", "new".
 ```
 
@@ -47,7 +49,7 @@ Line breaks show, a blank line between paragraphs too; Markdown and HTML are dra
 
 | Block | Properties (`*` required) |
 |---|---|
-| `Column` | `children*`: Text, Message, List, EditableList, Custom. Only as `root` |
+| `Column` | `children*`: Text, Message, List, EditableList, Custom. Only as `root`, or as the `list` of a `Page` |
 | `Text` | `text*`; `variant`: `title`, `body` (default), `strong`, `caption`; `detail`: more, quieter, after a comma; `empty`: what to say without words; `label`: a heading above it; `icon`, `tone`; `states` |
 | `Message` | `value*`: where the message is; `title`; `answers`: up to 3 buttons with an `event` |
 | `List` | `children*`: `{"path": "/items", "componentId": <Card>}`; `filters*`. One per screen |
@@ -57,6 +59,7 @@ Line breaks show, a blank line between paragraphs too; Markdown and HTML are dra
 | `Actions` | `buttons*`: 1 to 4; `states` |
 | a button | `label*`, `action*`; `variant`: `primary`, `small`, `quiet`; `to`: the state the decision leads to; `reasons`: ready reasons, which also offer the owner's own; `icon`, `tone`, `done`: how the decided line looks |
 | `Custom` | `page*`: the `.html` file; `title*`: the heading above it; `data`: `{"name": {"@path": "/…"}}`, up to 10; `actions`: the id of the Actions the page may ask for. Up to 4 per screen |
+| `Page` | the whole app, only as `root`: [below](#a-page-as-the-whole-app) |
 | `EditableList` | `value*`: where the entries are; `title*`; `text`: under the title; `description`; `icon`; `add`: the label of the button that adds one |
 
 - **`action`** is `{"event": {"name", "context"}}`, a decision (`context`: up to 10 texts recorded with it), or, in Actions,
@@ -97,6 +100,83 @@ A page of the bot's own, for what the blocks above can't show: a map, a comparis
 </script>
 ```
 
+## A page as the whole app
+
+`root` can be a `Page` in place of a `Column`: one page of the bot's own draws everything below a slim bar of the app, which has the way back, the page's title, the chat and the ⋯ menu. [`example-page/`](example-page/) is a whole one.
+
+```json
+{"id": "root", "component": "Page", "page": "index.html", "title": "Library", "data": {"library": {"@path": "/library"}}, "list": "ideas",
+ "program": ["python3", "app/books.py"], "requests": {"search": {"kind": "query", "label": "Searches every book", "params": {"text": {"type": "text", "max": 80}}}}}
+```
+
+| Property (`*` required) | What |
+|---|---|
+| `page*`, `title*`, `data`, `actions` | as in `Custom`; `title` until the page sets its own |
+| `list` | the id of a `Column` with the things to decide. While something waits, a line over the page says so ("2 suggestions to decide") and opens it; the ⋯ menu always does. Need you counts it. Without `list`, `data.json` has no `items` |
+| `program`, `requests` | what the page may ask the bot's own program: [below](#requests) |
+
+The page follows [what a Custom page does](#custom-pages) (self-contained, no network, scripts in the page, no forms or `onclick="…"`, data only as text, 128 KB), and differs in this:
+
+- **Its room** is the whole screen below the bar, and it scrolls by itself: `html` and `body` are as tall as that room. No margin is given. Leave `var(--safe-bottom)` under what sits at the bottom. While the keyboard is up the room is what is left, and `html` has `data-keyboard`, to hide a bottom bar.
+- **Its look:** Inter (400, 500, 600) at 15 px and the variables of a Custom page, plus `--behind` (behind the cards; `--background` is a card's), `--primary`, `--primary-foreground` and `--link`. The theme changes under it: `html` has the class `dark` or `light` (the app's; one of yours there is dropped), and `light-dark(…)` follows. Fields are 16 px at least, so the phone does not zoom.
+- **The language** of the app is in `document.documentElement.lang`, unless the page sets one.
+
+`orca` in such a page:
+
+| | |
+|---|---|
+| `orca.onData(fn)`, `orca.data` | what `data` binds, at the start and at each change; also when a part comes or goes. `orca.data` is null before the start |
+| `orca.parts`, `orca.part(name)` | the names of the parts there are, in no order; one part, as a promise of its JSON (null when there is none). It is kept, so asking again is free |
+| `orca.onPart(fn)` | `fn(name, value)` when a part the page asked for changed (null: gone). Then `onData` runs too |
+| `orca.onScreen(fn)`, `orca.screen` | the screen to draw, a text of the page's own up to 200 characters: `''` at the start, what a link or a notification names, and again at each `go` and each back |
+| `orca.go(name, {replace})` | goes to a screen: a step that back undoes. A sheet is a screen like any. `replace: true` takes the place of the current one: for another month, or another tab of a bottom bar. Without a touch it always replaces, and back takes 20 steps at most |
+| `orca.back()` | what the phone's back does, for the X of a sheet. On the first screen it does nothing |
+| `orca.bar({title, buttons})` | the title in the app's bar (60 characters), and up to two buttons `{id, icon, label, dot}`: `label` is read aloud, `dot` marks it. Icons: those of [`screen.json`](#screenjson), and `gear`, `magnifying-glass`, `plus`. Say both at each screen |
+| `orca.onButton(fn)` | `fn(id)` when one of them is tapped |
+| `orca.request(name, params)` | asks the bot's program: a promise of its `result`. It fails with an error whose `message` is for the owner and whose `code` is `offline`, `busy`, `timeout`, `failed`, `refused` (the program's own `error`), `unavailable` (the bot lives on another computer), `unknown` (it may or may not have been done), `touch`, `undeclared` or `bad_request` |
+| `orca.onDone(fn)` | `fn(name, params, result)` when an action was done, by the page or by the app's **Undo**: change what is on screen here, as the files follow a second or two later |
+| `orca.memory`, `orca.remember(object)` | a small memory on this phone (4 KB as JSON; a larger one is not kept), such as the last visit or the last filter. It can be empty at any time |
+| `orca.ask(item)`, `orca.openList()` | from a touch: opens that item of `items` with the buttons of `actions`, and the things to decide |
+
+When data comes, the app keeps each element's scroll and the field in use (its words, the cursor) by their `id`, also when the page drew them again. A page that throws while it draws, or is not up in 8 seconds, is a line with **Try again**.
+
+Without a connection the last version opens with the data and the parts it had, under a line that says from when. A query waits some seconds for the connection and then fails with `offline`; an action fails at once.
+
+### Parts
+
+`parts/<name>.json`, the name of letters, digits, `_` and `-`: each an object or a list. Up to 120, 256 KB each and 8 MB in all, checked with the rest. They are read once they rest, so write each beside its place (a name that does not end in `.json`) and rename it.
+Texts in them may be of any length. They are for a `Page` only.
+
+### Requests
+
+`requests` names up to 20 things the page may ask, and the ⋯ menu lists them to the owner by their `label`.
+
+| Property (`*` required) | What |
+|---|---|
+| `kind*` | `query`, which only reads, or `action`, which changes something |
+| `label*` | what it does, for the owner: "Changes the genre of a book" (80 characters) |
+| `params` | up to 10, each `{"type", "min", "max", "of", "optional"}`: `type` is `text` (`max` characters, 200 unless said, 2000 at most; `of`: the only ones allowed), `integer`, `number` or `boolean` |
+| `seconds` | how long it may take, 1 to 30 (10) |
+| `tell` | an action's: tell the bot of it, in one message two minutes after the owner's last |
+
+`program` is the command, 1 to 10 texts: a path in the bot's home (`app/books.py`, which then needs to be executable) or a program's name (`python3`), and fixed arguments. The engine runs it in the bot's home, without a shell, with `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `TZ` and a plain `PATH`
+(`~/.local/bin`, `~/bin`, Homebrew's, `/usr/local/bin`, `/usr/bin`, `/bin`), and no key of anything. One request, one run:
+
+- **In**, on stdin: `{"request": "search", "params": {"text": "sea"}}`, already checked against the declaration, with the action's `id` too.
+- **Out**, on stdout, one JSON object, and exit 0: `{"result": …}` (any JSON, up to 256 KB; an action's 16 KB in all), or `{"error": "words for the owner"}`. An action adds `said`, what the app says ("Genre: Poetry"), and `undo`, `{"request", "params"}`: a declared action that takes it back, which the app offers as **Undo**.
+- What it leaves running ends with it. Over its time or its size it is stopped (SIGTERM, a second later SIGKILL).
+- Two queries at a time and one action, eight more waiting, 120 queries and 20 actions a minute; wait 250 ms after the last key before a search.
+- An action needs a touch in the page in the last seconds before `orca.request`.
+
+Each action is a line of `actions.jsonl`: `id`, `at`, `request`, `label`, `params`, `answer` or `error`, and `undoes` (the `id` of the one it took back). The bot is not woken by it. With `tell`, its Home Chat gets one message, such as:
+
+```
+3 changes made directly in your app:
+- Changes the genre of a book (3)
+
+Your program already did them. They are in app/actions.jsonl.
+```
+
 ## `data.json`
 
 An object. The engine reads these names; anything else is the bot's own, for its bindings.
@@ -111,7 +191,7 @@ An object. The engine reads these names; anything else is the bot's own, for its
 - **A message** (what a `Message` binds): `{"id*", "text*", "title", "icon", "tone", "open"}`, or null for none. With `open` it is a row that goes there. A new `id`
   is a new message, which can be answered again.
 - **An entry** of an editable list: `{"id*", "text*", "note"}`.
-- **`open`** is `{"item": id}`, `{"filter": id}` or `{"chat": true}`.
+- **`open`** is `{"item": id}`, `{"filter": id}`, `{"chat": true}` or, with a `Page`, `{"screen": name}`.
 
 **Limits:** a page 128 KB, `screen.json` 64 KB and 100 components, `data.json` 512 KB, 200 items, 100 entries, 8 filters, 12 reasons, 4000 characters in a text, labels of
 buttons 24. The files and `app` itself must be plain, not links. The files are UTF-8; a byte order mark and Windows line ends are fine.
@@ -141,7 +221,7 @@ turn's "finished" is not sent; "needs you" and "failed" are. While notifications
 
 ## The screens
 
-The engine keeps the last 10 screens that passed the check, with their pages. New data makes no version; the blocks or a page do. The owner can use any of them again at any time.
+The engine keeps the last 10 screens that passed the check, with their pages. New data and parts make no version; the blocks or a page do. The owner can use any of them again at any time.
 
 While they use an earlier one, `app/screen.json` is not what the phone shows, and `app/chosen/` has the files of the one it does. `data.json` goes on as always. A new screen must start from
 `app/chosen/`: copy its files, change them, and keep the `basedOn` that is in its `screen.json`. One that does not is refused as an error, so that nothing the owner left comes back by accident.

@@ -2,11 +2,11 @@
 // file, so a new engine's files show at once; the cache is only the fallback, also when `tailscale serve` answers
 // 502 because the engine is down. The strings are kept the same way (the saved board then reads in the computer's
 // language), and so is each bot mascot the page has drawn. Never the WebSocket, bot pictures or the chat's files (the board's data; saved.js keeps the board, the
-// tasks and the chats as text), nor what the Android app holds for the page (`/_share/`, which only the page's own request reaches).
+// tasks and the chats as text; but for the page of an app kept there, which only this worker can give to its frame), nor what the Android app holds for the page (`/_share/`, which only the page's own request reaches).
 importScripts('/push-sw.js') // notifications
 
-const CACHE = 'agent-board-shell-20'
-const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/sheet.js', '/toast.js', '/push.js', '/shell.js', '/share.js', '/settings.js', '/viewer.js', '/inbox.js', '/tasks.js', '/bots.js', '/botapp.js', '/silence.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
+const CACHE = 'agent-board-shell-21'
+const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/sheet.js', '/toast.js', '/push.js', '/shell.js', '/share.js', '/settings.js', '/viewer.js', '/inbox.js', '/tasks.js', '/bots.js', '/botapp.js', '/botpage.js', '/silence.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
   '/fonts/Inter-Regular.ttf', '/fonts/Inter-Medium.ttf', '/fonts/Inter-SemiBold.ttf']
 const TYPES = { '.js': 'javascript', '.css': 'css', '.ttf': 'font', '.png': 'image', '.svg': 'image', '.webmanifest': 'manifest' }
 
@@ -32,9 +32,21 @@ self.addEventListener('activate', (e) => {
   })())
 })
 
+/** The page of a bot's app as saved.js kept it, under the policy the engine gave it, for its frame while the computer can't be reached. */
+const keptApp = (bot, dark) => new Promise((done) => {
+  const open = indexedDB.open('agent-board-apps')
+  open.onerror = () => done(null)
+  open.onupgradeneeded = () => open.transaction.abort() // nothing was ever kept: saved.js makes it
+  open.onsuccess = () => {
+    const get = open.result.transaction('apps').objectStore('apps').get(bot)
+    get.onsuccess = get.onerror = () => { open.result.close(); const d = get.result?.doc; done(d ? new Response(dark ? d.html.replace('<html class="light">', '<html class="dark">') : d.html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': d.csp, 'Cache-Control': 'no-store', 'X-DNS-Prefetch-Control': 'off' } }) : null) }
+  }
+})
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url)
   if (e.request.method !== 'GET' || url.origin !== location.origin) return
+  if (url.pathname === '/chat/app' && url.searchParams.has('kept')) return e.respondWith(keptApp(url.searchParams.get('bot'), url.searchParams.get('dark') === '1').then((r) => r || fetch(e.request)))
   if (url.pathname === '/ws' || url.pathname.startsWith('/avatars/') || url.pathname.startsWith('/chat/') || url.pathname.startsWith('/_share/')) return
   const kept = SHELL.includes(url.pathname) || url.pathname === '/strings.json' || url.pathname.startsWith('/mascots/')
   e.respondWith((async () => {

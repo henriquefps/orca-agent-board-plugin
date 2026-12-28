@@ -2,13 +2,15 @@
 // over the data it keeps, and sends what the owner decides. The engine checked both files and owns the decisions and the
 // countdown; it sends the whole app as an `app` line and takes `app.*`. Everything the bot wrote is drawn as text, but a
 // Custom block's page, which runs in a sandboxed frame and can only ask this page to show an item with its buttons.
-import { bindingOf, linkOf } from './lib.js'
+import { appHash, bindingOf, linkOf } from './lib.js'
+import { atScreen, barOf, broken as pageBroken, closePage, deep, drawPage, hasList, initPage, openKept, pageApp, press, requests, retry } from './botpage.js'
 import { shell, shellApp } from './shell.js'
 
 let ui = null
 /** The app on screen: its bot, the engine's last line, and what is only this page's (`why`: the item decided last, which
- *  asks for a reason; `other`: in the owner's own words; `show`: the item just decided from a Custom page). */
-const A = { bot: null, app: null, open: null, filter: null, why: null, other: false, endsAt: 0, tappedAt: 0, timer: 0, tick: 0, error: '', show: null }
+ *  asks for a reason; `other`: in the owner's own words; `show`: the item just decided from a Custom page). Of an app that is a page of the bot's own
+ *  (botpage.js): `screen`, where that page is; `list`, whether its list of things to decide is over it; `savedAt`, of the version kept here, until the engine's comes. */
+const A = { screen: '', list: false, savedAt: 0, opened: false, bot: null, app: null, open: null, filter: null, why: null, other: false, endsAt: 0, tappedAt: 0, timer: 0, tick: 0, error: '', show: null }
 /** Where each app was left: its filter and scroll. */
 const left = new Map()
 const $ = (sel, el = document) => el.querySelector(sel)
@@ -21,6 +23,7 @@ export function initBotApp(u) {
   // Pages that were loading when this page last ended: one of them may be what froze it, so they wait for a tap.
   stuck = new Set(ui.store.get('baLoading', []))
   ui.store.set('baLoading', [])
+  initPage(u, A, { draw, value, loading, stuck: (key) => stuck.has(key), freed: (key) => stuck.delete(key), onList: () => openList(), ask: (f, id, actions) => askFor(f, id, part(actions)) })
   addEventListener('message', (e) => {
     const f = [...document.querySelectorAll('#botapp .ba-page')].find((x) => x.contentWindow === e.source)
     if (f && A.app) fromPage(f, e.data)
@@ -29,27 +32,32 @@ export function initBotApp(u) {
 export const appOpen = () => A.bot
 
 /** Shows the app of `bot`. `item`: opened at one of its items; `note`: from its notification, at what that opens. */
-export function showApp({ bot, item, note }) {
+export function showApp({ bot, item, note, screen = '', list = false }) {
   const { t, esc, icon } = ui
   let v = $('#botapp')
   if (!v) {
     v = document.createElement('section')
     v.id = 'botapp'
     v.innerHTML = `<div class="set-head"><button class="icon-btn" data-act="ba-back" aria-label="${esc(t('Back'))}">${icon('arrow-left')}</button><span id="ba-pic"></span>
-        <div class="ba-name"><h1></h1><div class="sub"></div></div><button class="icon-btn" data-act="ba-chat" aria-label="${esc(t('Open the chat'))}">${icon('chat-circle')}</button>
+        <div class="ba-name"><h1></h1><div class="sub"></div></div><span id="ba-btns"></span><button class="icon-btn" data-act="ba-chat" aria-label="${esc(t('Open the chat'))}">${icon('chat-circle')}</button>
         <button class="icon-btn" data-act="ba-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button></div>
-      <div id="ba-filters" role="group" aria-label="${esc(t('Filters'))}"></div><div class="set-scroll"><div class="set-body" id="ba-body"></div></div><div id="ba-bar" hidden></div>`
+      <div id="ba-filters" role="group" aria-label="${esc(t('Filters'))}"></div><div class="set-scroll"><div class="set-body" id="ba-body"></div></div><div id="ba-bar" hidden></div><div id="ba-lines"></div><div id="ba-own"></div><div id="ba-safe"></div>`
     document.body.append(v)
     v.addEventListener('input', (e) => { if (e.target.id === 'ba-other') { clearTimeout(A.timer); A.timer = setTimeout(sendOther, 400) } })
     v.addEventListener('focusout', (e) => { if (e.target.id === 'ba-other') { clearTimeout(A.timer); sendOther() } })
   }
   const same = A.bot === bot
-  if (!same) Object.assign(A, { bot, app: null, why: null, other: false, error: '', filter: left.get(bot)?.filter ?? null })
+  if (!same) Object.assign(A, { bot, app: null, why: null, other: false, error: '', filter: left.get(bot)?.filter ?? null, screen: '', savedAt: 0, opened: false })
+  A.list = list
+  // Opened at a screen of its page: the first one sits under it, for back.
+  if (!same && screen && !history.state?.deep) { history.replaceState(null, '', appHash(bot)); history.pushState({ deep: 1 }, '', appHash(bot, screen)) }
+  atScreen(screen)
   // A step in the page's history is told twice, the second time without what it was for.
   if (item || note || !same) A.open = item ? { item } : note ? 'note' : null
   v.hidden = false
   document.documentElement.classList.add('in-app')
   draw()
+  if (!A.app && !ui.connected()) openKept(bot)
   if ((!same || !A.app) && ui.connected()) ask()
   else if (A.app) arrive()
   clearInterval(A.tick)
@@ -58,6 +66,7 @@ export function showApp({ bot, item, note }) {
 
 export function hideApp() {
   if (!A.bot) return
+  closePage()
   left.set(A.bot, { filter: A.filter, top: $('#botapp .set-scroll').scrollTop })
   clearInterval(A.tick)
   Object.assign(A, { bot: null, app: null, show: null })
@@ -83,8 +92,9 @@ export const appReconnected = () => { if (A.bot) ask() }
 export function appLine(m) {
   if (m.bot !== A.bot) return
   if (m.gone) { A.app = null; A.error = ui.t('This bot has no app.'); return draw() }
-  const was = A.app
+  const was = A.savedAt ? null : A.app
   A.app = m
+  A.savedAt = 0
   A.error = ''
   A.endsAt = Date.now() + m.left
   // What just reached the bot: delivered, or already dealt with.
@@ -93,7 +103,7 @@ export function appLine(m) {
   if (A.show) showDecided()
   else draw()
   if (n) ui.toast(n === 1 ? ui.t('Decision sent to %@', m.name) : ui.t('%d decisions sent to %@', n, m.name), 'success')
-  if (!was) { $('#botapp .set-scroll').scrollTop = left.get(A.bot)?.top || 0; arrive() }
+  if (!A.opened) { A.opened = true; $('#botapp .set-scroll').scrollTop = left.get(A.bot)?.top || 0; arrive() }
 }
 
 /** Opens what the address or the notification named, once. */
@@ -104,6 +114,8 @@ function arrive() {
 }
 function go(to) {
   if (to.chat) return ui.openCard(A.app.home)
+  if (to.screen) { if (pageApp()) { history.pushState({ deep: deep() }, '', appHash(A.bot, to.screen)); A.list = false; atScreen(to.screen); draw() } return }
+  if (pageApp() && !A.list) openList()
   if (to.filter) { A.filter = to.filter; draw(); $('#botapp .set-scroll').scrollTop = 0 }
   if (to.item && item(to.item)) {
     A.filter = filterOf(item(to.item))?.id ?? A.filter
@@ -114,8 +126,18 @@ function go(to) {
 
 // MARK: The screen
 
+/** The things to decide of an app that is a page: a step over the page, which stays as it is. */
+function openList() {
+  if (A.list || !hasList()) return
+  history.pushState({ list: true, deep: deep() }, '', appHash(A.bot, A.screen))
+  A.list = true
+  draw()
+}
+
 const part = (id) => A.app.screen.find((c) => c.id === id)
 const list = () => A.app.screen.find((c) => c.component === 'List')
+/** The Column of the blocks: the root, or the one a Page leads to. */
+const column = () => { const r = part('root'); return r.component === 'Page' ? part(r.list) : r }
 const items = () => A.app.data.items || []
 const item = (id) => items().find((x) => x.id === id)
 const value = (v, x) => bindingOf(v, A.app.data, x)
@@ -129,13 +151,18 @@ const shownIn = (c, x) => !c.states || c.states.includes(stateOf(x))
 export function draw() {
   if (!A.bot) return
   const { t, esc, icon, avatar } = ui, v = $('#botapp'), a = A.app
-  $('#ba-filters').hidden = !a || !list()
+  const own = !!a && pageApp() && !(A.list && hasList())
+  v.classList.toggle('own', own)
+  $('#ba-filters').hidden = !a || !list() || own
   for (const act of ['ba-chat', 'ba-menu']) $(`[data-act="${act}"]`, v).hidden = !a
   if (!a) {
     $('#ba-bar').hidden = true
     ui.sync($('#ba-body'), [{ id: 'none' }], (x) => x.id, () => document.createElement('div'), (e) => set(e, ui.offline() ? ui.offlineLine(true) : A.error ? `<div class="empty">${icon('robot')}<span>${esc(A.error)}</span></div>` : `<div class="empty">${icon('circle-notch', 'spin')}</div>`))
     return
   }
+  if (own) return drawOwn(v, a)
+  set($('#ba-lines'), '')
+  set($('#ba-btns'), '')
   set($('#ba-pic'), avatar(a.avatar))
   $('h1', v).textContent = a.name
   $('.ba-name .sub', v).textContent = a.working ? t('Working') : a.data.status || ''
@@ -148,11 +175,12 @@ export function draw() {
     return `<button aria-pressed="${f.id === A.filter}" data-act="ba-filter" data-v="${esc(f.id)}">${mark ? `<span class="ba-dot"></span><span class="sr-only">${esc(t('Needs you'))}</span>` : ''}${esc(f.label)} <span>${n}</span></button>`
   }).join(''))
   // The blocks in order, under a line when the bot's computer is away; what is not the list or an editable list belongs to the first filter.
-  const blocks = part('root').children.map(part).filter((c) => ['List', 'EditableList'].includes(c.component) || A.filter === (filters[0]?.id ?? null))
+  const blocks = column().children.map(part).filter((c) => ['List', 'EditableList'].includes(c.component) || A.filter === (filters[0]?.id ?? null))
   const first = A.filter === (filters[0]?.id ?? null), leads = (c) => c.component === 'Message' && value(c.value)?.open
   // While the bot's change of the screen waits for the owner's answer, its questions wait too.
   const now = blocks.filter((c) => !(a.change && c.component === 'Message' && c.answers && !leads(c)))
   const rows = now.flatMap((c) => c.component === 'List' ? listRows(c, bySt) : [{ id: `block:${c.id}`, html: () => block(c) }])
+  if (A.savedAt) rows.unshift({ id: 'kept', html: () => ui.offlineLine(false, A.savedAt) })
   if (a.away) rows.unshift({ id: 'away', html: () => `<div class="ba-away">${icon('wifi-slash')}<span>${esc(t('%@ is away. What you decide waits until it is back.', a.away))}</span></div>` })
   if (first) {
     if (a.change) rows.splice(Math.max(0, now.findIndex((c) => !leads(c))) + (a.away ? 1 : 0), 0, { id: 'change', html: changed })
@@ -174,6 +202,21 @@ export function draw() {
   bar()
 }
 
+/** What the bar over a bot's own page has, and the lines between them: what the app must say whatever the page does. */
+function drawOwn(v, a) {
+  const { t, esc, icon } = ui
+  drawPage()
+  const bar = barOf(), n = waiting()
+  set($('#ba-pic'), '')
+  $('h1', v).textContent = bar.title || text(part('root').title) || a.name
+  $('.ba-name .sub', v).textContent = ''
+  set($('#ba-btns'), (bar.buttons || []).map((b) => `<button class="icon-btn" data-act="ba-press" data-v="${esc(b.id)}" aria-label="${esc(b.label)}">${icon(b.icon)}${b.dot ? '<i class="ba-dot"></i>' : ''}</button>`).join(''))
+  set($('#ba-lines'), [A.savedAt ? ui.offlineLine(false, A.savedAt) : '', a.away ? `<div class="ba-away">${icon('wifi-slash')}<span>${esc(t('%@ is away. This is the last it had.', a.away))}</span></div>` : '', a.change ? changed() : '',
+    n ? `<button class="ba-todo" data-act="ba-list-open"><span class="ba-dot"></span><span class="grow">${esc(t('%d %@ to decide', n, a.data.noun?.[n === 1 ? 'one' : 'other'] || ''))}</span>${icon('caret-right')}</button>` : ''].join(''))
+}
+/** The items that wait for the owner. */
+const waiting = () => items().filter((x) => filterOf(x)?.decide && !decisionOf('item', x.id)).length
+
 /** The bot changed the screen: said once, until the owner answers. */
 function changed() {
   const { t, esc, icon } = ui, c = A.app.change
@@ -185,6 +228,10 @@ function changed() {
 function showDecided() {
   const x = item(A.show), d = x && decisionOf('item', x.id)
   if (d) { A.filter = filterOf(x)?.id ?? A.filter; A.show = null }
+  if (d && pageApp() && !A.list) { // asked by the page, which stays
+    draw()
+    return ui.toast(d.label, 'success', 8, () => ui.act('app.undo', { bot: A.bot, decision: d.id }))
+  }
   draw()
   if (d) $(`#ba-body [data-act="ba-undo"][data-v="${CSS.escape(d.id)}"]`)?.closest('.ba-done').scrollIntoView({ block: 'center' })
 }
@@ -238,10 +285,13 @@ function fromPage(f, m) {
   // Only after a touch in the page itself, and once for each: the frame gives the focus back. Whatever it asks, it only
   // opens the sheet below; what decides is the owner's tap there, on the app's own buttons.
   if (document.activeElement !== f || navigator.userActivation?.isActive === false) return
+  askFor(f, m.item, part(part(f.dataset.c)?.actions))
+}
+function askFor(f, id, c) {
   f.blur()
-  const x = item(m.item), c = part(part(f.dataset.c)?.actions), of = x && filterOf(x)
+  const x = item(id), of = x && filterOf(x)
   if (!of || c?.component !== 'Actions') return
-  if (decisionOf('item', x.id)) { A.show = x.id; return showDecided() }
+  if (decisionOf('item', x.id)) { A.show = x.id; if (pageApp()) openList(); return showDecided() }
   const buttons = (c.states || of.decide) && shownIn(c, x) ? actionsHtml(c, x) : '', card = part(of.componentId || list().children.componentId)
   // Its detail, when that has the same buttons or there are none to show; else its title and the card's words over them.
   if (card.detail && (!buttons || part(card.detail).actions === c.id)) detail(x.id)
@@ -420,10 +470,19 @@ function menu() {
     box.insertAdjacentHTML('beforeend', ui.group([
       shellApp()?.pins ? ui.row(t('Pin to home screen'), { icon: 'push-pin', act: 'ba-pin' }) : '',
       ui.row(t('Notifications of this app'), { icon: 'bell-simple', on: !A.app.muted, act: 'ba-mute' }),
+      pageApp() && hasList() ? ui.row(t('Things to decide'), { icon: 'hand-palm', act: 'ba-list-open', value: String(waiting() || ''), end: icon('caret-right', 'mark') }) : '',
+      requests().length ? ui.row(t('What this app does directly'), { icon: 'hand-tap', act: 'ba-direct', end: icon('caret-right', 'mark') }) : '',
       A.app.screens?.length > 1 ? ui.row(t('Earlier screens'), { icon: 'clock-counter-clockwise', act: 'ba-screens', end: icon('caret-right', 'mark') }) : '',
     ]))
   }
   ui.openSheet(t("%@'s app", A.app.name), rows, (box) => { if (A.app && $('[role="switch"]', box)?.getAttribute('aria-checked') !== String(!A.app.muted)) rows(box) })
+}
+
+/** What a page may have the bot's program do, in the words of the app's declaration. */
+function directSheet() {
+  const { t, esc, icon } = ui, rows = (kind, ic) => requests().filter((r) => r.kind === kind).map((r) => `<div class="ba-row">${icon(ic)}<span class="grow">${esc(r.label)}</span></div>`).join('')
+  ui.openSheet(t('What this app does directly'), (box) => box.insertAdjacentHTML('beforeend', `<div class="ba-list"><div class="ba-box">${rows('action', 'pencil-simple')}${rows('query', 'magnifying-glass')}</div></div>`), null,
+    A.app.direct === false ? t('Not available here: this bot lives on another computer.') : t('A tap in the app does these at once, without asking the bot. Each change is written down for it.'))
 }
 
 /** The last screens: the one in use marked, the others a tap away. */
@@ -453,13 +512,18 @@ function sendOther() {
 
 /** A tap in the app (`ba-*`); true when it was one. */
 export async function appAct(act, d) {
-  if (act === 'ba-back') { history.back(); return true }
+  // From a page that broke, out of the app at once, however many steps it took.
+  if (act === 'ba-back') { if (A.app && pageApp() && !A.list && pageBroken()) history.go(-deep()); else history.back(); return true }
   const a = A.app
   if (!a) return true
   switch (act) {
     case 'ba-chat': ui.closeSheet(); ui.whenSettled(() => ui.openCard(a.home)); break
     case 'ba-menu': menu(); break
     case 'ba-screens': screensSheet(); break
+    case 'ba-direct': directSheet(); break
+    case 'ba-press': press(d.v); break
+    case 'ba-list-open': ui.closeSheet(); ui.whenSettled(openList); break
+    case 'ba-again-page': retry(); break
     case 'ba-use': {
       const s = a.screens.find((x) => x.id === d.v), r = await ui.act('app.use', { bot: A.bot, screen: d.v })
       if (r.ok) { ui.closeSheet(); ui.toast(ui.t('Screen in use: %@', s?.title || ''), 'success') }

@@ -1,0 +1,22 @@
+{"version": "1.0", "createSurface": {"surfaceId": "main", "catalogId": "https://github.com/henriquefps/orca-agent-board-plugin/bot-apps/v1", "components": [
+  {"id": "root", "component": "Page", "page": "index.html", "title": "Library", "data": {"library": {"@path": "/library"}}, "list": "ideas", "actions": "choose",
+   "program": ["python3", "app/books.py"], "requests": {
+    "search": {"kind": "query", "label": "Searches every book", "params": {"text": {"type": "text", "max": 80, "optional": true}, "genre": {"type": "text", "max": 40, "optional": true}, "book": {"type": "text", "max": 40, "optional": true}}},
+    "set_genre": {"kind": "action", "label": "Changes the genre of a book", "tell": true, "params": {"book": {"type": "text", "max": 40}, "genre": {"type": "text", "max": 40}}},
+    "set_page": {"kind": "action", "label": "Changes the page you are on", "params": {"page": {"type": "integer", "min": 0, "max": 5000}}},
+    "set_note": {"kind": "action", "label": "Changes what you wrote about a book", "params": {"book": {"type": "text", "max": 40}, "note": {"type": "text", "max": 600}}}}},
+
+  {"id": "ideas", "component": "Column", "children": ["next"]},
+  {"id": "next", "component": "List", "children": {"path": "/items", "componentId": "idea"}, "filters": [
+    {"id": "new", "label": "To decide", "states": ["new"], "decide": true, "empty": "No suggestion waits for you."},
+    {"id": "wanted", "label": "To read", "states": ["wanted"], "componentId": "row"},
+    {"id": "no", "label": "Not for me", "states": ["no"], "componentId": "row"}]},
+  {"id": "idea", "component": "Card", "children": ["title", "author", "why", "choose"]},
+  {"id": "row", "component": "Card", "variant": "row", "children": ["title", "author"]},
+  {"id": "title", "component": "Text", "variant": "title", "text": {"@path": "title"}},
+  {"id": "author", "component": "Text", "variant": "caption", "text": {"@path": "author"}},
+  {"id": "why", "component": "Text", "text": {"@path": "why"}},
+  {"id": "choose", "component": "Actions", "states": ["new"], "buttons": [
+    {"label": "Not for me", "icon": "x", "tone": "bad", "to": "no", "reasons": ["Not my genre", "Too long", "Already read it"], "action": {"event": {"name": "refuse"}}},
+    {"label": "I want to read it", "variant": "primary", "icon": "check", "tone": "good", "to": "wanted", "action": {"event": {"name": "want"}}}]}
+]}}

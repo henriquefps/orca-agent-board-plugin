@@ -46,8 +46,9 @@ public final class BotApps {
         var session: String?
         var queue = true
         var text: String
-        /// None: the notice of a broken app.
+        /// None: the notice of a broken app, or of what the owner did directly (`direct`).
         var decisions: [Decision] = []
+        var direct: Bool?
     }
     struct Note: Codable, Equatable { var title: String; var body: String }
     /// A screen that passed the check, with its Custom pages.
@@ -76,6 +77,9 @@ public final class BotApps {
         var back: String?
         /// `app/chosen/` on the bot's computer is not yet as `chosen` says.
         var unplaced: Bool?
+        /// The owner's direct actions the bot asked to hear of, by their label, and when the last was.
+        var acted: [String: Int]?
+        var actedAt: Int64?
     }
     /// Who a bot of another computer is, as the board last had it.
     struct Seat: Codable, Equatable {
@@ -99,7 +103,7 @@ public final class BotApps {
             return w
         }
     }
-    final class Bot {
+    @MainActor final class Bot {
         let id: String
         /// Its folder, for a bot of this computer.
         var home: String
@@ -129,6 +133,9 @@ public final class BotApps {
         /// The pages its screen.json names.
         var pages: [String] = []
         var stamp = "", stampAt: Int64 = 0
+        /// Files that changed at the last look, of an app with parts: read once a look finds them at rest.
+        var seen = ""
+        let requests = BotRequests()
         var broken: [String] = []
         /// The countdown: what is left of it, while `pending` has something.
         var left: Int64 = 0
@@ -191,7 +198,7 @@ public final class BotApps {
 
     /// Changes what is kept, or nothing when it can't be written.
     @discardableResult
-    private func update(_ b: Bot, _ change: (inout Saved) -> Void) -> Bool {
+    func update(_ b: Bot, _ change: (inout Saved) -> Void) -> Bool {
         let old = b.saved
         change(&b.saved)
         if b.saved == old { return true }
@@ -202,16 +209,30 @@ public final class BotApps {
 
     /// The last version that passed, as it is kept.
     static func good(_ app: BotApp) -> Data {
-        WireValue.object(["screen": BotApp.file(app.components), "data": app.data, "pages": .object(app.pages.mapValues(WireValue.string))]).encoded()
+        WireValue.object(["screen": BotApp.file(app.components), "data": app.data, "pages": .object(app.pages.mapValues(WireValue.string)),
+                          "parts": .object(app.pieces.mapValues { .string($0.hash) })]).encoded()
+    }
+
+    private func partsDir(_ b: Bot) -> String { "\(dir)/\(inboxHash(b.id)).parts" }
+    /// The parts first, each under the name of its content, then the version that names them, so what is kept is whole at any moment.
+    private func keep(_ app: BotApp, _ b: Bot) -> Bool {
+        let dir = partsDir(b), old = Set((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []), new = Dictionary(app.pieces.values.map { ("\($0.hash).json", $0.json) }) { a, _ in a }
+        for (name, d) in new where !old.contains(name) { guard PushSubscriberFile.write(d, to: "\(dir)/\(name)") else { return false } }
+        guard PushSubscriberFile.write(Self.good(app), to: file(b, "good")) else { return false }
+        for name in old where new[name] == nil { try? FileManager.default.removeItem(atPath: "\(dir)/\(name)") }
+        return true
     }
 
     private func load(_ b: Bot) {
         if let d = FileManager.default.contents(atPath: file(b, "state")), let s = try? JSONDecoder().decode(Saved.self, from: d) { b.saved = s }
         if !b.saved.pending.isEmpty { b.left = Self.wait }
         if let d = FileManager.default.contents(atPath: file(b, "screens")), let s = try? JSONDecoder().decode([Screen].self, from: d) { b.screens = s }
-        struct Good: Decodable { var screen: WireValue; var data: WireValue; var pages: [String: String]? }
+        struct Good: Decodable { var screen: WireValue; var data: WireValue; var pages: [String: String]?; var parts: [String: String]? }
         if let d = FileManager.default.contents(atPath: file(b, "good")), let g = try? JSONDecoder().decode(Good.self, from: d),
-           case .success(let app) = BotApp.check(screen: g.screen.encoded(), data: g.data.encoded(), pages: (g.pages ?? [:]).mapValues { Data($0.utf8) }) { b.own = app; b.app = shown(b) }
+           case .success(var app) = BotApp.check(screen: g.screen.encoded(), data: g.data.encoded(), pages: (g.pages ?? [:]).mapValues { Data($0.utf8) }) {
+            app.pieces = (g.parts ?? [:]).compactMapValues { hash in FileManager.default.contents(atPath: "\(partsDir(b))/\(hash).json").map { .init(stamp: "", hash: hash, json: $0) } }
+            b.own = app; b.app = shown(b)
+        }
     }
 
     // MARK: Reading
@@ -268,6 +289,7 @@ public final class BotApps {
             let held = !b.holds.isEmpty
             b.holds = b.holds.filter { $0.value > now }
             if held, b.holds.isEmpty { onChange() }
+            tellActions(b, now)
             if !b.saved.pending.isEmpty, b.holds.isEmpty, b.left > 0 { b.left = max(0, b.left - passed) }
             pump(b)
         }
@@ -350,7 +372,7 @@ public final class BotApps {
         guard let folder = files else {
             if b.app != nil || !b.broken.isEmpty {
                 b.own = nil; b.app = nil; b.broken = []; b.stamp = ""
-                if b.far { for kind in ["good", "seat"] { try? FileManager.default.removeItem(atPath: file(b, kind)) } }
+                if b.far { for path in ["good", "seat"].map({ file(b, $0) }) + [partsDir(b)] { try? FileManager.default.removeItem(atPath: path) } }
                 onChange()
             }
             return
@@ -365,10 +387,16 @@ public final class BotApps {
             }
             return
         }
-        b.pages = folder.pageNames()
-        stamp = folder.stamp(b.pages)
+        let (names, whole) = folder.others()
+        stamp = folder.stamp(names)
+        // An app with parts is many files, written one after the other and also by the bot's program: read when they rest.
+        // Another computer's were looked at twice already.
+        if whole, !b.far, b.seen != stamp { b.seen = stamp; return }
+        let read = BotApp.load(folder, old: b.own)
+        if whole, folder.stamp(names) != stamp { b.seen = ""; return }
+        b.pages = names
         b.stamp = stamp; b.stampAt = now
-        switch BotApp.load(folder) {
+        switch read {
         case .failure(let e):
             b.broken = e.list
             log("bot apps: an app has \(e.list.count) error(s)")
@@ -391,12 +419,12 @@ public final class BotApps {
         takeScreen(app, b, now)
         if b.far, b.app == nil { keepSeat(b) }
         b.app = shown(b)
-        if !PushSubscriberFile.write(Self.good(app), to: file(b, "good")) { log("bot apps: could not save") }
+        if !keep(app, b) { log("bot apps: could not save") }
         let n = app.data["notification"], id = n?["id"]?.string
         let new = id.map { !b.saved.noted.contains($0) } ?? false
         update(b) { s in
             s.sent.removeAll { d in !(b.app.map { waits(d, $0) } ?? false) }
-            s.letters.removeAll { $0.decisions.isEmpty && $0.session == nil } // a notice that is no longer true
+            s.letters.removeAll { $0.decisions.isEmpty && $0.session == nil && $0.direct != true } // a notice that is no longer true
             if new, let id { s.noted = Array((s.noted + [id]).suffix(50)) }
         }
         guard new, let n, !b.saved.muted, let title = n["title"]?.string, let body = n["body"]?.string else { return }
@@ -485,10 +513,12 @@ public final class BotApps {
     /// The owner saw that the screen changed.
     func keep(_ id: String?) throws { update(try bot(id).0) { $0.back = nil } }
 
-    /// A Custom block's page for its frame, while the screen in use has it.
+    /// A page of the bot's for its frame, while the screen in use has it.
     func page(_ id: String?, _ name: String?, dark: Bool) -> (body: String, csp: String)? {
-        (try? bot(id))?.1.pages[name ?? ""].map { BotAppPage.document($0, dark: dark) }
+        (try? bot(id))?.1.pages[name ?? ""].map { BotAppPage.document($0, dark: dark, whole: (try? bot(id))?.1.page?["page"]?.string == name) }
     }
+    /// One of its parts, for its page.
+    func part(_ id: String?, _ name: String?) -> BotApp.Piece? { (try? bot(id))?.1.pieces[name ?? ""] }
 
     /// The bot has not dealt with a delivered decision.
     private func waits(_ d: Decision, _ app: BotApp) -> Bool { let now = now(of: d, app); return !now.isEmpty && now == d.was }
@@ -765,7 +795,8 @@ public final class BotApps {
             WireValue.object(["back": .string(b.screens.first { $0.id == back }?.id ?? b.screens.dropLast().last?.id ?? s.id), "title": .string(s.title), "why": .string(s.why)])
         } }
         let screens = b.screens.reversed().map { WireValue.object(["id": .string($0.id), "at": .int($0.at), "title": .string($0.title), "used": .bool($0.id == inUse)]) }
-        return (["type": .string("app"), "bot": .string(id), "name": .string(row.name), "avatar": wire(row.avatar), "home": wire(row.home), "working": .bool(row.state == "working"),
+        let pieces = app.pieces.mapValues { WireValue.string($0.hash) }
+        return (["type": .string("app"), "parts": .object(pieces), "direct": .bool(!b.far), "bot": .string(id), "name": .string(row.name), "avatar": wire(row.avatar), "home": wire(row.home), "working": .bool(row.state == "working"),
                  "screen": .array(app.components), "data": .object(data), "open": open, "screens": .array(screens), "change": change ?? .null, "decisions": .array(decisions),
                  "away": b.away ? .string(w.host) : .null,
                  "held": .bool(!b.holds.isEmpty), "late": .bool(b.retryAt > 0 && !b.saved.pending.isEmpty && b.left == 0), "muted": .bool(b.saved.muted)], b.left)
@@ -778,7 +809,7 @@ public struct BotAppTabVM: Encodable, Equatable { var count: Int; var text: Stri
 extension Server {
     /// `app.open {bot}` (its `app` lines follow), `app.close`, `app.decide {bot, component, event, target, text}`, `app.undo {bot, decision}`,
     /// `app.send {bot}`, `app.hold {bot, on}`, `app.mute {bot, on}`, `app.use {bot, screen}` (one of its last screens), `app.keep {bot}` (the
-    /// changed one was seen).
+    /// changed one was seen), `app.request {bot, name, params, run, again}` and `app.unrequest {bot, run}` (BotAppRequests.swift; their replies carry the answer).
     func appIntent(_ apps: BotApps, _ id: Int, _ c: Client, _ type: String, _ m: WireValue) throws {
         let bot = m["bot"]?.string
         switch type {
@@ -795,6 +826,15 @@ extension Server {
         case "app.hold": try apps.hold(bot, client: id, m["on"]?.bool ?? false)
         case "app.mute": try apps.mute(bot, m["on"]?.bool ?? false)
         default: throw IntentError("unknown_intent", "Not available here.")
+        }
+    }
+
+    /// The two that wait for the bot's program; nil: not one of them.
+    func appRequest(_ apps: BotApps, _ type: String, _ m: WireValue) -> (@MainActor () async throws -> WireValue)? {
+        switch type {
+        case "app.request": { try await apps.request(m["bot"]?.string, m) }
+        case "app.unrequest": { try await apps.unrequest(m["bot"]?.string, m["run"]?.string) }
+        default: nil
         }
     }
 

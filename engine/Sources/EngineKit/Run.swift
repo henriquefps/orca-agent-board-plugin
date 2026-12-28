@@ -216,6 +216,8 @@ public enum EngineMain {
             // One folder per port, made anew at each start.
             let demoDir = NSTemporaryDirectory() + "agent-board-demo-apps-\(port)"
             if opts.demo { try? FileManager.default.removeItem(atPath: demoDir); Demo.appHome = Demo.writeApp("\(demoDir)/scout"); Demo.writeScreens("\(demoDir)/scout", kept: "\(demoDir)/kept") }
+            let skill = URL(fileURLWithPath: web).deletingLastPathComponent().path + "/" + BotSkill.dir
+            if opts.demo { Demo.libraryHome = Demo.writeLibrary("\(demoDir)/shelf", example: "\(skill)/example-page") }
             let apps = BotApps(engine: engine, dir: opts.demo ? "\(demoDir)/kept" : "\(paths.config)/bot-apps")
             apps.onChange = { [unowned engine] in engine.changed() }
             if opts.demo { // its Build server's bot, whose computer is away
@@ -224,7 +226,7 @@ public enum EngineMain {
                 apps.port = { $0 == "Build server" ? nil : await port($0) }
                 apps.grace = 0
             } else {
-                apps.skill = BotSkill(URL(fileURLWithPath: web).deletingLastPathComponent().path + "/" + BotSkill.dir)
+                apps.skill = BotSkill(skill)
                 if apps.skill == nil { log("bot apps: the skill was not found beside the web app, so bots' copies are left alone") }
             }
             apps.connect(push)

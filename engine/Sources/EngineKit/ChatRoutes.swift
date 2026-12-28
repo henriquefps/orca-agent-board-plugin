@@ -13,7 +13,8 @@ import OrcaLink
 //   with `files.readChatImage` in the chat's workspace (the host's chat-image rule decides); `copy`, what the agent's read
 //   returned (in the attachment store), when that file can't be read. Two reads at a time; a type
 //   from a fixed list (never SVG), `no-store`. A host without the method answers 404 and the phone shows no image.
-// - `GET /chat/app?bot=<bot>&page=<name.html>&dark=1`: the page of a bot app's Custom block, for a sandboxed iframe (BotAppPage.swift).
+// - `GET /chat/app?bot=<bot>&page=<name.html>&dark=1`: a page of a bot's app (a Custom block's, or the one that is the whole app), for a sandboxed iframe (BotAppPage.swift).
+//   With `part=<name>` in place of `page`: one of the app's parts as JSON, its version in `X-Part`.
 // - `GET /chat/file?t=<token>[&dl=1]`: a file the chat cites, by the token `chat.files` gave (ChatFiles.swift).
 // The GETs refuse requests another site starts (`Sec-Fetch-Site`), so a page elsewhere can't make the owner's browser
 // fetch them.
@@ -123,6 +124,12 @@ extension Server {
         if path == "/chat/file" {
             guard method == .GET || method == .HEAD else { return Site.Response(status: .methodNotAllowed, type: "text/plain; charset=utf-8", body: Data()) }
             return await chatFile(q, headers: headers)
+        }
+        if path == "/chat/app", let name = q["part"] {
+            guard method == .GET, let p = apps?.part(q["bot"], name) else { return text(.notFound, "Not found") }
+            var r = Site.Response(status: .ok, type: "application/json", body: p.json)
+            r.extra = [("Cache-Control", "no-store"), ("X-Part", p.hash)]
+            return r
         }
         if path == "/chat/app" {
             guard method == .GET || method == .HEAD, let doc = apps?.page(q["bot"], q["page"], dark: q["dark"] == "1") else { return text(.notFound, "Not found") }

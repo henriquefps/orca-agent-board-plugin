@@ -67,7 +67,10 @@ import Testing
         init(_ root: String) { self.root = root }
         private func fail(_ s: String) -> RPCError { RPCError(code: "runtime_error", message: s) }
 
+        /// The engine asks for several parts at once.
+        private let lock = NSRecursiveLock()
         func answer(_ method: String, _ p: LinkJSON) throws -> LinkJSON {
+            lock.lock(); defer { lock.unlock() }
             let rel = p["relativePath"].string, path = rel.isEmpty ? root : "\(root)/\(rel)", fm = FileManager.default
             calls.append("\(method) \(rel)")
             before("\(method) \(rel)")
@@ -201,6 +204,20 @@ import Testing
             engine.emit()
             return lines().last { $0["type"]?.string == "reply" }?["ok"]?.bool ?? false
         }
+        /// An intent whose answer comes later: the whole reply.
+        private var numbers = 1
+        func wait(_ type: String, _ o: [String: Any]) async -> WireValue {
+            numbers += 1
+            var m = o; m["type"] = type; m["id"] = "q\(numbers)"; m["bot"] = Self.bot
+            server.receive(phone, String(decoding: try! JSONSerialization.data(withJSONObject: m), as: UTF8.self))
+            for _ in 0..<5000 {
+                if let r = lines().first(where: { $0["type"]?.string == "reply" && $0["id"]?.string == "q\(numbers)" }) { return r }
+                try? await Task.sleep(nanoseconds: 2_000_000)
+            }
+            return .null
+        }
+        func ask(_ name: String, _ params: [String: Any], run: String = "", again: Bool = false) async -> WireValue { await wait("app.request", ["name": name, "params": params, "run": run, "again": again]) }
+        static func edit(_ path: String, _ change: (String) -> String) throws { try change(String(contentsOfFile: path, encoding: .utf8)).write(toFile: path, atomically: true, encoding: .utf8) }
         @discardableResult func decide(_ item: String, _ event: String, _ text: String? = nil, by component: String = "decide") -> Bool {
             send("app.decide", ["component": component, "event": event, "target": item].merging(text.map { ["text": $0] } ?? [:]) { $1 })
         }
@@ -443,9 +460,9 @@ import Testing
     }
 
     /// What the skill tells a bot to start from is an app (skills/bot-app).
-    @Test func theSkillsExampleIsAnApp() async {
+    @Test func theSkillsExamplesAreApps() async {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../skills/bot-app/example").standardized.path
-        #expect(await EngineMain.run(["engine", "--check-app", root]) == 0)
+        for path in [root, Self.examplePage] { #expect(await EngineMain.run(["engine", "--check-app", path]) == 0) }
     }
 
     @Test func aBrokenPageKeepsTheOneThatWorked() async throws {
@@ -659,7 +676,7 @@ import Testing
         w.restart()
         await w.pass(3)
         #expect(text("SKILL.md").contains("name: bot-app") && text("example/data.json").contains("items") && text("format.md").contains("screen.json") && text("notes.md") == "the bot's own")
-        #expect(try fm.contentsOfDirectory(atPath: dir).sorted() == ["SKILL.md", "example", "format.md", "notes.md"])
+        #expect(try fm.contentsOfDirectory(atPath: dir).sorted() == ["SKILL.md", "example", "example-page", "format.md", "notes.md", "try.py"] && text("example-page/parts/2026-05.json").contains("books"))
         // A newer engine's copy stays, another skill of that name too, and what a link leads to.
         for other in ["Orca Agents\n<!-- Orca Agents 2.11.0 -->\n", "Somebody's bot-app"] {
             try write("SKILL.md", other)
@@ -722,5 +739,174 @@ import Testing
         try w.write(data: World.data { $0["notification"] = ["id": "n1", "title": "Scout: 4 new flats", "body": "x"] })
         await w.turn(.done, unread: true)
         #expect(try w.pushes().map { $0["title"] as? String } == ["Home"])
+    }
+
+    // MARK: A page as the whole app
+
+    /// The skill's example in the bot's home, page, program and all.
+    static let examplePage = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../skills/bot-app/example-page").standardized.path
+    private func pageApp(_ w: World, program: String? = nil) async throws {
+        let fm = FileManager.default
+        await w.pass(3) // the app of blocks it had before
+        try fm.removeItem(atPath: "\(w.home)/app")
+        try fm.copyItem(atPath: Self.examplePage, toPath: "\(w.home)/app")
+        try fm.moveItem(atPath: "\(w.home)/app/library.json", toPath: "\(w.home)/library.json")
+        if let program { try program.write(toFile: "\(w.home)/app/books.py", atomically: true, encoding: .utf8) }
+        await w.pass(w.far ? 9 : 3)
+        w.send("app.open")
+    }
+    private func served(_ w: World, _ query: String) async -> (status: UInt, body: String) {
+        let r = await w.server.chatHTTP(method: .GET, uri: "/chat/app?bot=Local%7Cfolder%3Ascout&\(query)", headers: ["Tailscale-User-Login": "me@example.com"], body: Data(), owner: "me@example.com")
+        return (r.status.code, String(decoding: r.body, as: UTF8.self))
+    }
+    private func genre(_ w: World, _ book: String) throws -> String? {
+        try #require(WireValue.parse(Data(contentsOf: URL(fileURLWithPath: "\(w.home)/library.json"))))["books"]?.array?.first { $0["id"]?.string == book }?["genre"]?.string
+    }
+    private func actions(_ w: World) -> [WireValue] { ((try? String(contentsOfFile: "\(w.home)/app/actions.jsonl", encoding: .utf8)) ?? "").split(separator: "\n").compactMap { WireValue.parse(Data($0.utf8)) } }
+
+    @Test func aPageAsksTheBotsProgramAndItsActionsAreWrittenAndUndone() async throws {
+        let w = try World()
+        try await pageApp(w)
+        #expect(w.tab == "1 suggestion to decide" && w.app?["parts"]?.object?.keys.sorted() == ["2026-03", "2026-04", "2026-05"])
+        #expect(await served(w, "page=index.html").body.hasPrefix("<!doctype html><html class=\"light\">"))
+        #expect(await served(w, "part=2026-05").body.contains("Salt and Rye"))
+        let found = await w.ask("search", ["text": "quillon"])
+        #expect(found["result"]?["result"]?["count"]?.int == 2, "\(found)")
+
+        let done = await w.ask("set_genre", ["book": "b1", "genre": "Novel"], run: "r1"), novel = try genre(w, "b1")
+        #expect(done["result"]?["said"]?.string == "Genre: Novel" && done["result"]?["undo"]?.bool == true && novel == "Novel", "\(done)")
+        // Its answer was lost on the way: asked again, it is told and not done again.
+        #expect(await w.ask("set_genre", ["book": "b1", "genre": "Novel"], run: "r1", again: true)["ok"]?.bool == true && actions(w).count == 1)
+        #expect(await w.ask("set_genre", ["book": "b1", "genre": "Novel"], run: "r9", again: true)["error"]?["code"]?.string == "unknown")
+        await w.pass(3)
+        #expect(await served(w, "part=2026-05").body.contains(#""genre":"Novel""#))
+        #expect(await w.wait("app.unrequest", ["run": "r1"])["ok"]?.bool == true)
+        #expect(try genre(w, "b1") == "Mystery")
+        #expect(await w.wait("app.unrequest", ["run": "r1"])["ok"]?.bool == false, "once")
+        let lines = actions(w)
+        #expect(lines.count == 2 && lines[0]["params"]?["genre"]?.string == "Novel" && lines[0]["answer"]?["said"] != nil && lines[0]["at"] != nil && lines[1]["undoes"] == lines[0]["id"], "\(lines)")
+        // The bot is told once, when the owner is done, of what the declaration says to tell.
+        _ = await w.ask("set_note", ["book": "b1", "note": "Fine"], run: "r2")
+        await w.pass(60)
+        #expect(w.chat.got.isEmpty)
+        w.restart()
+        await w.pass(200)
+        #expect(w.chat.got.count == 1 && w.chat.got[0].text.contains("2 changes made directly") && w.chat.got[0].text.contains("- Changes the genre of a book (2)"), "\(w.chat.got)")
+
+        // Only what is declared, as it is declared.
+        for (name, params) in [("erase", [:]), ("set_genre", ["book": "b1"]), ("set_genre", ["book": "b1", "genre": "Novel", "path": "/etc"]), ("search", ["text": ["a"]]), ("search", ["text": String(repeating: "a", count: 81)])] as [(String, [String: Any])] {
+            #expect(await w.ask(name, params, run: "bad")["ok"]?.bool == false, "\(name) \(params)")
+        }
+        #expect(actions(w).count == 3)
+        var refused = 0
+        for n in 0..<25 { if await w.ask("set_note", ["book": "b1", "note": "\(n)"], run: "f\(n)")["error"]?["code"]?.string == "busy" { refused += 1 } }
+        #expect(refused >= 5, "a page can't flood it")
+    }
+
+    /// The program gets a login's environment and no file of the engine's; one that hangs or floods is stopped with what it started.
+    @Test func theProgramIsHeldToItsLimits() async throws {
+        setenv("ENGINE_SECRET", "s3cret", 1)
+        defer { unsetenv("ENGINE_SECRET") }
+        let secret = open("/etc/hosts", O_RDONLY) // open across the call, without close-on-exec
+        defer { close(secret) }
+        let w = try World()
+        try await pageApp(w, program: """
+        import json, os, subprocess, sys, time
+        asked = json.load(sys.stdin)
+        text = asked["params"].get("text", "")
+        def held(n):
+            try: os.fstat(n); return True
+            except OSError: return False
+        if text == "look": print(json.dumps({"result": {"env": dict(os.environ), "files": [n for n in range(3, 200) if held(n)], "cwd": os.getcwd(), "argv": sys.argv}}))
+        elif text == "flood":
+            while True: print("x" * 100000)
+        elif text == "words": print("not json")
+        elif text == "fail": sys.exit(3)
+        else:
+            child = subprocess.Popen(["sleep", "300"])
+            open("child", "w").write(str(child.pid))
+            if text == "leave": print("{}")
+            else: time.sleep(300)
+        """)
+        let look = await w.ask("search", ["text": "look"])["result"]?["result"]
+        let env = try #require(look?["env"]?.object)
+        #expect(env["ENGINE_SECRET"] == nil && Set(env.keys).isSubset(of: ["HOME", "USER", "LOGNAME", "SHELL", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "__CF_USER_TEXT_ENCODING"]), "\(env.keys)")
+        #expect(env["HOME"] != nil && look?["files"]?.array?.isEmpty == true && look?["cwd"]?.string?.hasSuffix("/scout") == true, "\(String(describing: look))")
+        for bad in ["words", "fail"] { #expect(await w.ask("search", ["text": bad])["error"]?["code"]?.string == "failed") }
+        let started = Date()
+        #expect(await w.ask("search", ["text": "flood"])["error"]?["code"]?.string == "failed")
+        #expect(Date().timeIntervalSince(started) < 5)
+        func child() throws -> pid_t { try #require(pid_t(String(contentsOfFile: "\(w.home)/child", encoding: .utf8))) }
+        /// Runs still: in a container without an init, one that was killed stays as a zombie.
+        func runs() throws -> Bool {
+            let pid = try child()
+            guard kill(pid, 0) == 0 else { return false }
+            let stat = (try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8)) ?? ""
+            return stat.isEmpty || !(stat.components(separatedBy: ") ").last ?? "").hasPrefix("Z")
+        }
+        #expect(await w.ask("search", ["text": "leave"])["ok"]?.bool == true)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        #expect(try !runs(), "what it left running went with it")
+        // Its declared time, then it goes.
+        try World.edit("\(w.home)/app/screen.json") { $0.replacingOccurrences(of: #""label": "Searches every book""#, with: #""label": "Searches every book", "seconds": 1"#) }
+        await w.pass(3)
+        #expect(await w.ask("search", ["text": "hang"])["error"]?["code"]?.string == "timeout")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        #expect(try !runs())
+    }
+
+    @Test(arguments: [false, true]) func aPartIsNeverHalfReadAndTheLastGoodPageStays(far: Bool) async throws {
+        let w = try World(far: far), pass: Int64 = far ? 12 : 3
+        try await pageApp(w)
+        let app = "\(w.home)/app"
+        func put(_ name: String, _ text: String) { try! Data(text.utf8).write(to: URL(fileURLWithPath: "\(app)/\(name)"), options: .atomic) }
+        // While it is being written it is not one JSON: the last one stays, also after a restart. The same for a page, a link, a name and a size the check refuses.
+        let long = "[\"" + String(repeating: "a", count: 257 * 1024) + "\"]"
+        for (name, text, says) in [("parts/2026-05.json", #"{"books": [{"id": "b1""#, "parts/2026-05.json: is not a JSON"), ("parts/2026-05.json", long, "larger than 256 KB"), ("parts/20 26.json", "{}", "its name must be"), ("index.html", "<iframe></iframe>", "<iframe>")] {
+            let old = FileManager.default.contents(atPath: "\(app)/\(name)")
+            put(name, text)
+            guard case .failure(let e) = BotApp.load(BotAppFolder(app)!) else { Issue.record("\(says)"); continue }
+            #expect(e.list.contains { $0.contains(says) }, "\(e.list)")
+            await w.pass(pass)
+            w.restart()
+            #expect(await served(w, "part=2026-05").body.contains("Salt and Rye"), "\(name)")
+            #expect(await served(w, "page=index.html").body.contains("orca.onButton(() =>"), "\(name)")
+            if let old { put(name, String(decoding: old, as: UTF8.self)) } else { try FileManager.default.removeItem(atPath: "\(app)/\(name)") }
+            await w.pass(pass)
+        }
+        w.send("app.open")
+        // Written over in place, in two steps that both leave a JSON: the first is never served.
+        let whole = #"[{"v":1},{"v":1}]"#, half = #"[{"v":2},{"v":1}]"#, new = #"[{"v":2},{"v":2}]"#
+        put("parts/2026-05.json", whole)
+        await w.pass(pass)
+        #expect(await served(w, "part=2026-05").body == whole)
+        put("parts/2026-05.json", half)
+        await w.pass(1)
+        #expect(await served(w, "part=2026-05").body == whole)
+        put("parts/2026-05.json", new)
+        await w.pass(pass)
+        #expect(await served(w, "part=2026-05").body == new)
+        // New parts are no version of the screen; one that went is gone.
+        try FileManager.default.removeItem(atPath: "\(app)/parts/2026-03.json")
+        await w.pass(pass)
+        #expect(w.screens.count == 2 && w.app?["parts"]?["2026-03"] == nil, "\(w.screens)")
+        #expect(await served(w, "part=2026-03").status == 404)
+        if far { #expect(await w.ask("search", ["text": "a"])["error"]?["code"]?.string == "unavailable") }
+        // The owner goes back to the screen of blocks from before, over data that has other items, and to the page again.
+        #expect(w.send("app.use", ["screen": w.app?["screens"]?.array?.last?["id"]?.string ?? ""]) && w.filters["new"] == ["new"])
+        #expect(w.send("app.use", ["screen": w.app?["screens"]?.array?.first?["id"]?.string ?? ""]) && w.block("root")?["component"]?.string == "Page")
+    }
+
+    @Test func aPageDeclaresWhatItMayAsk() async throws {
+        let w = try World()
+        try await pageApp(w)
+        let good = try String(contentsOfFile: "\(w.home)/app/screen.json", encoding: .utf8)
+        for (old, new, says) in [(#"["python3", "app/books.py"]"#, #"["../other/x.sh"]"#, "inside your home"), (#"["python3", "app/books.py"]"#, #"["/bin/sh", "-c", "x"]"#, "inside your home"), (#""kind": "query""#, #""kind": "run""#, "must be one of"),
+                                 (#""list": "ideas""#, #""list": "next""#, "Allowed there: Column"), (#""tell": true"#, #""tell": 1"#, "true or false"), (#""type": "text", "max": 80"#, #""type": "file", "max": 80"#, "must be one of"), (#""id": "root""#, #""id": "page""#, "\"root\"")] {
+            #expect(good.contains(old))
+            try good.replacingOccurrences(of: old, with: new).write(toFile: "\(w.home)/app/screen.json", atomically: true, encoding: .utf8)
+            guard case .failure(let e) = BotApp.load(BotAppFolder("\(w.home)/app")!) else { Issue.record("\(says)"); continue }
+            #expect(e.list.contains { $0.contains(says) }, "\(e.list)")
+        }
     }
 }

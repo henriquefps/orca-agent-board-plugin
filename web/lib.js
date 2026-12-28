@@ -2330,10 +2330,11 @@ export function usageLevel(used) {
 
 /** `#app=<bot>` or `#app=<bot>/<item>` → `{ bot, item }`; `#chat=app:<bot>`, what a notification opens, → `{ bot, note: true }`; else null. */
 export function appOfHash(hash) {
-  const m = String(hash || '').match(/^#app=([^/]+)(?:\/(.+))?$/), n = String(hash || '').match(/^#chat=app(?::|%3A)(.+)$/i)
-  try { return m ? { bot: decodeURIComponent(m[1]), item: m[2] ? decodeURIComponent(m[2]) : null } : n ? { bot: decodeURIComponent(n[1]), note: true } : null } catch { return null }
+  const m = String(hash || '').match(/^#app=([^/?]+)(?:\/(.+)|\?(.*))?$/), n = String(hash || '').match(/^#chat=app(?::|%3A)(.+)$/i)
+  try { return m ? { bot: decodeURIComponent(m[1]), item: m[2] ? decodeURIComponent(m[2]) : null, screen: m[3] ? decodeURIComponent(m[3]) : '' } : n ? { bot: decodeURIComponent(n[1]), note: true } : null } catch { return null }
 }
-export const appHash = (bot) => `#app=${encodeURIComponent(bot)}`
+/** `screen`: of the page that is the whole app. */
+export const appHash = (bot, screen = '') => `#app=${encodeURIComponent(bot)}${screen ? `?${encodeURIComponent(screen)}` : ''}`
 
 /** A literal, or what a `{"@path"}` points at: in `data` with a leading `/`, else in `item`. As the engine's `BotApp.value`. */
 export function bindingOf(v, data, item) {
