@@ -29,6 +29,7 @@ git-pull-request
 git-merge
 circle-dashed
 clock
+clock-counter-clockwise
 seal-check
 chat-circle-dots
 eye

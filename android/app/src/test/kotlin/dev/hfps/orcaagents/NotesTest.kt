@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
@@ -53,6 +54,16 @@ class NotesTest {
         Notes.post(c, note(card = "b"))
         val by = ShortcutManagerCompat.getDynamicShortcuts(c).associate { it.id to it.categories.orEmpty() }
         assertEquals(mapOf("card:a" to setOf("dev.hfps.orcaagents.SHARE"), "card:b" to emptySet()), by)
+    }
+
+    /** The icon of a bot's app on the home screen: its name, and the address the page takes to that app. */
+    @Test fun aPinnedAppOpensAtItsBot() {
+        shadowOf(c.getSystemService(ShortcutManager::class.java)).setIsRequestPinShortcutSupported(true)
+        assertTrue(Chat.pin(c, JSONObject().put("bot", "Local|folder:scout").put("name", "Flat Scout").put("emoji", "🔑")))
+        val s = c.getSystemService(ShortcutManager::class.java).pinnedShortcuts.single()
+        assertEquals("Flat Scout", s.shortLabel)
+        assertEquals("#app=Local%7Cfolder%3Ascout", s.intent!!.getStringExtra(MainActivity.HASH))
+        assertEquals(MainActivity::class.java.name, s.intent!!.component!!.className)
     }
 
     @Test fun aNoteIsAConversationWithOnePicture() {

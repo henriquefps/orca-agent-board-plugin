@@ -1,3 +1,4 @@
+import AgentBoardCore
 import Foundation
 
 // A bot's app on the phone (docs/bot-apps.md): the files a bot writes in its home's `app/` folder, read without leaving
@@ -7,7 +8,9 @@ import Foundation
 /// A bot's `app/` folder, held open: each file is opened by its name in it, never through a link.
 final class BotAppFolder {
     static let screen = "screen.json", data = "data.json", record = "decisions.jsonl"
-    static let limits = [screen: 64 * 1024, data: 512 * 1024]
+    static let limits = [screen: 64 * 1024, data: 512 * 1024], pageLimit = 128 * 1024
+    /// Where the engine puts the screen the owner went back to.
+    static let chosen = "chosen"
     private let fd: Int32
 
     /// The folder itself (`--check-app`).
@@ -25,9 +28,9 @@ final class BotAppFolder {
     }
     deinit { if fd >= 0 { close(fd) } }
 
-    /// Differs when a file was written or replaced.
-    var stamp: String {
-        [Self.screen, Self.data].map { name in
+    /// Differs when a file was written or replaced (`pages`: the Custom blocks').
+    func stamp(_ pages: [String]) -> String {
+        ([Self.screen, Self.data] + pages).map { name in
             var s = stat()
             guard fstatat(fd, name, &s, AT_SYMLINK_NOFOLLOW) == 0 else { return "-" }
             #if canImport(Darwin)
@@ -46,9 +49,30 @@ final class BotAppFolder {
         let h = FileHandle(fileDescriptor: f, closeOnDealloc: true)
         var s = stat()
         guard fstat(f, &s) == 0, s.st_mode & S_IFMT == S_IFREG else { return .failure(BotAppError("\(name): must be a plain file.")) }
-        let max = Self.limits[name]!
+        let max = Self.limits[name] ?? Self.pageLimit
         guard let d = try? h.read(upToCount: max + 1) ?? Data() else { return .failure(BotAppError("\(name): can't be read.")) }
         return d.count > max ? .failure(BotAppError("\(name): is larger than \(max / 1024) KB, the most allowed.")) : .success(d)
+    }
+
+    /// The pages that screen.json's Custom blocks name now.
+    func pageNames() -> [String] {
+        guard case .success(let d) = read(Self.screen), let all = WireValue.parse(d)?["createSurface"]?["components"]?.array else { return [] }
+        return Set(all.filter { $0["component"]?.string == "Custom" }.compactMap { $0["page"]?.string }.filter(BotAppPage.named)).sorted()
+    }
+
+    /// Writes the screen the owner went back to in `chosen/`, or takes it away (nil); `pages`: names it may have written before.
+    func choose(_ files: [(name: String, data: Data)]?, clear pages: Set<String>) -> Bool {
+        if files != nil { _ = mkdirat(fd, Self.chosen, 0o700) }
+        let d = openat(fd, Self.chosen, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard d >= 0 else { return files == nil }
+        defer { close(d) }
+        for name in pages.union([Self.screen]) { _ = unlinkat(d, name, 0) }
+        guard let files else { _ = unlinkat(fd, Self.chosen, AT_REMOVEDIR); return true }
+        for (name, data) in files {
+            let f = openat(d, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard f >= 0, (try? FileHandle(fileDescriptor: f, closeOnDealloc: true).write(contentsOf: data)) != nil else { return false }
+        }
+        return true
     }
 
     /// Adds to the record the decisions it does not have yet (`id` and line); false when it can't be written.
@@ -78,6 +102,16 @@ struct BotApp {
     let components: [WireValue]
     let data: WireValue
     let parts: [String: Part]
+    /// The Custom blocks' pages, by file name.
+    var pages: [String: String] = [:]
+    /// The bot's words for its latest change of the screen, and the screen of the owner's it started from.
+    var title: String?, why: String?, basedOn: String?
+
+    /// The same for the same blocks and pages, whatever the bot says about them.
+    var screenId: String {
+        let whole = WireValue.object(["components": .array(components), "pages": .object(pages.mapValues(WireValue.string))])
+        return "s-" + inboxHash(String(decoding: whole.encoded(), as: UTF8.self))
+    }
 
     /// Reads and checks the folder's files.
     static func load(_ folder: BotAppFolder) -> Result<BotApp, BotAppErrors> {
@@ -88,14 +122,60 @@ struct BotApp {
             case .failure(let e): errors.append(e.text)
             }
         }
+        for name in folder.pageNames() {
+            switch folder.read(name) {
+            case .success(let d): files[name] = d
+            case .failure(let e): errors.append(e.text)
+            }
+        }
         guard errors.isEmpty else { return .failure(BotAppErrors(list: errors)) }
-        return check(screen: files[BotAppFolder.screen]!, data: files[BotAppFolder.data]!)
+        let screen = files.removeValue(forKey: BotAppFolder.screen)!, data = files.removeValue(forKey: BotAppFolder.data)!
+        return check(screen: screen, data: data, pages: files)
     }
 
-    static func check(screen: Data, data: Data) -> Result<BotApp, BotAppErrors> {
-        var c = BotAppCheck()
+    static func check(screen: Data, data: Data, pages: [String: Data] = [:]) -> Result<BotApp, BotAppErrors> {
+        var c = BotAppCheck(pages: pages)
         let app = c.app(screen, data)
         return app.map { c.errors.isEmpty ? .success($0) : .failure(BotAppErrors(list: c.errors)) } ?? .failure(BotAppErrors(list: c.errors))
+    }
+
+    /// What a bot hears when its new screen would undo the owner's choice by accident.
+    static func notBased(on token: String) -> String {
+        "screen.json: the owner went back to an earlier screen, and this one does not start from it. Copy the files of app/chosen/, make your change in the copy and keep its \"basedOn\": \"\(token)\"."
+    }
+
+    /// `screen.json` for these blocks.
+    static func file(_ components: [WireValue], basedOn: String? = nil) -> WireValue {
+        var o: [String: WireValue] = ["version": .string("1.0"), "createSurface": .object(["surfaceId": .string("main"), "catalogId": .string(catalog), "components": .array(components)])]
+        o["basedOn"] = basedOn.map(WireValue.string)
+        return .object(o)
+    }
+
+    /// Today's data on an earlier screen, which may not fit it. Every item stays in sight: states the screen has no filter
+    /// for join the filter that decides when they wait for the owner, else a filter of their own. A Message or an EditableList
+    /// whose data has another shape now is left out.
+    func on(_ old: [WireValue], pages: [String: String]) -> BotApp {
+        var parts = Dictionary(old.compactMap { c in c.object.flatMap { o in o["id"]?.string.map { ($0, o) } } }) { a, _ in a }
+        if let id = parts.first(where: { $0.value["component"]?.string == "List" })?.key, var filters = parts[id]?["filters"]?.array {
+            let known = Set(filters.flatMap { $0["states"]?.strings ?? [] }), waits = undecided
+            func add(_ states: Set<String>, to i: Int) {
+                guard var f = filters[i].object else { return }
+                f["states"] = .array((f["states"]?.array ?? []) + states.sorted().map(WireValue.string))
+                filters[i] = .object(f)
+            }
+            var left = Set(items.compactMap { $0["state"]?.string }).subtracting(known)
+            if let i = filters.firstIndex(where: { $0["decide"]?.bool == true }) { add(left.intersection(waits), to: i); left.subtract(waits) }
+            if !left.isEmpty {
+                filters.append(.object(["id": .string("other-states"), "label": .string(L("Others")), "states": .array([]), "decide": .bool(!left.isDisjoint(with: waits))]))
+                add(left, to: filters.count - 1)
+            }
+            parts[id]!["filters"] = .array(filters)
+        }
+        if let children = parts["root"]?["children"]?.array {
+            parts["root"]!["children"] = .array(children.filter { c in c.string.flatMap { parts[$0] }.map { BotAppCheck.draws($0, data) } ?? false })
+        }
+        let components = old.map { c in c["id"]?.string.flatMap { parts[$0] }.map(WireValue.object) ?? c }
+        return BotApp(components: components, data: data, parts: parts, pages: pages)
     }
 
     // MARK: What the engine asks of it
@@ -130,7 +210,10 @@ struct BotApp {
         guard let state = item["state"]?.string, let f = filters.first(where: { $0["states"]?.strings?.contains(state) == true }),
               let card = (f["componentId"] ?? list?["children"]?["componentId"])?.string.flatMap({ parts[$0] }) else { return nil }
         let detail = card["detail"]?.string.flatMap { parts[$0] }
-        let shown = (card["children"]?.strings ?? []) + (detail?["children"]?.strings ?? []) + [detail?["actions"]?.string].compactMap { $0 }
+        // A Custom page asks about an item, and the app shows it with these buttons: an item that waits for the owner, or in one of the block's `states`.
+        let asks = (parts["root"]?["children"]?.strings ?? []).compactMap { parts[$0] }.filter { $0["component"]?.string == "Custom" }.compactMap { $0["actions"]?.string }
+            .filter { parts[$0]?["states"] != nil || undecided.contains(state) }
+        let shown = (card["children"]?.strings ?? []) + (detail?["children"]?.strings ?? []) + [detail?["actions"]?.string].compactMap { $0 } + asks
         guard shown.contains(component), let p = parts[component], p["component"]?.string == "Actions",
               p["states"]?.strings?.contains(state) ?? true else { return nil }
         return p["buttons"]?.array?.first { $0["action"]?["event"]?["name"]?.string == event }
@@ -159,13 +242,31 @@ struct BotAppCheck {
         "Detail": ["title*", "subtitle", "facts", "children", "actions"],
         "Actions": ["buttons*", "states"],
         "EditableList": ["value*", "title*", "text", "description", "icon", "add"],
+        "Custom": ["page*", "title*", "data", "actions"],
     ]
-    static let holds = ["Column": ["Text", "Message", "List", "EditableList"], "Card": ["Text", "Actions"], "Detail": ["Text", "Actions"]]
+    static let holds = ["Column": ["Text", "Message", "List", "EditableList", "Custom"], "Card": ["Text", "Actions"], "Detail": ["Text", "Actions"]]
 
+    var pages: [String: Data] = [:]
     private(set) var errors: [String] = []
     private var data = WireValue.null
     private var kinds: [String: String] = [:]
     private var states: Set<String> = [], filterIds: Set<String> = []
+    /// Where a message leads is not looked at.
+    private var anywhere = false
+
+    init(pages: [String: Data] = [:]) { self.pages = pages }
+
+    /// Whether a block of an earlier screen can still draw what `data` has for it.
+    static func draws(_ part: BotApp.Part, _ data: WireValue) -> Bool {
+        var c = BotAppCheck()
+        c.data = data; c.anywhere = true
+        switch part["component"]?.string {
+        case "Message": c.message(part["value"], "")
+        case "EditableList": c.entries(part["value"], "")
+        default: break
+        }
+        return c.errors.isEmpty
+    }
 
     private mutating func fail(_ at: String, _ what: String) {
         if errors.count < Self.maxErrors { errors.append("\(at): \(what)") }
@@ -189,7 +290,12 @@ struct BotAppCheck {
         guard d.object != nil else { fail(BotAppFolder.data, "must be an object: {\"items\": […], …}."); return nil }
         data = d
         let at = BotAppFolder.screen
-        guard let top = object(s, at, ["version*", "createSurface*"]), let surface = object(top["createSurface"], "\(at) createSurface", ["surfaceId*", "catalogId*", "components*"]) else { return nil }
+        guard let top = object(s, at, ["version*", "createSurface*", "change", "basedOn"]), let surface = object(top["createSurface"], "\(at) createSurface", ["surfaceId*", "catalogId*", "components*"]) else { return nil }
+        if let c = top["change"], object(c, "\(at) change", ["title*", "why*"]) != nil {
+            plain(c["title"], "\(at) change.title", max: 60)
+            plain(c["why"], "\(at) change.why", max: 300)
+        }
+        plain(top["basedOn"], "\(at) basedOn", max: 80)
         if top["version"]?.string != "1.0" { fail("\(at) version", "must be \"1.0\".") }
         if surface["surfaceId"]?.string != "main" { fail("\(at) surfaceId", "must be \"main\".") }
         if surface["catalogId"]?.string != BotApp.catalog { fail("\(at) catalogId", "must be \"\(BotApp.catalog)\".") }
@@ -214,9 +320,11 @@ struct BotAppCheck {
             states.formUnion(f["states"]?.strings ?? [])
             if let id = f["id"]?.string { filterIds.insert(id) }
         }
+        if order.count(where: { kinds[$0.0] == "Custom" }) > 4 { fail("\(at) components", "has more than 4 Custom blocks.") }
         checkData()
         for (id, o) in order { block(id, o) }
-        return BotApp(components: all, data: d, parts: parts)
+        return BotApp(components: all, data: d, parts: parts, pages: pages.mapValues { String(decoding: $0, as: UTF8.self) },
+                      title: top["change"]?["title"]?.string, why: top["change"]?["why"]?.string, basedOn: top["basedOn"]?.string)
     }
 
     // MARK: Shapes
@@ -304,6 +412,17 @@ struct BotAppCheck {
         case "EditableList":
             if let add = o["add"] { plain(add, "\(at).add", max: 60) }
             entries(o["value"], at)
+        case "Custom":
+            if let a = o["actions"] { child(a, "\(at).actions", ["Actions"]) }
+            if let d = o["data"] {
+                if let d = d.object, d.count <= 10 {
+                    for (k, v) in d where v["@path"]?.string?.hasPrefix("/") != true || v.object?.count != 1 { fail("\(at).data.\(BotApps.flat(k, 40))", "must be {\"@path\": \"/name\"}, a place in data.json.") }
+                } else { fail("\(at).data", "must be an object of up to 10 names, each {\"@path\": \"/name\"}.") }
+            }
+            guard let name = o["page"]?.string, BotAppPage.named(name) else { return fail("\(at).page", "must be the name of an .html file in this folder, of letters, digits, _ and -.") }
+            guard let d = pages[name] else { return } // its reading said why
+            guard let html = String(data: d, encoding: .utf8), !html.isEmpty else { return fail(name, "must be text in UTF-8.") }
+            for p in BotAppPage.problems(html) { fail(name, p) }
         default: break
         }
     }
@@ -410,7 +529,7 @@ struct BotAppCheck {
 
     /// What a tap opens: one item, a filter of the list, or the chat.
     private mutating func opens(_ v: WireValue?, _ at: String) {
-        guard let v, v != .null else { return }
+        guard let v, v != .null, !anywhere else { return }
         guard let o = v.object, o.count == 1, let (k, x) = o.first else { return fail(at, "must be {\"item\": id}, {\"filter\": id} or {\"chat\": true}.") }
         switch k {
         case "item": if !(data["items"]?.array ?? []).contains(where: { $0["id"]?.string != nil && $0["id"] == x }) { fail(at, "names an item that is not in items.") }

@@ -828,6 +828,12 @@ PT.update({
 "Decision sent to %@": "Decisão enviada ao %@", "%d decisions sent to %@": "%d decisões enviadas ao %@",
 "Why? (optional)": "Por quê? (opcional)", "Other": "Outro", "Another reason": "Outro motivo", "Sent to %@": "Enviado ao %@", "Sending…": "Enviando…",
 "Nothing here.": "Nada aqui.", "Edit “%@”": "Editar “%@”", "Delete “%@”": "Apagar “%@”", "Written by you": "Escrita por você",
+"I changed the screen": "Mudei a tela", "Go back to how it was": "Voltar como era", "OK": "Ok", "Others": "Outros", "First screen": "Primeira tela", "New screen": "Tela nova",
+"Earlier screens": "Telas anteriores", "Going back changes only the screen. Items and decisions stay as they are.": "Voltar muda só a tela. Itens e decisões ficam como estão.",
+"In use": "Em uso", "Use this one": "Usar esta", "Screen in use: %@": "Tela em uso: %@", "Pin to home screen": "Fixar na tela inicial",
+"Went back to an earlier screen": "Voltou a uma tela anterior", "Uses your latest screen again": "Usa de novo a sua última tela",
+"The phone does not show your app/screen.json now. The screen in use is in app/chosen/: to change the screen, copy its files, change the copy and keep its basedOn.": "O celular não mostra o seu app/screen.json agora. A tela em uso está em app/chosen/: para mudar a tela, copie os arquivos dela, mude a cópia e mantenha o basedOn.",
+"This block did not load.": "Este bloco não carregou.",
 "Bot apps": "Apps dos bots", "What a bot tells you from its app. Each app's menu mutes its own.": "O que um bot avisa pelo app dele. O menu de cada app silencia o seu.",
 })
 used = set()

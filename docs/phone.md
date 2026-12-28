@@ -957,6 +957,7 @@ browser's app keeps working without it. Android 12 or newer.
   - **An image from the keyboard** (its clipboard, a sticker) is attached too.
 - **New versions:** the board shows **A new version of the Android app is ready** when the computer has one; **Update**
   downloads it and Android asks before installing. Changes to the screens arrive by themselves, as in the browser.
+- **A bot's app on the home screen:** **Pin to home screen** in [its ⋯ menu](bot-apps.md#using-it).
 - **Not carried over:** what the browser kept: drafts, the saved board and chats, the Orca mobile ids and this phone's settings
   start empty.
 
@@ -1379,7 +1380,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   attachment store with `agentSessionAttachment.read`, any other path with `files.readChatImage {worktree, path}`
   under the host's chat-image rule, as Orca mobile reads them; two reads at a time, an image type from a fixed list
   (no SVG), `no-store`; 404 when the host refuses or lacks the method, 502 or 503 when it did not answer) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
-  chat).
+  chat), and `GET /chat/app?bot=&page=&dark=` (a page of a bot's app; [bot-apps.md](bot-apps.md#how-it-works)).
 - **Mentions** (`engine/Sources/EngineKit/ChatMentions.swift`; the PWA's `mention*` functions in `lib.js`):
   - `chat.mentions {key}` → `{agents: [{ref, name, agent, place, machine, at}], bots: [{id, name, purpose, avatar}],
     chats}`. The agents are the engine's own board snapshot: every machine it reads (OrcaLink or the CLI), each

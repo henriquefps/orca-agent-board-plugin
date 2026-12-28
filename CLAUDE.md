@@ -14,6 +14,7 @@ repository is public.
 - `tools/`: the web app's checks and badge, and the Orca Watch precheck.
 - `android/`: the Android app around the phone's web app.
 - `plugin/`: the Orca plugin, in maintenance. Its manifest `orca-plugin.json` stays at the root.
+- `skills/bot-app/`: the skill a bot installs to keep an app; its `format.md` is the only description of the app's files.
 - `docs/`: how each part works. `docs/phone.md`, `docs/bot-apps.md`, `docs/tasks.md`, `docs/inbox.md` and `docs/linux.md` describe what is
   true now; a change in behaviour updates them in the same pull request.
 

@@ -78,6 +78,18 @@ function openCard(c) {
   openOrca(c?.mobile)
 }
 
+/** The app of `bot` was opened and has none: goes to its chat, or the Bots tab when that bot is gone too. False while the
+ *  board can't tell yet (it is not here, or says there is one). */
+function appGone(bot) {
+  const all = S.bots?.bots, b = all?.find((x) => x.id === bot)
+  if (!S.board || S.saved || b?.app) return false
+  setTab(all?.length ? 'bots' : 'agents')
+  if (b?.home?.chat) goChat(b.home.id, true)
+  else { history.replaceState(null, '', location.pathname + location.search); route() }
+  toast(t('This bot has no app.'))
+  return true
+}
+
 /** The chat route: `#chat=<card id>` (push notifications open this exact URL). */
 const CHAT_HASH = '#chat='
 function goChat(key, replace = false) {
@@ -1259,7 +1271,7 @@ addEventListener('appinstalled', () => { installEvent = null })
 async function start() {
   const saving = loadBoard(), savingTasks = showSavedTasks()
   applyTheme()
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme)
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); drawApp() })
   $('#sheet-layer').addEventListener('click', (e) => { if (e.target.id === 'sheet-layer') closeSheet() })
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet) closeSheet() })
   $('#pull').innerHTML = icon('circle-notch')
@@ -1276,7 +1288,7 @@ async function start() {
   initSilence({ S, act, t, esc, icon, row, group, note, openSheet, closeSheet, whenSettled, goSettings, offline: () => down || live === 'offline' })
   initInbox({ S, send, act, t, esc, icon, toast, store, row, group, openSheet, closeSheet, openOrca, openChat, banner: banners })
   initTasks({ S, act, t, esc, icon, store, row, group, note, openSheet, closeSheet, currentSheet: () => sheet, whenSettled, openOrca, openChat, goChat, goTask, banner: banners, offlineLine, offline: () => down || live === 'offline' })
-  initBotApp({ t, esc, icon, act, send, sync, row, group, toast, openSheet, closeSheet, whenSettled, openCard, avatar: avatarHtml, offlineLine,
+  initBotApp({ store, appGone, t, esc, icon, act, send, sync, row, group, toast, openSheet, closeSheet, whenSettled, openCard, avatar: avatarHtml, offlineLine,
     connected: () => ws?.readyState === 1, offline: () => down || live === 'offline', quietly: (type, params) => { if (ws?.readyState === 1) send(type, params) } })
   initBots({ S, t, esc, icon, store, sync, avatar: avatarHtml, openCard, openApp: (id) => { location.hash = appHash(id) }, banner: banners, offlineLine })
   initShare({ send, t, esc, icon, toast, store, row, group, goChat, avatar: avatarHtml, statusIcon: (s) => icon(STATUS_ICON[s] || 'check-circle', s === 'working' ? 'spin' : ''),

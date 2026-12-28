@@ -1,0 +1,13 @@
+{
+  "status": "Searched today, 9:12",
+  "noun": {"one": "flat", "other": "flats"},
+  "note": {"id": "m-1", "text": "Two new flats. Alder Row is the better match."},
+  "question": null,
+  "notification": {"id": "n-1", "title": "Flat Scout: 2 new flats", "body": "One has a balcony.", "open": {"item": "alder"}},
+  "items": [
+    {"id": "alder", "state": "new", "title": "Two bedrooms, Alder Row", "rent": "€ 1,150 a month", "url": "https://flats.example.com/alder", "about": "68 square metres, facing a small park."},
+    {"id": "lantern", "state": "new", "title": "Loft, Lantern Street", "catch": "Fourth floor without a lift", "url": "https://flats.example.com/lantern", "about": "One open room of 55 square metres."},
+    {"id": "tunnel", "state": "declined", "title": "Studio, Tunnel Road", "line": "On a noisy road"}],
+  "rules": [
+    {"id": "noise", "text": "Nothing on a main road.", "note": "From 2 declined flats"}]
+}

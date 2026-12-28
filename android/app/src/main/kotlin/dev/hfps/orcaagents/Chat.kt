@@ -50,6 +50,18 @@ object Chat {
         ShortcutManagerCompat.pushDynamicShortcut(c, s)
     }
 
+    /** Asks Android for an icon on the home screen that opens a bot's app: `{bot, name}` and its picture as a note has it. */
+    fun pin(c: Context, o: JSONObject): Boolean {
+        fetch(c, o)
+        val bot = o.getString("bot")
+        val name = o.optString("name").ifEmpty { c.getString(R.string.app_name) }
+        val s = ShortcutInfoCompat.Builder(c, "app:$bot").setShortLabel(name)
+            .setIcon(IconCompat.createWithAdaptiveBitmap(picture(c, JSONObject(o.toString()).put("bot", name))))
+            .setIntent(Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromParts("orca-app", bot, null)).putExtra(MainActivity.HASH, MainActivity.appHash(bot)))
+            .build()
+        return ShortcutManagerCompat.requestPinShortcut(c, s, null)
+    }
+
     /** Another computer: its conversations and pictures go. */
     fun forgetAll(c: Context) {
         ShortcutManagerCompat.removeLongLivedShortcuts(c, ShortcutManagerCompat.getShortcuts(c, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED).map { it.id })
