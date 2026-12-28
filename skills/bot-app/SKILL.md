@@ -29,6 +29,9 @@ Never write `app/decisions.jsonl` or `app/chosen/`; they are the engine's. Never
 3. On the card, only what decides. Long text (an article, a letter) goes whole in the `Detail` a tap opens, with its paragraphs; `format.md` says what to do past 4000 characters.
 4. Every button that decides has a `to` with the state it leads to, and the ones that refuse have `reasons`: your best guess of three or four at first, then the words
    the owner writes. No `change` in a first screen: there is nothing it changed from.
+5. Give an item that went away before the owner decided (sold, expired, closed) a state of its own in the filter of what is over, and say so in its line; don't show it as refused.
+6. Where your `SOUL.md`, a skill or an automation of yours says to report such things in the chat, tell your owner it now goes in the app, and change it with their yes. Otherwise they get
+   both. The first app may notify when there is something to decide.
 
 ## New items
 
@@ -40,8 +43,8 @@ Only `data.json` changes. Give each item an `id` that stays its own for ever, pu
 The message lists them; `app/decisions.jsonl` has each one's `item`, `event`, `reason` and `context`. For each:
 
 1. Do what the button says, and only that. **A decision never authorises more than its button says.** Whatever your own rules ask an explicit OK for (sending,
-   paying, publishing, deleting) still needs that OK: prepare it, move the item to a state that waits for the owner, and ask in the chat. That state goes in the filter `mark`
-   of what is in progress, not in a `decide` filter: the answer is in the chat, not on the card.
+   paying, publishing, deleting) still needs that OK: prepare it, move the item to a state that waits for the owner, and ask in the chat. Put that state in the filter
+   of what is in progress, listed in its `mark`, not in a `decide` filter: the answer is in the chat, not on the card.
 2. Move the item to its new `state` in `data.json`, also when you could not do it: then say why in the item or in a message. Until you write it, the phone shows it as sent.
 3. An edited, deleted or added entry of a list (your rules): write the list as they left it, and follow it from now on.
 
