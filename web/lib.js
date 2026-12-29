@@ -255,8 +255,9 @@ function citation(attrs) {
 }
 
 function spans(text, o) {
-  // Links before escaping (their URL is checked), everything else escaped. A bot's or an agent's mention is a chip.
-  const re = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|:codex-file-citation\{((?:[^"}\r\n]|"(?:\\"|\\(?!")|[^"\\\r\n])*")*)\}/g
+  // Links before escaping (their URL is checked), everything else escaped. `www.` hosts and emails link without a scheme;
+  // `icon@2x.png`, `git@host:path` and part of a longer name don't. A bot's or an agent's mention is a chip.
+  const re = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]|(?<![\w.@/\\:-])www\.[\w-]+\.[^\s<>()]*[^\s<>().,;:!?'"]|(?<![\p{L}\p{N}.+/\\&=$@_-])[\w.+-]+@(?![\d.]+x\.(?:png|jpe?g|webp|gif)\b)(?:[\w-]+\.)+[a-z]{2,63}(?![\p{L}\p{N}@/\\_-]|\.[\p{L}\p{N}]|:\S))|:codex-file-citation\{((?:[^"}\r\n]|"(?:\\"|\\(?!")|[^"\\\r\n])*")*)\}/giu
   let html = '', last = 0, m
   while ((m = re.exec(text))) {
     html += paths(text.slice(last, m.index), o)
@@ -270,7 +271,7 @@ function spans(text, o) {
     }
     const bot = !m[3] && m[1].startsWith('Bot: ') && /^bot(?:-chat)?:/.test(m[2])
     if (bot) { html += paths(m[0], o); last = re.lastIndex; continue } // paths() draws its chip
-    const label = m[3] ?? m[1], href = safeHref(m[3] ?? m[2])
+    const label = m[3] ?? m[1], href = safeHref(m[3] == null ? m[2] : /^https?:/i.test(m[3]) ? m[3] : /^www\./i.test(m[3]) ? `https://${m[3]}` : `mailto:${m[3]}`)
     const shown = emphasis(escapeHtml(m[0].startsWith('!') && label === '' ? (m[2] || '') : label))
     html += href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${shown}</a>` : shown
     last = re.lastIndex
@@ -410,14 +411,15 @@ export function markdown(src, o) {
   return out.join('')
 }
 
-/** Splits a reply at its `::orca-visual{file="x.html" title="…"}` lines (each alone on its line): text and visuals. */
+/** Splits a reply at its `::orca-visual{file="x.html" title="…"}` lines (each alone on its line): text and visuals. A
+ *  file may be an image: the host answers with a page that shows it. */
 export function splitVisuals(text) {
   const parts = []
   let buf = []
   for (const line of String(text ?? '').split('\n')) {
     const m = line.match(/^ {0,3}::orca-visual\{(.*)\}[ \t\r]*$/)
     const attrs = m ? Object.fromEntries([...m[1].matchAll(/([a-z]+)="([^"\\\u0000-\u001f]*)"/g)].map((a) => [a[1], a[2]])) : null
-    if (attrs?.file && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*\.html$/u.test(attrs.file) && !attrs.file.includes('..')) {
+    if (attrs?.file && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]*\.(?:html|[pP][nN][gG]|[jJ][pP][eE]?[gG]|[gG][iI][fF]|[wW][eE][bB][pP]|[aA][vV][iI][fF]|[bB][mM][pP]|[sS][vV][gG])$/u.test(attrs.file) && !attrs.file.includes('..')) {
       if (buf.length) parts.push({ text: buf.join('\n') })
       buf = []
       parts.push({ visual: attrs.file, title: attrs.title || null })
@@ -530,7 +532,13 @@ export function applyFrame(chat, f) {
     chat.top = { oldest: chat.oldest, hasOlder: chat.hasOlder, minSeq: f.page.items.length ? Math.min(...f.page.items.map((it) => it.seq)) : -Infinity }
     chat.queued = f.page.queued || []
     chat.working = !!f.page.working
+    chat.turns = new Map(f.turn ? [[f.turn.id, f.turn]] : [])
     return chat
+  }
+  if (f.turn) {
+    // Only the newest turn runs: the host revises the one before it as an item of its own.
+    chat.turns = new Map([...(chat.turns || [])].filter(([, x]) => x.state !== 'running'))
+    chat.turns.set(f.turn.id, f.turn)
   }
   for (const it of f.items || []) {
     const was = chat.items.get(it.id)
@@ -546,6 +554,13 @@ export function applyFrame(chat, f) {
   if (f.queued) chat.queued = f.queued
   if (f.working != null) chat.working = f.working
   return chat
+}
+
+/** The chat's items with the record of a turn whose own is on an older page than its rows, as the host's `turn` said it: so a
+ *  long turn opened far into it still reads as running, and from when. */
+export function chatItems(chat) {
+  const items = [...chat.items.values()], named = new Set(items.map((it) => it.turn))
+  return [...[...(chat.turns?.values() || [])].filter((x) => named.has(x.id) && !chat.items.has(x.id)), ...items]
 }
 
 /** How long a finished worker stays in the list. */
@@ -806,7 +821,7 @@ export function runningTurnId(items) {
 export function sendAllOffer(chat, cards, { caps = [], status, connected = true, busy = false, agent } = {}) {
   if (!caps.includes('agent-session.queue-batch.v1') || cards.length < 2) return null
   const working = status === 'working'
-  const turnId = working && caps.includes('agent-session.queue-batch-live.v1') ? runningTurnId([...chat.items.values()]) : null
+  const turnId = working && caps.includes('agent-session.queue-batch-live.v1') ? runningTurnId(chatItems(chat)) : null
   const head = cards[0]
   const block = !connected ? 'unavailable' : status === 'waiting' ? 'prompt' : busy || (working && !turnId) ? 'working'
     : head.batchBlock ? (SEND_ALL_BLOCKS.has(head.batchBlock) ? head.batchBlock : 'unavailable')
@@ -824,8 +839,10 @@ export const steerItem = (q, n = 0) => ({ id: `steer:${q.id}`, kind: 'message', 
 const blankText = (it) => it.kind === 'message' && it.role !== 'user' && !/\S/.test(it.text || '')
 
 /** A reply that is only `NO_REPLY`, a bot's word for staying silent, as Orca reads it: with Markdown around it, a few
- *  characters stuck to it, or on several lines. `growing`: still being written, one that may yet become it. */
-export function silentReply(text, growing = false) {
+ *  characters stuck to it, or on several lines. `growing`: still being written, one that may yet become it. Outside a
+ *  `bot`'s chat only the bare word is: `NO_REPLY.md` is an answer there. */
+export function silentReply(text, growing = false, bot = false) {
+  if (!bot) { const s = String(text ?? '').trim(); return s === 'NO_REPLY' || (growing && 'NO_REPLY'.startsWith(s)) }
   const lines = String(text ?? '').trim().split(/\s*\n\s*/).map((l) => l.replace(/^[`*_]+/, ''))
   const whole = (l) => /^NO_REPLY(?:[`*_.!]*|[^\s_]\S{0,15})$/u.test(l)
   const last = growing ? lines.pop() : null
@@ -837,8 +854,8 @@ export function silentReply(text, growing = false) {
  *  A message steered into a running turn (the host scopes it to that turn) shows where it came, as Orca: the turn's
  *  work before it reads as done, and what follows is its own part of the turn, whose first reply (the answer to a
  *  person's message) never folds into the steps. A reply that is only the silence marker (`silentReply`) is no row: a turn
- *  with nothing else is gone, unless a person asked, who reads that there is nothing to report. */
-export function chatRows(itemsIn, now = Date.now()) {
+ *  with nothing else is gone, unless a person asked, who reads that there is nothing to report. `bot`: a bot's chat. */
+export function chatRows(itemsIn, now = Date.now(), bot = false) {
   const items = [...itemsIn].filter((it) => !blankText(it)).sort(order)
   const rows = [], cur = new Map(), recs = new Map(), steers = new Map()
   const turnOf = (id) => {
@@ -865,12 +882,12 @@ export function chatRows(itemsIn, now = Date.now()) {
     else if (it.kind === 'status') { const n = statusRow(it); if (n) rows.push(n) }
   }
   // A person asked when their message comes right before the turn: a Claude turn names its opener by the provider's id, not the message's.
-  return rows.flatMap((r, i) => r.kind === 'turn' ? turnRows({ ...r.t, turn: recs.get(r.t.tid) ?? null, asked: rows[i - 1]?.kind === 'user' }, now) : [r])
+  return rows.flatMap((r, i) => r.kind === 'turn' ? turnRows({ ...r.t, turn: recs.get(r.t.tid) ?? null, asked: rows[i - 1]?.kind === 'user', bot }, now) : [r])
 }
 
 function turnRows(t, now) {
   const running = t.turn?.state === 'running' && t.end == null, newest = t.items.at(-1)
-  const spoken = t.items.filter((it) => !(it.kind === 'message' && it.role === 'assistant' && !it.sub && silentReply(it.text, running && it === newest)))
+  const spoken = t.items.filter((it) => !(it.kind === 'message' && it.role === 'assistant' && !it.sub && silentReply(it.text, running && it === newest, t.bot)))
   const hush = !running && spoken.length < t.items.length
   t = { ...t, items: spoken }
   const replies = t.items.filter((it) => it.kind === 'message' && it.role === 'assistant' && !it.sub)
@@ -878,12 +895,20 @@ function turnRows(t, now) {
   const said = running || !replies.length ? t.items.filter((it) => replies.includes(it) || (it.narration && !it.sub)) : replies
   const last = said[said.length - 1]
   const first = t.answers && replies[0] !== last ? replies[0] ?? null : null
+  // A reply the agent ended before a subagent's answer woke it stays in sight, as in Orca, unless the next one repeats it.
+  const ended = [...new Set(t.items.filter((it) => it.replyEnd).map((b) => replies.findLast((it) => order(it, b) < 0)))]
+    .filter((it) => it && it !== last && it !== first && it.text !== replies[replies.indexOf(it) + 1]?.text)
   const prompts = t.items.filter((it) => it.kind === 'approval' || it.kind === 'question')
-  const steps = t.items.filter((it) => it !== last && it !== first && !prompts.includes(it) && it.kind !== 'status')
+  const steps = t.items.filter((it) => it !== last && it !== first && !ended.includes(it) && !prompts.includes(it) && it.kind !== 'status')
   const start = t.start ?? t.turn?.startedAt ?? t.items[0]?.at
   const end = running ? now : (t.end ?? t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
   const out = []
   const head = { kind: 'steps', id: `${t.id}:steps`, items: steps, running, ms: start && end ? end - start : 0, summary: running ? null : turnSummary(steps) }
+  // What a running turn is at: the call that runs, else thinking; nothing over words being written or a prompt that waits.
+  if (running && steps.length && newest !== last && !prompts.some((p) => p.resolution === 'pending')) {
+    const calls = steps.filter((it) => it.kind === 'tool-call' && it.state === 'running')
+    head.at = calls.findLast((it) => !it.sub) ?? calls.at(-1) ?? 'thinking'
+  }
   // A running turn that only answers so far says it works under its reply: the row leaves when the turn ends, and the
   // words being read must not move up then.
   const under = running && !steps.length && last
@@ -898,16 +923,17 @@ function turnRows(t, now) {
   const copies = Object.fromEntries(steps.filter((it) => it.imageCopy).map((it) => [it.images[0], it.imageCopy]))
   if (images.length) out.push({ kind: 'images', id: `${t.id}:images`, images, copies })
   if (first && !early) out.push({ kind: 'reply', id: first.id, item: first })
+  for (const it of ended) out.push({ kind: 'reply', id: it.id, item: it })
   // What the agent asked after its words shows after them.
   const late = prompts.filter((p) => last && order(p, last) > 0)
   for (const p of prompts) if (!late.includes(p)) out.push({ kind: p.kind, id: p.id, item: p })
   for (const s of t.items) if (s.kind === 'status') { const n = statusRow(s); if (n) out.push(n) }
   if (last) out.push({ kind: 'reply', id: last.id, item: last, live: running && last === t.items[t.items.length - 1] })
   if (under) out.push(head)
-  if (silent && t.asked) out.push({ kind: 'silent', id: `${t.id}:silent` })
   for (const p of late) out.push({ kind: p.kind, id: p.id, item: p })
   // A running turn's changed files wait for its end, as in Orca: a card under the words being read would grow and move.
   const files = running ? [] : changedFiles(t.items)
+  if (silent && t.asked && !files.length) out.push({ kind: 'silent', id: `${t.id}:silent` })
   if (files.length) out.push({ kind: 'files', id: `${t.id}:files`, files, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) })
   return out
 }
@@ -1129,6 +1155,17 @@ export function usageLimitCut(items, working) {
     return row ? { turnItemId: it.id, row: row.id, resetsAt: row.limit.resetsAt ?? null, window: row.limit.window ?? null } : null
   }
   return null
+}
+
+/** The rows loaded hold the usage limit that stopped the turn before an empty wake turn, but not that turn's own record: it is on
+ *  an older page, and the limit's card can't offer Continue without it. */
+export function cutNeedsOlder(items, working) {
+  if (working) return false
+  const sorted = [...items].sort(order)
+  const wake = sorted.findLast((it) => it.kind === 'turn' && !it.sub)
+  if (!wake || !emptyWake(wake, sorted)) return false
+  const row = sorted.findLast((it) => it.limit && it.turn && !it.sub)
+  return !!row && !sorted.some((it) => it.id === row.turn || (order(it, row) > 0 && (it.kind === 'turn' ? !emptyWake(it, sorted) : it.kind === 'message' && it.role === 'user' && !it.turn)))
 }
 
 /** The host's automatic continue as its status stream says it for exactly this cut (same turn, same reset), or null. */
@@ -1675,11 +1712,12 @@ export function rewindTargets(chat) {
   return ids
 }
 
-/** Why Edit waits, as a `rewindWords` reason, or null: the host refuses a rewind while anything runs, asks or is queued. */
+/** Why Edit waits, as a `rewindWords` reason, or null: the host refuses a rewind while anything runs, asks or is queued (a
+ *  queued message that waits for the person, `held`, stays through one). */
 export function rewindBlock(chat) {
   if (chat.rewinding) return 'pending'
   if (!chat.live || chat.reconnecting || chat.ended || !chat.epoch) return 'unavailable'
-  return chatStatus([...chat.items.values()], chat.working) !== 'done' || chat.tasks?.length || chat.queued?.length ||
+  return chatStatus([...chat.items.values()], chat.working) !== 'done' || chat.tasks?.length || chat.queued?.some((q) => !q.held) ||
     chat.pending?.some((p) => p.state === 'sending') ? 'busy' : null
 }
 
@@ -1704,7 +1742,8 @@ export function rewindWords(reason, t, left) {
     case 'git-index-locked': return t('Git is busy in this workspace (.git/index.lock is held). Wait for the other Git operation to finish and try again.')
     case 'file-restore-failed': return t('Orca could not restore the workspace files for this message. Nothing was changed.')
     case 'files-failed': return t('Chat was rewound, but workspace files could not be restored. File changes on disk were kept.')
-    case 'folder-changed': return t("Orca can't confirm this drive letter still leads to the folder the snapshot was taken in. Nothing was changed.")
+    case 'files-kept': return t("Some files were kept because Orca couldn't tell whether they were there before this message.")
+    case 'folder-changed': return t("Orca can't confirm this path still leads to the folder the snapshot was taken in. Nothing was changed.")
     case 'folder-unverified': return t("Orca couldn't check where this drive leads. Nothing was changed. Try again. If this keeps happening, restart or update Orca.")
     case 'files-partial': return left ? t('Chat was rewound, but the files in %@ may be only partly restored. A backup of your previous files was kept in %@.', left.folder, left.backupDir) : t('Chat was rewound, but workspace file restore and rollback did not finish cleanly. A backup of your previous files was kept on disk.')
     default: return t("Orca couldn't go back to this message. Check the conversation before continuing.")
@@ -1715,7 +1754,7 @@ export function rewindWords(reason, t, left) {
 export function rewindFilesWords(reason, t) {
   switch (reason) {
     case 'non-git': return t('This folder is not a Git repository.')
-    case 'folder-changed': return t("Orca can't confirm this drive letter still leads to the folder the snapshot was taken in.")
+    case 'folder-changed': return t("Orca can't confirm this path still leads to the folder the snapshot was taken in.")
     case 'folder-unverified': return t("Orca couldn't check where this drive leads. Try again. If this keeps happening, restart or update Orca.")
     case 'workspace-busy': return t('Another chat is active in this workspace. Stop it first to rewind files.')
     case 'capture-failed': return t('The file snapshot for this message could not be saved.')

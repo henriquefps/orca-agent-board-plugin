@@ -12,14 +12,17 @@ import OrcaLink
 
 /// One frame of a chat stream: the transcript's part, what it says about the suggested reply (`SuggestionFrame`), and
 /// whether the agent is compacting its context (`ChatActivity`; nil: unchanged) and the provider retry it waits on
-/// (read only when `compacting` isn't nil).
+/// (read only when `compacting` isn't nil), the newest turn's record and how far the journal goes (nil: not said).
 public struct ChatEvent: Sendable {
     public var frame: ChatFrame
     public var suggestion: SuggestionFrame
     public var compacting: Bool?
     public var retry: ChatRetry?
-    public init(_ frame: ChatFrame, suggestion: SuggestionFrame = SuggestionFrame(), compacting: Bool? = nil, retry: ChatRetry? = nil) {
-        self.frame = frame; self.suggestion = suggestion; self.compacting = compacting; self.retry = retry
+    public var turn: ChatItem?
+    public var cursor: ChatCursor?
+    public init(_ frame: ChatFrame, suggestion: SuggestionFrame = SuggestionFrame(), compacting: Bool? = nil, retry: ChatRetry? = nil,
+                turn: ChatItem? = nil, cursor: ChatCursor? = nil) {
+        self.frame = frame; self.suggestion = suggestion; self.compacting = compacting; self.retry = retry; self.turn = turn; self.cursor = cursor
     }
 }
 
@@ -73,6 +76,8 @@ public protocol ChatPort: AnyObject, Sendable {
     /// Takes the chat back to before one of the person's messages; and whether the files can go too (nil), or why not.
     func chatRewind(_ sessionId: String, fence: Int64?, itemId: String, epoch: String, restoreFiles: Bool?) async throws -> ChatRewind
     func chatRewindCheckpoint(_ sessionId: String, itemId: String) async throws -> String?
+    /// The person read the chat up to `cursor`: its host withdraws the alerts it sent for it.
+    func chatRead(_ sessionId: String, upTo cursor: ChatCursor) async throws
     /// A `model` or `effort` pick the chat took, told to the host so a bot keeps it and new Codex chats start with it.
     func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem
@@ -130,6 +135,7 @@ extension ChatPort {
         throw RPCError(code: "method_not_found", message: "No rewind here.")
     }
     public func chatRewindCheckpoint(_ sessionId: String, itemId: String) async throws -> String? { "unsupported" }
+    public func chatRead(_ sessionId: String, upTo cursor: ChatCursor) async throws {}
     public func chatSendAllQueued(_ sessionId: String, fence: Int64?, revision: String, messageIds: [String], liveTurnId: String?) async throws -> ChatWrite {
         throw RPCError(code: "method_not_found", message: "No Send all here.")
     }
@@ -154,7 +160,7 @@ extension OrcaLinkConnection: ChatPort {
                         // A page without `activity` is a turn doing nothing special; a batch without it changes nothing.
                         let page = ["snapshot", "reset"].contains(f["type"].string)
                         cont.yield(ChatEvent(ChatFrame(f), suggestion: SuggestionFrame.parse(f), compacting: ChatActivity.compacting(f) ?? (page ? false : nil),
-                                             retry: ChatActivity.retry(f)))
+                                             retry: ChatActivity.retry(f), turn: ChatHead.turn(f), cursor: ChatHead.cursor(f)))
                     }
                     cont.finish()
                 } catch { cont.finish(throwing: error) }
@@ -246,7 +252,7 @@ extension Engine {
         guard port.supports(ChatCapability.structured) else { throw IntentError("unsupported", L("This computer's Orca has no chats for paired devices.")) }
         let caps = [ChatCapability.queued, ChatCapability.queueBatch, ChatCapability.queueBatchLive, ChatCapability.attachments, ChatCapability.item, ChatCapability.commands,
                     ChatCapability.modelCatalog, ChatCapability.permissionModes, ChatCapability.accountUsage,
-                    ChatCapability.limitCancel, ChatCapability.limitResume, ChatCapability.rewind, ChatCapability.rewindFiles].filter(port.supports)
+                    ChatCapability.limitCancel, ChatCapability.limitResume, ChatCapability.rewind, ChatCapability.rewindFiles, ChatCapability.attentionAck].filter(port.supports)
         let others = w.agents.filter { $0.kind == .chat }.sorted { $0.updatedAt > $1.updatedAt }.map {
             ChatSibling(key: $0.id, title: $0.title ?? L("Chat"), status: cardModel($0, w, snap, inputs.family, hidden: [], grouped: false,
                                                                                       title: $0.title, now: inputs.now).status.rawValue,
@@ -330,6 +336,11 @@ public final class ChatHub {
         /// The host's status stream's word on this chat's usage limit, as last sent; `limitSent` once sent at all.
         var limit: ChatLimit?
         var limitSent = false
+        /// The newest turn's record as the stream last said, and as the browser last heard it.
+        var turn: ChatItem?
+        var turnSent: ChatItem?
+        /// How far the journal went with the last frame.
+        var cursor: ChatCursor?
     }
 
     /// One status stream per host connection (by its port), opened the first time an open chat shows a usage limit and
@@ -431,6 +442,10 @@ public final class ChatHub {
             if type == "chat.rewindCheck" { return .object(["reason": (try await port.chatRewindCheckpoint(sid, itemId: item)).map(WireValue.string) ?? .null]) }
             // The browser words the reason (lib.js `rewindWords`); a refusal is an answer here, not an error.
             return wire(try await port.chatRewind(sid, fence: fence, itemId: item, epoch: try Engine.str(m, "epoch"), restoreFiles: files ? m["restoreFiles"]?.bool : nil))
+        case "chat.read":
+            guard port.supports(ChatCapability.attentionAck), let cursor = o.cursor else { return .object([:]) }
+            try await port.chatRead(sid, upTo: cursor)
+            return .object([:])
         case "chat.older":
             guard let c = m["cursor"], let epoch = c["epoch"]?.string, let seq = c["sequence"]?.int else { throw IntentError.bad("cursor is missing.") }
             return wire(withMascots(try await port.chatHistory(sid, before: ChatCursor(epoch: epoch, sequence: Int64(seq)), limit: 40)))
@@ -542,6 +557,7 @@ public final class ChatHub {
                 for try await e in stream.events {
                     let f = e.frame
                     self?.suggest(client, key, gen, e.suggestion)
+                    self?.noteHead(client, key, gen, e)
                     if case .end = f { cause = "the host's end frame"; continue }
                     if first, case .page(let p) = f { first = false; await self?.resume(client, key, gen, p) } else { self?.forward(client, key, gen, f) }
                     // After the frame's items, so a chat's page comes first.
@@ -564,6 +580,13 @@ public final class ChatHub {
         if let ref = o.target.header.sessionRef { engine.chatSuggestion(ref, p.change, working: p.working) }
     }
 
+    /// The newest turn and the journal's position, kept before the frame that says them goes out (`forward` sends the turn with it).
+    func noteHead(_ client: Int, _ key: String, _ gen: Int, _ e: ChatEvent) {
+        guard open[client]?[key]?.gen == gen else { return }
+        if let t = e.turn { open[client]?[key]?.turn = t }
+        if let c = e.cursor { open[client]?[key]?.cursor = c }
+    }
+
     func forward(_ client: Int, _ key: String, _ gen: Int, _ f: ChatFrame, whole: Bool = false) {
         guard let o = open[client]?[key], o.gen == gen else { return }
         let sugg: SuggestionOut? = o.stream.suggestions ? SuggestionOut(o.suggestion.suggestion(o.target.sessionId)) : nil
@@ -578,6 +601,8 @@ public final class ChatHub {
             out.compacting = o.compacting
             out.retry = RetryOut(o.retry)
             if o.limitSent { out.limit = LimitOut(o.limit) }
+            out.turn = o.turn
+            open[client]?[key]?.turnSent = o.turn
             deliver(client, Wire.line(out))
             noteStarts(client, key, p.items)
             backfillStarts(client, key, p)
@@ -586,8 +611,10 @@ public final class ChatHub {
             if let fence { open[client]?[key]?.fence = fence }
             open[client]?[key]?.known.formUnion(items.map(\.id))
             open[client]?[key]?.known.subtract(removed)
-            deliver(client, Wire.line(FrameOut(key: key, items: withMascots(items), removed: removed.isEmpty ? nil : removed, whole: whole ? true : nil, epoch: whole ? open[client]?[key]?.epoch : nil, queued: queued,
-                                               working: working, tasks: backgroundTasks(client, key, tasks), finished: tasks.flatMap { $0.finished.isEmpty ? nil : $0.finished }, suggestion: sugg)))
+            var out = FrameOut(key: key, items: withMascots(items), removed: removed.isEmpty ? nil : removed, whole: whole ? true : nil, epoch: whole ? open[client]?[key]?.epoch : nil, queued: queued,
+                               working: working, tasks: backgroundTasks(client, key, tasks), finished: tasks.flatMap { $0.finished.isEmpty ? nil : $0.finished }, suggestion: sugg)
+            if whole || o.turn != o.turnSent { out.turn = o.turn; open[client]?[key]?.turnSent = o.turn }
+            deliver(client, Wire.line(out))
             noteStarts(client, key, items)
             watchLimits(client, key, items)
         case .end: break
@@ -910,8 +937,10 @@ struct FrameOut: Encodable {
     var retry: RetryOut?
     /// The host's word on the chat's usage limit (`null` for none); absent when unchanged.
     var limit: LimitOut?
+    /// The newest turn's record, which the browser may have no item for (it is on an older page); absent when unchanged.
+    var turn: ChatItem?
 
-    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, whole, epoch, queued, working, reconnecting, ended, tasks, finished, workers, suggestion, compacting, retry, limit }
+    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, whole, epoch, queued, working, reconnecting, ended, tasks, finished, workers, suggestion, compacting, retry, limit, turn }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(type, forKey: .type)
@@ -931,6 +960,7 @@ struct FrameOut: Encodable {
         if let s = suggestion { if let v = s.value { try c.encode(v, forKey: .suggestion) } else { try c.encodeNil(forKey: .suggestion) } }
         try c.encodeIfPresent(compacting, forKey: .compacting)
         if let r = retry { if let v = r.value { try c.encode(v, forKey: .retry) } else { try c.encodeNil(forKey: .retry) } }
+        try c.encodeIfPresent(turn, forKey: .turn)
         if let l = limit { if let v = l.value { try c.encode(v, forKey: .limit) } else { try c.encodeNil(forKey: .limit) } }
     }
 }

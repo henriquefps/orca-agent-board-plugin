@@ -34,6 +34,8 @@ public enum ChatMethod {
     public static let rewind = "agentSession.rewind"
     /// Whether the files can go back to that message too (`{sessionId, itemId}` → `{canRestoreFiles, reason?}`).
     public static let rewindCheckpoint = "agentSession.rewindCheckpoint"
+    /// The chat was read up to a journal position (`{sessionId, observedCursor}`): its host withdraws the alerts it sent before it.
+    public static let acknowledgeAttention = "agentSession.acknowledgeAttention"
     public static let uploadStart = "agentSessionAttachment.uploadStart"
     public static let uploadAppend = "agentSessionAttachment.uploadAppend"
     public static let uploadCommit = "agentSessionAttachment.uploadCommit"
@@ -93,6 +95,8 @@ public enum ChatCapability {
     public static let rewind = "agent-session.rewind.phone.v1"
     /// `restoreFiles` on it, and `agentSession.rewindCheckpoint` (older hosts refuse the field).
     public static let rewindFiles = "agent-session.rewind-files.v1"
+    /// `agentSession.acknowledgeAttention` from a phone (older hosts advertise `attention-ack.v1` but refuse a paired device).
+    public static let attentionAck = "agent-session.attention-ack.phone.v1"
     /// The host serves its bots to phones (`bots.list`, `bots.roster`) and reads `[Bot: <name>](bot:<id>)` in a message.
     public static let bots = "bots.mobile.v1"
     /// The host reads `[Bot: <name>](bot-chat:<bot>/<chat>)` (one of a bot's chats) and serves `bots.chats`.
@@ -193,21 +197,25 @@ public struct ChatRewind: Codable, Equatable, Sendable {
     public var filesRollbackIncomplete: Bool?
     /// A restore that stopped midway: the folder it left partly restored, and where the backup of its files is.
     public var filesPartlyRestored: PartlyRestored?
+    /// The restore left some untracked files in place: nothing says whether they are older than the message.
+    public var filesKept: Bool?
 
     public struct PartlyRestored: Codable, Equatable, Sendable {
         public var folder: String, backupDir: String
     }
 
-    public init(refused: String? = nil, filesRestored: Bool? = nil, filesRollbackIncomplete: Bool? = nil, filesPartlyRestored: PartlyRestored? = nil) {
+    public init(refused: String? = nil, filesRestored: Bool? = nil, filesRollbackIncomplete: Bool? = nil, filesPartlyRestored: PartlyRestored? = nil,
+                filesKept: Bool? = nil) {
         self.refused = refused; self.filesRestored = filesRestored; self.filesRollbackIncomplete = filesRollbackIncomplete
-        self.filesPartlyRestored = filesPartlyRestored
+        self.filesPartlyRestored = filesPartlyRestored; self.filesKept = filesKept
     }
 
     public init(_ r: LinkJSON) {
         if r["ok"].isTrue {
             let left = r["value"]["filesPartlyRestored"]
             self.init(filesRestored: r["value"]["filesRestored"].optBool, filesRollbackIncomplete: r["value"]["filesRollbackIncomplete"].optBool,
-                      filesPartlyRestored: left["folder"].optString.flatMap { f in left["backupDir"].optString.map { PartlyRestored(folder: f, backupDir: $0) } })
+                      filesPartlyRestored: left["folder"].optString.flatMap { f in left["backupDir"].optString.map { PartlyRestored(folder: f, backupDir: $0) } },
+                      filesKept: r["value"]["filesKeptOfUnknownAge"].isTrue ? true : nil)
             return
         }
         let f = r["refusal"]
@@ -360,6 +368,11 @@ extension OrcaLinkConnection {
     public func chatRewindCheckpoint(_ sessionId: String, itemId: String) async throws -> String? {
         let r = try await call(ChatMethod.rewindCheckpoint, params: ["sessionId": sessionId, "itemId": itemId], timeout: 30)
         return r["canRestoreFiles"].isTrue ? nil : r["reason"].optString ?? "checkpoint-unavailable"
+    }
+
+    /// Tells the host the chat was read up to `cursor`. Not a journal write: no envelope.
+    public func chatRead(_ sessionId: String, upTo cursor: ChatCursor) async throws {
+        _ = try await call(ChatMethod.acknowledgeAttention, params: ["sessionId": sessionId, "observedCursor": cursor.json])
     }
 
     /// Tells the host the chat's `model` or `effort` pick (under `modelId`, the chat's model), after the chat took it.
@@ -719,6 +732,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var sentFiles: [ChatSentFile]?
     /// A `/clear`, or the end of the history a fork copied: no rewind goes past it.
     public var rewindFloor: Bool?
+    /// A reply ended here and the agent went on in the same turn (a subagent's answer woke it): Orca's `reply-boundary` marker.
+    public var replyEnd: Bool?
     // turn
     /// The turn's own id (what Send all names to join it); `compact:…` for a command's turn.
     public var turnId: String?
@@ -798,6 +813,12 @@ public struct ChatItem: Codable, Equatable, Sendable {
             picked = answered.isEmpty ? b["resolution"]["selectedOptionId"].optString.map { [$0] } : answered
         case "status":
             text = b["text"].optString
+            let frame = b["providerFrame"]
+            if frame["provider"].string == "orca", frame["kind"].string == "reply-boundary" { replyEnd = true }
+            // A provider's event with no words of its own is saved under its name (`orca · reply-boundary`): nothing to read,
+            // as in Orca, unless it asks something or Claude's answer to a local command rides in it.
+            if !frame.isNull, b["presentation"].isNull, b["tone"].isNull, b["failure"].isNull, !frame["kind"].string.hasPrefix("request:"),
+               frame["kind"].string != "message:system:local_command_output", text == "\(frame["provider"].string) · \(frame["kind"].string)" { text = nil }
             if !b["contextClear"].isNull || b["presentation"].string == "forked-from" { rewindFloor = true }
             let failure = b["failure"]
             switch failure["kind"].string {
@@ -992,6 +1013,23 @@ public enum ChatActivity {
 
     /// The retry the frame's activity names; nil for none (or when the frame doesn't say: read it with `compacting`).
     public static func retry(_ f: LinkJSON) -> ChatRetry? { ChatRetry(f["activity"]["retry"]) }
+}
+
+/// What a frame says of the whole chat, beyond the items it carries.
+public enum ChatHead {
+    /// The newest turn's record (`latestTurn`), which may be on an older page than any item sent; nil when there is none or
+    /// the host doesn't say. Its `seq` is before every item's: its place among them is not known.
+    public static func turn(_ f: LinkJSON) -> ChatItem? {
+        let t = f["page"]["latestTurn"].isNull ? f["latestTurn"] : f["page"]["latestTurn"]
+        guard let id = t["itemId"].optString else { return nil }
+        return ChatItem(LinkJSON(["itemId": id, "revision": 0, "sequence": -1, "sequenceIndex": 0, "observedAt": t["observedAt"].int,
+                                  "body": t["turn"].object.merging(["kind": "turn"]) { $1 }] as [String: Any]))
+    }
+
+    /// How far the journal goes with this frame; nil when it doesn't say.
+    public static func cursor(_ f: LinkJSON) -> ChatCursor? {
+        ChatCursor(f["batch"]["cursor"]) ?? ChatCursor(f["page"]["liveCursor"]) ?? ChatCursor(f["page"]["window"]["newest"])
+    }
 }
 
 /// A provider retry the agent waits on (`AgentSessionTurnRetryActivity`): why (`rate_limited`, `server_error`, and on
@@ -1476,7 +1514,10 @@ public struct ChatQueued: Codable, Equatable, Sendable {
     public var batchBlock: String?
     /// A usage limit holds the queue: the host refuses to send this one until the limit's card offers Continue.
     public var limitHeld: Bool?
+    /// It waits for the person (the agent gave it back, or its send failed) and never goes by itself.
+    public var held: Bool?
     public init(_ j: LinkJSON) {
+        held = j["state"].string == "returned" || j["paused"].isTrue ? true : nil
         limitHeld = j["limitHeld"].isTrue ? true : nil
         targetAgent = j["targetAgent"].optString
         steers = j["steers"].isTrue ? true : nil

@@ -4,7 +4,7 @@
 // the view (the engine sends it as `client.view`), theme, text size and each
 // machine's Orca mobile host id; and, to open at once and read offline, the last board and the recent chats (saved.js).
 import { paths } from './phosphor.js'
-import { agentName, agoLabel, usageAccountLabel, usageNote, usageRows, cardIds, format, mascotHtml, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, navHiding, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash, appHash, appOfHash } from './lib.js'
+import { silentReply, agentName, agoLabel, usageAccountLabel, usageNote, usageRows, cardIds, format, mascotHtml, machinesLabel, offlineLabel, showsAll, mobileOfWorkspace, navHiding, orcaUrl as orcaLink, parseHostId, settingsOfHash, shortCount, oldOfHash, taskOfHash, appHash, appOfHash } from './lib.js'
 import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
@@ -657,7 +657,7 @@ function cardHtml(c) {
     <div class="title ${c.strong || st === 'working' ? 'strong' : ''} ${st === 'done' ? 'done' : ''}">${c.homeChat ? icon('house') : ''}${c.forked ? icon('git-fork') : ''}${esc(c.title)}</div>
     ${c.time ? `<span class="time">${esc(c.time)}</span>` : ''}${noProfileMark(c)}
     <button class="icon-btn more" data-act="card-menu" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button></div>`
-  if (c.message) h += `<div class="msg ind">${esc(c.message)}</div>`
+  if (c.message && !silentReply(c.message)) h += `<div class="msg ind">${esc(c.message)}</div>`
   // Text only: a tap on it opens the chat like the rest of the card (a full-width button here caught taps meant for the
   // card). Reply… fills the field with it.
   if (c.suggestion) h += `<div class="sugg ind" aria-label="${esc(t('Suggested reply: %@', c.suggestion))}">↳ <span>${esc(c.suggestion.replace(/\n/g, ' '))}</span></div>`

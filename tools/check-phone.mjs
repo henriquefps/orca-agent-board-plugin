@@ -3050,7 +3050,7 @@ for (const width of [320, 390]) {
     server.onMessage((x) => { let j; try { j = JSON.parse(x) } catch {} ws.send(j?.id && j.id === options ? JSON.stringify({ ...j, result: { ...j.result, turnDiffs: false } }) : x) })
     ws.onMessage((x) => { let j; try { j = JSON.parse(x) } catch {}
       const answer = (result) => { sent.push(j); ws.send(JSON.stringify({ type: 'reply', id: j.id, ok: true, result })) }
-      if (['chat.send', 'chat.queue.delete'].includes(j?.type)) return answer({})
+      if (['chat.send', 'chat.queue.delete', 'chat.read'].includes(j?.type)) return answer({})
       if (j?.type === 'chat.older' && older) return answer(older())
       if (j?.type === 'chat.options') options = String(j.id)
       server.send(x) }) })
@@ -3108,6 +3108,32 @@ for (const width of [320, 390]) {
   await push({ items: [silent('completed'), word('NO_REPLY')], removed: [], working: false })
   const ended = await shows()
   ok(!writing.marker && writing.quiet === null && !ended.marker && ended.quiet === (pt ? 'Nada a relatar' : 'Nothing to report'), `${tag}: a silent answer never shows its marker (${JSON.stringify([writing, ended])})`)
+
+  // A long turn opened far into it (its own record on an older page): it works, since when the host says, with what it is at.
+  const far = (state) => ({ id: 'far-t', seq: -1, idx: 0, rev: 0, kind: 'turn', turnId: 'far', state, startedAt: now - 600_000, endedAt: state === 'running' ? undefined : now, sub: false })
+  const call = (state) => at({ id: 'far-b', seq: 502, kind: 'tool-call', name: 'Bash', turn: 'far-t', state, summary: 'npm run a-very-long-check-name-that-does-not-fit-the-line -- --all', at: now - 14_000 })
+  const reads = () => sent.filter((m) => m.type === 'chat.read').length, line = () => page.evaluate(() => { const n = document.querySelector('#chat .rows .now')
+    return { head: document.querySelector('#chat .rows .steps-head .said')?.textContent, now: n?.textContent, fits: !n || n.getBoundingClientRect().right <= innerWidth } })
+  await push({ page: { items: [at({ id: 'far-a', seq: 501, kind: 'tool-call', name: 'Read', turn: 'far-t', state: 'completed' }), call('running')], hasOlder: false, oldest: null, epoch: 'far', working: true, queued: [] }, turn: far('running') })
+  const running = await line(), unread = reads()
+  ok(/10m/.test(running.head) && running.now?.startsWith('npm run a-very') && /1[4-9]s$/.test(running.now) && running.fits, `${tag}: a turn begun on an older page works, for how long, and says what runs (${JSON.stringify(running)})`)
+  await push({ items: [call('completed')], removed: [], working: true })
+  ok((await line()).now === (pt ? 'Pensando' : 'Thinking'), `${tag}: between two steps it says it is thinking`)
+
+  // It ends: a reply before a subagent's answer woke the agent stays, an image named as a visual shows, and the chat is read once.
+  await push({ items: [at({ id: 'far-r1', seq: 503, kind: 'message', role: 'assistant', turn: 'far-t', text: 'A helper is on it.\n\n```js\nlet a = 1\n```\n\nMore soon.' }), at({ id: 'far-x', seq: 504, kind: 'status', turn: 'far-t', replyEnd: true }),
+    at({ id: 'far-b2', seq: 505, kind: 'tool-call', name: 'Read', turn: 'far-t', state: 'completed' }), at({ id: 'far-r2', seq: 506, kind: 'message', role: 'assistant', turn: 'far-t', text: 'Done, ask me@example.org.\n\n::orca-visual{file="shot.png" title="The page"}' })], removed: [], working: false, turn: far('completed') })
+  await page.waitForTimeout(500)
+  const settled = await page.evaluate(() => { const r = document.querySelector('#chat [data-row="far-r1"] .md'); getSelection().selectAllChildren(r); const copied = getSelection().toString(); getSelection().removeAllRanges()
+    return { rows: [...document.querySelectorAll('#chat .rows > [data-row]')].map((e) => e.dataset.row), copied, now: !!document.querySelector('#chat .rows .now'), mail: document.querySelector('#chat a[href^="mailto:"]')?.textContent } })
+  ok(settled.rows.join() === 'far-t:steps,far-r1,far-r2' && !settled.now && settled.mail === 'me@example.org', `${tag}: the reply before the helper's answer stays in sight, an email is a link (${JSON.stringify(settled)})`)
+  ok(!/\n\s*\n\s*\n/.test(settled.copied) && settled.copied.includes('let a = 1'), `${tag}: a selection over a code block has no gap where its buttons are (${JSON.stringify(settled.copied)})`)
+  const frame = page.frameLocator('#chat [data-row="far-r2"] iframe'); await page.locator('#chat [data-row="far-r2"] iframe').scrollIntoViewIfNeeded()
+  const wide = await frame.locator('img').evaluate(async (i) => { await i.decode(); return i.naturalWidth }).catch((e) => e.message)
+  ok(wide > 0, `${tag}: an image named as a visual shows (${wide})`)
+  await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); s.scrollTop = s.scrollHeight }); await page.waitForTimeout(300)
+  const once = reads(); await push({ items: [], removed: [], working: false })
+  ok(once === unread + 1 && reads() === once, `${tag}: the finished answer in view is told as read, once (${unread}, ${once}, ${reads()})`)
 
   // One long turn folds whole pages: the list asks for older ones until it can scroll, four at most.
   const steps = (from) => Array.from({ length: 40 }, (_, i) => at({ id: `old-${from + i}`, seq: from + i, kind: 'tool-call', name: 'Edit', turn: 'old-t', state: 'completed', edits: [{ path: `n${from + i}.txt`, added: 1, removed: 0, patch: '+x' }] }))

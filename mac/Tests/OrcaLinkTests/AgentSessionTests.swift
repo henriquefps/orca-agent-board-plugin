@@ -153,6 +153,7 @@ import Testing
             == ChatRewind(filesRestored: false, filesRollbackIncomplete: true))
         #expect(ChatRewind(LinkJSON(["ok": true, "value": ["filesRestored": false, "filesPartlyRestored": ["folder": "/w", "backupDir": "/b"]]])).filesPartlyRestored
             == .init(folder: "/w", backupDir: "/b"))
+        #expect(ChatRewind(LinkJSON(["ok": true, "value": ["filesRestored": true, "filesKeptOfUnknownAge": true]])) == ChatRewind(filesRestored: true, filesKept: true))
         func refused(_ r: [String: Any]) -> String? { ChatRewind(LinkJSON(["ok": false, "refusal": r])).refused }
         #expect(refused(["code": "agent_session_operation_invalid", "message": "agent_session_rewind:busy", "details": ["reason": "rewindRefused", "rewindReason": "busy"]]) == "busy")
         #expect(refused(["code": "agent_session_operation_invalid", "rewindReason": "stale-epoch"]) == "stale-epoch", "older hosts put it beside the code")
@@ -193,6 +194,9 @@ import Testing
         #expect(queued?.first?.text == "Queued: say hi after." && queued?.first?.steers == nil)
         // Send now steered it: the host holds it until the running turn takes it in.
         #expect(ChatQueued(LinkJSON(["messageId": "q", "state": "waiting", "steers": true, "body": ["blocks": []]])).steers == true)
+        // Given back by the agent, or its send failed: it waits for the person.
+        func held(_ q: [String: Any]) -> Bool? { ChatQueued(LinkJSON(q.merging(["messageId": "q"]) { $1 })).held }
+        #expect(held(["state": "returned"]) == true && held(["state": "waiting", "paused": true]) == true && held(["state": "waiting"]) == nil)
     }
 
     /// Send all: the queue's revision and blocker ride on its first card, another agent's mail is marked, and a turn row
@@ -438,6 +442,31 @@ import Testing
         #expect(notice(["failure": ["kind": "sessionBackendChanged"]]) == "sessionContinued")
         // A failure that carries Codex's frame is still a failure, in full.
         #expect(notice(["providerFrame": codex, "failure": ["kind": "providerUnavailable"]]) == nil && notice([:]) == nil)
+    }
+
+    /// A provider's event with no words is saved under its own name: nothing to read. Orca's `reply-boundary` ends a reply.
+    @Test func anEventWithNoWordsIsNoNote() {
+        func row(_ provider: String, _ kind: String, _ text: String, _ more: [String: Any] = [:]) -> ChatItem {
+            Self.item(["kind": "status", "text": text, "providerFrame": ["provider": provider, "kind": kind]].merging(more) { $1 })
+        }
+        let end = row("orca", "reply-boundary", "orca · reply-boundary")
+        #expect(end.replyEnd == true && end.text == nil)
+        #expect(row("claude", "message:system:status", "claude · message:system:status").text == nil)
+        #expect(row("claude", "message:system:status", "Something to read").text == "Something to read")
+        #expect(row("codex", "request:tool", "codex · request:tool").text != nil)
+        #expect(row("codex", "x", "codex · x", ["tone": "error"]).text != nil && row("codex", "x", "Words").replyEnd == nil)
+    }
+
+    /// `latestTurn` names the newest turn even when its record is on an older page; a frame also says how far the journal goes.
+    @Test func aFrameNamesTheNewestTurnAndItsPlace() {
+        let latest: [String: Any] = ["itemId": "t9", "observedAt": 5000, "turn": ["turnId": "turn-9", "state": "running", "startedAt": 4000, "userItemId": "u"]]
+        let snapshot = LinkJSON(["type": "snapshot", "page": ["items": [Any](), "latestTurn": latest, "liveCursor": ["epoch": "e", "sequence": 70]]])
+        let turn = ChatHead.turn(snapshot)
+        #expect(turn?.id == "t9" && turn?.kind == "turn" && turn?.state == "running" && turn?.startedAt == 4000 && turn?.turnId == "turn-9" && turn?.opener == "u")
+        #expect(ChatHead.cursor(snapshot) == ChatCursor(epoch: "e", sequence: 70))
+        let batch = LinkJSON(["type": "batch", "latestTurn": latest, "batch": ["items": [Any](), "cursor": ["epoch": "e", "sequence": 71]]])
+        #expect(ChatHead.turn(batch)?.id == "t9" && ChatHead.cursor(batch)?.sequence == 71)
+        #expect(ChatHead.turn(LinkJSON(["type": "batch", "latestTurn": NSNull()])) == nil)
     }
 
     @Test func claudesWordsBetweenItsStepsAreNoThought() {

@@ -1,7 +1,7 @@
 // The phone's Bots tab (docs/phone.md "The Bots"): the bots that need the person first, then every bot of every
 // computer in Orca's groups. The engine sends them as the `bots` section of its state; this page
 // filters them by the search's words (app.js has the field) and folds them.
-import { plainText } from './lib.js'
+import { plainText, silentReply } from './lib.js'
 
 let ui = null, query = ''
 const $ = (sel, el = document) => el.querySelector(sel)
@@ -87,7 +87,7 @@ function botRow(x, { b, ask, hosts }) {
   Object.assign(x.dataset, { act: 'bt-open', id: b.id, ask: ask && ask === b.ask ? '1' : '' })
   set(x, `<span class="bpic">${avatar(b.avatar || {})}${ic ? `<span class="bstate s-${b.state}">${icon(ic, b.state === 'working' ? 'spin' : '')}</span>` : ''}</span>
     <span class="btext"><span class="b1"><span class="bname">${esc(b.name)}</span><span class="sr-only">, ${esc(t(label))}</span>${hosts ? `<span class="bhost">${b.stale ? icon('wifi-slash') : ''}${esc(b.host)}</span>` : ''}</span>
-    <span class="b2"><span class="bline">${esc(plainText(ask ? ask.text : (decides(b) ? b.app.text : b.line) || '') || t(label))}</span>${ask?.more ? `<span class="bmore">+${ask.more}</span>` : ''}<span class="time">${esc(ask ? ask.time : b.time)}</span></span></span>`)
+    <span class="b2"><span class="bline">${esc(plainText(ask ? ask.text : (decides(b) ? b.app.text : silentReply(b.line, false, true) ? '' : b.line) || '') || t(label))}</span>${ask?.more ? `<span class="bmore">+${ask.more}</span>` : ''}<span class="time">${esc(ask ? ask.time : b.time)}</span></span></span>`)
 }
 
 /** A tap in the tab (`bt-*`); true when it was one. */

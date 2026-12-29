@@ -6,7 +6,7 @@
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
 import { place } from './update.js'
-import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
+import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, chatItems, cutNeedsOlder, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
@@ -69,7 +69,7 @@ export function showChat(key, { at = null, back = false } = {}) {
   disarm()
   if (!typing.has(key)) typing.set(key, { answers: new Map(), declines: new Map() })
   C = { key, header: null, items: new Map(), epoch: null, queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
-        open: new Set(), tools: new Set(), full: new Map(), ...typing.get(key), attach: [], options: null, loaded: false, pending: [], pendingN: 0, filled: 0,
+        open: new Set(), tools: new Set(), full: new Map(), ...typing.get(key), attach: [], options: null, loaded: false, pending: [], pendingN: 0, filled: 0, lookedBack: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], finished: [], workers: [], at,
         room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
         picks: [], mentions: null, peerBots: [], mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
@@ -131,6 +131,7 @@ async function open() {
   }
   C.header = r.result
   C.error = null
+  C.readTo = null // an alert may have come since
   suggestTarget(C.header)
   if (C.header.canMarkRead) ui.send('agent.markRead', { workspaceId: C.header.workspaceId, quiet: true }, { quietly: true }) // the board shows it read
   render()
@@ -273,6 +274,7 @@ function build() {
   scroll.addEventListener('scroll', () => {
     pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80
     drawJump(scroll)
+    noteRead()
     if (scroll.scrollTop < 400) loadOlder()
   }, { passive: true })
   // A kept attachment the computer says it no longer has leaves the draft; with no answer it stays, without its picture.
@@ -425,7 +427,7 @@ function render(scrollTo) {
     : !C.live && ui.offline() ? `<div class="empty reconnecting" data-saved="offline">${icon('wifi-slash')}<span>${esc(offlineLabel(t, C.savedAt))}</span></div>`
     : !C.live ? `<div class="empty reconnecting" data-saved="updating">${icon('circle-notch', 'spin')}<span>${esc(t('Updating…'))}</span></div>` : ''
   // The computer's own setting may turn the changed-files card off.
-  const all = [...items, ...shown], rows = chatRows(all).filter((r) => r.kind !== 'files' || C.options?.turnDiffs !== false)
+  const all = [...chatItems(C), ...shown], rows = chatRows(all, Date.now(), !!h?.mobile?.botId || groupMember(h)).filter((r) => r.kind !== 'files' || C.options?.turnDiffs !== false)
   // The usage limit the person can act on, and a running row at the end: the provider retry the agent waits on (Orca
   // shows it over the rest), else the agent compacting its context.
   C.cut = usageLimitCut(all, C.working)
@@ -459,9 +461,25 @@ function render(scrollTo) {
   if (at) { scroll.scrollTop = rowScrollTop(scroll.scrollTop, at.getBoundingClientRect().top, scroll.getBoundingClientRect().top, C.atGap); if (C.live) C.at = null }
   else if (C.at && C.live) { if (C.hasOlder && !C.items.has(C.at)) loadOlder(); else C.at = null }
   drawJump(scroll)
+  noteRead(status, scroll)
+  // A limit's card whose turn began on an older page asks for it, five pages at most, as Orca.
+  if (C.live && C.hasOlder && !C.loadingOlder && C.lookedBack < 5 && cutNeedsOlder(all, C.working)) { C.lookedBack++; loadOlder() }
   // A long turn folds whole pages into one row: a list too short to scroll asks for older ones itself, four at most, as Orca.
   if (C.live && C.hasOlder && !C.loadingOlder && C.filled < 4 && scroll.scrollHeight <= scroll.clientHeight + 1) { C.filled++; loadOlder() }
 }
+
+/** Tells the chat's computer it was read, once per turn's end or prompt, so the alerts it sent for it leave every phone and
+ *  computer: only what the person has in front of them, the latest in view (a reader scrolled up has not seen it). */
+function noteRead(status = C && chatStatus([...C.items.values()], C.working), scroll = $('#chat .chat-scroll')) {
+  if (!C?.live || C.reconnecting || C.ended || status === 'working' || document.hidden || ui.currentSheet() || !C.header?.caps?.includes(ATTENTION_CAP)) return
+  if (scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight >= 80) return
+  const seen = `${C.epoch}|${status}|${newestSeq(C)}`
+  if (C.readTo === seen) return
+  C.readTo = seen
+  ui.send('chat.read', { key: C.key }, { quietly: true })
+}
+const ATTENTION_CAP = 'agent-session.attention-ack.phone.v1'
+document.addEventListener('visibilitychange', () => { if (C && !document.hidden) noteRead() })
 
 /** The Inbox's card after the last message, while the chat's row waits unanswered and the chat is not working: the
  *  state pill, the effort and the time, the whole brief (About, Where it stands, Needs from you, Unblocks; never
@@ -703,7 +721,11 @@ function stepsHtml(r) {
   const tail = said?.words || said?.failed ? `${said.failed ? `<span class="c-failed">${label ? ' · ' : ''}${esc(said.failed)}</span>` : ''}<span class="dim"> · ${esc(duration(r.ms))}</span>`
     : r.items.length ? `<span class="dim"> · ${esc(t(r.items.length === 1 ? '%d step' : '%d steps', r.items.length))}</span>` : ''
   let h = `<button class="steps-head" data-c="steps" data-row="${esc(r.id)}" aria-expanded="${open}">${r.running ? icon('circle-notch', 'spin c-working') : ''}<span class="said">${esc(label)}${tail}</span>${r.items.length ? icon(open ? 'caret-down' : 'caret-right', 'dim') : ''}</button>`
-  if (!open) return h
+  if (!open) {
+    // One line under a running turn: what it is at now, and for how long when a call runs.
+    if (r.at && !C.retry && !C.compacting) h += `<div class="now dim">${r.at === 'thinking' ? esc(t('Thinking')) : `<span class="what">${esc(stepWords(r.at).title || r.at.name || '')}</span><span>${esc(duration(Date.now() - r.at.at))}</span>`}</div>`
+    return h
+  }
   h += '<div class="steps">'
   for (const s of r.items) {
     if (s.kind === 'message') {
@@ -1024,7 +1046,7 @@ async function rewind(ask) {
     const left = r.result.filesPartlyRestored
     if (left) ui.toast(rewindWords('files-partial', t, left), 'danger', 60)
     else say(r.result.filesRollbackIncomplete ? 'files-partial' : 'files-failed')
-  }
+  } else if (r.result.filesKept) say('files-kept')
   chat.rewound = true
   chat.room = chat.pin = null
   chat.rewindTimer = setTimeout(() => { free(); say('timeout') }, 120_000)

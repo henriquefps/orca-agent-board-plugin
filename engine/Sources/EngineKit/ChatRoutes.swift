@@ -6,7 +6,7 @@ import OrcaLink
 // The chat's HTTP routes, behind the same Tailscale-login check as every file:
 // - `POST /chat/upload?key=<card>&name=<file>`: a file for a message (at most `maxUpload`), stored on the chat's host;
 //   the Origin must be the board's own page.
-// - `GET /chat/visual?key=<card>&file=<name.html>&dark=1`: a `::orca-visual` page, its local images inlined, for a
+// - `GET /chat/visual?key=<card>&file=<name.html or image>&dark=1`: a `::orca-visual` page, its local images inlined, for a
 //   sandboxed iframe (`sandbox` in its own CSP too, so it never runs with the board's origin).
 // - `GET /chat/image?key=<card>&path=<host path>[&copy=<stored path>]`: an image a message carries or a step showed the
 //   agent (a screenshot it read), read as Orca mobile reads it: from the attachment store (`agentSessionAttachment.read`), any other path
@@ -150,8 +150,12 @@ extension Server {
                 let o: [String: Any] = ["path": stored, "name": name, "bytes": body.count]
                 return Site.Response(status: .ok, type: "application/json", body: (try? JSONSerialization.data(withJSONObject: o)) ?? Data())
             case (.GET, "/chat/visual"), (.HEAD, "/chat/visual"):
-                guard let file = q["file"], file.hasSuffix(".html"), !file.contains("/"), !file.contains("..") else { return text(.badRequest, "bad file") }
-                guard let html = try await port.chatVisual(sid, file: file) else { return text(.notFound, "Not found") }
+                guard let file = q["file"], file.range(of: #"\.(html|png|jpe?g|gif|webp|avif|bmp|svg)$"#, options: [.regularExpression, .caseInsensitive]) != nil, !file.contains("/"), !file.contains("..") else { return text(.badRequest, "bad file") }
+                var page: String?
+                do { page = try await port.chatVisual(sid, file: file) } catch let e as RPCError where e.code == "invalid_argument" && !file.hasSuffix(".html") {
+                    page = "<p>\(L("This computer's Orca can't show this image here yet."))</p>" // a host from before images could be named
+                }
+                guard let html = page else { return text(.notFound, "Not found") }
                 var images: [String: String] = [:], budget = ChatRoutes.maxVisualImages
                 for src in ChatRoutes.localImageSources(html).prefix(32) {
                     guard budget > 0, let img = try? await port.chatVisualImage(sid, src: src, maxBytes: budget) else { continue }

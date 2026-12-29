@@ -43,6 +43,11 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     /// The session of the last subscription.
     private var _session = ""
     var session: String { lock.withLock { _session } }
+    func emit(_ i: Int, _ f: ChatFrame, turn: ChatItem?, cursor: ChatCursor?) { _ = lock.withLock { conts[i] }.yield(ChatEvent(f, turn: turn, cursor: cursor)) }
+    /// How far the chats were said to be read.
+    private var _reads: [Int64] = []
+    var reads: [Int64] { lock.withLock { _reads } }
+    func chatRead(_ sessionId: String, upTo cursor: ChatCursor) async throws { lock.withLock { _reads.append(cursor.sequence) } }
     func emit(_ i: Int, compacting: Bool, retry: ChatRetry? = nil) { _ = lock.withLock { conts[i] }.yield(ChatEvent(.other, compacting: compacting, retry: retry)) }
     func chatStream(_ sessionId: String) -> ChatStream {
         var cont: AsyncThrowingStream<ChatEvent, Error>.Continuation!
@@ -295,6 +300,29 @@ extension ChatTests {
         host.refused = [ChatCapability.rewind]
         #expect(try await ask("8", "chat.rewind", #","epoch":"e1""#)?["error"]?["code"]?.string == "unsupported")
         #expect(host.rewinds == ["m1 e1 true", "m1 e1 -", "m1 e1 -"])
+        s.closed(id)
+    }
+
+    /// The newest turn's record goes to the browser when it changes (its own may be on an older page), and a chat read is
+    /// told to its host up to the last frame, only where the host takes that from a phone.
+    @Test func theNewestTurnAndAReadGoWithTheStream() async throws {
+        let host = FakeChatHost()
+        host.snapshots = [FakeChatHost.page(["m1"], epoch: "e1")]
+        let (s, ch, id, key) = try await openOnFake(host)
+        func turn(_ state: String) -> ChatItem { ChatItem(LinkJSON(["itemId": "t", "revision": 0, "sequence": -1, "observedAt": 1, "body": ["kind": "turn", "state": state]])) }
+        func batch(_ m: String) -> ChatFrame { .batch(items: FakeChatHost.page([m]).items, removed: [], fence: 1, queued: nil, working: nil) }
+        host.emit(0, batch("m2"), turn: turn("running"), cursor: ChatCursor(epoch: "e1", sequence: 7))
+        host.emit(0, batch("m3"), turn: turn("running"), cursor: ChatCursor(epoch: "e1", sequence: 8))
+        host.emit(0, batch("m4"), turn: turn("completed"), cursor: ChatCursor(epoch: "e1", sequence: 9))
+        let fs = frames(try await lines(ch) { ls in self.frames(ls).filter { $0["items"] != nil }.count == 3 })
+        #expect(fs.map { $0["turn"]?["state"]?.string } == ["running", nil, "completed"])
+        func read(_ n: String) async throws -> WireValue? {
+            s.receive(id, #"{"id":"\#(n)","type":"chat.read","key":"\#(key)"}"#)
+            return reply(try await lines(ch) { ls in self.reply(ls, n) != nil }, n)?["ok"]
+        }
+        #expect(try await read("r1") == .bool(true) && host.reads == [9])
+        host.refused = [ChatCapability.attentionAck]
+        #expect(try await read("r2") == .bool(true) && host.reads == [9])
         s.closed(id)
     }
 
