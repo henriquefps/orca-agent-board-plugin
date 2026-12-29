@@ -11,9 +11,9 @@ import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } f
 import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings, tasksHistory, tasksLine } from './settings.js'
 import { chatAct, chatInboxCard, chatPlace, chatTasksPill, chatKey, chatLine, chatReconnected, chatRedraw, chatSending, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
-import { checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
+import { botWindow, checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
 import { cancelShare, clearShares, hideShare, initShare, shareOpen, shareTo, suggestFirst, takeShares } from './share.js'
-import { appAct, appBusy, appLine, appOpen, appPlace, appReconnected, draw as drawApp, hideApp, initBotApp, showApp } from './botapp.js'
+import { appAct, appBusy, appLine, appOpen, appPlace, appReconnected, draw as drawApp, hideApp, initBotApp, picture, showApp } from './botapp.js'
 import { botsAct, botsQuery, botsWaiting, hasBots, initBots, renderBots, searchBots } from './bots.js'
 import { initSilence, silenceAct, silenceBanner, silenceLine } from './silence.js'
 import { initUpdate, place, update, updateOffered, webNow } from './update.js'
@@ -84,7 +84,7 @@ function openCard(c) {
 function appGone(bot) {
   const all = S.bots?.bots, b = all?.find((x) => x.id === bot)
   if (!S.board || S.saved || b?.app) return false
-  setTab(all?.length ? 'bots' : 'agents')
+  if (!botWindow || !b?.home?.chat) setTab(all?.length ? 'bots' : 'agents') // the main window shares the tab
   if (b?.home?.chat) goChat(b.home.id, true)
   else { history.replaceState(null, '', location.pathname + location.search); route() }
   toast(t('This bot has no app.'))
@@ -309,7 +309,17 @@ function confirmClear() {
 let queued = false
 function schedule() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render() }) } }
 
+let windowNamed = ''
+/** A bot's window tells Android its name and picture. */
+function nameWindow() {
+  const b = S.bots?.bots?.find((x) => x.id === botWindow)
+  if (!b) return
+  const who = { name: b.name, ...picture(b.avatar || {}) }, key = JSON.stringify(who)
+  if (windowNamed !== key) { windowNamed = key; shell().window(who).catch(() => {}) }
+}
+
 function render() {
+  if (botWindow) nameWindow()
   if (!S.header || !S.board) return
   if (!PHONE_VIEWS.includes(S.header.view)) { act('board.setView', { view: 'list' }); return }
   renderHeader()
@@ -1341,7 +1351,14 @@ async function start() {
   // Opened at a chat (a notification), a bot's app, a task or a share: the tab sits under it, so back leaves it, not the app. Opened at a Settings
   // screen: the list and the board sit under it.
   // After new screens the history is as it was.
-  if (place) { /* nothing to put under it */ } else if (location.hash.startsWith(CHAT_HASH) || appOfHash(location.hash) || taskOfHash(location.hash) || location.hash === SHARE_HASH) {
+  if (place) { /* nothing to put under it */ } else if (botWindow) {
+    // The bot's app is the first screen, also under the chat this window was at when Android made it again.
+    const h = location.hash
+    if (appOfHash(h)?.bot !== botWindow) {
+      history.replaceState(null, '', appHash(botWindow))
+      if (h.startsWith(CHAT_HASH) || taskOfHash(h)) history.pushState(null, '', h)
+    }
+  } else if (location.hash.startsWith(CHAT_HASH) || appOfHash(location.hash) || taskOfHash(location.hash) || location.hash === SHARE_HASH) {
     const h = location.hash, from = history.state?.from
     history.replaceState(null, '', location.pathname + location.search)
     history.pushState(from ? { from, moved: true } : null, '', h)

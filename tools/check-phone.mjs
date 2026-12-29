@@ -2765,6 +2765,33 @@ for (const dark of [false, true]) {
 // The Bots tab: who needs you first, what a row opens, the groups and their fold, the search; a bot that starts to wait
 // comes up by itself and the badge counts it; the list's Hide bot homes changes nothing here; no tab without a bot. Last: the bot it wakes
 // stays on top of the demo's list, where the other checks open the first card.
+// A bot's window of the Android app (BotActivity.kt), with a stand-in for its plugin: the bot's app is the first screen, also under the
+// chat the window was at when Android made it again, and the page's arrow there asks the app to leave.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })
+  const calls = []
+  await ctx.exposeFunction('__app', (name, o = {}) => { calls.push([name, o]); return name === 'shares' ? { shares: [] } : name === 'status' ? { on: false, debug: true } : {} })
+  await ctx.addInitScript(() => {
+    const OrcaShell = Object.fromEntries(['status', 'setPrefs', 'shares', 'suggest', 'window', 'back'].map((n) => [n, (o) => window.__app(n, o)]))
+    window.Capacitor = { isNativePlatform: () => true, Plugins: { OrcaShell } }
+  })
+  const bot = encodeURIComponent('Local|folder:bot-scout'), home = encodeURIComponent('Local|folder:bot-scout|b-scout-0')
+  const at = async (hash) => { const page = await ctx.newPage(); await page.goto(`${base}/?bot=${bot}${hash}`); return page }
+  const inApp = (page) => page.waitForFunction(() => document.querySelector('#botapp h1')?.textContent === 'Flat Scout', null, { timeout: 15000 }).then(() => true, () => false)
+  let page = await at(`#app=${bot}`)
+  ok(await inApp(page) && await page.evaluate(() => history.length) <= 2, 'bot window: opens at its app, with no board under it')
+  await page.tap('[data-act="ba-back"]')
+  await page.waitForTimeout(300)
+  ok(calls.some(([n, o]) => n === 'back' && o.steps === 1) && await page.evaluate(() => location.hash) === `#app=${bot}`, 'bot window: the arrow at the first screen asks the app to leave')
+  ok(calls.some(([n, o]) => n === 'window' && o.name === 'Flat Scout' && o.emoji), 'bot window: Android hears its name and picture')
+  await page.close()
+  page = await at(`#chat=${home}`)
+  await page.waitForSelector('#chat-text', { timeout: 15000 })
+  await page.evaluate(() => history.back())
+  ok(await inApp(page) && await page.evaluate(() => location.hash) === `#app=${bot}`, 'bot window: made again at the chat, the app is under it')
+  await ctx.close()
+}
+
 const openBots = async (page) => { await page.tap('#tabs [data-tab="bots"]'); await page.waitForSelector('#bt-body .brow') }
 {
   const { ctx, page } = await open(browser, { width: 390 })

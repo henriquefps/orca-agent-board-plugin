@@ -6,6 +6,12 @@
 export const shellOf = (win) => (win?.Capacitor?.isNativePlatform?.() && win.Capacitor.Plugins?.OrcaShell) || null
 export const shell = () => shellOf(globalThis.window)
 
+/** The bot whose own window of the app this is (BotActivity.kt), else null: its app is the first screen, with no tabs under it. */
+export const botWindow = shell() && new URLSearchParams(location.search).get('bot')
+
+/** A page's own back arrow. In a bot's window a step past the first screen leaves it, as the phone's Back. */
+export const stepBack = (steps = 1) => { if (botWindow) shell().back({ steps }); else history.go(-steps) }
+
 /** Whether the computer offers a newer app than this one (`/android/app.json`); a debug build takes no update. */
 export const isNewer = (app, offered) => !!app && !app.debug && Number.isInteger(offered?.versionCode) && offered.versionCode > app.versionCode
 

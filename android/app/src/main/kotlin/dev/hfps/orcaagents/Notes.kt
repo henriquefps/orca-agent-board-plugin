@@ -301,6 +301,6 @@ object Notes {
 
     /** Opens the app at [hash]; [name] tells one such intent from another. */
     fun go(c: Context, name: String, hash: String): PendingIntent = PendingIntent.getActivity(c, 0,
-        Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromParts("orca-open", name, null)).putExtra(MainActivity.HASH, hash),
+        MainActivity.opens(c, name, hash),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 }

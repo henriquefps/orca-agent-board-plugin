@@ -1,7 +1,10 @@
 package dev.hfps.orcaagents
 
 import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -29,18 +32,22 @@ open class MainActivity : BridgeActivity() {
     /** The card whose chat it was opened at. */
     protected val card: String get() = Uri.decode(hash).removePrefix(CHAT)
     private var loaded = false
+    /** It was started for a bot's window, which opened instead. */
+    private var moved = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(ShellPlugin::class.java)
         hash = savedInstanceState?.getString(HASH) ?: hashOf(intent)
+        moved = savedInstanceState == null && toBot(intent)
         super.onCreate(savedInstanceState)
     }
 
     override fun load() {
+        if (moved) return finishAndRemoveTask()
         val server = Computer(this).server ?: return setup(null)
         config = CapConfig.Builder(this)
             .setServerUrl(server)
-            .setStartPath(if (hash.isEmpty()) null else "/$hash")
+            .setStartPath(path(hash))
             .setAllowMixedContent(false)
             .setLoggingEnabled(false) // Capacitor's log names the address
             .create()
@@ -73,7 +80,7 @@ open class MainActivity : BridgeActivity() {
                     return
                 }
                 if (canGoBack(web)) return web.goBack()
-                if (this@MainActivity !is BubbleActivity) { moveTaskToBack(true); return }
+                if (this@MainActivity !is BubbleActivity) return leave()
                 // Android closes the bubble itself.
                 isEnabled = false
                 onBackPressedDispatcher.onBackPressed()
@@ -96,8 +103,29 @@ open class MainActivity : BridgeActivity() {
 
     protected open fun canGoBack(web: WebView) = web.canGoBack()
 
+    /** Back with no step left in the page. */
+    protected open fun leave() { moveTaskToBack(true) }
+
+    /** The page's own back arrow in a window with nothing under its first screen: [steps] back, or out. */
+    fun back(steps: Int) {
+        val web = bridge?.webView ?: return
+        if (web.canGoBackOrForward(-steps)) web.goBackOrForward(-steps) else leave()
+    }
+
+    /** What the page is asked for to open at [hash]. */
+    protected open fun path(hash: String) = "/$hash"
+
+    /** An icon pinned before bots had windows of their own opens this activity: it goes to the bot's, and so does the icon from now on. */
+    private fun toBot(i: Intent): Boolean {
+        val bot = BotActivity.botOf(i)?.takeIf { this !is BotActivity } ?: return false
+        val open = BotActivity.intent(this, bot)
+        getSystemService(ShortcutManager::class.java).updateShortcuts(listOf(ShortcutInfo.Builder(this, "app:$bot").setIntent(open).build()))
+        startActivity(open)
+        return true
+    }
+
     private fun setup(error: Int?) {
-        startActivity(Intent(this, SetupActivity::class.java).apply { error?.let { putExtra(SetupActivity.ERROR, it) } })
+        startActivity(Intent(this, SetupActivity::class.java).setData(intent.data?.takeIf { this is BotActivity }).apply { error?.let { putExtra(SetupActivity.ERROR, it) } })
         finish()
     }
 
@@ -117,17 +145,18 @@ open class MainActivity : BridgeActivity() {
     /** A tapped notification while the app is open: the page goes there as its own links do. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (toBot(intent)) return
         val to = hashOf(intent)
         if (intent === getIntent() || to.isEmpty()) return // the one that started it: `load` took it
         setIntent(intent)
         // Android made this screen again (the theme changed meanwhile) and its page is not there yet to be told.
-        if (!loaded) return bridge?.webView?.loadUrl("${Computer(this).server}/$to") ?: Unit
+        if (!loaded) return bridge?.webView?.loadUrl("${Computer(this).server}${path(to)}") ?: Unit
         val h = JSONObject.quote(to)
         bridge?.webView?.evaluateJavascript("if (location.hash === $h) dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = $h", null)
     }
 
     /** Where the page should go; the launcher may start this activity, and so may any app: only a place in the page. */
-    private fun hashOf(i: Intent) = i.getStringExtra(HASH)?.takeIf { it.startsWith("#") }.orEmpty()
+    protected fun hashOf(i: Intent) = i.getStringExtra(HASH)?.takeIf { it.startsWith("#") }.orEmpty()
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -151,6 +180,11 @@ open class MainActivity : BridgeActivity() {
         fun chatHash(card: String) = CHAT + Uri.encode(card, "!'()*")
         /** `#app=<bot>`, a bot's app, likewise. */
         fun appHash(bot: String) = "#app=" + Uri.encode(bot, "!'()*")
+
+        /** Opens [hash] of the card [id]: a bot's app (`app:<bot>`) in its window, the rest in the app's. */
+        fun opens(c: Context, id: String, hash: String): Intent =
+            if (id.startsWith("app:")) BotActivity.intent(c, id.removePrefix("app:"), hash)
+            else Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromParts("orca-open", id, null)).putExtra(HASH, hash)
 
         /** What is in front on that card's chat, the app or its bubble, or null. Called off the main thread. */
         fun showing(card: String): MainActivity? {
