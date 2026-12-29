@@ -18,14 +18,15 @@ States:
 | Step details in sheets (each step is one line; a sheet rises from below with its full input and output, or an edit's diff with Copy diff and Open file) | #71165, #76535, #76685 | none (UI only) | waiting for a decision |
 | Attachments when answering an agent's question | #57313 | `question-answer-attachments.v1` | waiting for a decision |
 | Syntax colours and changed-word highlights in diffs | #57266 | none (UI only) | waiting for a decision |
-| A turn that still runs, opened so far into it that its own record is on an older page, reads as working and for how long (here it reads as finished, timed from the first step loaded) | #42496 | none (the frame's `latestTurn`) | next run |
+| A bot whose chat only waits on its own background task says so in the Bots tab ("Waiting on its background task" in place of Working); the engine's bot rows are outside a run's paths | #85010 | none (`waitsOnBackground` in the bot's chat list) | waiting for a decision |
+| The computer's push notifications and the Mac and Linux apps' cards leave out a bare `NO_REPLY` (the phone's cards do); outside a run's paths | #87436 | none | waiting for a decision |
 
 ## Big (proposals)
 
 | Feature | Orca | Capability | State |
 |---|---|---|---|
 | `/mcp` screen: the chat's MCP servers, sign in and reconnect (Claude and Codex chats) | #42224, #51236 | `agent-session.mcp.v1` | waiting for a decision |
-| Switch the agent inside a chat (Claude ↔ Codex), queued while it works; with it, stopping a Codex chat's background commands that hold a queued switch | #54304, #68844, #68972, #83675, #85940 | `switch-provider.v2`, `staged-target-selection.v1` | waiting for a decision |
+| Switch the agent inside a chat (Claude ↔ Codex), queued while it works; with it, stopping a Codex chat's background commands that hold a queued switch | #54304, #68844, #68972, #83675, #85940, #77990 | `switch-provider.v2`, `staged-target-selection.v1`, `confirmed-home-switch.v1` | waiting for a decision |
 | `/fork`: a new chat from this one, with its history | #44250 | chat command | waiting for a decision |
 | Switch account from the usage-limit card | #69188, #76833 | host accounts | waiting for a decision |
 | A bot's chat as Orca mobile draws it: its question on a card answered right in the chat, a line for what it changed in its items, and the updates that came while you were away folded into a line each | #79361, #79391, #79445, #79484, #79488, #79564, #79570, #79598, #79886; #79269, #79272, #79325 | `bots.items.v1`, `bots.item-comment-question-id.v1`, `bots.item-comment-request-id.v1`; the folding needs none | waiting for a decision |

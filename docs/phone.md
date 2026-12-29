@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.85 (2026-12-28). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.86 (2026-12-29). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -273,8 +273,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Steps:** each turn's tool calls, thinking and intermediate replies fold into one row. A finished turn says what it
   did in Orca's words, "2 files edited · 3 commands · 2 files read", its failed calls apart in red ("· 1 failed") and
   then how long it took ("· 31m 1s"); a turn that called no tools says "Worked for 31m 1s · 2 steps", a running one
-  "Working for 2m 3s" with a spinner. What Claude says to you between its steps shows as a reply while it works, and folds with
-  the steps once the turn has its answer. A tap lists each call: what it was for in the agent's own words when it gave
+  "Working for 2m 3s" with a spinner and, on one line under it, what it is at: the command or tool that runs and for how long
+  ("Run the new tests 14s"), else "Thinking". A turn you open far into it reads the same, also when it began on an older page. What Claude says to you between its steps shows as a reply while it works, and folds with
+  the steps once the turn has its answer. A reply the agent ended before a subagent's answer woke it stays in sight. A tap lists each call: what it was for in the agent's own words when it gave
   them (Claude's commands carry a description: "Run the new tests"), with the command under it, else the tool and
   its command, file or pattern. A command reads by what it runs, as in Orca: without the `cd … &&`, `set` and comment
   lines before it, "…" standing for the lines after. A call that failed shows in red with its error line under it (the last line of its
@@ -290,8 +291,10 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   again shows only the lines that changed, where the chat's host sends the edit's real diff. A tap on a file opens its diff in
   the card, with **Open file** under it; a tap on the card's header folds it. There is no card where the chat's computer has
   Orca's own setting for it off (read when the chat opens).
-- **Silent answers:** `NO_REPLY`, a bot's word for having nothing to say, never shows, nor while it is written. A turn that
-  did nothing else leaves no row; one that ran tools keeps its steps; and when you were the one who asked, it reads "Nothing to report".
+- **Silent answers:** `NO_REPLY`, a bot's word for having nothing to say, never shows, nor while it is written, nor as a card's last
+  message. A turn that did nothing else leaves no row; one that ran tools keeps its steps; one that changed files ends with their card; and
+  when you were the one who asked and no file changed, it reads "Nothing to report". Outside a bot's chat only that exact word counts, so an
+  answer such as `NO_REPLY.md` shows.
 
   | The files card (light) | (dark) |
   |---|---|
@@ -599,8 +602,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   file edits made since, yours included; without a snapshot the switch is off and says why. The pencil shows where that
   computer takes a rewind from a paired device and the chat's agent can go back, on messages that started a turn: not on
   one that joined a running turn, one the agent never took, or anything before the last `/clear`, and never in a group
-  member's chat. It is dimmed while the agent works, asks something, has background tasks or has messages queued, and a
-  tap says so. A rewind the computer refuses says why and changes nothing. If the answer is lost, the message returns to the
+  member's chat. It is dimmed while the agent works, asks something, has background tasks or has messages queued (one that
+  came back to you, or whose send failed, does not count), and a tap says so. A rewind the computer refuses says why and changes nothing. If the answer is lost, the message returns to the
   field anyway and the chat says that Orca couldn't confirm it.
 
   | Edit and resend (light) | (dark) | Back in the field (light) | (dark) |
@@ -656,7 +659,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | A reply's file links (light) | (dark) | An image (light) | A text file (dark) |
   |---|---|---|---|
   | ![](screenshots/phone-chat-files-light.png) | ![](screenshots/phone-chat-files-dark.png) | ![](screenshots/phone-file-image-light.png) | ![](screenshots/phone-file-text-dark.png) |
-- **Visuals and images:** a reply's `::orca-visual` page shows inline in a sandboxed frame (its own scripts run, it
+- **Visuals and images:** a reply's `::orca-visual` page (or an image it names in a page's place) shows inline in a sandboxed frame (its own scripts run, it
   never reaches the board), sized to its content; photos you attached show in your message. An image a turn's steps
   showed the agent (a screenshot it read, an image a tool returned) shows under the steps, as in Orca mobile: a
   thumbnail that loads when scrolled near (a fixed-size frame until then), the copy the agent's read returned if the file
@@ -1396,6 +1399,14 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   `citation()` a Codex citation. `chat.options` carries `turnDiffs: false` where the host's `settings.get` says `nativeChatTurnDiffSummary` is off;
   a host that leaves it out or refuses shows the card. A sent message the host queues instead lets go of the view (`followPin()`), and
   a transcript too short to scroll asks for older pages itself, four at most, then when pulled.
+- **Turns on older pages, replies a helper's answer splits, alerts** (Orca mobile 0.0.86, #42496, #67154, #91376, #87422, #89549, #88632,
+  #90547, #91511, #88909): a frame's `latestTurn` goes to the browser as `turn` when it changes (`ChatHead.turn`), and lib.js `chatItems()` adds that record
+  while the chat holds rows of the turn but not the record itself. `cutNeedsOlder()` asks for older pages, five at most, when an empty wake turn follows
+  a usage limit whose turn began before the first page. A status item's `replyEnd` is Orca's `reply-boundary` marker, and an event saved only
+  under its provider's name (`claude · …`) has no text. `ChatQueued.held` is a queued message that waits for you. **`chat.read {key}`** tells the chat's
+  host it was read up to the last frame's cursor (`agentSession.acknowledgeAttention`, gated on `agent-session.attention-ack.phone.v1`), which
+  withdraws the alerts Orca sent for it: chat.js `noteRead()` sends it once per turn's end or prompt, with the latest in view and the page on screen.
+  `filesKept` on a rewind says that files of unknown age were left in place.
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's

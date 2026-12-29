@@ -142,6 +142,8 @@ test('markdown: a Claude Code insight is a titled quote, not two lines of dashes
 test('splitVisuals', () => {
   assert.deepEqual(splitVisuals('Here:\n::orca-visual{file="chart.html" title="Usage"}\nDone'),
     [{ text: 'Here:' }, { visual: 'chart.html', title: 'Usage' }, { text: 'Done' }])
+  assert.deepEqual(splitVisuals('::orca-visual{file="shot-1.PNG"}'), [{ visual: 'shot-1.PNG', title: null }])
+  assert.deepEqual(splitVisuals('::orca-visual{file="notes.txt"}'), [{ text: '::orca-visual{file="notes.txt"}' }])
   assert.deepEqual(splitVisuals('::orca-visual{file="../x.html"}'), [{ text: '::orca-visual{file="../x.html"}' }])
   assert.deepEqual(splitVisuals('inline ::orca-visual{file="a.html"} no'), [{ text: 'inline ::orca-visual{file="a.html"} no' }])
 })
@@ -1184,6 +1186,60 @@ test('usage limit: the cut is the latest root turn a limit failed, with nothing 
   assert.deepEqual(rows.map((r) => r.kind), ['user', 'limit', 'compaction'])
 })
 
+test('a turn whose own record is on an older page reads as running, from when the host says', () => {
+  const chat = { items: new Map() }, steps = [it('b8', 80, 'tool-call', { name: 'Bash', turn: 'T', at: 8000 }), it('a9', 90, 'message', { role: 'assistant', text: 'So far', turn: 'T', at: 9000 })]
+  const record = (state, more) => ({ id: 'T', seq: -1, idx: 0, rev: 0, kind: 'turn', turnId: 'turn-1', state, startedAt: 1000, ...more })
+  applyFrame(chat, { page: { items: steps, hasOlder: true, working: true }, turn: record('running') })
+  const head = () => chatRows(chatItems(chat), 61_000).find((r) => r.kind === 'steps')
+  assert.deepEqual([head().running, head().ms], [true, 60_000])
+  assert.equal(runningTurn(chatItems(chat)), 'turn-1')
+  // It ends, and another begins: the first keeps its own time.
+  applyFrame(chat, { items: [], working: false, turn: record('completed', { endedAt: 31_000 }) })
+  assert.deepEqual([head().running, head().ms], [false, 30_000])
+  applyFrame(chat, { items: [it('T2', 100, 'turn', { state: 'running', startedAt: 40_000 })], working: true, turn: { ...record('running'), id: 'T2' } })
+  assert.deepEqual([head().ms, chatItems(chat).filter((x) => x.kind === 'turn').length], [30_000, 2])
+  // Its page scrolled in: the loaded record is the one.
+  addOlder(chat, { items: [it('T', 1, 'turn', { state: 'completed', startedAt: 1000, endedAt: 31_000 })], hasOlder: false })
+  assert.equal(chatItems(chat).filter((x) => x.id === 'T').length, 1)
+})
+
+test('usage limit: a card whose turn is on an older page asks for it, past an empty wake turn only', () => {
+  const row = { id: 'l', kind: 'status', turn: 't', limit: { resetsAt: 5000 }, seq: 3 }, turn = { id: 't', kind: 'turn', state: 'completed', outcome: 'failure', seq: 1 }
+  const wake = { id: 'w', kind: 'turn', state: 'completed', outcome: 'success', opener: 'w', seq: 4 }, notice = { id: 'n', kind: 'message', role: 'system', turn: 'w', text: 'Task done', seq: 5 }
+  assert.equal(cutNeedsOlder([row, wake, notice], false), true)
+  assert.equal(cutNeedsOlder([turn, row, wake, notice], false), false, 'it is here')
+  assert.equal(cutNeedsOlder([row, { id: 'u', kind: 'message', role: 'user', seq: 3.5 }, wake, notice], false), false, 'a message sent since')
+  assert.equal(cutNeedsOlder([row, wake, { ...notice, role: 'assistant' }], false), false, 'the wake turn answered')
+  assert.equal(cutNeedsOlder([row, wake, notice], true), false)
+})
+
+test('chatRows: a reply that ended before a subagent\'s answer woke the agent stays in sight', () => {
+  const say = (id, seq, text) => it(id, seq, 'message', { role: 'assistant', text, turn: 'T' })
+  const items = (second) => [it('u', 1, 'message', { role: 'user', text: 'go' }), it('T', 2, 'turn', { state: 'completed', startedAt: 1000, endedAt: 9000 }), it('b1', 3, 'tool-call', { name: 'Bash', turn: 'T' }),
+    say('a0', 4, 'Looking'), it('b2', 5, 'tool-call', { name: 'Bash', turn: 'T' }), say('a1', 6, 'Started it.'), it('x', 7, 'status', { turn: 'T', replyEnd: true }), it('b3', 8, 'tool-call', { name: 'Read', turn: 'T' }), say('a2', 9, second)]
+  const rows = chatRows(items('It is done.'), 9000)
+  assert.deepEqual(rows.map((r) => r.id), ['u', 'T:steps', 'a1', 'a2'])
+  assert.deepEqual(rows[1].items.map((i) => i.id), ['b1', 'a0', 'b2', 'b3'])
+  assert.deepEqual(chatRows(items('Started it.'), 9000).map((r) => r.id), ['u', 'T:steps', 'a2'], 'said again word for word, once')
+})
+
+test('chatRows: a running turn says what it is at', () => {
+  const T = it('T', 1, 'turn', { state: 'running', startedAt: 1000 }), call = (id, seq, state, more) => it(id, seq, 'tool-call', { name: 'Bash', turn: 'T', state, ...more })
+  const at = (...items) => { const a = chatRows([T, ...items], 9000).find((r) => r.kind === 'steps').at; return a?.id ?? a }
+  assert.equal(at(call('b1', 2, 'completed'), call('b2', 3, 'running'), call('s', 4, 'running', { sub: true })), 'b2')
+  assert.equal(at(call('b1', 2, 'completed')), 'thinking')
+  assert.equal(at(call('b1', 2, 'completed'), it('a', 3, 'message', { role: 'assistant', text: 'So', turn: 'T' })), undefined, 'words being written')
+  assert.equal(at(call('b1', 2, 'running'), it('q', 3, 'question', { resolution: 'pending', turn: 'T' })), undefined, 'it waits for the person')
+  assert.equal(at(), undefined, 'nothing done yet')
+})
+
+test('www. addresses and emails are links, parts of other names are not', () => {
+  const hrefs = (s) => [...markdown(s).matchAll(/href="([^"]*)"/g)].map((m) => m[1])
+  assert.deepEqual(hrefs('See www.example.museum/a_b, or write to ana.b+x@mail.example.studio.'), ['https://www.example.museum/a_b', 'mailto:ana.b+x@mail.example.studio'])
+  assert.deepEqual(hrefs('https://www.example.org/x and [me](mailto:me@example.org)'), ['https://www.example.org/x', 'mailto:me@example.org'])
+  for (const s of ['icon@2x.png', 'git@example.org:me/app.git', '/srv/me@example.org/a.txt', 'C:\\jo@example.dev\\a.md', 'müller@example.org x'.replace('m', ''), 'www.', '`me@example.org`', 'npm i pkg@1.2.3']) assert.deepEqual(hrefs(s), [], s)
+})
+
 test('usage limit: the card, its switch and Continue, as Orca mobile shows them', () => {
   const cut = { turnItemId: 't', resetsAt: 10_000 }
   const caps = ['agent-session.usage-limit-auto-continue.phone-cancel.v1', 'agent-session.usage-limit-auto-continue.phone-resume.v1']
@@ -1236,7 +1292,7 @@ test('a reply that is only NO_REPLY is no row, nor while it is written', () => {
   const turn = (state, more) => it('T', 2, 'turn', { state, startedAt: 2000, endedAt: state === 'running' ? undefined : 5000, opener: 'claude:session:turn', ...more })
   const say = (text, seq = 9) => it(`a${seq}`, seq, 'message', { role: 'assistant', text, turn: 'T' })
   const thought = it('r', 3, 'message', { role: 'reasoning', text: 'nothing to do', turn: 'T' }), tool = it('b', 4, 'tool-call', { name: 'Bash', turn: 'T' })
-  const kinds = (...items) => chatRows(items, 9000).map((r) => r.kind)
+  const kinds = (...items) => chatRows(items, 9000, true).map((r) => r.kind), ordinary = (...items) => chatRows(items, 9000).map((r) => r.kind)
   for (const text of ['N', 'NO_', 'NO_REP', '**NO_REPLY']) assert.deepEqual(kinds(mail, turn('running'), say(text)), ['agent', 'steps'], text)
   assert.deepEqual(kinds(mail, turn('running'), say('NO, that fails')), ['agent', 'reply', 'steps'])
   assert.deepEqual(kinds(mail, turn('running'), say('NO', 3), tool), ['agent', 'steps', 'reply'], 'something came after it: it was whole')
@@ -1249,6 +1305,12 @@ test('a reply that is only NO_REPLY is no row, nor while it is written', () => {
   // Words before the marker are the answer; the marker's name inside other words is text.
   const rows = chatRows([mail, turn('completed'), say('The build is green.', 8), say('NO_REPLY')], 9000)
   assert.deepEqual(rows.map((r) => r.item?.id), ['u', 'a8'])
+  // Outside a bot's chat only the bare word is the marker.
+  for (const text of ['NO_REPLY.md', '`NO_REPLY`']) assert.deepEqual(ordinary(user(), turn('completed'), say(text)), ['user', 'reply'], text)
+  assert.deepEqual(ordinary(user(), turn('running'), say('NO_REP')), ['user', 'steps'])
+  assert.deepEqual(ordinary(user(), turn('completed'), thought, say(' NO_REPLY\n')), ['user', 'silent'])
+  // Files it changed say what it did: the card, not "nothing to report".
+  assert.deepEqual(ordinary(user(), turn('completed'), { ...tool, edits: [{ path: 'a.txt', added: 1, removed: 0, patch: '+x' }] }, say('NO_REPLY')), ['user', 'steps', 'files'])
   for (const text of ['NO_REPLY_TOKEN is set', 'NO_REPLY means silence']) assert.deepEqual(kinds(mail, turn('completed'), say(text)), ['agent', 'reply'], text)
 })
 
@@ -1336,7 +1398,7 @@ test('mentions: a pick is a label in the field and its text in the message', asy
   assert.match(html, /<span class="mention" title="orca_session_id:62e9c311-a614-481f-a7d6-e98cfa8062eb">@MCP dev work<\/span>/)
   assert.match(html, /<span class="mention">@Scout › chat c-9<\/span>/)
   assert.match(html, /<span class="mention">@Re\[s\]<\/span>/)
-  assert.match(html, /me@x\.com @someone<\/p>$/)
+  assert.match(html, />me@x\.com<\/a> @someone<\/p>$/)
   assert.doesNotMatch(markdown('`@A (orca_session_id:x)`'), /mention/)
 })
 
@@ -1581,7 +1643,7 @@ test('queue refusal: Orca\'s queue reasons in the phone\'s language, else the ho
 
 // MARK: Edit and resend
 
-import { queuedLabel, usageNow, REWIND_CAP, returnedMessage, returnedText, rewindBlock, rewindTargets, rewindWords } from './lib.js'
+import { chatItems, cutNeedsOlder, runningTurnId as runningTurn, queuedLabel, usageNow, REWIND_CAP, returnedMessage, returnedText, rewindBlock, rewindTargets, rewindWords } from './lib.js'
 
 const rwItem = (id, seq, kind, more = {}) => ({ id, seq, idx: 0, rev: 1, kind, ...more })
 const rwUser = (id, seq, more = {}) => rwItem(id, seq, 'message', { role: 'user', text: id, rewindable: true, ...more })
@@ -1601,8 +1663,9 @@ test('rewindTargets: the person\'s own turn openers, past the last /clear, where
 test('rewindBlock: only an idle, connected chat with nothing queued', () => {
   const at = (more, items = []) => rewindBlock(rwChat(items, more))
   assert.equal(at({}), null)
-  for (const m of [{ working: true }, { queued: [{ id: 'q' }] }, { tasks: [{ kind: 'command' }] }, { pending: [{ state: 'sending' }] }]) assert.equal(at(m), 'busy', JSON.stringify(m))
+  for (const m of [{ working: true }, { queued: [{ id: 'q' }, { id: 'r', held: true }] }, { tasks: [{ kind: 'command' }] }, { pending: [{ state: 'sending' }] }]) assert.equal(at(m), 'busy', JSON.stringify(m))
   assert.equal(at({ pending: [{ state: 'failed' }] }), null)
+  assert.equal(at({ queued: [{ id: 'r', held: true }] }), null, 'one that waits for the person stays through a rewind')
   assert.equal(at({}, [rwItem('p', 1, 'approval', { resolution: 'pending' })]), 'busy')
   for (const m of [{ live: false }, { reconnecting: true }, { ended: true }, { epoch: null }]) assert.equal(at(m), 'unavailable', JSON.stringify(m))
   assert.equal(at({ rewinding: 'u1', working: true }), 'pending')
