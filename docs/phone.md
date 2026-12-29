@@ -978,7 +978,7 @@ browser's app keeps working without it. Android 12 or newer.
   - **An image from the keyboard** (its clipboard, a sticker) is attached too.
 - **New versions:** the board shows **A new version of the Android app is ready** when the computer has one; **Update**
   downloads it and Android asks before installing. Changes to the screens arrive by themselves, as in the browser.
-- **A bot's app on the home screen:** **Pin to home screen** in [its ⋯ menu](bot-apps.md#using-it).
+- **A bot's app on the home screen:** **Pin to home screen** in [its ⋯ menu](bot-apps.md#using-it). It opens in a window of its own, with its own card in Recents.
 - **Not carried over:** what the browser kept: drafts, the saved board and chats, the Orca mobile ids and this phone's settings
   start empty.
 
@@ -1203,7 +1203,7 @@ outside, downloads go through Android's download manager, Back walks the page's 
 - The app asks Android to promote it (`setRequestPromotedOngoing`; the permission `POST_PROMOTED_NOTIFICATIONS` is granted at
   install). A Live Update allows no layout of its own and no conversation style, so it is plain text with one action.
 
-**On the phone** (`Notes.kt`, `Chat.kt`, `BubbleActivity.kt`)
+**On the phone** (`Notes.kt`, `Chat.kt`, `BubbleActivity.kt`, `BotActivity.kt`)
 
 - A conversation is a `MessagingStyle` notification with a long-lived shortcut named after the card. The shortcut is never
   removed, only at a change of computer: Android keeps the person's choices by it. It also puts the last chats under a
@@ -1216,6 +1216,12 @@ outside, downloads go through Android's download manager, Back walks the page's 
 - A bot's picture is fetched once from `/avatars/` over Tailscale and kept. The notification goes up at once with the
   bot's letters, and again without a sound when the picture came.
 - The summary of a project is the app's own count of what it shows.
+- A bot's window is `BotActivity`: the same pages at `/?bot=<bot>`, in a task per bot (`documentLaunchMode="intoExisting"`, the bot in the intent's data).
+  - The page (`botWindow` in `shell.js`) puts the bot's app first in its history, with no tabs under it. Its own back arrow asks the app (`back {steps}`), which past the
+    first screen goes to the home screen; the phone's Back does the same. `window {name, …picture}` names the card in Recents.
+  - Its icon only brings an open window back; a notification also takes it to `#chat=app:<bot>`. An icon pinned before these windows names
+    `MainActivity`, which opens the bot's and corrects the icon, the first time it is tapped.
+  - Another computer closes these windows (`BotActivity.closeAll`). A share never goes to one.
 - A bubble is `BubbleActivity`: the same pages in a task of its own for each chat. Removing its notification would close it, so
   while it is open a `clear` only takes the buttons away, and closing it removes the notification.
 

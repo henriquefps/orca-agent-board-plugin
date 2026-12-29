@@ -63,7 +63,18 @@ class NotesTest {
         val s = c.getSystemService(ShortcutManager::class.java).pinnedShortcuts.single()
         assertEquals("Flat Scout", s.shortLabel)
         assertEquals("#app=Local%7Cfolder%3Ascout", s.intent!!.getStringExtra(MainActivity.HASH))
-        assertEquals(MainActivity::class.java.name, s.intent!!.component!!.className)
+        assertEquals(BotActivity::class.java.name, s.intent!!.component!!.className)
+    }
+
+    /** A bot's app opens in its window, the one its icon opens; a chat in the app's. */
+    @Test fun aBotsNoteOpensItsWindow() {
+        Notes.post(c, note(card = "app:Mac|scout", more = arrayOf("chat" to false)))
+        Notes.post(c, note(card = "a"))
+        val bot = shadowOf(shown("card:app:Mac|scout")!!.contentIntent).savedIntent
+        assertEquals(BotActivity::class.java.name, bot.component!!.className)
+        assertEquals("#chat=app%3AMac%7Cscout", bot.getStringExtra(MainActivity.HASH))
+        assertEquals("the same task", BotActivity.intent(c, "Mac|scout").data, bot.data)
+        assertEquals(MainActivity::class.java.name, shadowOf(shown("card:a")!!.contentIntent).savedIntent.component!!.className)
     }
 
     @Test fun aNoteIsAConversationWithOnePicture() {

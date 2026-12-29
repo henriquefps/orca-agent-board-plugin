@@ -115,9 +115,9 @@ class ShellPlugin : Plugin() {
 
     // MARK: Sharing into a chat (web/share.js)
 
-    /** What other apps shared and no draft has yet. The app's page takes it, never a bubble's. */
+    /** What other apps shared and no draft has yet. The main window takes it, never a bubble or a bot's. */
     @PluginMethod
-    fun shares(call: PluginCall) = call.resolve(JSObject().put("shares", JSONArray(if (activity is BubbleActivity) emptyList<JSONObject>() else Shares.all(context))))
+    fun shares(call: PluginCall) = call.resolve(JSObject().put("shares", JSONArray(if (activity is BubbleActivity || activity is BotActivity) emptyList<JSONObject>() else Shares.all(context))))
 
     /** Its chat was chosen (`{id, card}`). */
     @PluginMethod
@@ -140,6 +140,23 @@ class ShellPlugin : Plugin() {
     /** An icon on the home screen for a bot's app (`{bot, name}` and its picture); Android asks the person. */
     @PluginMethod
     fun pin(call: PluginCall) = run(call) { Chat.pin(context, call.data); call.resolve() }
+
+    /** Whose window this is (`{name}` and its picture), for its card in Recents. */
+    @PluginMethod
+    fun window(call: PluginCall) = run(call) {
+        val o = JSONObject(call.data.toString()).put("bot", call.getString("name")!!)
+        Chat.fetch(context, o)
+        val picture = Chat.round(context, o)
+        activity.runOnUiThread { (activity as? BotActivity)?.name(call.getString("name")!!, picture) }
+        call.resolve()
+    }
+
+    /** The page's back arrow in a bot's window (`{steps}`): as the phone's Back. */
+    @PluginMethod
+    fun back(call: PluginCall) {
+        activity.runOnUiThread { (activity as MainActivity).back(call.getInt("steps", 1)!!) }
+        call.resolve()
+    }
 
     /** Asks for another computer's address. */
     @PluginMethod

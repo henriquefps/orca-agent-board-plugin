@@ -5,7 +5,7 @@
 import { appHash, bindingOf, linkOf } from './lib.js'
 import { atScreen, barOf, broken as pageBroken, closePage, deep, drawPage, hasList, initPage, openKept, pageApp, press, requests, retry, showsList, typedIn } from './botpage.js'
 import { place } from './update.js'
-import { shell, shellApp } from './shell.js'
+import { botWindow, shell, shellApp, stepBack } from './shell.js'
 
 let ui = null
 /** The app on screen: its bot, the engine's last line, and what is only this page's (`why`: the item decided last, which
@@ -14,6 +14,8 @@ let ui = null
 const A = { screen: '', list: false, savedAt: 0, opened: false, bot: null, app: null, open: null, filter: null, why: null, other: false, endsAt: 0, tappedAt: 0, timer: 0, tick: 0, again: 0, error: '', show: null }
 /** Where each app was left: its filter and scroll. */
 const left = new Map(place?.app ? [place.app] : [])
+/** The mark of the pages that run (each window's own: one that starts says nothing about another's). */
+const LOADING = botWindow ? `baLoading:${botWindow}` : 'baLoading'
 const $ = (sel, el = document) => el.querySelector(sel)
 const set = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html } }
 const TONE = { attention: 'c-waiting', progress: 'c-working', good: 'c-passing', bad: 'c-failed', quiet: 'dim' }
@@ -22,10 +24,10 @@ const TONE = { attention: 'c-waiting', progress: 'c-working', good: 'c-passing',
 export function initBotApp(u) {
   ui = u
   // Pages that were loading when this page last ended: one of them may be what froze it, so they wait for a tap.
-  stuck = new Set(ui.store.get('baLoading', []))
-  ui.store.set('baLoading', [])
+  stuck = new Set(ui.store.get(LOADING, []))
+  ui.store.set(LOADING, [])
   // One that froze the app never gets here: a page still loading when the app reloads or closes did nothing wrong.
-  addEventListener('pagehide', () => ui.store.set('baLoading', []))
+  addEventListener('pagehide', () => ui.store.set(LOADING, []))
   initPage(u, A, { draw, value, loading, stuck: (key) => stuck.has(key), freed: (key) => stuck.delete(key), onList: () => openList(), ask: (f, id, actions) => askFor(f, id, part(actions)) })
   addEventListener('message', (e) => {
     const f = [...document.querySelectorAll('#botapp .ba-page')].find((x) => x.contentWindow === e.source)
@@ -77,7 +79,7 @@ export function hideApp() {
   clearInterval(A.tick)
   Object.assign(A, { bot: null, app: null, show: null })
   for (const f of document.querySelectorAll('#botapp .ba-page')) clearTimeout(f._late)
-  ui.store.set('baLoading', [])
+  ui.store.set(LOADING, [])
   $('#botapp').hidden = true
   document.documentElement.classList.remove('in-app')
   ui.quietly('app.close')
@@ -265,7 +267,7 @@ const SLOW = 8000, TALL = 900
 const broken = new Set()
 let stuck = new Set()
 const pageKey = (c) => `${A.bot}|${c.id}|${A.app.screens?.find((s) => s.used)?.id}`
-const loading = (key, on) => ui.store.set('baLoading', [...ui.store.get('baLoading', []).filter((k) => k !== key), ...(on ? [key] : [])])
+const loading = (key, on) => ui.store.set(LOADING, [...ui.store.get(LOADING, []).filter((k) => k !== key), ...(on ? [key] : [])])
 
 function pageHtml(c) {
   const { t, esc } = ui, title = text(c.title), key = pageKey(c)
@@ -483,7 +485,7 @@ function listSheet(id) {
 }
 
 /** A bot's picture as the Android app takes it (as the engine's notes have it). */
-const picture = (v) => v.kind === 'image' ? { img: v.path?.split('/').pop() } : v.kind === 'emoji' ? { emoji: v.text } : v.mascot ? { mascot: v.mascot, tile: v.tile, rim: v.rim } : {}
+export const picture = (v) => v.kind === 'image' ? { img: v.path?.split('/').pop() } : v.kind === 'emoji' ? { emoji: v.text } : v.mascot ? { mascot: v.mascot, tile: v.tile, rim: v.rim } : {}
 
 function menu() {
   const { t, icon } = ui
@@ -535,7 +537,7 @@ function sendOther() {
 /** A tap in the app (`ba-*`); true when it was one. */
 export async function appAct(act, d) {
   // From a page that broke, out of the app at once, however many steps it took.
-  if (act === 'ba-back') { if (A.app && pageApp() && !A.list && pageBroken()) history.go(-deep()); else history.back(); return true }
+  if (act === 'ba-back') { stepBack(A.app && pageApp() && !A.list && pageBroken() ? deep() : 1); return true }
   const a = A.app
   if (!a) return true
   switch (act) {

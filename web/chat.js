@@ -10,6 +10,7 @@ import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, 
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
+import { stepBack } from './shell.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 import { sharedFile, sharedLanded, sharedRemoved, suggestTarget } from './share.js'
 
@@ -2045,7 +2046,7 @@ async function onClick(e) {
   if (!b || !C) return
   const d = b.dataset
   switch (d.c) {
-    case 'back': return history.back()
+    case 'back': return stepBack()
     case 'others': return othersSheet()
     case 'menu': return menuSheet()
     // ↑ under a reply: its start at the top of the view, as Orca's; the transcript stops following the latest.

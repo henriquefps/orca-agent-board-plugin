@@ -42,12 +42,17 @@ class SetupActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.error).visibility = View.GONE
         thread {
             val error = check(origin)
+            val was = Computer(this).server
             if (error == null) Computer(this).connect(origin)
             runOnUiThread {
                 button.isEnabled = true
                 button.setText(R.string.setup_connect)
                 if (error != null) return@runOnUiThread say(error)
-                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                val moved = was != null && was != origin
+                // A bot's window that did not find the computer comes back as that; none of another computer's bots.
+                val bot = BotActivity.botOf(intent).takeIf { !moved }
+                startActivity((bot?.let { BotActivity.intent(this, it) } ?: Intent(this, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                if (moved) BotActivity.closeAll(this)
             }
         }
     }

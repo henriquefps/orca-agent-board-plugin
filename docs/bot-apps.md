@@ -47,8 +47,10 @@ Demo data (`agent-board-engine --serve <port> --demo`): Flat Scout, whose flats 
   decisions and rules stay. The bot hears of it with your next decisions (**Undo** until then), and its next change starts from the screen you chose.
   An earlier screen shows every item of today: one it has no filter for is under **Others**, or with what waits for you when it does.
 - **A block of the bot's own** (a chart, a map) may be among the others. A touch on an item there opens that item with its buttons; you decide there, and land on its line with **Undo**.
-- **Pin to home screen** (⋯, in the Android app): an icon with the bot's picture and name that opens its app. When the bot has no app any more it opens its
-  chat, or the Bots tab when the bot is gone. The row is not in a browser, nor in an Android app from before it.
+- **Pin to home screen** (⋯, in the Android app): an icon with the bot's picture and name that opens its app in a window of its own, one per bot, beside the main one:
+  each stays where it was left, and Recents has a card for each, with the bot's name and picture. The icon returns to the open window as it is. Back (or the arrow) at the app's first screen
+  leaves for the home screen. The app's notifications open in that window too. When the bot has no app any more the window has its
+  chat, or the Bots tab when the bot is gone. A bot opened from the Bots tab stays in the main window. The row is not in a browser, nor in an Android app from before it.
 - **Bots of every computer** the board reads over OrcaLink have their app there, Windows included. A computer that is only read through the CLI (not paired in Settings › Connection) gives none.
 - **The bot's computer is off or away** for more than a minute: the app says so and shows the last it had. You decide as always; the bot gets it, once, when its computer is back.
 
@@ -119,7 +121,8 @@ its Home Chat, once.
   `open` (the notification's), `parts` (name and hash), `typed` (the addresses its page sent in actions), `direct` (its program can run here), `screens` (the kept ones: `id`, `at`, `title`, `used`), `change` (until answered: `back`, `title`, `why`) and `home`; `gone` when it has none. `app.decide {bot, component, event, target, text}`, `app.undo {bot, decision}`, `app.send`,
   `app.hold {bot, on}`, `app.mute {bot, on}`, `app.use {bot, screen}`, `app.keep {bot}` (the change was seen), `app.close`. While the engine has not read the bots yet (it just started) each is refused with `not_ready`, and the page asks again. The engine takes only what the screen declares for an item that is there, in its state.
 - **Addresses:** `#app=<bot>`, `#app=<bot>/<item>` and `#app=<bot>?<screen of its page>`. A notification's id is `app:<bot>`, so both kinds of phone open `#chat=app:<bot>`, which the page takes to
-  the app at what the notification opens. A pinned icon opens `#app=<bot>` (`Chat.pin`, `OrcaShell.pin`; `status().pins` says the app and the launcher can).
+  the app at what the notification opens. A pinned icon opens `#app=<bot>` (`Chat.pin`, `OrcaShell.pin`; `status().pins` says the app and the launcher can),
+  in the bot's window ([how](phone.md#the-android-app-1)).
 - **The page** (`web/botapp.js`) draws everything the bot wrote as text, but a Custom page, and checks a link again before it makes one.
 - **Logs** have counts and codes only.
 

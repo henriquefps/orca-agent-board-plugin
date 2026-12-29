@@ -1,15 +1,14 @@
 package dev.hfps.orcaagents
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Typeface
-import android.net.Uri
 import androidx.core.app.Person
 import androidx.core.content.LocusIdCompat
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -45,7 +44,7 @@ object Chat {
             .setCategories(if (o.optBoolean("takes")) setOf(SHARE) else emptySet())
             .setShortLabel(person.name!!)
             .setIcon(person.icon).setPerson(person).setLongLived(true).setLocusId(LocusIdCompat(id))
-            .setIntent(Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromParts("orca-open", chat, null)).putExtra(MainActivity.HASH, MainActivity.chatHash(chat)))
+            .setIntent(MainActivity.opens(c, chat, MainActivity.chatHash(chat)))
             .build()
         ShortcutManagerCompat.pushDynamicShortcut(c, s)
     }
@@ -57,7 +56,7 @@ object Chat {
         val name = o.optString("name").ifEmpty { c.getString(R.string.app_name) }
         val s = ShortcutInfoCompat.Builder(c, "app:$bot").setShortLabel(name)
             .setIcon(IconCompat.createWithAdaptiveBitmap(picture(c, JSONObject(o.toString()).put("bot", name))))
-            .setIntent(Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromParts("orca-app", bot, null)).putExtra(MainActivity.HASH, MainActivity.appHash(bot)))
+            .setIntent(BotActivity.intent(c, bot))
             .build()
         return ShortcutManagerCompat.requestPinShortcut(c, s, null)
     }
@@ -131,6 +130,17 @@ object Chat {
         }
         canvas.drawColor(color(c, bot.ifEmpty { o.optString("group") }))
         write(canvas, letters, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD })
+        return out
+    }
+
+    /** The part every mask shows, in a circle: Recents draws a picture as it comes. */
+    fun round(c: Context, o: JSONObject): Bitmap {
+        val out = createBitmap(SEEN, SEEN)
+        val edge = -(SIDE - SEEN) / 2f
+        Canvas(out).apply {
+            clipPath(Path().apply { addCircle(SEEN / 2f, SEEN / 2f, SEEN / 2f, Path.Direction.CW) })
+            drawBitmap(picture(c, o), edge, edge, null)
+        }
         return out
     }
 
