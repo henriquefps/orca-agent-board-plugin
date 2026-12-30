@@ -3,7 +3,7 @@
 // title, one sentence saying what it covers, its controls in groups). app.js routes the hash here; Back goes
 // screen → list → board, and the list comes back where it was scrolled. Everything saves on change. A screen marked
 // `under` is reached from another screen, not the list (AI costs, from Inbox).
-import { niceCeil, parseHostId, parseUsd, usdNumber } from './lib.js'
+import { niceCeil, parseHostId, parseUsd, shortWhen, usdNumber } from './lib.js'
 import { pushIsOn, pushScreen } from './push.js'
 import { silenceScreen } from './silence.js'
 import { shellApp, shellUpdate } from './shell.js'
@@ -50,7 +50,7 @@ function valueOf(id) {
     case 'notifications': return pushLabel
     case 'card-tap': return store.get('tapOpens', 'chat') === 'chat' ? t('Chat') : t('Orca mobile')
     case 'inbox': return store.get('inboxOff', false) ? t('Off') : inboxBranches() ? t('All branches') : t('Main only')
-    case 'tasks': return !ledger ? '' : ledger.on ? t('On') : t('Off')
+    case 'tasks': return !ledger ? '' : ledger.source ? t('Task service') : ledger.on ? t('On') : t('Off')
     case 'machines': return hosts.length ? t(hosts.length === 1 ? '%d machine' : '%d machines', hosts.length) : t('None')
     case 'orca-mobile': {
       const ids = ui.hostIds()
@@ -85,6 +85,12 @@ function aiGroup() {
 /** Settings › Tasks: the computer's switch, today's spend (it opens AI costs) and the model that reads the turns. */
 function tasksGroups() {
   const { t, row, group } = ui, l = ledger, none = !!l.missing.length
+  if (l.source) { // the agents keep them there: nothing to switch here
+    const at = l.source.updatedAt
+    return group([row(t('Task service'), { sub: l.source.host }), row(t('Last updated'), { value: at ? shortWhen(at, ui.S.locale) : t('Not yet'),
+      sub: l.source.trouble && t(l.source.trouble === 'refused' ? 'The task service refuses this computer\'s token.' : 'The task service can\'t be reached.') })],
+      { note: t('Your agents keep the tasks there; this computer shows a copy and reads no chat for them. To change one, comment on it or tell an agent.') })
+  }
   return group([row(t('Tasks'), { on: l.on && !none, act: 'tasks-on', disabled: none,
     sub: l.offByLimit ? t('Off: monthly limit of %@ reached', usd(l.limit)) : t('Keeps each task\'s state, steps and pull requests as your chats go on.') }),
   row(t('Today %@', money(l)), { to: 'ai-costs', sub: t(l.calls === 1 ? '%d call' : '%d calls', l.calls) })],
@@ -314,7 +320,7 @@ function drawScreen() {
   const scr = $('[data-pane="screen"]', view)
   $('h1', scr).textContent = t(s.title)
   const body = $('.set-body', scr)
-  const lead = `<p class="intro">${esc(t(s.lead))}</p>`
+  const lead = `<p class="intro">${esc(t(screen === 'tasks' && ledger?.source ? 'Where the tasks come from, and when this computer last read them.' : s.lead))}</p>`
   const hosts = ui.S.machines?.hosts || []
   switch (screen) {
     case 'appearance': {

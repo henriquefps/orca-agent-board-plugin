@@ -112,6 +112,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .banner.silence > .mark { font-size: 1rem; color: var(--muted-fg); }
 .banner.silence .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 :is(#bt-note, #tk-body) > .banner + * { margin-top: 10px; }
+.banner.tk-trouble { display: flex; align-items: flex-start; font-size: 0.875rem; }
+.tk-trouble > .i { flex: none; margin-top: 2px; font-size: 1.1rem; color: var(--waiting); }
 .banner.error { border-color: color-mix(in srgb, var(--failed) 55%, transparent); color: var(--failed); }
 .banner .acts { display: flex; gap: 8px; justify-content: flex-end; }
 .btn { height: 2.25rem; padding: 0 14px; border-radius: 10px; border: 1px solid var(--input); font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }

@@ -5,7 +5,7 @@ import NIOCore
 import OrcaLink
 
 /// The `Server` the engine's `send` routes to, set once it exists.
-final class ServerBox: @unchecked Sendable { @MainActor var server: Server? }
+final class ServerBox: @unchecked Sendable { @MainActor var server: Server?; @MainActor var demoService: DemoTaskService? }
 
 /// The process: `--version`, `--once` (one snapshot from the real machines), or the protocol on stdio.
 public enum EngineMain {
@@ -168,6 +168,7 @@ public enum EngineMain {
         site.androidDir = env["AGENT_BOARD_ANDROID"] ?? (web as NSString).deletingLastPathComponent + "/android"
         let demo = opts.demo
         site.android = { path, headers, body in
+            if demo, path == "/android/demo", let tasks = await box.demoService, let done = await Demo.serve(body, tasks, box.server?.taskService) { return done }
             if demo, path == "/android/demo", let inbox = await box.server?.inbox { return await Demo.live(body, engine: engine, inbox: inbox, android: android) }
             return await android.handle(path: path, headers: headers, body: body)
         }
@@ -194,18 +195,25 @@ public enum EngineMain {
                 log("inbox: \(inbox.on ? "on" : "off"), AI analysis " + (inbox.missingKeys.count == 2 ? "unavailable (no keys)" : "\(inbox.aiSetting ? "on" : "off")"
                     + (inbox.missingKeys.isEmpty ? "" : ", missing \(inbox.missingKeys.joined(separator: ", "))")))
             }
-            // The tasks' ledger: the demo's invented one (memory only, a reader that answers nothing), else the one kept in the
-            // config folder. The key is the Inbox's.
-            let tasks = Tasks(engine: engine, inbox: inbox, dir: opts.demo ? nil : "\(paths.config)/tasks",
-                              tasks: opts.demo ? Tasks.demo(Demo.snapshot(now: Engine.clock, titles: [:]), now: Engine.clock) : [])
-            tasks.onChange = { [unowned engine] in engine.changed() }
-            if opts.demo { tasks.reader = DemoTaskReader(); tasks.judge = DemoPromptJudge(); tasks.setOn(true) } else {
-                tasks.reader = env["ANTHROPIC_API_KEY"].flatMap { $0.isEmpty ? nil : ClaudeTaskReader(key: $0) }
-                tasks.judge = env["TYPESAFE_API_KEY"].flatMap { $0.isEmpty ? nil : JevPromptJudge(key: $0) }
-                log("tasks: \(tasks.on ? "on" : "off")")
+            // The tasks: a task service's when one is configured (`--demo-task-service`: an invented one), and then the ledger is not
+            // even made; else the ledger, the demo's invented one (memory only, a reader that answers nothing) or the one kept in the
+            // config folder, whose key is the Inbox's.
+            let demoService = opts.demo && args.contains("--demo-task-service") ? DemoTaskService.demo(now: Engine.clock) : nil
+            let service = demoService.map { TaskService(engine: engine, address: URL(string: "https://tasks.example.com")!, dir: nil, call: $0.call) }
+                ?? (opts.demo ? nil : TaskService.configured(env, engine: engine, dir: "\(paths.config)/task-service"))
+            s.connectTasks(service) {
+                let tasks = Tasks(engine: engine, inbox: inbox, dir: opts.demo ? nil : "\(paths.config)/tasks",
+                                  tasks: opts.demo ? Tasks.demo(Demo.snapshot(now: Engine.clock, titles: [:]), now: Engine.clock) : [])
+                if opts.demo { tasks.reader = DemoTaskReader(); tasks.judge = DemoPromptJudge(); tasks.setOn(true) } else {
+                    tasks.reader = env["ANTHROPIC_API_KEY"].flatMap { $0.isEmpty ? nil : ClaudeTaskReader(key: $0) }
+                    tasks.judge = env["TYPESAFE_API_KEY"].flatMap { $0.isEmpty ? nil : JevPromptJudge(key: $0) }
+                    log("tasks: \(tasks.on ? "on" : "off")")
+                }
+                return tasks
             }
-            s.tasks = tasks
-            engine.taskTitle = { [unowned tasks] in tasks.title($0) }
+            if service != nil { log("tasks: from a task service") }
+            service?.start()
+            box.demoService = demoService
             inbox.onNote = { [unowned engine] note in push.notify(note, profiles: engine.prefs.profiles) }
             push.opensChat = { [unowned engine] card in engine.phoneChat(cardId: card) }
             s.inbox = inbox
@@ -243,7 +251,7 @@ public enum EngineMain {
                 apps.observe(snap)
                 push.observe(snap, profiles: engine.prefs.profiles, inbox: notes)
                 apps.rest(snap)
-                if opts.demo { tasks.place(snap); tasks.promptsChanged() } else { tasks.observe(snap) }
+                if opts.demo { s.tasks?.place(snap); s.tasks?.promptsChanged() } else { s.tasks?.observe(snap) }
                 s.chats.boardChanged()
             }
             engine.start()

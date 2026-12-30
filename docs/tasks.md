@@ -5,7 +5,10 @@ conversations and the [Inbox](inbox.md) says what needs an answer; the ledger fo
 something parked, a job handed to another chat that never came back. An agent's own list can't do that: it sees one chat and
 forgets what was put aside, so the engine keeps the ledger from outside.
 
-It is kept by the engine that serves the phone (`agent-board-engine --serve`), one per computer that serves, and is **off by
+The tasks have one of two sources. A computer with a [task service](#from-a-task-service) shows the tasks the agents keep there
+themselves. Every other one has the ledger, which the rest of this page describes.
+
+The ledger is kept by the engine that serves the phone (`agent-board-engine --serve`), one per computer that serves, and is **off by
 default** (Settings › Tasks). The phone app shows and corrects it: one list with the last change first, the same tasks by state
 or by project, filters, and a page per task ([phone.md](phone.md#tasks)).
 
@@ -18,7 +21,100 @@ read and the model's call), `TasksSteps.swift` (what the engine reads in the wor
 waits on the person), `TasksPrompt.swift` (which task a prompt is about), `TasksComment.swift` (the person's comments), `TasksShown.swift` (who has the ball, when the person
 last acted, the answers for old tasks),
 `TasksServe.swift` (the apps' lines and intents, the dry run), `TasksImport.swift` (a list from a
-file), `TasksDemo.swift` (invented data).
+file), `TasksDemo.swift` (invented data). The task service's: `TaskService.swift`, and `TaskServiceDemo.swift` (an invented one).
+
+## From a task service
+
+A task service is a small HTTP service where the agents keep the tasks: the one that takes a piece of work creates the task, notes what
+it did and closes it. With one configured, the engine keeps a copy of its tasks and the phone's Tasks tab shows them ([phone.md](phone.md#tasks-from-a-task-service)).
+
+- **To turn it on**, the engine needs both in its environment, and nothing in Settings:
+
+  | | |
+  |---|---|
+  | `AGENT_BOARD_TASKS_URL` | the service's address, `https://tasks.example.com` |
+  | `AGENT_BOARD_TASKS_TOKEN` | a token it accepts |
+
+  They come as the AI keys do ([phone.md](phone.md#setup-on-the-computer)): the service's start script runs the engine under `skv run`
+  with the group `agent-board-tasks`, when the vault has it.
+
+  ```sh
+  skv set agent-board-tasks AGENT_BOARD_TASKS_URL      # asks for the value
+  skv set agent-board-tasks AGENT_BOARD_TASKS_TOKEN
+  systemctl --user restart agent-board-serve           # Linux; on a Mac, the launchctl line in phone.md
+  ```
+
+  `serve.log` then says `tasks: from a task service`. With one of the two missing it says so and the ledger is used.
+- **The ledger rests.** No chat is read for tasks, neither Anthropic nor TypeSafe is called for them, and nothing in `tasks/` is read or
+  written. Without the two variables it goes on from where it stopped.
+- **The copy** is `task-service/copy.json` in the config folder (0700, the file 0600), with the address it came from: another address
+  starts a new one. The engine asks what changed every 30 seconds, and right after a comment.
+- **When the service does not answer** the last copy stays, with when it was read and which it is: `refused` (401 or 403) or `unreachable`
+  (no answer, any other status, or one it can't read). When it says its data went back in time, all of it is read again, and the
+  old copy shows until the new one is whole.
+- **What it sends there** is the person's comments, and nothing else. The token goes to that address alone: a redirect is not followed.
+- **The log** has counts and statuses, never the token, a title or a text.
+
+### What the service must answer
+
+JSON over HTTP, with `Authorization: Bearer <token>` in every call; times are ISO 8601 in UTC. The engine makes two calls:
+
+**`GET /changes?since=<cursor>`**: every task touched after that point, whole, as it is now, with only the history entries after that
+point. Without `since`, everything.
+
+```json
+{ "cursor": 1047, "more": false, "stalled_after_days": 3,
+  "tasks": [ { "number": 412, "project": "web-shop", "title": "Add a dark theme", "state": "doing", "status": "Colours done; the settings screen is next",
+    "created_at": "2026-12-28T09:00:00.000Z", "touched_at": "2026-12-29T14:30:00.000Z", "links": ["https://github.com/acme/web-shop/pull/71"],
+    "history": [ { "at": "2026-12-29T14:30:00.000Z", "what": "noted", "text": "Colours done; the settings screen is next", "state": "doing",
+      "agent": "claude", "computer": "studio", "session": "orca_session_id:3f2a9c10", "folder": "/home/me/web-shop" } ] } ] }
+```
+
+| Field | |
+|---|---|
+| `cursor`, `more` | what to send as `since` next time; `more`: ask again now |
+| `stalled_after_days` | a task in `doing` untouched for this many days is stopped. The engine works it out, since it is not a change |
+| `number` | its name, for agents and people |
+| `state` | `todo`, `doing`, `you` (waits on the person), `parked`, `done`, `dropped` |
+| `status` | one line on where it stands; in `you`, what is expected of the person |
+| `links` | addresses, of pull requests, releases or anything else |
+| `history[].what` | `created`, `took`, `noted`, `waits`, `finished`, `parked`, `dropped`, `reopened`, `renamed`, `linked` |
+| `history[].text` | the note, or `""` |
+| `history[].state` | the task's, after the entry |
+| `history[].agent`, `computer` | who and where; `computer` may be `null` |
+| `history[].session`, `folder` | the Orca session id of the chat and its working directory; both may be `null` |
+
+A cursor ahead of the service's own, after its data was restored to an earlier point: `409` with `{"code": "cursor_ahead"}`.
+
+**`POST /tasks/<number>/note`** with `{"text": "…", "by": {"agent": "owner"}}`: the person's comment, up to 1,000 characters, kept in
+the task's history. The answer is `{"task": {…}}`, where `touched_at` is the new entry's `at`; `404` when no task has this number.
+
+### A comment on a service's task
+
+1. It is kept at the service first, as a note by `owner`. When the service does not take it, nothing else happens and the words stay in the field.
+2. It goes, word for word and read by no model, to the chat that last touched the task and is on the board (from the history's `session`), with the
+   task's number and the request to act on it and update the task there. A busy chat queues it.
+3. The phone shows under it what became of it: `sending`, `asked` (a chat got it), `closed` (none of the task's chats is on the board) or `unsent` (the chat did not take it; `tasks.retryComment` sends it again). The engine keeps this in the copy's file.
+
+### What the apps get of it
+
+The same `tasks` line ([below](#what-the-apps-get)) with **`source`**: `{host, updatedAt, trouble, commentMax}`. `updatedAt` is when the service last
+answered, to the minute (null: never yet); `trouble` is `unreachable`, `refused` or null. The switch, model and cost fields are there and mean nothing.
+In a task:
+
+- **`number`** is there (and `id` is the same number), which is how the phone knows a service's task;
+- a stopped one is `state` `you` with `stopped` and `quiet`; `expects` is the status of one that waits on the person;
+- `status` is the service's, but after a comment of the person's on an open task it is what the agents said last;
+- `newChat` is there whenever none of its chats is on the board and its project is;
+- `steps` is empty; `chats` has only those on the board, the one that last touched it first, with the role `worked`;
+- `history` lines have the service's `what`, with `agent` and `computer`; the person's have `by` `app` and, sent from this computer, `comment`;
+- `links` may have the kind `link`; a pull request's `state` is what the board already knows, else `""`: GitHub is not asked;
+- `outside`: the board has its project (by name, whatever the case) or one of its chats, and none is in the browser's profile. A task of a
+  project the board does not have is in every profile.
+
+`tasks.comment` and `tasks.retryComment` work; every other intent is refused (`unavailable`), since the agents keep these tasks.
+
+`--demo --demo-task-service` serves an invented one in memory, with every state, and calls nothing.
 
 ## A task
 
@@ -313,6 +409,11 @@ person sends the message: their words first, then the record of each card.
   tasks it can name there (`withoutTaskRecords`), in the chat's card, a notification and wherever a chat without a title goes by its
   message. A message cut there may have a record further on, so the chat is read to know, with no model.
 - A chat that gets the record of a task it is not part of joins it as one that works on it.
+
+### The record of a service's task
+
+It has the number, title, state and project, where it stands or what is expected, up to 6 last history entries, up to 5 links, and asks the
+agent to take the task by its number at the service and keep it updated there. The limits and the marks are the same.
 
 ## Importing a list
 

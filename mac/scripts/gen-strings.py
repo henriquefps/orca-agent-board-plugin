@@ -661,6 +661,36 @@ PT.update({
 "Stopped by the monthly limit.": "Parada pelo limite mensal.", "Stopped: a call to the model failed. Start again to go on from there.": "Parada: uma chamada ao modelo falhou. Comece de novo para continuar dali.",
 "The old chats were read.": "Os chats antigos foram lidos.",
 })
+# Tasks from a task service (web/tasks.js, lib.js, settings.js; the engine's TaskService.swift).
+PT.update({
+"The task service can't be reached.": "O serviço de tarefas não responde.",
+"The task service can't be reached. Last copy: %@.": "O serviço de tarefas não responde. Última cópia: %@.",
+"None of its chats is on the board.": "Nenhum chat dela está no quadro.",
+"The task service refuses this computer's token.": "O serviço de tarefas recusa o token deste computador.",
+"The task service refuses this computer's token: nothing updates until it is replaced on the computer. Last copy: %@.":
+    "O serviço de tarefas recusa o token deste computador: nada se atualiza até ele ser trocado no computador. Última cópia: %@.",
+"Nothing here yet. The tasks your agents keep at the task service show here.": "Nada aqui ainda. As tarefas que os seus agentes mantêm no serviço de tarefas aparecem aqui.",
+"Created": "Criada", "Taken up": "Assumida", "Noted": "Anotação", "Reopened": "Reaberta", "Renamed": "Renomeada", "Link added": "Link adicionado",
+"Sent to “%@”": "Enviado a “%@”", "Sending to the chat…": "Enviando ao chat…", "Kept in the history. The chat did not take it.": "Guardado no histórico. O chat não recebeu.",
+"Kept in the history. No chat of this task is open to get it.": "Guardado no histórico. Nenhum chat desta tarefa está aberto para receber.",
+"Task service": "Serviço de tarefas", "Last updated": "Última atualização", "Not yet": "Ainda não",
+"Where the tasks come from, and when this computer last read them.": "De onde vêm as tarefas e quando este computador as leu pela última vez.",
+"Your agents keep the tasks there; this computer shows a copy and reads no chat for them. To change one, comment on it or tell an agent.":
+    "Os seus agentes mantêm as tarefas lá; este computador mostra uma cópia e não lê nenhum chat para isso. Para mudar uma, comente nela ou fale com um agente.",
+"Task #%d": "Tarefa #%d", "Project: %@": "Projeto: %@",
+"Take it by its number, #%d, in the task service before you start, and keep it updated there yourself: what you did, what you need from me, and when it is done. Work only on this task.":
+    "Assuma-a pelo número, #%d, no serviço de tarefas antes de começar, e mantenha-a atualizada lá você mesmo: o que fez, o que precisa de mim e quando estiver pronta. Trabalhe só nesta tarefa.",
+"This message has %d tasks of the task service. Take each by its number there before you start, and keep it updated yourself: what you did, what you need from me, and when it is done. Work only on these tasks.":
+    "Esta mensagem tem %d tarefas do serviço de tarefas. Assuma cada uma pelo número lá antes de começar, e mantenha-a atualizada você mesmo: o que fez, o que precisa de mim e quando estiver pronta. Trabalhe só nestas tarefas.",
+"The task service refuses this computer's token. Nothing was sent.": "O serviço de tarefas recusa o token deste computador. Nada foi enviado.",
+"The task service did not answer. Nothing was sent to the chat.": "O serviço de tarefas não respondeu. Nada foi enviado ao chat.",
+"The task service did not take the comment.": "O serviço de tarefas não aceitou o comentário.",
+"Your agents keep these tasks: ask one of them to change it.": "Os seus agentes mantêm estas tarefas: peça a um deles para mudar.",
+"Sent from the Tasks list on its owner's behalf. Their comment on task #%d, “%@”, word for word:":
+    "Enviado pela lista de Tarefas em nome de quem é dono dela. O comentário na tarefa #%d, “%@”, palavra por palavra:",
+"Act on it, and update task #%d yourself in the task service: its state, and a note of what you did. The comment is already in its history.":
+    "Aja sobre ele, e atualize você mesmo a tarefa #%d no serviço de tarefas: o estado, e uma nota do que fez. O comentário já está no histórico dela.",
+})
 # Settings › Inbox › AI costs (web/settings.js; the engine's InboxCosts.swift).
 PT.update({
 "AI costs": "Custos de IA",

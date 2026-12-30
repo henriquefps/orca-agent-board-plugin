@@ -155,6 +155,46 @@ with that switch on every open phone. Its badge counts the tasks that ask you so
 Corrections show on every phone at once and win over what the engine reads ([tasks.md](tasks.md#the-persons-corrections)). The
 last list stays on the phone and reads offline.
 
+### Tasks from a task service
+
+| Recent (light) | (dark) | By state (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-service-tasks-light.png) | ![](screenshots/phone-service-tasks-dark.png) | ![](screenshots/phone-service-state-light.png) | ![](screenshots/phone-service-state-dark.png) |
+
+| By project (light) | (dark) | A task (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-service-project-light.png) | ![](screenshots/phone-service-project-dark.png) | ![](screenshots/phone-service-task-light.png) | ![](screenshots/phone-service-task-dark.png) |
+
+| A comment sent (light) | (dark) | The service away (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-service-comment-light.png) | ![](screenshots/phone-service-comment-dark.png) | ![](screenshots/phone-service-down-light.png) | ![](screenshots/phone-service-down-dark.png) |
+
+| It asks you something (light) | (dark) | No chat of it on the board (light) | (dark) |
+|---|---|---|---|
+| ![](screenshots/phone-service-asks-light.png) | ![](screenshots/phone-service-asks-dark.png) | ![](screenshots/phone-service-no-chat-light.png) | ![](screenshots/phone-service-no-chat-dark.png) |
+
+| 320 px, in Portuguese: Recent | A task | A comment sent | The service away |
+|---|---|---|---|
+| ![](screenshots/phone-service-tasks-320-pt.png) | ![](screenshots/phone-service-task-320-pt.png) | ![](screenshots/phone-service-comment-320-pt.png) | ![](screenshots/phone-service-down-320-pt.png) |
+
+| By state | By project | It asks you something | No chat of it on the board |
+|---|---|---|---|
+| ![](screenshots/phone-service-state-320-pt.png) | ![](screenshots/phone-service-project-320-pt.png) | ![](screenshots/phone-service-asks-320-pt.png) | ![](screenshots/phone-service-no-chat-320-pt.png) |
+
+When the computer has a task service ([how](tasks.md#from-a-task-service)), the tab shows the tasks your agents keep there. The three views, the
+filters, the search, a chat's tasks and tasks on a message work as above. What is different:
+
+- **Nothing is changed by hand:** no state to pick, no Mark done, steps, merge, rename, "not a task" or going through old tasks. To change one,
+  comment on it or tell an agent.
+- **A row** has the task's number. **Stopped** are the tasks in progress nobody touched for the days the service says, always in sight.
+- **A task's page** has the number, the state, what is expected of you or where it stands, its chats on the board, the links, and the history: each
+  entry's text, what it did, which agent and on which computer. An entry whose chat is on the board opens it.
+- **Resume in the chat** opens the one that last touched the task. With none of its chats on the board, **New chat in this project with the task's
+  context** takes its place.
+- **A comment** (up to 1,000 characters) is kept in the task's history at the service and goes word for word to that chat, with the task's number. Under it:
+  the chat it was sent to, **Retry** when the chat did not take it, or, with no chat of the task on the board, the new chat.
+- **When the service can't be reached, or refuses the computer's token,** a line over the tasks says which and since when they are.
+
 ### The Bots
 
 | Bots (light) | (dark) | A search | 320 px, in Portuguese |
@@ -766,6 +806,13 @@ the current value and a chevron, opening its own screen at `#settings/<screen>`.
 | Settings › Tasks (light) | (dark) |
 |---|---|
 | ![](screenshots/phone-tasks-settings-light.png) | ![](screenshots/phone-tasks-settings-dark.png) |
+
+  With a [task service](#tasks-from-a-task-service), it says instead where the tasks come from (its host) and when the copy was last updated, and
+  has nothing to switch.
+
+| Settings › Tasks with a task service (light) | (dark) | 320 px, in Portuguese |
+|---|---|---|
+| ![](screenshots/phone-service-settings-light.png) | ![](screenshots/phone-service-settings-dark.png) | ![](screenshots/phone-service-settings-320-pt.png) |
 
 - **AI costs** (`#settings/ai-costs`, from Settings › Inbox or Tasks): what the AI analysis and Tasks spent, computed by the engine from
   each call's tokens, in US dollars with enough decimals for small amounts. Totals for today, the last 7 days, this
@@ -1621,13 +1668,15 @@ In the config folder on both:
 |---|---|
 | The service's config | `serve.env` |
 | The tasks | `tasks/` |
+| The copy of a task service's tasks | `task-service/` |
 | The Inbox's rows (with their briefs), its plan and its settings (on or off, All branches, AI analysis, the models, today's counts) | `inbox/` |
 | Phones' notification subscriptions | `push-subscriptions.json` |
 | The Android app's phones (installation ID, public key, secret, prefs, open notifications' ids) | `android-devices.json` (0600) |
 
 The AI keys come from the `skv` vault on both (groups `typesafe` and `anthropic`): the service starts through `agent-board-serve.sh`,
 which runs the engine under `skv run`. macOS keeps a launchd agent out of external disks, so a Mac's `skv` must be on the internal one;
-when `skv` does not run, the engine starts without AI and `start.log` says so.
+when `skv` does not run, the engine starts without AI and `start.log` says so. A [task service](tasks.md#from-a-task-service)'s address and token
+come the same way, from the group `agent-board-tasks`.
 
 ```sh
 # Linux
@@ -1657,7 +1706,7 @@ together. To move from one to the other:
 
 1. On the old computer, stop the service and take its port off the tailnet: `engine/phone-setup.sh --off`, then
    `systemctl --user disable --now agent-board-serve` on Linux, or `launchctl bootout gui/$(id -u)/dev.hfps.agent-board.serve` on a Mac.
-2. Copy `tasks/` and `inbox/` from its config folder to the new computer's.
+2. Copy `tasks/` and `inbox/` from its config folder to the new computer's. With a task service, save its address and a token there too.
 3. On the new computer, install and turn it on as above. Its Orca must be paired with the same machines; the profiles are its own app's.
 4. If you use the Android app, save the Firebase service account there too (`--fcm-account`).
 5. On the phone, open the new address, install the app and turn notifications on again (the Android app: Settings › About ›
@@ -1704,7 +1753,8 @@ node --test web/*.test.mjs                                                      
   Tasks (the demo ledger by state and by project, a chip, the search; a state, a step, a merge, a new name and "not a task"
   showing on a second phone; Resume's draft with nothing sent; a chat opened at a message on an older page; the plan, start and stop of
   Old chats; worst-case, empty and offline lists), a chat's tasks (the pill beside the activity pill, its sheet, a task and Back,
-  one finished on a second phone, Tasks off), a message saved for later (the pill, a reload, the swap, Undo, nothing sent), tasks on a message (Resume, the chat's sheet, what a card sends, sent, Tasks off), all the saved messages sent as one, and Edit and
+  one finished on a second phone, Tasks off), the Tasks of a task service (an engine of its own with the invented one: the three views, a task, a comment, Resume,
+  a change by an agent, the service away and refusing the token, Settings), a message saved for later (the pill, a reload, the swap, Undo, nothing sent), tasks on a message (Resume, the chat's sheet, what a card sends, sent, Tasks off), all the saved messages sent as one, and Edit and
   resend (no pencil without the capability, a refusal in words, a rewind that a second phone and a reload show too).
   Run it against `--demo` engines started with
   `LANG=en_US.UTF-8` and `LANG=pt_BR.UTF-8`; its header comment has the command. With a folder as its second

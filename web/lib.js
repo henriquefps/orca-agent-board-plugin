@@ -1903,8 +1903,9 @@ const FOLDED = ['todo', 'parked', 'done', 'dropped']
 export const taskChanged = (x) => x.changedAt ?? x.touchedAt
 /** Newest change first; the id breaks a tie, so the order is the same every time. */
 const byChange = (a, b) => taskChanged(b) - taskChanged(a) || (a.id < b.id ? -1 : 1)
-/** Left behind: nobody works on it and nothing changed for `TASKS_OLD_DAYS`. */
-export const taskOld = (x, now = Date.now()) => x.state !== 'done' && x.state !== 'doing' && now - taskChanged(x) >= TASKS_OLD_DAYS * 86_400_000
+/** Left behind: nobody works on it and nothing changed for `TASKS_OLD_DAYS`. A task service's stopped ones are that by definition,
+ *  so they stay in sight. */
+export const taskOld = (x, now = Date.now()) => !(x.number && x.stopped) && x.state !== 'done' && x.state !== 'doing' && now - taskChanged(x) >= TASKS_OLD_DAYS * 86_400_000
 
 /** `#task=<id>` → the task's id, else null. */
 export const taskOfHash = (hash) => { try { return String(hash || '').startsWith('#task=') ? decodeURIComponent(hash.slice(6)) || null : null } catch { return null } }
@@ -1999,8 +2000,16 @@ export function mergeTargets(tasks, x) {
 export const TASK_STATE_NAME = { ask: 'Asks you something', stopped: 'Stopped, your move', you: 'Waiting on you', doing: 'In progress', todo: 'To do', parked: 'Parked', done: 'All done', dropped: 'Dropped' }
 const TASK_MOVED = { you: 'Moved to Waiting on you', doing: 'Moved to In progress', todo: 'Moved to To do', parked: 'Moved to Parked', done: 'Moved to Done', dropped: 'Moved to Dropped' }
 
+/** What a history line of a task service did, by its `what`. */
+const SERVICE_DID = { created: 'Created', took: 'Taken up', noted: 'Noted', waits: 'Moved to Waiting on you', finished: 'Moved to Done', parked: 'Moved to Parked', dropped: 'Moved to Dropped', reopened: 'Reopened', renamed: 'Renamed', linked: 'Link added' }
+
 /** One history line in words: `main` (the quote, or the fact) and `sub` (who, and what it changed). */
 export function taskEventWords(e, t) {
+  if (e.agent || e.what === 'noted') { // a task service's: the text, then what it did, who and where; without an agent, the person's comment
+    const did = t(SERVICE_DID[e.what] || 'Noted')
+    const text = e.what === 'linked' ? e.text.replace(/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+).*$/, 'PR #$1').replace(/^https?:\/\//, '') : e.text
+    return { main: text || did, quote: false, sub: e.agent ? [e.text && did, e.agent, e.computer].filter(Boolean).join(' · ') : t('You') }
+  }
   const who = { person: 'You', agent: 'Agent', mail: 'Another agent', app: 'You, by hand', import: 'Imported' }[e.by]
   const quoted = ['person', 'agent', 'mail'].includes(e.by) && e.text ? `“${e.text}”` : ''
   const own = { merged: '%@ merged', released: '%@ released', handoff: 'Handed to “%@”', answered: '“%@” answered', failed: 'Worker “%@” failed', stopped: 'Worker “%@” was stopped', renamed: 'Renamed; it was “%@”', joined: '“%@” joined this task' }[e.what]
@@ -2016,6 +2025,9 @@ export function taskEventWords(e, t) {
  *  asked chat's title). */
 export function taskCommentWords(e, t, chat) {
   const c = e.comment
+  if (e.what === 'noted') { // on a task service's: sent word for word, read by no model
+    return [c.outcome === 'asked' ? t('Sent to “%@”', chat || t('Chat')) : t({ sending: 'Sending to the chat…', closed: 'Kept in the history. No chat of this task is open to get it.' }[c.outcome] || 'Kept in the history. The chat did not take it.')]
+  }
   if (c.outcome === 'reading') return [t('Reading…')]
   if (c.outcome === 'sending') return [c.ask ? t('Asking the chat…') : t('Reading…')]
   if (c.outcome === 'unread') return [t({ key: 'Not read: the computer has no model key.', limit: 'Not read: the monthly limit was reached.' }[c.why] || 'Not read: the model did not answer.')]
@@ -2027,8 +2039,8 @@ export function taskCommentWords(e, t, chat) {
   return did.length ? did : [c.why ? t('Nothing changed: %@', c.why) : t('Nothing changed.')]
 }
 
-/** A link's state, in words. */
-export const linkState = (l, t) => t({ open: 'open pull request', draft: 'draft', merged: 'merged', closed: 'closed', pending: 'not released yet', published: 'released' }[l.state] || 'unknown')
+/** A link's state, in words; "" when a task service's has none known. */
+export const linkState = (l, t) => l.state === '' ? '' : t({ open: 'open pull request', draft: 'draft', merged: 'merged', closed: 'closed', pending: 'not released yet', published: 'released' }[l.state] || 'unknown')
 
 /** The chat Resume goes to, of those that open here: the one other chat at work on `x` now, else the one that last moved it, else
  *  one that worked on it, else the one it was asked in. undefined: none is on the board. */
@@ -2059,6 +2071,7 @@ export function cutWords(s, max) {
  *  and the links between the first and the last are left out, and it says how many steps and links; then what is left is cut
  *  shorter. `n` of `of`: its place among the message's tasks; the first says what the records are, for all. */
 export function taskRecord(x, t, { locale = 'en', fresh = false, max: most = RECORD_MAX, n: nth = 0, of = 1 } = {}) {
+  if (x.number) return serviceRecord(x, t, { locale, fresh, max: most, nth, of })
   let wide = 1
   const cut = (s, max) => cutWords(s, Math.round(max * wide))
   const when = (at) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
@@ -2095,6 +2108,32 @@ export function taskRecord(x, t, { locale = 'en', fresh = false, max: most = REC
   for (const [k, min] of least) while (text.length > most && n[k] > min) { n[k]--; text = build(n) }
   for (const w of [0.6, 0.35, 0.2]) if (text.length > most) { wide = w; text = build(n) }
   for (const k of ['links', 'open']) while (text.length > most && n[k] > 0) { n[k]--; text = build(n) }
+  return text
+}
+
+/** The record of a task service's task: the agents keep it themselves, so the one that gets it takes it by its number. Over `max`
+ *  the older entries and links are left out, then what is left is cut shorter. */
+function serviceRecord(x, t, { locale, fresh, max, nth, of }) {
+  const when = (at) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
+  const build = (events, links, wide) => {
+    const cut = (s, n) => cutWords(s, Math.round(n * wide)), old = [...x.history.slice(0, events)].reverse(), more = x.links.length - links
+    const line = (e) => { const w = taskEventWords(e, t); return `- ${[when(e.at), e.agent ? w.sub : t('Me')].filter(Boolean).join(' · ')}${e.text ? `: ${cut(e.text, 400)}` : ''}` }
+    const part = (title, rows) => (rows.length ? `${title}\n${rows.join('\n')}` : '')
+    return [
+      recordMark(x, t),
+      `${t(fresh ? 'Let\'s go on with this task in a new chat.' : 'Let\'s go back to this task.')} ${nth ? '' : of > 1 ? t('This message has %d tasks of the task service. Take each by its number there before you start, and keep it updated yourself: what you did, what you need from me, and when it is done. Work only on these tasks.', of)
+        : t('Take it by its number, #%d, in the task service before you start, and keep it updated there yourself: what you did, what you need from me, and when it is done. Work only on this task.', x.number)}`.trim(),
+      `${t('Task #%d', x.number)}: ${cut(x.title, 200)}\n${t('State: %@', t(RECORD_STATE[taskShown(x)]))}${x.project ? `\n${t('Project: %@', cut(x.project, 50))}` : ''}`,
+      [x.status && t('Where it stands: %@', cut(x.status, 300)), x.expects && t('Expected of me: %@', cut(x.expects, 400))].filter(Boolean).join('\n'),
+      part(t('Last events:'), old.map(line)),
+      part(t('Links:'), [...x.links.slice(more).filter((l) => safeHref(l.url) && l.url.length <= 500 * wide).map((l) => `- ${l.url}`), ...(more ? [`- ${t('and %d more', more)}`] : [])]),
+      `[tr-${x.id}]`,
+    ].filter(Boolean).join('\n\n')
+  }
+  let events = Math.min(6, x.history.length), links = Math.min(5, x.links.length), text = build(events, links, 1)
+  while (text.length > max && (events > 2 || links > 1)) text = build(events > 2 ? --events : events, links > 1 ? --links : links, 1)
+  for (const wide of [0.6, 0.35, 0.2]) if (text.length > max) text = build(events, links, wide)
+  while (text.length > max && events > 0) text = build(--events, links, 0.2)
   return text
 }
 

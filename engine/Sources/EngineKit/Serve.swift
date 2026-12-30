@@ -281,6 +281,8 @@ public final class Server {
     public var inbox: Inbox?
     /// The tasks' ledger (`tasks` lines, `tasks.*` intents: TasksServe.swift); nil sends none.
     public var tasks: Tasks? { didSet { engine.ledger = tasks } }
+    /// The tasks' source instead of the ledger, when one is configured (TaskService.swift).
+    public var taskService: TaskService?
     /// The phones' notifications (`silence` lines, `silence.*` intents: Silence.swift); nil sends none.
     public var push: PushCenter?
     /// The bots' apps (`app` lines, `app.*` intents: BotApps.swift); nil sends none.
@@ -342,7 +344,7 @@ public final class Server {
         }
         let rid = msg["id"].flatMap { $0.string ?? $0.int.map(String.init) }
         if c.ready, type.hasPrefix("chat.") { chats.handle(id, msg); return }
-        if c.ready, type.hasPrefix("tasks."), tasks != nil { tasksIntent(id, rid, type, msg); return }
+        if c.ready, type.hasPrefix("tasks."), tasks != nil || taskService != nil { tasksIntent(id, rid, type, msg); return }
         if c.ready, type.hasPrefix("app."), let apps {
             if let ask = appRequest(apps, type, msg) {
                 Task { @MainActor in

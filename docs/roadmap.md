@@ -88,7 +88,7 @@ Next:
 What the person asked their agents to do, across every chat they type in, with each task's state: to do, in progress, waiting on
 them, parked, done, dropped. Design in [tasks.md](tasks.md). The engine's ledger is done: kept turn by turn, moved by merged pull requests
 and releases, linked across chats by Orca's ids, corrected from the apps, with a switch in Settings (off by default). The phone's screens are done: the list by state and by
-project, a task's page, the corrections and the old chats.
+project, a task's page, the corrections and the old chats. A computer can show instead the tasks the agents keep at a task service.
 
 ## Serve the phone app from any computer (done)
 

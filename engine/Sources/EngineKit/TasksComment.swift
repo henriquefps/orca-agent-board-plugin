@@ -93,6 +93,18 @@ enum TaskCommentFrame {
     }
 }
 
+extension Engine {
+    /// Sends a comment's message, which carries `ref`, to the chat of card `key`. True: the chat had it already, from a try whose
+    /// reply was lost.
+    func deliver(comment ref: String, _ text: String, to key: String) async throws -> Bool {
+        let target = try await chatTarget(key), page = try await target.port.chatTail(target.sessionId, limit: 40)
+        if page.items.contains(where: { $0.role == "user" && $0.text?.contains(ref) == true }) || page.queued?.contains(where: { $0.text.contains(ref) }) == true { return true }
+        try ChatHub.takesMessages(target)
+        try await deliver(target, key, text, fence: page.fence)
+        return false
+    }
+}
+
 extension Tasks {
     /// A comment is sent word for word, so a longer one is refused, never cut.
     static let commentChars = 2000
@@ -208,13 +220,7 @@ extension Tasks {
         guard let id = commented(ref), let now = tasks[id] else { return set(ref) { $0.outcome = .unsent } }
         guard let chat = asks(now) else { return apply(comment: ref, .closed) }
         do {
-            let target = try await engine.chatTarget(chat.cardId), page = try await target.port.chatTail(target.sessionId, limit: 40)
-            // Tried before and its reply lost: the chat may have it already.
-            let there = page.items.contains { $0.role == "user" && $0.text?.contains(ref) == true } || page.queued?.contains { $0.text.contains(ref) } == true
-            if !there {
-                try ChatHub.takesMessages(target)
-                try await engine.deliver(target, chat.cardId, TaskCommentFrame.text(ref: ref, title: now.title, comment: f.event.text, ask: c.ask), fence: page.fence)
-            }
+            let there = try await engine.deliver(comment: ref, TaskCommentFrame.text(ref: ref, title: now.title, comment: f.event.text, ask: c.ask), to: chat.cardId)
             log("tasks: a chat asked about a comment\(there ? " (it had the message)" : "")")
         } catch {
             log("tasks: a comment not sent (\(ChatHub.describe(error)))")

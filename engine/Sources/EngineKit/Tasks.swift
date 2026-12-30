@@ -95,6 +95,9 @@ public struct TaskEvent: Codable, Equatable, Sendable {
     public var comment: TaskComment?
     /// `TaskEvent.sent`.
     var dropped: Bool?
+    /// Who wrote it at a task service (TaskService.swift), and on which computer.
+    var agent: String?
+    var computer: String?
 }
 
 public struct LedgerTask: Codable, Equatable, Sendable {
