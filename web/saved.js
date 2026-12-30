@@ -1,8 +1,9 @@
 // What the phone keeps between launches (docs/phone.md, "Kept on this phone"): the last board and tasks the engine sent and
-// the newest page of the 20 most recently opened chats, as text, in IndexedDB (`agent-board`), and the last bots' apps that are a page (`agent-board-apps`). The chat drafts, the half-given answers and the messages
+// the newest page of the 20 most recently opened chats, as text, in IndexedDB (`agent-board`), the images and visuals those chats showed (media-sw.js, `agent-board-media`), and the last bots' apps that are a page (`agent-board-apps`). The chat drafts, the half-given answers and the messages
 // saved for later live in localStorage (chat.js); clearSaved() removes them too. lib.js decides what is kept and what is dropped. Every call
 // fails quietly: without IndexedDB (a private window) the app works as before, it just keeps nothing.
 import { chatsToDrop } from './lib.js'
+import './media-sw.js'
 
 const DB = 'agent-board', APPS = 'agent-board-apps' // apart, so an open page of an older version never holds the board's back
 const MAX_APPS = 10, APP_MEMORY = 'ab.baMemory'
@@ -80,15 +81,23 @@ export async function saveChat(entry) {
 }
 
 /** Drops the saved chats not opened for 30 days, beyond the 20 most recent, and (with `cards`, the board's card ids
- *  when it shows every card) those whose card is gone. */
+ *  when it shows every card) those whose card is gone, each with its images and visuals. */
 export async function pruneChats(cards) {
   const all = await run('chats', 'readonly', (s) => s.getAll())
   if (!all) return
   const drop = chatsToDrop(all.map((c) => ({ key: c.key, openedAt: c.openedAt })), { cards })
   if (drop.length) await run('chats', 'readwrite', (s) => { for (const k of drop) s.delete(k) })
+  await keptMedia.prune(all.map((c) => c.key), drop)
 }
 
-export const dropChat = (key) => run('chats', 'readwrite', (s) => s.delete(key))
+export async function dropChat(key) {
+  await run('chats', 'readwrite', (s) => s.delete(key))
+  await keptMedia.prune([], [key])
+}
+
+/** The ids (media-sw.js) of the images and visuals kept of `key`'s chat: none where no service worker gives them. */
+export const keptOf = async (key) => navigator.serviceWorker?.controller ? keptMedia.ids(key) : new Set()
+export const mediaId = (url) => keptMedia.idOf(url)
 
 // MARK: The bots' apps that are a page of their own (botpage.js). The service worker reads `doc` from here too.
 
@@ -103,7 +112,7 @@ export async function saveApp(entry) {
 
 // MARK: Clearing
 
-/** Removes the saved board, the tasks, the chats, the drafts, the half-given answers, and the bots' apps with what their pages remember. Settings and push are not touched. */
+/** Removes the saved board, the tasks, the chats with their images and visuals, the drafts, the half-given answers, and the bots' apps with what their pages remember. Settings and push are not touched. */
 export async function clearSaved() {
   clearTimeout(boardTimer)
   boardTimer = 0
@@ -112,4 +121,5 @@ export async function clearSaved() {
   await run('board', 'readwrite', (s) => s.clear())
   await run('chats', 'readwrite', (s) => s.clear())
   await run('apps', 'readwrite', (s) => s.clear())
+  await keptMedia.clear()
 }

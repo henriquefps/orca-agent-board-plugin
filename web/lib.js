@@ -123,22 +123,23 @@ export function safeHref(url) {
 }
 
 /** Inline Markdown on one escaped-later piece of text: code spans, links, bold, italic, strikethrough, bare URLs, and
- *  the file paths `o.files` knows (each path seen goes to `o.found`). */
+ *  the file paths `o.files` knows (each path seen goes to `o.found`). What is already HTML (code, links, chips) is held
+ *  under a mark until the emphasis has run over the whole text, which may open before one and close after it. */
 export function inline(src, o) {
-  const out = [], text = String(src)
-  let last = 0
+  const held = [], hold = (html) => `\uE000${held.push(html) - 1}\uE001`, text = String(src).replace(/[\uE000\uE001]/g, '')
+  let out = '', last = 0
   // Code spans first: their text is shown as written. A picked bot's name may hold a backtick, which opens none.
   for (const m of text.matchAll(CODE_OR_BOT)) {
     if (m[6] == null) continue
-    out.push(spans(text.slice(last, m.index), o))
+    out += spans(text.slice(last, m.index), hold, o)
     last = m.index + m[0].length
     const code = m[6].replace(/^ (.*) $/, '$1')
     const p = codePath(code)
     if (p) o?.found?.add(p)
     const f = p && o?.files?.get(p)
-    out.push(f ? fileLink(f, p, `<code>${escapeHtml(code)}</code>`) : `<code>${escapeHtml(code)}</code>`)
+    out += hold(f ? fileLink(f, p, `<code>${escapeHtml(code)}</code>`) : `<code>${escapeHtml(code)}</code>`)
   }
-  return out.join('') + spans(text.slice(last), o)
+  return emphasis(escapeHtml(emoji(out + spans(text.slice(last), hold, o)))).replace(/\uE000(\d+)\uE001/g, (_, i) => held[+i])
 }
 
 // MARK: Attachments in a sent message (docs/phone.md, "Attachment chips"). Orca writes each attached file into the
@@ -259,47 +260,44 @@ function citation(attrs) {
   return label ? { path, label } : null
 }
 
-function spans(text, o) {
+/** The text with its links, mentions and known file paths held (`hold`) as HTML. */
+function spans(text, hold, o) {
   // Links before escaping (their URL is checked), everything else escaped. `www.` hosts and emails link without a scheme;
   // `icon@2x.png`, `git@host:path` and part of a longer name don't. A bot's or an agent's mention is a chip.
   const re = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]|(?<![\w.@/\\:-])www\.[\w-]+\.[^\s<>()]*[^\s<>().,;:!?'"]|(?<![\p{L}\p{N}.+/\\&=$@_-])[\w.+-]+@(?![\d.]+x\.(?:png|jpe?g|webp|gif)\b)(?:[\w-]+\.)+[a-z]{2,63}(?![\p{L}\p{N}@/\\_-]|\.[\p{L}\p{N}]|:\S))|:codex-file-citation\{((?:[^"}\r\n]|"(?:\\"|\\(?!")|[^"\\\r\n])*")*)\}/giu
-  let html = '', last = 0, m
+  let out = '', last = 0, m
   while ((m = re.exec(text))) {
-    html += paths(text.slice(last, m.index), o)
+    out += paths(text.slice(last, m.index), hold, o)
     if (m[4] != null) {
       last = re.lastIndex
       const c = citation(m[4]), f = c?.path && o?.files?.get(c.path)
       if (c?.path) o?.found?.add(c.path)
-      html += c?.href ? `<a href="${escapeHtml(c.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.label)}</a>`
-        : f ? fileLink(f, c.path, escapeHtml(c.label)) : escapeHtml(c ? c.label : m[0])
+      out += hold(c?.href ? `<a href="${escapeHtml(c.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.label)}</a>`
+        : f ? fileLink(f, c.path, escapeHtml(c.label)) : escapeHtml(c ? c.label : m[0]))
       continue
     }
     const bot = !m[3] && m[1].startsWith('Bot: ') && /^bot(?:-chat)?:/.test(m[2])
-    if (bot) { html += paths(m[0], o); last = re.lastIndex; continue } // paths() draws its chip
+    if (bot) { out += paths(m[0], hold, o); last = re.lastIndex; continue } // paths() draws its chip
     const label = m[3] ?? m[1], href = safeHref(m[3] == null ? m[2] : /^https?:/i.test(m[3]) ? m[3] : /^www\./i.test(m[3]) ? `https://${m[3]}` : `mailto:${m[3]}`)
     const shown = emphasis(escapeHtml(m[0].startsWith('!') && label === '' ? (m[2] || '') : m[3] == null ? emoji(label) : label))
-    html += href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${shown}</a>` : shown
+    out += hold(href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${shown}</a>` : shown)
     last = re.lastIndex
   }
-  return html + paths(text.slice(last), o)
+  return out + paths(text.slice(last), hold, o)
 }
 
-/** Escaped text with its emphasis, and the known paths in it as links: a path is swapped for a mark before the
- *  emphasis runs (so an underscore in a path never turns into italics), then for its link. */
-function paths(text, o) {
-  const links = []
-  const chip = (html) => { links.push(html); return `\uE000${links.length - 1}\uE001` }
-  const marked = text.replace(BOT_TOKEN, (m, name, bot, chatBot, chat) => chip(mentionChip(botLabel(name.replace(/\\(.)/g, '$1'), chat, chat && o?.chatTitle?.(chat)))))
-    .replace(SESSION_TOKEN, (m, name, ref) => chip(mentionChip(`@${name}`, ref))).replace(TEXT_PATH, (m, p, line) => {
+/** The text with its mentions and the known paths in it held as chips and links, so an underscore in a path never turns
+ *  into italics. */
+function paths(text, hold, o) {
+  return text.replace(BOT_TOKEN, (m, name, bot, chatBot, chat) => hold(mentionChip(botLabel(name.replace(/\\(.)/g, '$1'), chat, chat && o?.chatTitle?.(chat)))))
+    .replace(SESSION_TOKEN, (m, name, ref) => hold(mentionChip(`@${name}`, ref))).replace(TEXT_PATH, (m, p, line) => {
     const path = p.replace(/\.+$/, '') // a sentence's full stop is not the path's
     if (!/^(?:~|[A-Za-z]:)?[\\/]/.test(path) && !HAS_EXT.test(path)) return m
     o?.found?.add(path)
     const f = o?.files?.get(path)
     if (!f) return m
-    links.push(fileLink(f, path, escapeHtml(path + line)))
-    return `\uE000${links.length - 1}\uE001${p.slice(path.length)}`
+    return hold(fileLink(f, path, escapeHtml(path + line))) + p.slice(path.length)
   })
-  return emphasis(escapeHtml(emoji(marked))).replace(/\uE000(\d+)\uE001/g, (_, i) => links[+i])
 }
 
 // shortcut: the shortcodes agents and chat apps write most, not all of GitHub's; any other stays as written, add it here.

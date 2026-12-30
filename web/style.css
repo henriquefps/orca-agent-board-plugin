@@ -480,9 +480,14 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .viewed { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
 .viewed .thumb { padding: 0; width: 12.5rem; height: 9.375rem; border-radius: 10px; overflow: hidden; background: var(--card); border: 1px solid var(--border); }
 .viewed .thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.viewed .thumb:has(.img-off) { pointer-events: none; }
+.viewed .thumb:has(.img-off:not(.again)) { pointer-events: none; }
 .viewed .img-off { width: 100%; height: 100%; border: 0; }
 .img-off { width: 7.5rem; height: 7.5rem; border-radius: 10px; background: var(--card); border: 1px solid var(--border); display: inline-grid; place-items: center; color: var(--muted-fg); }
+.img-off span { display: grid; justify-items: center; gap: 4px; padding: 0 6px; font-size: 0.75rem; font-weight: 500; text-align: center; }
+/* Above the frame, never over it; it takes no room for the first moments, so a visual the phone has moves nothing. */
+.visual .arriving { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 0.75rem; color: var(--muted-fg); overflow: hidden; animation: arriving 1ms .4s backwards; }
+.visual.ready .arriving { display: none; }
+@keyframes arriving { from { height: 0; padding-block: 0; } }
 .visual iframe { display: block; width: 100%; height: 320px; border: 0; background: transparent; }
 .steps-head { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-fg); font-weight: 500; min-height: 2.25rem; }
 .now { display: flex; gap: 8px; margin: -4px 0 4px; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }

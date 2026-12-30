@@ -159,6 +159,27 @@ extension ChatTests {
         #expect(ChatRoutes.image(Data("x".utf8), mime: "IMAGE/WEBP")?.type == "image/webp")
     }
 
+    /// The phone keeps an image and a visual with their chat: what it has already is not sent again, in either theme, and what
+    /// only stands in for a visual carries no tag to keep it by.
+    @Test func whatThePhoneHasIsNotSentAgain() async throws {
+        let (e, s) = await served()
+        let (key, _) = try await askFiles(s, [])
+        func get(_ what: String, has tag: String? = nil) async -> Site.Response {
+            var h = Self.mine
+            if let tag { h.add(name: "If-None-Match", value: "\"\(tag)\"") }
+            return await s.chatHTTP(method: .GET, uri: "/chat/\(what)&key=\(key.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)", headers: h, body: Data(), owner: "me@example.com")
+        }
+        for (what, again) in [("image?path=\(DemoChat.screenshot)", "image?path=\(DemoChat.screenshot)"), ("visual?file=shot.png&dark=0", "visual?file=shot.png&dark=1")] {
+            let r = await get(what), tag = try #require(header(r, "X-Copy"))
+            #expect(r.status == .ok && header(r, "Cache-Control") == "no-store")
+            let same = await get(again, has: tag), other = await get(again, has: "0123")
+            #expect(same.status == .notModified && same.body.isEmpty && other.status == .ok && other.body.count == r.body.count + (what == again ? 0 : -1))
+        }
+        e.chatPortOverride = LapsingGrants()
+        let old = await get("visual?file=old.png"), part = await get("visual?file=part.html")
+        #expect(old.status == .ok && header(old, "X-Copy") == nil && part.status == .ok && header(part, "X-Copy") == nil)
+    }
+
     /// A screenshot deleted after the agent read it still shows, from the copy its read returned.
     @Test func aReadImageThatIsGoneShowsItsCopy() async throws {
         let (_, s) = await served()
@@ -285,8 +306,12 @@ final class LapsingGrants: ChatPort, @unchecked Sendable {
     func chatCommands(_ sessionId: String) async throws -> [ChatCommand] { [] }
     func chatOptions(_ sessionId: String) async throws -> ChatOptions { throw RPCError(code: "not_found", message: "") }
     func chatUpload(_ sessionId: String, name: String, bytes: Data) async throws -> String { "" }
-    func chatVisual(_ sessionId: String, file: String) async throws -> String? { nil }
-    func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { nil }
+    /// A host from before images could be named, and one that stops answering midway.
+    func chatVisual(_ sessionId: String, file: String) async throws -> String? {
+        if file == "old.png" { throw RPCError(code: "invalid_argument", message: "file") }
+        return #"<img src="a.png">"#
+    }
+    func chatVisualImage(_ sessionId: String, src: String, maxBytes: Int) async throws -> (data: Data, mime: String)? { throw RPCError(code: "runtime_timeout", message: "no answer") }
     func chatAttachment(path: String) async throws -> (data: Data, mime: String)? {
         throw RPCError(code: path.contains("asleep") ? "runtime_timeout" : "not_found", message: "no")
     }

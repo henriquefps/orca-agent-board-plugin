@@ -116,6 +116,11 @@ test('markdown renders what agents write', () => {
   assert.equal(markdown('Hello **world** and `x<y`'), '<p>Hello <strong>world</strong> and <code>x&lt;y</code></p>')
   assert.equal(markdown('```swift\nlet a = 1 < 2\n```'), '<pre class="code" data-lang="swift"><code>let a = 1 &lt; 2</code></pre>')
   assert.equal(markdown('## Title'), '<p class="h h2">Title</p>')
+  // Emphasis opens before a code span or a link and closes after it.
+  const signing = '<a href="https://example.com/a" target="_blank" rel="noopener noreferrer">signing keys</a>'
+  assert.equal(markdown('**Two more screens live in `demo`, same as the prototype:** the [signing keys](https://example.com/a) and …'),
+    `<p><strong>Two more screens live in <code>demo</code>, same as the prototype:</strong> the ${signing} and …</p>`)
+  assert.equal(markdown('**See the [signing keys](https://example.com/a) first**, *`a_b` too*'), `<p><strong>See the ${signing} first</strong>, <em><code>a_b</code> too</em></p>`)
   assert.equal(markdown('- one\n- two\n  - nested\n- three'), '<ul><li>one</li><li>two<ul><li>nested</li></ul></li><li>three</li></ul>')
   assert.equal(markdown('3. c\n4. d'), '<ol start="3"><li>c</li><li>d</li></ol>')
   assert.equal(markdown('[docs](https://example.com/a&b)'), '<p><a href="https://example.com/a&amp;b" target="_blank" rel="noopener noreferrer">docs</a></p>')

@@ -709,9 +709,16 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   never reaches the board), sized to its content; photos you attached show in your message. An image a turn's steps
   showed the agent (a screenshot it read, an image a tool returned) shows under the steps, as in Orca mobile: a
   thumbnail that loads when scrolled near (a fixed-size frame until then), the copy the agent's read returned if the file
-  is gone (agents that give one: `readImagePaths`), the image placeholder if it can't load (an older Orca, a file gone with no copy), and a tap opens it full screen. There, as in Orca mobile, a swipe left or right (or the round
+  is gone (agents that give one: `readImagePaths`), the image placeholder if there is none to show (an older Orca, a file gone with no copy), and a tap opens it full screen. There, as in Orca mobile, a swipe left or right (or the round
   buttons at the sides) steps to the chat's next image or the one before, in reading order and without wrapping; the
   header names the one showing. A swipe steps only while the image is at fit: zoomed in, a drag pans it.
+  An image that did not come (a slow link, the computer not answering) is tried again after 2, 6 and 15 seconds, then shows
+  **Try again** for a tap; it also tries when the chat is connected again. A visual on its way says **Loading…** over its frame until
+  all of it is there; what has arrived shows meanwhile.
+
+  | A visual on its way (320 px, dark) | (light) | An image that did not come, over one that is gone (320 px, dark) | (light) |
+  |---|---|---|---|
+  | ![](screenshots/phone-chat-visual-loading-dark-320.png) | ![](screenshots/phone-chat-visual-loading-light.png) | ![](screenshots/phone-chat-image-failed-dark-320.png) | ![](screenshots/phone-chat-image-failed-light.png) |
 
   | Stepping through the chat's images (light) | (dark) |
   |---|---|
@@ -741,14 +748,25 @@ The app opens at once and reads without a connection, from what it keeps in the 
   what the phone has, as when a stream reconnects. Offline, the chat reads with "Offline · saved …"; the composer keeps
   the draft, and Send says it needs a connection.
 - **The bots' apps that are [a page of their own](bot-apps.md#a-page-as-the-whole-app):** the ten opened last, each with its page and the data it had used, under a line that says from when. What the page remembers (4 KB) is kept too.
-- **Text only:** messages, steps and prompts. No images, attachments, visual pages, cited files (or their links:
-  a saved chat shows the paths as text until it is connected), tool output or diffs: a photo
-  that can't load (or a step's image) shows the image placeholder, a visual shows its title and "Shows once the chat is connected.",
-  and a step's output is fetched with **Show full output** once connected.
+- **The images and visuals those chats showed:** one seen once shows at once the next time, without waiting for the network, and
+  offline. They go with their chat's text, with no time limit of their own.
+  - *Room:* 200 MB in all, the least recently seen going first. One file over 25 MB is not kept: it comes from the computer each time.
+  - *A file written again:* when the chat is opened or connected again, the last reply's images and visuals are checked against the
+    computer's one by one, without their bytes, and one that differs is swapped in place. In older replies the copy is final. Each
+    message has its own copy, so a new reply with the same file name leaves the one before as it was.
+  - *Not kept:* cited files (PDFs, videos, any file a reply links to), what is attached and not sent yet, and any answer that is not
+    the image or visual itself. A visual that loads scripts or fonts from outside needs the network for those.
+
+  | A chat opened offline (320 px, dark) | (light) |
+  |---|---|
+  | ![](screenshots/phone-chat-offline-media-dark-320.png) | ![](screenshots/phone-chat-offline-media-light.png) |
+- **The rest is text:** messages, steps and prompts. No cited files (or their links: a saved chat shows the paths as text until it is
+  connected), tool output or diffs. An image with no copy shows **Try again**, a visual with none its title and "Shows once the chat
+  is connected.", and a step's output is fetched with **Show full output** once connected.
 - **Dropped:** a chat not opened for 30 days, a chat whose card is no longer on the board (checked when the board
   shows every card: List or Projects, no pill, search, machine or profile), and the oldest beyond 20.
 - **The drafts, the messages saved for later and the answers half given** (see The chat).
-- **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the tasks, the chats, the bots' apps, the
+- **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the tasks, the chats with their images and visuals, the bots' apps, the
   drafts, the messages saved for later, the answers half given and what was shared and is not in a draft yet from this phone. Settings, the Orca mobile ids and notifications stay.
 
 ### New screens
@@ -1487,8 +1505,19 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   then no outside origins, as Orca's own visuals; `localStorage` and `sessionStorage` last while it is open) and `GET /chat/image?key=&path=[&copy=]` (an attached image or one a step showed, `copy` in its place when the file can't be read: from the
   attachment store with `agentSessionAttachment.read`, any other path with `files.readChatImage {worktree, path}`
   under the host's chat-image rule, as Orca mobile reads them; two reads at a time, an image type from a fixed list
-  (no SVG), `no-store`; 404 when the host refuses or lacks the method, 502 or 503 when it did not answer) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
+  (no SVG), `no-store`; 404 when the host refuses or lacks the method, 502 or 503 when it did not answer; how the phone keeps both: The copies of images and visuals, below) and `GET /chat/file?t=<token>` (a file the chat cites; see Files in the
   chat), and `GET /chat/app?bot=&page=&dark=` (a page of a bot's app, or with `part=` one part of its data; [bot-apps.md](bot-apps.md#how-it-works)).
+- **The copies of images and visuals** (`web/media-sw.js`, IndexedDB `agent-board-media`; the browser's HTTP cache gets nothing):
+  - The engine marks what may be kept with `X-Copy`, a hash of what it is (for a visual the same in both themes and under any
+    nonce), and answers 304 without the bytes to `If-None-Match` with it. A visual with an image its host did not answer for, and the
+    "can't show this image here yet" page, carry none. The service worker keeps only a 200 with that header.
+  - The page puts the message in the address (`&item=`, which the engine ignores): the copy goes by chat, file and message, and a
+    request without one (a draft's thumbnail) is never kept. The worker answers from the copy, else fetches and keeps on the way. A
+    request with `X-Check` asks it to compare the copy with the computer's; a new one gets `&v=<tag>` in its address.
+  - A visual's copy has the engine's headers, so its own policy; the worker only changes the theme its first tag names. A frame without
+    an origin never asks the service worker, so where there is one the frame allows an origin (`allow-same-origin`) and the policy's
+    `sandbox allow-scripts` takes it away. The worker gives that frame nothing without that policy: an error or a login page
+    comes under a `sandbox` that runs no script.
 - **Mentions** (`engine/Sources/EngineKit/ChatMentions.swift`; the PWA's `mention*` functions in `lib.js`):
   - `chat.mentions {key}` → `{agents: [{ref, name, agent, place, machine, at}], bots: [{id, name, purpose, avatar}],
     chats}`. The agents are the engine's own board snapshot: every machine it reads (OrcaLink or the CLI), each
@@ -1550,7 +1579,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
     whose first bytes hold a NUL, and files past the inline cap (text 2 MB, images 40 MB, PDF 100 MB; video and audio
     stream at any size) come as `Content-Disposition: attachment`. File contents and paths never reach the log.
   - The phone draws a known path as a link button (never an `href` to the path), keeps the answers in memory for the
-    open chat only, and the service worker never caches `/chat/`.
+    open chat only, and the service worker never keeps `/chat/file`.
   - `--demo`'s reply cites an invented image, a video, a PDF, a text file and a missing one (`ChatDemoFiles.swift`).
 - **Untrusted text:** agent text goes through `markdown()` in `lib.js`, which escapes everything and writes only its
   own tags; links are http(s) or mailto. Its tests feed it `<script>`, `onerror=`, `javascript:` links and more, and
@@ -1738,7 +1767,7 @@ node --test web/*.test.mjs                                                      
   `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `tasks.js` (the Tasks tab and a task's page; `lib.js` `tasksView` decides the list), `bots.js` (the Bots tab), `silence.js` (silencing the notifications), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `saved.js` (the last board, the tasks and the recent chats in IndexedDB
-  `agent-board`, and Clear saved data), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `update.js` (loading new screens), `share.js` (what other apps share into the Android app), `style.css`, `sw.js`
+  `agent-board`, and Clear saved data), `media-sw.js` (the copies of the chats' images and visuals), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `update.js` (loading new screens), `share.js` (what other apps share into the Android app), `style.css`, `sw.js`
   (network first, the shell and the strings offline, also when `tailscale serve` answers 502), `manifest.webmanifest`, `icons/` (exported by
   `designer icons mac/resources/icon.designer.json`, with the app's icon), `phosphor.js` (generated by `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac
   app's Inter).
@@ -1755,7 +1784,7 @@ node --test web/*.test.mjs                                                      
   whole, a bot's chats one level down, Copy all and the draft keep the tokens, the sent message shows the chips), and
   what the phone keeps (its proxy can answer 502 as `tailscale
   serve` does with the engine stopped: the saved board shows with Updating… and then Offline, a chat opened before
-  reads offline and Send says it needs a connection, Clear saved data empties both), the floating tabs (gone reading down, back scrolling up, over no last row), the line of tabs and search (only the open
+  reads offline and Send says it needs a connection, Clear saved data empties both), its images and visuals (offline, checked without their bytes, swapped, tried again, gone with the chat), the floating tabs (gone reading down, back scrolling up, over no last row), the line of tabs and search (only the open
   tab's name, the pill staying put, the search of each tab: its field over the keyboard, its words kept on the button), the board's filter pills and the
   Inbox (no sideways scroll on the list and in the chat with its card, the chips with rows, the badge, no finished row
   under Waiting on you, the tab kept after a reload, no detail screen route, a row's tap opening the chat at the

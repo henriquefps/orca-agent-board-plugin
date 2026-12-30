@@ -438,7 +438,7 @@ PT.update({
 "%@ failed": "Falhas: %@", "Workflows": "Fluxos de trabalho", "Finished work": "Trabalho terminado", "not run": "não executado", "run failed": "a execução falhou",
 "Phase %d/%d": "Fase %d/%d", "Phase %d": "Fase %d", "%d of %d agents done": "%d de %d agentes concluídos", "%d more not listed": "Mais %d fora da lista", "%@ tokens": "%@ tokens",
 "%@ stopped": "Parado: %@", "%@ with status unavailable": "Status indisponível: %@", "Done recently": "Terminados há pouco",
-"Nothing running now.": "Nada em execução agora.", "Try again": "Tentar de novo", "Thinking": "Pensando", "This chat has no commands.": "Este chat não tem comandos.",
+"Nothing running now.": "Nada em execução agora.", "Try again": "Tentar de novo", "Loading…": "Carregando…", "Thinking": "Pensando", "This chat has no commands.": "Este chat não tem comandos.",
 "This chat is no longer on the board.": "Este chat não está mais no quadro.", "This chat is not open.": "Este chat não está aberto.",
 "This chat runs in a terminal: open it in Orca mobile.": "Este chat roda em um terminal: abra-o no Orca mobile.",
 "This computer's Orca has no chats for paired devices.": "O Orca deste computador não tem chats para dispositivos pareados.",
@@ -504,8 +504,8 @@ PT.update({
 "%d min ago": "há %d min", "%d h ago": "há %d h", "%d d ago": "há %d d",
 "This needs a connection to the computer.": "Isso precisa de conexão com o computador.",
 "Saved data": "Dados salvos", "Clear saved data": "Limpar dados salvos", "Clear saved data?": "Limpar dados salvos?", "Clear": "Limpar",
-"This phone keeps the last board and tasks, the recent chats as text, your drafts and the messages saved for later, so the app opens at once and reads without a connection. Settings and notifications are not touched.":
-    "Este celular guarda o último quadro e as tarefas, os chats recentes como texto, seus rascunhos e as mensagens guardadas para depois, para o app abrir na hora e ser lido sem conexão. Ajustes e notificações não são afetados.",
+"This phone keeps the last board and tasks, the recent chats with the images and visuals they showed, your drafts and the messages saved for later, so the app opens at once and reads without a connection. Settings and notifications are not touched.":
+    "Este celular guarda o último quadro e as tarefas, os chats recentes com as imagens e os visuais que mostraram, seus rascunhos e as mensagens guardadas para depois, para o app abrir na hora e ser lido sem conexão. Ajustes e notificações não são afetados.",
 "The last board and tasks, the recent chats, your drafts and the messages saved for later are removed from this phone. What you have not sent is lost; the chats stay on the computer.":
     "O último quadro, as tarefas, os chats recentes, seus rascunhos e as mensagens guardadas para depois são removidos deste celular. O que não foi enviado se perde; os chats continuam no computador.",
 "Save for later": "Guardar para depois", "Saved for later": "Guardadas para depois", "Saved for later.": "Guardada para depois.", "Removed.": "Removida.",
