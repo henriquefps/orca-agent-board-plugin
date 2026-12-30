@@ -133,6 +133,14 @@ object Chat {
         return out
     }
 
+    /** The picture's name among the build's icons (scripts/icons.mjs), "" for an emoji, null when the page has none to say. */
+    fun icon(o: JSONObject): String? = when {
+        o.optString("img").isNotEmpty() -> o.getString("img").removeSuffix(".png")
+        o.optString("mascot").isNotEmpty() -> "${o.getString("mascot")}_${o.optString("tile").drop(1)}".lowercase()
+        o.optString("emoji").isNotEmpty() -> ""
+        else -> null
+    }
+
     /** The part every mask shows, in a circle: Recents draws a picture as it comes. */
     fun round(c: Context, o: JSONObject): Bitmap {
         val out = createBitmap(SEEN, SEEN)

@@ -40,9 +40,18 @@
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- A bot's app: a window for each, by the bot in the intent's data. -->
+        <!-- What a bot's icon and notification open, on phones for ever: the name must stay. It starts the bot's window and ends
+             unseen, in a task of its own. -->
         <activity
             android:name=".BotActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- A bot's app: a window for each, by the bot in the intent's data. scripts/icons.mjs gives it a name with an icon per bot. -->
+        <activity
+            android:name=".BotWindow"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|navigation|density"
             android:documentLaunchMode="intoExisting"
             android:exported="false"
@@ -69,6 +78,12 @@
         <activity android:name=".SetupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
         <receiver android:name=".ActionReceiver" android:exported="false" />
+
+        <receiver android:name=".UpdateReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <service android:name=".PushService" android:exported="false">
             <intent-filter>

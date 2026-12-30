@@ -3,6 +3,7 @@ package dev.hfps.orcaagents
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
@@ -21,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -75,6 +77,23 @@ class NotesTest {
         assertEquals("#chat=app%3AMac%7Cscout", bot.getStringExtra(MainActivity.HASH))
         assertEquals("the same task", BotActivity.intent(c, "Mac|scout").data, bot.data)
         assertEquals(MainActivity::class.java.name, shadowOf(shown("card:a")!!.contentIntent).savedIntent.component!!.className)
+    }
+
+    /** The icon on the home screen starts the window with the bot's picture: as this build has it, else the plain one. */
+    @Test fun aBotsWindowStartsWithItsPicture() {
+        // As scripts/icons.mjs names it: the bot's SHA-256, its picture.
+        val drawn = "dev.hfps.orcaagents.BotWindow_f04e7eeec25d7522_a1_1f2126"
+        shadowOf(c.packageManager).addActivityIfNotPresent(ComponentName(c, drawn))
+        fun window(bot: String) = Robolectric.buildActivity(BotActivity::class.java, BotActivity.intent(c, bot)).create().get()
+            .also { assertTrue(it.isFinishing) }.let { shadowOf(it).nextStartedActivity.component!!.className }
+        val face = JSONObject().put("mascot", "A1").put("tile", "#1F2126")
+        assertEquals("before the page said anything", drawn, window("Mac|scout"))
+        assertEquals("another bot", BotWindow::class.java.name, window("Mac|other"))
+        val seen = c.getSharedPreferences("bots", 0).edit()
+        seen.putString("Mac|scout", Chat.icon(face)).commit()
+        assertEquals(drawn, window("Mac|scout"))
+        seen.putString("Mac|scout", Chat.icon(JSONObject().put("img", "0123456789abcdef.png"))).commit()
+        assertEquals("a picture newer than the build", BotWindow::class.java.name, window("Mac|scout"))
     }
 
     @Test fun aNoteIsAConversationWithOnePicture() {

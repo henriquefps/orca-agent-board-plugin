@@ -48,7 +48,7 @@ Demo data (`agent-board-engine --serve <port> --demo`): Flat Scout, whose flats 
   An earlier screen shows every item of today: one it has no filter for is under **Others**, or with what waits for you when it does.
 - **A block of the bot's own** (a chart, a map) may be among the others. A touch on an item there opens that item with its buttons; you decide there, and land on its line with **Undo**.
 - **Pin to home screen** (⋯, in the Android app): an icon with the bot's picture and name that opens its app in a window of its own, one per bot, beside the main one:
-  each stays where it was left, and Recents has a card for each, with the bot's name and picture. The icon returns to the open window as it is. Back (or the arrow) at the app's first screen
+  each stays where it was left, and Recents has a card for each, with the bot's name and picture (on a Samsung phone, the picture once the app was [built with it](../android/README.md#the-bots-icons)). The icon returns to the open window as it is. Back (or the arrow) at the app's first screen
   leaves for the home screen. The app's notifications open in that window too. When the bot has no app any more the window has its
   chat, or the Bots tab when the bot is gone. A bot opened from the Bots tab stays in the main window. The row is not in a browser, nor in an Android app from before it.
 - **Bots of every computer** the board reads over OrcaLink have their app there, Windows included. A computer that is only read through the CLI (not paired in Settings › Connection) gives none.

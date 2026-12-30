@@ -117,7 +117,7 @@ class ShellPlugin : Plugin() {
 
     /** What other apps shared and no draft has yet. The main window takes it, never a bubble or a bot's. */
     @PluginMethod
-    fun shares(call: PluginCall) = call.resolve(JSObject().put("shares", JSONArray(if (activity is BubbleActivity || activity is BotActivity) emptyList<JSONObject>() else Shares.all(context))))
+    fun shares(call: PluginCall) = call.resolve(JSObject().put("shares", JSONArray(if (activity is BubbleActivity || activity is BotWindow) emptyList<JSONObject>() else Shares.all(context))))
 
     /** Its chat was chosen (`{id, card}`). */
     @PluginMethod
@@ -147,7 +147,7 @@ class ShellPlugin : Plugin() {
         val o = JSONObject(call.data.toString()).put("bot", call.getString("name")!!)
         Chat.fetch(context, o)
         val picture = Chat.round(context, o)
-        activity.runOnUiThread { (activity as? BotActivity)?.name(call.getString("name")!!, picture) }
+        activity.runOnUiThread { (activity as? BotWindow)?.name(call.getString("name")!!, Chat.icon(o), picture) }
         call.resolve()
     }
 
