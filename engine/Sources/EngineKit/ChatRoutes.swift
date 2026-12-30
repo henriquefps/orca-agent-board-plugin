@@ -1,4 +1,5 @@
 import AgentBoardCore
+import Crypto
 import Foundation
 import NIOHTTP1
 import OrcaLink
@@ -16,6 +17,9 @@ import OrcaLink
 // - `GET /chat/app?bot=<bot>&page=<name.html>&dark=1`: a page of a bot's app (a Custom block's, or the one that is the whole app), for a sandboxed iframe (BotAppPage.swift).
 //   With `part=<name>` in place of `page`: one of the app's parts as JSON, its version in `X-Part`.
 // - `GET /chat/file?t=<token>[&dl=1]`: a file the chat cites, by the token `chat.files` gave (ChatFiles.swift).
+// An image and a visual the phone may keep with the chat (web/media-sw.js) carry `X-Copy`, a tag of what they are; asked with
+// that tag in `If-None-Match` they answer 304 without the bytes. What stands in for one (a visual whose image the host did
+// not answer for, the page of a host that can't show it) has no tag.
 // The GETs refuse requests another site starts (`Sec-Fetch-Site`), so a page elsewhere can't make the owner's browser
 // fetch them.
 
@@ -39,6 +43,15 @@ enum ChatRoutes {
         guard m != "image/svg+xml", ChatFilePolicy.images.values.contains(m), !data.isEmpty else { return nil }
         var r = Site.Response(status: .ok, type: m, body: data, csp: ChatFilePolicy.sandbox)
         r.extra = [("Cache-Control", "no-store"), ("Cross-Origin-Resource-Policy", "same-origin")]
+        return r
+    }
+
+    /// `r` as an answer the phone may keep: `X-Copy` tells `bytes` apart, and one it already has goes without them.
+    static func keepable(_ r: Site.Response, tagging bytes: Data, _ headers: HTTPHeaders) -> Site.Response {
+        let tag = SHA256.hash(data: bytes).prefix(16).map { String(format: "%02x", $0) }.joined()
+        var r = r
+        r.extra.append(("X-Copy", tag))
+        if headers.first(name: "If-None-Match") == "\"\(tag)\"" { r.status = .notModified; r.body = Data() }
         return r
     }
 
@@ -80,25 +93,25 @@ enum ChatRoutes {
         return seen
     }
 
-    /// The page the iframe loads: the board's theme colours and a size reporter first, then the visual. A page whose
+    /// The page the iframe loads: the board's theme colours and a size reporter first, then the visual. Both themes are in it
+    /// and its first tag says which, for the phone to change in the copy it keeps. A page whose
     /// local images were inlined gets no outside origins and only the reporter's script (as Orca's own visuals:
     /// otherwise a script could send the images' bytes away).
-    static func visualDocument(_ html: String, images: [String: String], dark: Bool) -> (body: String, csp: String) {
+    static func visualDocument(_ html: String, images: [String: String], dark: Bool, nonce: String = UUID().uuidString.replacingOccurrences(of: "-", with: "")) -> (body: String, csp: String) {
         var page = html
         for (src, uri) in images {
             page = page.replacingOccurrences(of: "\"\(src)\"", with: "\"\(uri)\"").replacingOccurrences(of: "'\(src)'", with: "'\(uri)'")
         }
-        let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-        let theme = dark
-            ? "--background:#0a0a0a;--foreground:#fafafa;--muted:#262626;--muted-foreground:#a3a3a3;--border:#2e2e2e;--card:#171717;--primary:#60a5fa"
-            : "--background:#ffffff;--foreground:#0a0a0a;--muted:#f5f5f5;--muted-foreground:#737373;--border:#e5e5e5;--card:#ffffff;--primary:#2563eb"
+        let night = "--background:#0a0a0a;--foreground:#fafafa;--muted:#262626;--muted-foreground:#a3a3a3;--border:#2e2e2e;--card:#171717;--primary:#60a5fa"
+        let day = "--background:#ffffff;--foreground:#0a0a0a;--muted:#f5f5f5;--muted-foreground:#737373;--border:#e5e5e5;--card:#ffffff;--primary:#2563eb"
         // The sandbox's opaque origin has no web storage: reading it throws and stops the page's script. It gets one that
         // lasts while the page is open.
         let storage = "for(const n of ['localStorage','sessionStorage']){const m=new Map(),a={getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem(k,v){m.set(String(k),String(v))},"
             + "removeItem(k){m.delete(String(k))},clear(){m.clear()},key:i=>[...m.keys()][i]??null,get length(){return m.size}};"
             + "Object.defineProperty(window,n,{configurable:true,value:new Proxy(a,{get:(_,k)=>k in a?a[k]:m.get(k),set:(_,k,v)=>(m.set(k,String(v)),true),deleteProperty:(_,k)=>(m.delete(k),true)})})}"
         let head = """
-        <style>:root{\(theme);--font-sans:Inter,system-ui,sans-serif;--font-mono:ui-monospace,monospace;color-scheme:\(dark ? "dark" : "light")}\
+        <html data-orca-theme="\(dark ? "dark" : "light")"><style>:root{\(day);--font-sans:Inter,system-ui,sans-serif;--font-mono:ui-monospace,monospace;color-scheme:light}\
+        :root:where([data-orca-theme=dark]){\(night);color-scheme:dark}\
         html{background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5}body{margin:0}</style>\
         <script nonce="\(nonce)">\(storage)addEventListener('load',function(){var b=document.body,r=document.createRange(),s=function(){r.selectNodeContents(b);parent.postMessage({type:'orca-visual-size',height:Math.ceil(r.getBoundingClientRect().bottom+scrollY)+12},'*')};s();new ResizeObserver(s).observe(b)})</script>
         """
@@ -151,19 +164,26 @@ extension Server {
                 return Site.Response(status: .ok, type: "application/json", body: (try? JSONSerialization.data(withJSONObject: o)) ?? Data())
             case (.GET, "/chat/visual"), (.HEAD, "/chat/visual"):
                 guard let file = q["file"], file.range(of: #"\.(html|png|jpe?g|gif|webp|avif|bmp|svg)$"#, options: [.regularExpression, .caseInsensitive]) != nil, !file.contains("/"), !file.contains("..") else { return text(.badRequest, "bad file") }
-                var page: String?
+                var page: String?, whole = true
                 do { page = try await port.chatVisual(sid, file: file) } catch let e as RPCError where e.code == "invalid_argument" && !file.hasSuffix(".html") {
                     page = "<p>\(L("This computer's Orca can't show this image here yet."))</p>" // a host from before images could be named
+                    whole = false
                 }
                 guard let html = page else { return text(.notFound, "Not found") }
                 var images: [String: String] = [:], budget = ChatRoutes.maxVisualImages
                 for src in ChatRoutes.localImageSources(html).prefix(32) {
-                    guard budget > 0, let img = try? await port.chatVisualImage(sid, src: src, maxBytes: budget) else { continue }
-                    budget -= img.data.count
-                    images[src] = "data:\(img.mime);base64,\(img.data.base64EncodedString())"
+                    guard budget > 0 else { break }
+                    do {
+                        guard let img = try await port.chatVisualImage(sid, src: src, maxBytes: budget) else { continue }
+                        budget -= img.data.count
+                        images[src] = "data:\(img.mime);base64,\(img.data.base64EncodedString())"
+                    } catch { whole = false }
                 }
                 let doc = ChatRoutes.visualDocument(html, images: images, dark: q["dark"] == "1")
-                return Site.Response(status: .ok, type: "text/html; charset=utf-8", body: Data(doc.body.utf8), csp: doc.csp)
+                var r = Site.Response(status: .ok, type: "text/html; charset=utf-8", body: Data(doc.body.utf8), csp: doc.csp)
+                r.extra = [("Cache-Control", "no-store")]
+                // The same page has the same tag in either theme and under any nonce.
+                return whole ? ChatRoutes.keepable(r, tagging: Data(ChatRoutes.visualDocument(html, images: images, dark: false, nonce: "").body.utf8), headers) : r
             case (.GET, "/chat/image"), (.HEAD, "/chat/image"):
                 guard let p = q["path"], !p.isEmpty, p.utf8.count <= 4096 else { return text(.badRequest, "bad path") }
                 let worktree = target.worktree
@@ -172,7 +192,7 @@ extension Server {
                         let img = try await ChatRoutes.imageReads.run {
                             ChatImages.isStored(p) ? try await port.chatAttachment(path: p) : try await port.chatHostImage(worktree: worktree, path: p)
                         }
-                        return img.flatMap { ChatRoutes.image($0.data, mime: $0.mime) }
+                        return img.flatMap { img in ChatRoutes.image(img.data, mime: img.mime).map { ChatRoutes.keepable($0, tagging: Data(img.mime.utf8) + img.data, headers) } }
                     } catch let e as RPCError where ChatRoutes.unreachable.contains(e.code) { throw e } catch { return nil } // the host's own refusal: not found
                 }
                 if let r = try await read(p) { return r }

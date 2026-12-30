@@ -240,6 +240,8 @@ import Testing
         let plain = ChatRoutes.visualDocument("<p>hi</p>", images: [:], dark: true)
         #expect(plain.csp.hasPrefix("sandbox allow-scripts;") && plain.csp.contains("https://cdn.jsdelivr.net") && plain.csp.contains("frame-ancestors 'self'"))
         #expect(plain.body.contains("--background:#0a0a0a") && plain.body.hasSuffix("<p>hi</p>"))
+        // What web/media-sw.js changes in the copy it keeps to show it in the other theme.
+        #expect(plain.body.hasPrefix(#"<html data-orca-theme="dark">"#))
         let inlined = ChatRoutes.visualDocument(html, images: ["plot.png": "data:image/png;base64,QQ=="], dark: false)
         #expect(inlined.body.contains(#"<img src="data:image/png;base64,QQ==">"#))
         #expect(!inlined.csp.contains("https://") && inlined.csp.contains("script-src 'nonce-") && inlined.csp.contains("connect-src 'none'"))

@@ -2,14 +2,14 @@
 // The engine holds the host's stream (`chat.open` … `chat.close`) and sends `chat.frame` lines; this page keeps the
 // items, draws them (lib.js turns them into rows and Markdown) and sends what the person does. Nothing is sent to the
 // agent without a tap: Send, Stop, a prompt's option, a queued message's delete. The newest page of each recently
-// opened chat is kept on the phone (saved.js): a saved chat shows at once, offline too, and the engine sends only
+// opened chat is kept on the phone (saved.js), with the images and visuals it showed: a saved chat shows at once, offline too, and the engine sends only
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
 import { place } from './update.js'
 import { DRAFT_MAX, DRAFT_MAX_AGE, addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, chatItems, cutNeedsOlder, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
-import { dropChat, loadChat, saveChat } from './saved.js'
+import { dropChat, keptOf, loadChat, mediaId, saveChat } from './saved.js'
 import { stepBack } from './shell.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 import { sharedFile, sharedLanded, sharedRemoved, suggestTarget } from './share.js'
@@ -29,12 +29,14 @@ const icon = (...a) => ui.icon(...a)
 export function initChat(u) {
   ui = u
   initViewer(u)
-  // An image that can't load (offline, a saved chat) shows the image placeholder, never a broken image.
+  // An image that can't load shows the image placeholder, never a broken image.
   addEventListener('error', (e) => {
     const img = e.target
     if (img?.tagName !== 'IMG' || !img.closest('#chat .rows')) return
-    img.replaceWith(Object.assign(document.createElement('span'), { className: 'img-off', innerHTML: icon('image'), title: t('Image') }))
+    recover(img)
   }, true)
+  // A visual says it is loading until its frame has all of it.
+  document.addEventListener('load', (e) => { if (e.target.tagName === 'IFRAME') e.target.closest('#chat .visual')?.classList.add('ready') }, true)
   addEventListener('message', (e) => {
     if (e.data?.type !== 'orca-visual-size') return
     for (const f of document.querySelectorAll('#chat iframe')) {
@@ -82,15 +84,16 @@ export function showChat(key, { at = null, back = false } = {}) {
   C = { key, header: null, items: new Map(), epoch: null, queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
         open: new Set(), tools: new Set(), full: new Map(), ...typing.get(key), attach: [], options: null, loaded: false, pending: [], pendingN: 0, filled: 0, lookedBack: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], finished: [], workers: [], at,
-        room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
+        worker: !!navigator.serviceWorker?.controller, kept: new Set(), askedAt: 0, room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
         picks: [], mentions: null, peerBots: [], mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
   if (reading?.key === key) {
     if (back) Object.assign(C, reading)
     reading = null
   }
   // The saved copy, if any, before the engine is asked: chat.open names the items it already has.
-  C.restoring = loadChat(key).then((sv) => {
+  C.restoring = Promise.all([loadChat(key), keptOf(key)]).then(([sv, kept]) => {
     if (C?.key !== key || C.loaded || !sv?.items?.length) return
+    C.kept = kept
     restoreChat(C, sv)
     C.header ??= sv.header
     C.savedAt = sv.savedAt
@@ -134,6 +137,7 @@ async function open() {
   await C.restoring
   if (C?.key !== key || !ui.connected()) return // `hello` opens it (chatReconnected)
   // The items on screen (saved, or from before the connection dropped): the engine joins its first page to them.
+  C.askedAt = Date.now()
   const r = await ui.send('chat.open', { key, known: [...C.items.keys()], epoch: C.epoch })
   if (C?.key !== key) return
   if (!r.ok) {
@@ -197,6 +201,7 @@ export function chatLine(m) {
   C.savedAt = Date.now()
   keepChat()
   render(m.page ? 'bottom' : undefined)
+  if (m.page || m.whole) { checkLast(); for (const box of document.querySelectorAll('#chat .rows .img-off.again')) again(box) }
 }
 
 // MARK: Kept on the phone: the newest page and what came after, as text (lib.js chatToSave), at most every 3 s and
@@ -634,7 +639,7 @@ function limitTimer() {
 }
 
 function userHtml(it) {
-  const imgs = (it.images || []).map((p) => /^https?:/i.test(p) ? '' : `<img alt="" loading="lazy" src="/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(p)}">`).join('')
+  const imgs = (it.images || []).map((p) => /^https?:/i.test(p) ? '' : `<img alt="" loading="lazy" src="${esc(imageUrl(p, null, it.pending ? null : it.id))}">`).join('')
   const { text, attachments, records } = userParts(it)
   const mark = it.pending === 'failed' ? `<div class="unsent c-failed">${icon('warning-circle')}<span>${esc(t('Not sent'))}</span><button class="btn" data-c="restore" data-id="${esc(it.id)}">${esc(t('Restore'))}</button><button class="icon-btn" data-c="dismiss" data-id="${esc(it.id)}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></div>`
     : it.pending ? `<span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span>` : ''
@@ -654,7 +659,7 @@ const userParts = (it) => { const { text, records } = messageParts(it.text); ret
 function sentFilesHtml(it) {
   const image = (f) => f.path && IMAGE_NAME.test(f.name) && !/\.(svg|heic)$/i.test(f.name)
   const images = it.sentFiles.filter(image), files = it.sentFiles.filter((f) => !image(f))
-  return `${it.text ? `<div class="md">${markdown(it.text, { files: C.files, copy: copyOpt() })}</div>` : ''}${images.length ? imagesHtml({ images: images.map((f) => f.path), copies: {} }) : ''}${files.length ? `<div class="sent-files">${files.map(chipHtml).join('')}</div>` : ''}`
+  return `${it.text ? `<div class="md">${markdown(it.text, { files: C.files, copy: copyOpt() })}</div>` : ''}${images.length ? imagesHtml({ id: it.id, images: images.map((f) => f.path), copies: {} }) : ''}${files.length ? `<div class="sent-files">${files.map(chipHtml).join('')}</div>` : ''}`
 }
 
 /** One attached file: its icon and name. A button (tap opens, long press offers Download and Copy path) once the chat's
@@ -712,13 +717,17 @@ const applyWrap = () => document.documentElement.classList.toggle('wrap-code', w
 applyWrap()
 const copyOpt = () => ({ label: t('Copy'), icon: icon('copy'), wrapLabel: t('Wrap lines'), wrapIcon: icon('arrow-elbow-down-left'), wrapOn: wrapOn() })
 
+/** A visual's frame. One without an origin never asks the service worker, which has the copies: where there is a worker the frame
+ *  allows one, and the policy every visual comes under (`sandbox allow-scripts`, sw.js gives none without it) takes it away. */
+const visualSandbox = () => `allow-scripts${C.worker ? ' allow-same-origin' : ''}`
+
 function replyHtml(it, live) {
   const dark = document.documentElement.classList.contains('dark') ? 1 : 0
-  const parts = splitVisuals(live ? closeOpen(withoutForming(it.text || '')) : it.text || '').map((p) => p.visual && !C.live
-    // A saved chat keeps no visual pages: a placeholder until the chat is live.
+  const parts = splitVisuals(live ? closeOpen(withoutForming(it.text || '')) : it.text || '').map((p) => p.visual && !C.live && !C.kept.has(mediaId(visualUrl(p.visual, it.id)))
+    // A visual this phone has no copy of: a placeholder until the chat is live.
     ? `<figure class="visual off">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="dim small">${icon('image')}${esc(t('Shows once the chat is connected.'))}</div></figure>`
-    : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<iframe sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
-        src="/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(p.visual)}&dark=${dark}"></iframe></figure>`
+    : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="arriving">${icon('circle-notch', 'spin')}${esc(t('Loading…'))}</div><iframe sandbox="${visualSandbox()}" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
+        src="${esc(visualUrl(p.visual, it.id, dark))}"></iframe></figure>`
     : `<div class="md">${markdown(p.text, { files: C.files, copy: copyOpt(), live })}</div>`).join('')
   return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}
     ${!live && (it.text || '').trim() ? `<div class="reply-acts"><button class="icon-btn" data-c="copy-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Copy'))}">${icon('copy')}</button>${groupMember(C.header) ? '' : `<button class="icon-btn" data-c="quote-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Quote'))}">${icon('quotes')}</button>`}<button class="icon-btn" data-c="reply-top" aria-label="${esc(t('Scroll this message to top'))}">${icon('arrow-up')}</button><span class="time">${esc(clock(it.at))}</span></div>` : ''}`
@@ -763,12 +772,86 @@ function stepsHtml(r) {
 }
 
 /** The images a turn's steps showed the agent (a screenshot it read), under the steps as Orca shows them: a fixed-size
- *  thumbnail that loads when scrolled near and opens full screen. One that can't load becomes the image placeholder. */
-const imagesHtml = (r) => `<div class="viewed">${r.images.map((p) => `<button class="thumb" data-c="img" data-path="${esc(p)}" data-copy="${esc(r.copies[p] || '')}" aria-label="${esc(t('Image'))}">
-  <img alt="" loading="lazy" decoding="async" src="${esc(imageUrl(p, r.copies[p]))}"></button>`).join('')}</div>`
+ *  thumbnail that loads when scrolled near and opens full screen. One that can't load becomes the image placeholder (recover). */
+const imagesHtml = (r) => `<div class="viewed">${r.images.map((p) => `<button class="thumb" data-c="img" data-path="${esc(p)}" data-copy="${esc(r.copies[p] || '')}" data-of="${esc(r.id)}" aria-label="${esc(t('Image'))}">
+  <img alt="" loading="lazy" decoding="async" src="${esc(imageUrl(p, r.copies[p], r.id))}"></button>`).join('')}</div>`
 
-/** `copy`: the picture as the agent got it, which the engine sends when the file can't be read. */
-const imageUrl = (path, copy) => `/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(path)}${copy ? `&copy=${encodeURIComponent(copy)}` : ''}`
+/** `copy`: the picture as the agent got it, which the engine sends when the file can't be read. `item`: the message or row that
+ *  shows it; the phone keeps a copy of those (media-sw.js). */
+const imageUrl = (path, copy, item) => current(`/chat/image?key=${encodeURIComponent(C.key)}&path=${encodeURIComponent(path)}${copy ? `&copy=${encodeURIComponent(copy)}` : ''}${item ? `&item=${encodeURIComponent(item)}` : ''}`)
+const visualUrl = (file, item, dark = 0) => current(`/chat/visual?key=${encodeURIComponent(C.key)}&file=${encodeURIComponent(file)}&dark=${dark}&item=${encodeURIComponent(item)}`)
+/** What changed since this page first showed it, by id: its new tag goes in its address, or the browser would show the picture it already has. */
+const swapped = new Map()
+const current = (url) => { const v = swapped.get(mediaId(url)); return v ? `${url}&v=${v}` : url }
+
+/** The last reply's images and visuals against the computer's, one at a time: an agent may have written the file again since the
+ *  phone kept it. One that differs is swapped in place; older replies keep what they showed. */
+async function checkLast() {
+  if (!C.worker) return
+  const chat = C, since = C.askedAt, els = []
+  let row = $('#chat .rows').lastElementChild
+  while (row && !row.matches('.r-reply, .r-images, .r-sent')) row = row.previousElementSibling
+  for (; row && !row.matches('.r-user, .r-agent'); row = row.previousElementSibling) els.push(...row.querySelectorAll('img, iframe'))
+  for (const url of els.map((el) => el.getAttribute('src'))) {
+    const id = mediaId(url), r = id && await fetch(url, { headers: { 'X-Check': String(since) } }).catch(() => null)
+    if (C !== chat || C.askedAt !== since) return
+    const tag = r?.status === 200 && r.headers.get('X-Copy')
+    if (!tag) continue
+    swapped.set(id, tag)
+    const next = current(url.replace(/&v=\w+$/, ''))
+    for (const el of document.querySelectorAll('#chat .rows :is(img, iframe)')) {
+      if (el.getAttribute('src') !== url) continue
+      const box = el.closest('.rows > .row')
+      box._html = box._html.replaceAll(esc(url), esc(next)) // what the next render draws: the row stays as it is
+      el.closest('.visual')?.classList.remove('ready')
+      el.src = next
+    }
+  }
+}
+
+const AGAIN = [2000, 6000, 15000] // ms before each new try
+/** An image that did not load: its placeholder, for good when the computer says there is none; else it is tried again by itself,
+ *  then with a tap (or once the chat is connected again). */
+async function recover(img) {
+  const url = img.getAttribute('src'), thumb = img.closest('.thumb')
+  const box = Object.assign(document.createElement(thumb ? 'span' : 'button'), { className: 'img-off', _url: url })
+  if (!thumb) { box.type = 'button'; box.dataset.c = 'img-again' }
+  img.replaceWith(box)
+  drawOff(box, 'image')
+  if (await gone(url)) return
+  for (const wait of AGAIN) {
+    if (!ui.connected()) break
+    drawOff(box, 'loading')
+    await new Promise((done) => setTimeout(done, wait))
+    if (!box.isConnected || await retried(box)) return
+  }
+  drawOff(box, 'again')
+}
+const gone = (url) => fetch(url, { method: 'HEAD' }).then((r) => r.status === 404, () => false)
+
+/** One more try of a placeholder's image: true when that settled it (it shows, or there is none). */
+async function retried(box) {
+  const img = new Image()
+  img.alt = ''
+  const loaded = await new Promise((done) => { img.onload = () => done(true); img.onerror = () => done(false); img.src = box._url })
+  if (loaded) box.replaceWith(img)
+  else if (await gone(box._url)) drawOff(box, 'image')
+  else return false
+  return true
+}
+
+async function again(box) {
+  drawOff(box, 'loading')
+  if (!await retried(box)) drawOff(box, 'again')
+}
+
+function drawOff(box, state) {
+  box.classList.toggle('again', state === 'again')
+  box.disabled = state !== 'again'
+  box.title = t('Image')
+  box.innerHTML = state === 'again' ? `<span>${icon('arrow-clockwise')}${esc(t('Try again'))}</span>` : icon(state === 'loading' ? 'circle-notch' : 'image', state === 'loading' ? 'spin' : '')
+  box.closest('.thumb')?.setAttribute('aria-label', t(state === 'again' ? 'Try again' : 'Image'))
+}
 
 /** The option a decline's words go with (the one refusing just this request), unless the approval is of a kind a newer
  *  Orca wrote, which this phone can't show. */
@@ -2121,10 +2204,13 @@ async function onClick(e) {
       return render('keep')
     }
     case 'file': return openFile(d.path)
+    case 'img-again': return again(b)
     case 'img': {
+      const off = b.querySelector('.img-off')
+      if (off) return off.matches('.again') ? again(off) : null
       // The chat's images in reading order, so a swipe steps to the next one or the one before.
       const all = [...document.querySelectorAll('#chat .rows [data-c="img"]')], at = all.indexOf(b)
-      const set = all.map((x) => ({ kind: 'image', name: x.dataset.path.split(/[\\/]/).pop(), path: x.dataset.path, url: imageUrl(x.dataset.path, x.dataset.copy) }))
+      const set = all.map((x) => ({ kind: 'image', name: x.dataset.path.split(/[\\/]/).pop(), path: x.dataset.path, url: imageUrl(x.dataset.path, x.dataset.copy, x.dataset.of) }))
       return openViewer({ ...set[at], set, index: at })
     }
     case 'signin-again': return openSignIn(C.items.get(d.item))

@@ -1,12 +1,12 @@
 // Orca Agents' service worker: makes the PWA installable and opens its shell offline. Network first for every
 // file, so a new engine's files show at once; the cache is only the fallback, also when `tailscale serve` answers
 // 502 because the engine is down. The strings are kept the same way (the saved board then reads in the computer's
-// language), and so is each bot mascot the page has drawn. Never the WebSocket, bot pictures or the chat's files (the board's data; saved.js keeps the board, the
-// tasks and the chats as text; but for the page of an app kept there, which only this worker can give to its frame), nor what the Android app holds for the page (`/_share/`, which only the page's own request reaches).
-importScripts('/push-sw.js') // notifications
+// language), and so is each bot mascot the page has drawn. Never the WebSocket, bot pictures or the files a chat cites (the board's data; saved.js keeps the board, the
+// tasks and the chats as text). From IndexedDB this worker gives a chat's images and visuals (media-sw.js) and the page of a bot's app saved.js kept. Nor what the Android app holds for the page (`/_share/`, which only the page's own request reaches).
+importScripts('/push-sw.js', '/media-sw.js') // notifications; the chats' images and visuals
 
-const CACHE = 'agent-board-shell-22'
-const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/sheet.js', '/toast.js', '/push.js', '/shell.js', '/share.js', '/settings.js', '/viewer.js', '/inbox.js', '/tasks.js', '/bots.js', '/botapp.js', '/botpage.js', '/silence.js', '/update.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
+const CACHE = 'agent-board-shell-23'
+const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/media-sw.js', '/sheet.js', '/toast.js', '/push.js', '/shell.js', '/share.js', '/settings.js', '/viewer.js', '/inbox.js', '/tasks.js', '/bots.js', '/botapp.js', '/botpage.js', '/silence.js', '/update.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
   '/fonts/Inter-Regular.ttf', '/fonts/Inter-Medium.ttf', '/fonts/Inter-SemiBold.ttf']
 const TYPES = { '.js': 'javascript', '.css': 'css', '.ttf': 'font', '.png': 'image', '.svg': 'image', '.webmanifest': 'manifest' }
 
@@ -43,10 +43,38 @@ const keptApp = (bot, dark) => new Promise((done) => {
   }
 })
 
+/** A chat's image or visual: its copy at once when there is one, else the computer's, kept on its way. With `X-Check` (a time) the
+ *  page asks whether the computer has another by now: 200 when a new copy was made, 204 when not; the bytes come only when they differ. */
+async function chatMedia(e, id, url) {
+  const since = e.request.headers.get('X-Check')
+  if (since) {
+    const had = await keptMedia.about(id)
+    if (!had || had.at >= +since) return new Response(null, { status: 204 })
+    const r = await fetch(url, { cache: 'no-store', headers: { 'If-None-Match': `"${had.tag}"` } }), tag = r.headers.get('X-Copy')
+    if (r.status !== 200 || !tag) return new Response(null, { status: 204 })
+    await keptMedia.keep(id, r)
+    return new Response(null, { headers: { 'X-Copy': tag } })
+  }
+  const copy = await keptMedia.give(id, url.searchParams.get('dark') === '1')
+  if (copy) return copy
+  const r = await fetch(e.request)
+  e.waitUntil(keptMedia.keep(id, r.clone()))
+  return url.pathname === '/chat/visual' ? closedIn(r) : r
+}
+
+/** What a visual's frame gets: only the engine's own page runs its script, with no origin; an error or a login page runs nothing. */
+function closedIn(r) {
+  if (r.type !== 'basic') return Response.error()
+  if (keptMedia.sandboxed(r.headers)) return r
+  return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'text/plain', 'Content-Security-Policy': "sandbox; default-src 'none'" } })
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url)
   if (e.request.method !== 'GET' || url.origin !== location.origin) return
   if (url.pathname === '/chat/app' && url.searchParams.has('kept')) return e.respondWith(keptApp(url.searchParams.get('bot'), url.searchParams.get('dark') === '1').then((r) => r || fetch(e.request)))
+  const media = keptMedia.idOf(url)
+  if (media) return e.respondWith(chatMedia(e, media, url))
   if (url.pathname === '/ws' || url.pathname.startsWith('/avatars/') || url.pathname.startsWith('/chat/') || url.pathname.startsWith('/_share/')) return
   const kept = SHELL.includes(url.pathname) || url.pathname === '/strings.json' || url.pathname.startsWith('/mascots/')
   e.respondWith((async () => {

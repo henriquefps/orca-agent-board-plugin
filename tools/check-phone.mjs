@@ -9,7 +9,7 @@
 // the chat's images, the ↑ under a reply, lists and code blocks on Return, hidden characters leaving pasted text, /plan,
 // the sign-in request card and a swipe right taking the suggested reply; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
-// read offline, Settings › Clear saved data), and the floating tabs (hidden while reading down, over no last row) with the Inbox (its rows, chips, badge, a row's tap
+// read offline, its images and visuals from their copies (a changed one swapped, a failed one tried again, a dropped chat's gone), Settings › Clear saved data), and the floating tabs (hidden while reading down, over no last row) with the Inbox (its rows, chips, badge, a row's tap
 // opening the chat at the message or the whole message in place, the plan's groups (Now, Later, No pending ask folded), a
 // row's brief and reason, the AI card at the end of the chat with its whole brief and Go ahead, Archive, Settings ›
 // Inbox's AI switch, models and AI costs, and the whole Inbox and Tasks off and on, followed by another page; with a shots dir, the Inbox's, the
@@ -36,9 +36,13 @@ const owner = process.env.AGENT_BOARD_OWNER || 'me@example.com'
 // `tailscale serve` adds the owner's login and the page's https origin; this small proxy stands in for it. With
 // `engineDown` it answers as tailscale serve does when the engine is stopped: 502, and no WebSocket.
 let engineDown = false, filesDown = false // `filesDown`: only the WebSocket answers
+let onMedia = null // answers a chat's image or visual in the engine's place, when it returns true
+const mediaSeen = [] // each request for one that came past the phone's own copies: `{ method, url, status }`
 const sockets = new Set()
 const proxy = http.createServer((req, res) => {
+  if (/^\/chat\/(image|visual)\?/.test(req.url)) res.on('finish', () => mediaSeen.push({ method: req.method, url: req.url, status: res.statusCode }))
   if (engineDown || filesDown) { req.resume(); return res.writeHead(502).end() }
+  if (onMedia && /^\/chat\/(image|visual)\?/.test(req.url) && onMedia(req, res)) return
   const up = http.request({ host: target.hostname, port: target.port, path: req.url, method: req.method, headers: { ...req.headers, 'tailscale-user-login': owner, ...(req.headers.origin === base ? { host: target.host, origin: `https://${target.host}` } : {}) } },
     (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) })
   up.on('error', () => res.writeHead(502).end())
@@ -1189,6 +1193,8 @@ for (const dark of [false, true]) {
     return { danger: b?.classList.contains('danger'), last: !!last?.contains(b), alone: last?.children.length === 1, note: !!last?.nextElementSibling?.classList.contains('note') } })
   ok(rowEl.danger && rowEl.last && rowEl.alone && rowEl.note, `${tag}: Clear saved data is a red row alone in the last group, with a note`)
   await page.evaluate(() => document.querySelector('#settings [data-act="clear-saved"]').scrollIntoView({ block: 'center' }))
+  const mediaKept = () => page.evaluate(async (key) => (await keptMedia.ids(key)).size, key)
+  const hadMedia = await mediaKept()
   await page.evaluate(() => { localStorage.setItem('ab.chat-later', '{"k":[]}'); localStorage.setItem('ab.baMemory', '{"b":{}}') })
   await page.click('#settings [data-act="clear-saved"]'); await page.waitForTimeout(400)
   ok(await page.evaluate(() => !!document.querySelector('.sheet [data-act="clear-saved-confirm"]')), `${tag}: Clear saved data asks first`)
@@ -1202,10 +1208,146 @@ for (const dark of [false, true]) {
       tx.oncomplete = () => done({ board: a.result, chats: b.result, drafts: localStorage.getItem('ab.chat-drafts'), later: localStorage.getItem('ab.chat-later') ?? localStorage.getItem('ab.baMemory'), toast: !document.querySelector('#toast').hidden })
     }
   }))
+  ok(hadMedia > 0 && await mediaKept() === 0, `${tag}: Clear saved data removes the chats' images too (${hadMedia} before)`)
   ok(left.board === 0 && left.chats === 0 && left.drafts === null && left.later === null && left.toast, `${tag}: Clear saved data empties the board, the chats, the drafts and the messages saved for later, and says so (${JSON.stringify(left)})`)
   await ctx.close()
 }
 engineDown = false
+
+// A chat's images and visuals are kept with it (media-sw.js): with no connection it opens with them, in either theme and as closed
+// in as fresh; connected, the last reply's are checked without their bytes, a changed one is swapped, an older reply's are left alone;
+// a failed image is tried again; the copies go with the chat, and the least recently seen beyond the cap.
+for (const width of [320, 390]) {
+  const dark = width === 320, tag = `kept media ${width}px ${dark ? 'dark' : 'light'}`, shot = (page, name) => shots && page.screenshot({ path: `${shots}/phone-chat-${name}-${dark ? 'dark-320' : 'light'}.png` })
+  const ctx = await browser.newContext({ viewport: { width, height: 700 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' })
+  const page = await ctx.newPage()
+  // The demo's finished chat, its reply ending in a visual; `later`: with another turn after it.
+  let later = false
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    ws.onMessage((m) => server.send(m))
+    server.onMessage((m) => {
+      let j; try { j = JSON.parse(m) } catch { return ws.send(m) }
+      const items = j.type === 'chat.frame' && (j.page?.items || j.items), a = items && items.find((it) => it.id === 'a1')
+      if (a) {
+        a.text += '\n\n::orca-visual{file="shot.png" title="The empty state"}'
+        if (later) items.push({ ...a, id: 'z-u', seq: 900, kind: 'message', role: 'user', turn: null, text: 'Thanks' }, { ...a, id: 'z-a', seq: 901, turn: 'z-t', text: 'You are welcome.' })
+      }
+      ws.send(a ? JSON.stringify(j) : m)
+    })
+  })
+  const hash = () => page.evaluate(() => { location.hash = `#chat=${encodeURIComponent(document.querySelector('.card[data-id$="c-promo"]').dataset.id)}` })
+  const leave = async () => { await page.evaluate(() => { location.hash = '' }); await page.waitForFunction(() => document.querySelector('#chat')?.hidden) }
+  const settle = (what, arg) => page.waitForFunction(what, arg, { timeout: 15000 }).then(() => true, () => false)
+  const loaded = () => settle(() => { const i = [...document.querySelectorAll('#chat .r-images img')]; return i.length === 2 && i.every((x) => x.complete && x.naturalWidth) && !!document.querySelector('#chat .visual.ready') })
+  const see = (what = '.r-images') => page.evaluate((what) => document.querySelector(`#chat ${what}`).scrollIntoView({ block: 'center' }), what)
+  const inFrame = (fn) => page.frames().find((f) => f.url().includes('/chat/visual')).evaluate(fn)
+  const look = () => inFrame(async () => { const b = document.body, i = b.querySelector('img'); await i?.decode(); return { width: i?.naturalWidth, origin, bg: getComputedStyle(document.documentElement).backgroundColor, text: b.innerText.trim(),
+    csp: await new Promise((done) => { addEventListener('securitypolicyviolation', (e) => done(e.originalPolicy)); new Image().src = 'https://example.com/x.png'; setTimeout(() => done('none'), 2000) }) } })
+  const night = 'rgb(10, 10, 10)', day = 'rgb(255, 255, 255)'
+  await page.goto(base, { waitUntil: 'networkidle' }); await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('.card[data-id$="c-promo"]')
+
+  // The first time a visual takes a while: it says so, over nothing.
+  const waiting = []
+  onMedia = (req, res) => req.url.startsWith('/chat/visual') && !!waiting.push(() => http.get({ host: target.hostname, port: target.port, path: req.url, headers: { ...req.headers, 'tailscale-user-login': owner } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) }))
+  await hash(); await page.waitForSelector('#chat .visual iframe'); await see('.visual'); await page.waitForTimeout(900)
+  const wait = await page.evaluate(() => { const a = document.querySelector('#chat .visual .arriving'), f = document.querySelector('#chat .visual iframe'); return { text: a.textContent.trim(), h: a.offsetHeight, over: a.getBoundingClientRect().bottom > f.getBoundingClientRect().top + 1, fits: document.documentElement.scrollWidth <= innerWidth } })
+  await shot(page, 'visual-loading')
+  ok(/^(Loading|Carregando)…$/.test(wait.text) && wait.h > 16 && !wait.over && wait.fits, `${tag}: a visual on its way says it is loading, above what has come (${JSON.stringify(wait)})`)
+  onMedia = null; for (const go of waiting) go()
+  ok(await loaded() && await page.evaluate(() => !document.querySelector('#chat .visual .arriving').offsetHeight), `${tag}: once it is all there it says nothing`)
+  const id = await page.evaluate(() => decodeURIComponent(location.hash.slice(6)))
+  const copies = () => page.evaluate(async (id) => (await keptMedia.ids(id)).size, id), kept = (n) => settle(async ([id, n]) => (await keptMedia.ids(id)).size === n, [id, n])
+  await kept(3)
+  const fresh = await look()
+  await leave()
+
+  engineDown = true
+  await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('.card[data-id$="c-promo"]'); await hash()
+  const there = await loaded(); await see('.visual'); await page.waitForTimeout(300)
+  await shot(page, 'offline-media')
+  const off = await look()
+  ok(there && off.width === 480 && await page.locator('#chat [data-saved="offline"]').count() === 1, `${tag}: with no connection the chat opens with its images and its visual`)
+  const locks = (csp) => csp.replace(/nonce-\w+/g, '')
+  ok(off.origin === 'null' && locks(off.csp) === locks(fresh.csp) && off.csp.startsWith('sandbox allow-scripts;') && off.bg === (dark ? night : day), `${tag}: the kept visual is as closed in as a fresh one, in the phone's theme (${off.origin}, ${off.bg})`)
+  await page.emulateMedia({ colorScheme: dark ? 'light' : 'dark' }); await settle((d) => document.querySelector('#chat .visual.ready iframe')?.src.includes(`dark=${d}`), dark ? 0 : 1); await page.waitForTimeout(300)
+  const other = await look()
+  ok(other.width === 480 && other.bg === (dark ? day : night), `${tag}: and in the other theme (${other.bg})`)
+  await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' }); await leave()
+
+  // Connected again and nothing changed: three checks, no bytes.
+  engineDown = false; mediaSeen.length = 0
+  await page.reload({ waitUntil: 'networkidle' }); await hash(); await loaded()
+  await settle(() => !document.querySelector('#chat [data-saved]')); for (let i = 0; i < 40 && mediaSeen.length < 3; i++) await page.waitForTimeout(100)
+  ok(mediaSeen.map((m) => m.status).join() === '304,304,304', `${tag}: opened again, the last reply is checked without its bytes (${mediaSeen.map((m) => m.status)})`)
+  await leave()
+
+  // The agent wrote the first image and the visual again.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==', 'base64'), first = (req) => req.url.includes('profiles-empty')
+  onMedia = (req, res) => {
+    const image = first(req)
+    if (!image && !req.url.startsWith('/chat/visual')) return false
+    res.writeHead(200, { 'Content-Type': image ? 'image/png' : 'text/html; charset=utf-8', 'X-Copy': 'second', 'Cache-Control': 'no-store', 'Content-Security-Policy': image ? 'sandbox' : "sandbox allow-scripts; default-src 'none'" }).end(image ? png : '<p>Second version</p>')
+    return true
+  }
+  await hash()
+  const swapped = await settle(() => document.querySelector('#chat .r-images img')?.naturalWidth === 2)
+  const second = await settle(() => document.querySelector('#chat .visual.ready iframe')?.src.includes('&v=second')) && await inFrame(() => document.body.innerText.trim())
+  ok(swapped && second === 'Second version', `${tag}: a changed image and visual are swapped (${swapped}, ${second})`)
+  await leave(); await hash(); await loaded(); await page.waitForTimeout(500)
+  ok(await page.evaluate(() => document.querySelector('#chat .r-images img').naturalWidth) === 2, `${tag}: and stay so when the chat is opened again`)
+  await leave(); onMedia = null
+  later = true; mediaSeen.length = 0
+  await page.reload({ waitUntil: 'networkidle' }); await hash(); await page.waitForSelector('#chat [data-row="z-a"]'); await loaded(); await page.waitForTimeout(700)
+  ok(!mediaSeen.length && await page.evaluate(() => document.querySelector('#chat .r-images img').naturalWidth) === 2, `${tag}: an older reply keeps what it showed, unasked (${mediaSeen.length} requests)`)
+  await leave(); later = false
+
+  // A login page in a visual's place runs nothing, not even with the frame's own origin.
+  await page.evaluate(() => keptMedia.clear())
+  onMedia = (req, res) => req.url.startsWith('/chat/visual') && !!res.writeHead(200, { 'Content-Type': 'text/html' }).end('<p>Sign in</p><script>document.body.append(" ran as " + origin)</script>')
+  await hash(); await settle(() => document.querySelector('#chat .visual.ready')); await page.waitForTimeout(300)
+  const stranger = await page.frames().find((f) => f.url().includes('/chat/visual')).content()
+  ok(stranger.includes('Sign in') && !/ ran as (null|http)/.test(stranger) && ![...await page.evaluate(async (id) => [...await keptMedia.ids(id)], id)].some((x) => x.includes('/chat/visual')), `${tag}: a login page in a visual's place runs no script and is not kept`)
+  await leave(); await page.evaluate(() => keptMedia.clear())
+
+  // Images that do not come: a login page in one's place (never kept), then the image; one the computer says is not there.
+  let login = true
+  onMedia = (req, res) => {
+    if (req.url.startsWith('/chat/visual')) return false
+    if (!first(req)) res.writeHead(404).end()
+    else if (login) res.writeHead(200, { 'Content-Type': 'text/html' }).end('<h1>Sign in</h1>')
+    else return false
+    return true
+  }
+  const thumb = () => page.evaluate(() => [...document.querySelectorAll('#chat .r-images .thumb')].map((b) => ({ img: b.querySelector('img')?.naturalWidth || 0, again: !!b.querySelector('.img-off.again'), spin: !!b.querySelector('.img-off .spin'), text: b.textContent.trim(), tap: getComputedStyle(b).pointerEvents !== 'none' })))
+  await page.clock.install(); await hash(); await page.waitForSelector('#chat .r-images .img-off .spin'); await see()
+  login = false; await page.clock.fastForward(2100); await settle(() => document.querySelector('#chat .r-images img')?.naturalWidth === 480)
+  let t2 = await thumb()
+  ok(t2[0].img === 480 && !t2[1].img && !t2[1].again && !t2[1].spin && !t2[1].tap, `${tag}: a failed image comes back by itself, one that does not exist stays the placeholder (${JSON.stringify(t2)})`)
+  await leave(); await page.evaluate(() => keptMedia.clear()); login = true; await page.reload(); await page.waitForSelector('.card[data-id$="c-promo"]')
+  await hash(); await page.waitForSelector('#chat .r-images .img-off .spin')
+  for (const ms of [2100, 6100, 15100]) { await page.clock.fastForward(ms); await page.waitForTimeout(500) }
+  await page.waitForSelector('#chat .r-images .img-off.again'); await see(); t2 = await thumb()
+  await shot(page, 'image-failed')
+  ok(t2[0].again && t2[0].tap && /^(Try again|Tentar de novo)$/.test(t2[0].text) && await copies() <= 1, `${tag}: after a few tries it asks for a tap, and the login page was not kept (${JSON.stringify(t2[0])}, ${await copies()})`)
+  login = false; await page.tap('#chat .r-images .thumb'); await settle(() => document.querySelector('#chat .r-images img')?.naturalWidth === 480)
+  ok((await thumb())[0].img === 480 && !await page.locator('.viewer').count(), `${tag}: the tap brings it`)
+  await leave(); onMedia = null
+
+  // Its card's chat not opened for 31 days: the text goes, and the copies with it. A copy of long ago goes when there is no room.
+  await kept(2)
+  const had = await copies()
+  await page.evaluate((id) => new Promise((done) => { const r = indexedDB.open('agent-board'); r.onsuccess = () => { const tx = r.result.transaction('chats', 'readwrite'), s = tx.objectStore('chats')
+    s.get(id).onsuccess = (e) => s.put({ ...e.target.result, openedAt: Date.now() - 31 * 864e5 }); tx.oncomplete = done } }), id)
+  await page.evaluate(() => new Promise((done) => { const r = indexedDB.open('agent-board-media'); r.onsuccess = () => { const tx = r.result.transaction('about', 'readwrite')
+    tx.objectStore('about').put({ id: 'old', chat: document.querySelector('.card[data-id$="c-coupons"]').dataset.id, bytes: 199.99e6, seenAt: 1 }); tx.oncomplete = done } }))
+  await page.evaluate(() => { location.hash = `#chat=${encodeURIComponent(document.querySelector('.card[data-id$="c-coupons"]').dataset.id)}` })
+  await page.waitForSelector('#chat .r-images img'); await see(); await page.waitForTimeout(500); await leave(); await kept(0)
+  const rest = await page.evaluate(async () => [...await keptMedia.ids(document.querySelector('.card[data-id$="c-coupons"]').dataset.id)])
+  ok(had === 2 && await copies() === 0 && rest.length > 0 && !rest.includes('old'), `${tag}: the copies go with their chat, and the least recently seen beyond the cap (${had} → ${await copies()}, ${rest.length} of the other chat)`)
+  await ctx.close()
+}
 
 // The floating tabs on a long list: gone after scrolling down, back after scrolling up, and at the end of the list the
 // last row is above them, also when the list gets shorter and ends where the reader is.
