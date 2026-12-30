@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.86 (2026-12-29). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.88 (2026-12-30). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -346,6 +346,10 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   as you wrote it, attachment references included (`@path`, as Orca copies it); an image-only message and one still
   sending have none. Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
   still sending). Today's messages show the time only; older ones add the date. The time is not part of Copy or Quote.
+- **Emoji codes:** `:rocket:` or `:white_check_mark:` in a message's words shows as its emoji, as in Orca mobile, for the codes agents and
+  chat apps write most (lib.js `EMOJI`); in code, a path, a time or a link's address it stays as written, and so does a code not in that list.
+- **Safety checks:** when the agent's provider stops a reply after a safety check (Codex and Muse say so), the line says what helps: rephrase the
+  message and, if it keeps happening, start a new chat.
 - **Insights:** the "★ Insight" block Claude Code's output styles write between two rules shows as a quote titled Insight, also
   while it is being written, as in Orca.
 - **Copy a block:** under each quote and code block of a finished agent reply (or an opened agent message) sits the same quiet Copy button: a code block copies its code as written, a quote its markdown without the `>` markers. A nested quote has no button of its own; a code block inside a quote does. A code block also has a Wrap button (`aria-label` "Wrap lines", `aria-pressed` shows the state) beside Copy: one setting for the whole app, kept on the device and off by default, that wraps long lines in every code block instead of scrolling sideways.
@@ -401,7 +405,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   shield and, while it is on, Plan first's bulb; a tap opens the sheet with the model, the effort, the permission mode
   and Plan first. A chat whose computer says which model each row runs (Claude's) lists each family's newest release, with the older ones
   under **More models** (open when the chat uses one), as in Orca; "Opus" is not listed beside the Opus it stands for. The effort lists only the levels the current model offers, and is hidden when the host or the
-  model offers none. A model or effort the chat took is told to the computer, as Orca's phone does: a bot's chat keeps
+  model offers none. **Ultracode** is a switch of its own under the levels where the chat's computer has it so (Claude Code from 2.1.284): it keeps
+  the level, and the chip says it while it is on; an older one lists it as the last level. A model, an effort or Ultracode the chat took is told to the computer, as Orca's phone does: a bot's chat keeps
   it on the bot (from its Home Chat only, on newer hosts), and a Codex chat's pick is what the next new Codex chat starts with.
 
   | Collapsed (light) | Open (dark) | Grown, scrolling (dark) | An empty chat (light) |
@@ -619,7 +624,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   **Deny and send** (for a plan **Send and keep planning**). An agent that takes words with a decline (Claude) gets
   them as its reason; any other gets the decline, then the words as a message: into the running turn when the agent takes
   messages mid-turn and nothing else waits for your answer, else queued as the next one. The answered card shows the
-  words under the answer. A question card shows each question with its options, and a free-text field when the
+  words under the answer. An answer half given and a note not sent yet stay on the phone, also when the app closes, until the request is
+  answered. A question card shows each question with its options, and a free-text field when the
   question takes one; **Send answer** sends them. Nothing is sent without a tap.
 - **Sign-in requests:** when the agent (or one of its MCP servers) asks you to sign in on a web page, Orca's URL
   request, the chat shows a **Sign-in requested** card, as in Orca mobile: what the agent says it is for, the page's
@@ -680,7 +686,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **Files the agent cites:** a path in a reply or another agent's message (in `code` or plain text: absolute,
   `~/…`, a Windows drive, or relative to the chat's folder with an extension, like `docs/shot.png`) is a link when
   the file is on the chat's computer, inside the workspace or anywhere else on it (Downloads included); a path that
-  isn't there stays text. A file a Codex reply cites in its own notation (`:codex-file-citation{…}`) is the same link, by the file's
+  isn't there stays text. A line or a range after it (`src/app.ts:12-20`) is part of the link's words. A file a Codex reply cites in its own notation (`:codex-file-citation{…}`) is the same link, by the file's
   name. A tap opens an image full screen (pinch or double tap to zoom, drag to pan, a swipe down or
   Back closes), a video or a sound in the player (it seeks), a text, code or Markdown file in a
   scrollable view; a PDF and anything else download with their name (the phone offers to open them). A long press on the link, or **⋯** in the viewer, offers
@@ -741,9 +747,9 @@ The app opens at once and reads without a connection, from what it keeps in the 
   and a step's output is fetched with **Show full output** once connected.
 - **Dropped:** a chat not opened for 30 days, a chat whose card is no longer on the board (checked when the board
   shows every card: List or Projects, no pill, search, machine or profile), and the oldest beyond 20.
-- **The drafts and the messages saved for later** (see The chat).
+- **The drafts, the messages saved for later and the answers half given** (see The chat).
 - **Settings › Clear saved data** (the last group of the list) asks first, then removes the board, the tasks, the chats, the bots' apps, the
-  drafts, the messages saved for later and what was shared and is not in a draft yet from this phone. Settings, the Orca mobile ids and notifications stay.
+  drafts, the messages saved for later, the answers half given and what was shared and is not in a draft yet from this phone. Settings, the Orca mobile ids and notifications stay.
 
 ### New screens
 
@@ -1449,7 +1455,7 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   (`configuration`, `deprecation`, `sessionContinued`, `sessionNotRestored`) comes from its `providerFrame` or `failure` kind
   and is worded by lib.js `noticeLabel()`. `ChatItem.commandLine` cuts a command to what it runs.
 - **Answers, Orca's queued sends, rewinds** (Orca mobile 0.0.84): chat.js `typing` keeps each chat's half-given answers and
-  decline notes while the app is open, so leaving the chat loses none. A queued message whose `body.origin` is Orca's own
+  decline notes, saved in `ab.chat-typed` as they are typed (`keepTyped()`: pending requests only, 30 days, the newest 50 chats). A queued message whose `body.origin` is Orca's own
   is `ChatQueued.orca`, its text only the automation or workspace it names. In a turn a person's message was steered into,
   the first reply after it stays out of the steps (lib.js `chatRows()`). `agentSession.rewind`'s `filesPartlyRestored
   {folder, backupDir}` names what a restore left half done. A `/usage` window whose reset passed reads 0% (lib.js
@@ -1468,6 +1474,12 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   host it was read up to the last frame's cursor (`agentSession.acknowledgeAttention`, gated on `agent-session.attention-ack.phone.v1`), which
   withdraws the alerts Orca sent for it: chat.js `noteRead()` sends it once per turn's end or prompt, with the latest in view and the page on screen.
   `filesKept` on a rewind says that files of unknown age were left in place.
+- **Ultracode, safety stops, line ranges** (Orca mobile 0.0.88, #91525, #93149, #93971, #94488, #91714, #93809, #90052, #93512, #93032, #93046, #94100,
+  #94527, #92425): `ChatOptions.ultracode` is set where the chat's model row says `ultracodeAtAnyLevel`; the level list then leaves `ultracode` out, a chat
+  saved with it as its level reads Extra high with the switch on, and the switch is `chat.setOption {optionKey: "ultracode", value: "true"|"false"}`, a
+  boolean pick for the host. A status item's `safetyStop` is a `providerSafetyStopped` failure, worded by chat.js. lib.js `inline()` reads a code
+  span or a picked bot, whichever opens first, so a backtick in a bot's name opens no code. A typed import path (`@/components/…`, Orca's list of folder names) is words, not an attachment. An agent
+  added on the computer (`custom-my-agent`) goes by its id's words (`agentName()`).
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's

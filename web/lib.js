@@ -125,20 +125,20 @@ export function safeHref(url) {
 /** Inline Markdown on one escaped-later piece of text: code spans, links, bold, italic, strikethrough, bare URLs, and
  *  the file paths `o.files` knows (each path seen goes to `o.found`). */
 export function inline(src, o) {
-  const out = []
-  // Code spans first: their text is shown as written.
-  const parts = String(src).split(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/)
-  for (let i = 0; i < parts.length; i += 3) {
-    out.push(spans(parts[i], o))
-    if (i + 2 < parts.length) {
-      const code = parts[i + 2].replace(/^ (.*) $/, '$1')
-      const p = codePath(code)
-      if (p) o?.found?.add(p)
-      const f = p && o?.files?.get(p)
-      out.push(f ? fileLink(f, p, `<code>${escapeHtml(code)}</code>`) : `<code>${escapeHtml(code)}</code>`)
-    }
+  const out = [], text = String(src)
+  let last = 0
+  // Code spans first: their text is shown as written. A picked bot's name may hold a backtick, which opens none.
+  for (const m of text.matchAll(CODE_OR_BOT)) {
+    if (m[6] == null) continue
+    out.push(spans(text.slice(last, m.index), o))
+    last = m.index + m[0].length
+    const code = m[6].replace(/^ (.*) $/, '$1')
+    const p = codePath(code)
+    if (p) o?.found?.add(p)
+    const f = p && o?.files?.get(p)
+    out.push(f ? fileLink(f, p, `<code>${escapeHtml(code)}</code>`) : `<code>${escapeHtml(code)}</code>`)
   }
-  return out.join('')
+  return out.join('') + spans(text.slice(last), o)
 }
 
 // MARK: Attachments in a sent message (docs/phone.md, "Attachment chips"). Orca writes each attached file into the
@@ -147,6 +147,9 @@ export function inline(src, o) {
 const ATTACH_TOKEN = /@"(?:\\"|[^"])*"|@'[^']*'|@[^\s]+/g
 /** An absolute path (POSIX, drive letter or UNC) with an extension, or any file in Orca's attachment store. */
 const ATTACH_PATH = /^(?:\/|[A-Za-z]:[\\/]|\\\\)(?:.*[\\/]agent-session-attachments[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/][^\\/]+$|.*\.[A-Za-z0-9]{1,10}$)/i
+
+/** An unquoted `@/components/…` is an import path the person typed, not a file (Orca's list of folder names). */
+const MODULE_ALIAS = /^@\/(?:components|hooks|lib|utils|types|styles|assets|features|stores?|layouts|constants|contexts|helpers|pages|services)(?![\w-])/
 
 /** The text with code (fenced blocks and inline spans) blanked to spaces, so an `@alias` in code is never a token. */
 function blankCode(text) {
@@ -170,7 +173,7 @@ export function splitAttachments(text, pasted = 'Pasted text', images = 0) {
     const token = m[0]
     if (token.length > 8192) continue
     const path = token[1] === '"' ? token.slice(2, -1).replace(/\\"/g, '"') : token[1] === "'" ? token.slice(2, -1) : token.slice(1)
-    if (ATTACH_PATH.test(path)) spans.push({ start: m.index, end: m.index + token.length, path })
+    if (ATTACH_PATH.test(path) && !(MODULE_ALIAS.test(token) && !path.includes('/agent-session-attachments/'))) spans.push({ start: m.index, end: m.index + token.length, path })
   }
   if (images) {
     for (const m of prose.matchAll(/\[Image #(\d+)\]/g)) {
@@ -212,13 +215,15 @@ export function splitAttachments(text, pasted = 'Pasted text', images = 0) {
 
 const SEG = String.raw`[\p{L}\p{N}_.@+%~=#$-]+`
 const EXT = String.raw`\.[A-Za-z0-9]{0,9}[A-Za-z][A-Za-z0-9]{0,9}`
-const LINE = String.raw`(?::\d+(?::\d+)?)?`
+/** `:12`, `:12:3` or a range, `:12-20`; the date in `app.log:2026-12-29` is no range. */
+const LINE = String.raw`(?::\d+(?::\d+)?(?:-\d+(?::\d+)?(?![\p{L}\p{N}_\\/-]|:\d|\.[\p{L}\p{N}_]))?)?`
 /** A path in plain text: absolute (two parts at least), `~/…`, a Windows drive, or relative with a folder and an
  *  extension; never inside a URL or a longer word. */
 const TEXT_PATH = new RegExp(String.raw`(?<![\p{L}\p{N}_./\\:~@-])((?:(?:~|[A-Za-z]:)[\\/]${SEG}(?:[\\/]${SEG})*|/${SEG}(?:/${SEG})+|(?:\.{1,2}/)?${SEG}(?:/${SEG})*/${SEG}${EXT}))(${LINE})`, 'gu')
 /** A whole code span that is a path: as above, spaces allowed in absolute ones, or a bare file name with an extension. */
 const CODE_PATH = new RegExp(String.raw`^(?:(?:~|[A-Za-z]:)[\\/][^\n\0]*|/[^\n\0]*[^/\s]|(?:\.{1,2}/)?(?:${SEG}/)*${SEG}${EXT})${LINE}$`, 'u')
-const LINE_SUFFIX = /:\d+(?::\d+)?$/
+/** The clock in a name like `2026-12-28T10:30:00-0500` is no line. */
+const LINE_SUFFIX = /(?<!\d{4}-\d\d-\d\d[Tt_ ]\d\d(?::\d\d)?):\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/
 const HAS_EXT = new RegExp(`${EXT}$`)
 
 /** The path a code span names (without a `:line:column` suffix), or null. */
@@ -272,7 +277,7 @@ function spans(text, o) {
     const bot = !m[3] && m[1].startsWith('Bot: ') && /^bot(?:-chat)?:/.test(m[2])
     if (bot) { html += paths(m[0], o); last = re.lastIndex; continue } // paths() draws its chip
     const label = m[3] ?? m[1], href = safeHref(m[3] == null ? m[2] : /^https?:/i.test(m[3]) ? m[3] : /^www\./i.test(m[3]) ? `https://${m[3]}` : `mailto:${m[3]}`)
-    const shown = emphasis(escapeHtml(m[0].startsWith('!') && label === '' ? (m[2] || '') : label))
+    const shown = emphasis(escapeHtml(m[0].startsWith('!') && label === '' ? (m[2] || '') : m[3] == null ? emoji(label) : label))
     html += href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${shown}</a>` : shown
     last = re.lastIndex
   }
@@ -294,8 +299,34 @@ function paths(text, o) {
     links.push(fileLink(f, path, escapeHtml(path + line)))
     return `\uE000${links.length - 1}\uE001${p.slice(path.length)}`
   })
-  return emphasis(escapeHtml(marked)).replace(/\uE000(\d+)\uE001/g, (_, i) => links[+i])
+  return emphasis(escapeHtml(emoji(marked))).replace(/\uE000(\d+)\uE001/g, (_, i) => links[+i])
 }
+
+// shortcut: the shortcodes agents and chat apps write most, not all of GitHub's; any other stays as written, add it here.
+const EMOJI = new Map(Object.entries({
+  '+1': '👍', thumbsup: '👍', '-1': '👎', thumbsdown: '👎', ok_hand: '👌', wave: '👋', clap: '👏', pray: '🙏', muscle: '💪', raised_hands: '🙌',
+  point_right: '👉', point_left: '👈', point_up: '☝️', point_down: '👇', eyes: '👀', brain: '🧠', handshake: '🤝', raised_hand: '✋',
+  smile: '😄', smiley: '😃', grinning: '😀', grin: '😁', joy: '😂', rofl: '🤣', laughing: '😆', slightly_smiling_face: '🙂', wink: '😉', blush: '😊',
+  heart_eyes: '😍', sunglasses: '😎', thinking: '🤔', sweat_smile: '😅', cry: '😢', sob: '😭', scream: '😱', confused: '😕', sleeping: '😴', partying_face: '🥳',
+  exploding_head: '🤯', facepalm: '🤦', shrug: '🤷', robot: '🤖', ghost: '👻', skull: '💀', see_no_evil: '🙈',
+  white_check_mark: '✅', heavy_check_mark: '✔️', ballot_box_with_check: '☑️', x: '❌', negative_squared_cross_mark: '❎', warning: '⚠️', no_entry: '⛔',
+  no_entry_sign: '🚫', stop_sign: '🛑', rotating_light: '🚨', construction: '🚧', question: '❓', grey_question: '❔', exclamation: '❗', heavy_exclamation_mark: '❗',
+  bangbang: '‼️', information_source: 'ℹ️', red_circle: '🔴', orange_circle: '🟠', yellow_circle: '🟡', green_circle: '🟢', large_blue_circle: '🔵', white_circle: '⚪',
+  black_circle: '⚫', heavy_plus_sign: '➕', heavy_minus_sign: '➖', arrow_right: '➡️', arrow_left: '⬅️', arrow_up: '⬆️', arrow_down: '⬇️', recycle: '♻️',
+  arrows_counterclockwise: '🔄', repeat: '🔁', new: '🆕', free: '🆓', up: '🆙', ok: '🆗', sos: '🆘', 100: '💯',
+  tada: '🎉', confetti_ball: '🎊', rocket: '🚀', fire: '🔥', sparkles: '✨', star: '⭐', star2: '🌟', boom: '💥', zap: '⚡', bulb: '💡', trophy: '🏆', medal_sports: '🏅',
+  dart: '🎯', gift: '🎁', heart: '❤️', broken_heart: '💔', green_heart: '💚', blue_heart: '💙', purple_heart: '💜', yellow_heart: '💛',
+  bug: '🐛', wrench: '🔧', hammer: '🔨', hammer_and_wrench: '🛠️', gear: '⚙️', package: '📦', memo: '📝', pencil: '📝', pencil2: '✏️', book: '📖', books: '📚',
+  bookmark: '🔖', link: '🔗', paperclip: '📎', pushpin: '📌', round_pushpin: '📍', clipboard: '📋', file_folder: '📁', open_file_folder: '📂', page_facing_up: '📄',
+  mag: '🔍', mag_right: '🔎', lock: '🔒', unlock: '🔓', key: '🔑', shield: '🛡️', bell: '🔔', no_bell: '🔕', loudspeaker: '📢', mega: '📣', speech_balloon: '💬',
+  email: '📧', inbox_tray: '📥', outbox_tray: '📤', calendar: '📆', date: '📅', clock1: '🕐', hourglass: '⌛', hourglass_flowing_sand: '⏳', stopwatch: '⏱️',
+  alarm_clock: '⏰', chart_with_upwards_trend: '📈', chart_with_downwards_trend: '📉', bar_chart: '📊', computer: '💻', iphone: '📱', globe_with_meridians: '🌐',
+  cloud: '☁️', sunny: '☀️', snowflake: '❄️', test_tube: '🧪', microscope: '🔬', art: '🎨', lipstick: '💄', truck: '🚚', ship: '🚢', wastebasket: '🗑️',
+  moneybag: '💰', credit_card: '💳', coffee: '☕', beer: '🍺', pizza: '🍕', whale: '🐳', snake: '🐍', crab: '🦀', turtle: '🐢', seedling: '🌱',
+}))
+/** `:rocket:` in prose as its emoji, as Orca draws it; one stuck to a word, a path or a time stays as written. */
+const emoji = (s) => s.replace(/(?<![\p{Script=Latin}\p{M}\d_/\\:=?+@-])(?::[a-z\d_+-]+:)+(?![\p{Script=Latin}\d_/\\:=@])/gu,
+  (run) => run.replace(/:([a-z\d_+-]+):/g, (code, name) => EMOJI.get(name) ?? code))
 
 const emphasis = (s) => s
   .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*|__(?=\S)([\s\S]*?\S)__/g, (_, a, b) => `<strong>${a ?? b}</strong>`)
@@ -430,6 +461,7 @@ export function splitVisuals(text) {
 }
 
 const CARD = /\uE200genui\uE202([^\uE200\uE201]*)\uE201/g
+const AUTOMATION_WIDGET = /^\s*\{\s*"widget"\s*:\s*"DisplayAutomation"\s*\}\s*$/
 const AUTOMATION_CARD = /^\s*\{\s*"display_automation"\s*:\s*\{[^]*?"(?:automation_id|id)"\s*:\s*"[^"]/
 
 /** An item as the chat keeps it: a Codex reply without the automation cards it can hold (private-use marks around raw
@@ -438,7 +470,7 @@ export function withoutCards(it) {
   if (it.kind !== 'message' || it.role !== 'assistant' || it.sub || !it.text?.includes('\uE200')) return it
   let out = '', pos = 0
   for (const m of blankCode(it.text).matchAll(CARD)) {
-    if (!AUTOMATION_CARD.test(m[1])) continue
+    if (!AUTOMATION_CARD.test(m[1]) && !AUTOMATION_WIDGET.test(m[1])) continue
     out += it.text.slice(pos, m.index)
     pos = m.index + m[0].length
   }
@@ -999,11 +1031,14 @@ const mailSender = (a, m) => {
   return named?.address === m.from ? named : a.senders?.find((s) => s.address === m.from) ?? { address: m.from }
 }
 
+/** The first `n` characters, never half an emoji. */
+const cutAt = (s, n) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '')
+
 /** A message's first line with words, Markdown marks dropped, for a one-line title. */
 export function firstLine(text) {
   for (const raw of String(text ?? '').split('\n')) {
     const line = raw.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '').replace(/[*_`~]/g, '').trim()
-    if (/[\p{L}\p{N}]/u.test(line) && !/^─+$/.test(line)) return line.length > 200 ? `${line.slice(0, 200)}…` : line
+    if (/[\p{L}\p{N}]/u.test(line) && !/^─+$/.test(line)) return line.length > 200 ? `${cutAt(line, 200)}…` : line
   }
   return ''
 }
@@ -1204,8 +1239,9 @@ export function limitCard(cut, published, caps = [], now = Date.now()) {
 /** `18.6k`, `981.4k`, `1M`: a context size as Orca writes it. */
 export function tokenCount(n) {
   const v = Math.max(0, n), trim = (x) => x.replace(/\.0$/, '')
-  if (Math.round(v / 100) >= 10_000) return `${trim((v / 1_000_000).toFixed(1))}M`
-  if (v >= 1000) return `${trim((v / 1000).toFixed(1))}k`
+  // Rounded before the division: 14,850 is 14.9k.
+  if (Math.round(v / 100) >= 10_000) return `${trim((Math.round(v / 100_000) / 10).toFixed(1))}M`
+  if (v >= 1000) return `${trim((Math.round(v / 100) / 10).toFixed(1))}k`
   return String(Math.round(v))
 }
 
@@ -1257,7 +1293,7 @@ export function modelLabel(agent, id) {
   const label = id
     .replace(/(^|[/-])([a-z]+-)((?:[1-9]\d|\d)(?:-(?:[1-9]\d|\d))+)(?=$|[-/[])/gi, (m, start, name, v) => /^\d\d(?:-\d\d)+$/.test(v) ? m : start + name + v.replace(/-/g, '.'))
     .split(/[/-]/).filter(Boolean)
-    .map((p) => /^gpt$/i.test(p) ? 'GPT' : p.length <= 3 && /^\d/.test(p) ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join(' ')
+    .map((p) => /^gpt$/i.test(p) ? 'GPT' : /^(?:4o|o[134])$/.test(p) ? p : p.length <= 3 && /^\d/.test(p) ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join(' ')
   return agent === 'claude' ? label.replace(/^Claude /, '') : label
 }
 
@@ -1528,8 +1564,10 @@ export function quoteMarks(text, hits = []) {
 // explains to the agent.
 
 /** An agent's title as its mention holds it: one line, without the brackets and `@` that end the mention. */
-const mentionName = (s) => String(s ?? '').replace(/[()[\]@\s]+/g, ' ').trim().slice(0, 80)
+const mentionName = (s) => cutAt(String(s ?? '').replace(/[()[\]@\s]+/g, ' ').trim(), 80)
 const BOT_TOKEN = /\[Bot: ((?:\\[\\[\]]|[^\\[\]\n])+)\]\((?:bot:([\w-]+)(?:@(?:client:[\w-]+|[\w.~%-]+))?|bot-chat:([\w-]+)\/([\w-]+))\)/g
+/** A code span (its text in group 6) or a picked bot, whichever opens first. */
+const CODE_OR_BOT = new RegExp(`${BOT_TOKEN.source}|(\`+)([^\`]|[^\`][\\s\\S]*?[^\`])\\5(?!\`)`, 'g')
 const SESSION_TOKEN = /(?<=^|\s)@([^\s@()[\]](?:[^@()[\]\n]{0,78}[^\s@()[\]])?) \((orca_session_id:[\w-]+)\)/g
 const botLabel = (name, chatId, chatTitle) => `@${name}${chatId ? ` › ${chatTitle || `chat ${chatId.slice(0, 6)}`}` : ''}`
 
@@ -2242,7 +2280,9 @@ export const withUsageCommand = (commands, offered, description) =>
 export const isUsageCommand = (text, offered) => !!offered && /^\/usage$/i.test(String(text).trim())
 
 const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', opencode: 'OpenCode', muse: 'Muse', 'minimax-code': 'MiniMax Code', zcode: 'ZCode', dsh: 'DeepSeek Harness' }
-export const agentName = (id) => AGENT_NAMES[id] || id || 'Claude'
+/** An agent's name; one this build doesn't know (an agent added on the computer, `custom-my-agent`) by its id's words, as Orca. */
+export const agentName = (id) => AGENT_NAMES[id] ||
+  String(id || 'claude').replace(/^custom-(?=.)/, '').split(/[-_]+/).filter(Boolean).map((p) => /^(?:acp|ai|cli|glm|mcp|sdk)$/.test(p) ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join(' ')
 
 /** The account a chat's usage is for, in Orca mobile's words (`agentSessionUsageAccountLabel`). */
 export function usageAccountLabel(a, provider, t) {

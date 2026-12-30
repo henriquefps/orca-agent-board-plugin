@@ -1,12 +1,12 @@
 // What the phone keeps between launches (docs/phone.md, "Kept on this phone"): the last board and tasks the engine sent and
-// the newest page of the 20 most recently opened chats, as text, in IndexedDB (`agent-board`), and the last bots' apps that are a page (`agent-board-apps`). The chat drafts and the messages
+// the newest page of the 20 most recently opened chats, as text, in IndexedDB (`agent-board`), and the last bots' apps that are a page (`agent-board-apps`). The chat drafts, the half-given answers and the messages
 // saved for later live in localStorage (chat.js); clearSaved() removes them too. lib.js decides what is kept and what is dropped. Every call
 // fails quietly: without IndexedDB (a private window) the app works as before, it just keeps nothing.
 import { chatsToDrop } from './lib.js'
 
 const DB = 'agent-board', APPS = 'agent-board-apps' // apart, so an open page of an older version never holds the board's back
 const MAX_APPS = 10, APP_MEMORY = 'ab.baMemory'
-const DRAFTS = 'ab.chat-drafts', LATER = 'ab.chat-later', SENT = 'ab.chat-later-sent'
+const DRAFTS = 'ab.chat-drafts', LATER = 'ab.chat-later', SENT = 'ab.chat-later-sent', TYPED = 'ab.chat-typed'
 const opening = {}
 
 function db(name) {
@@ -103,12 +103,12 @@ export async function saveApp(entry) {
 
 // MARK: Clearing
 
-/** Removes the saved board, the tasks, the chats, the drafts, and the bots' apps with what their pages remember. Settings and push are not touched. */
+/** Removes the saved board, the tasks, the chats, the drafts, the half-given answers, and the bots' apps with what their pages remember. Settings and push are not touched. */
 export async function clearSaved() {
   clearTimeout(boardTimer)
   boardTimer = 0
   boardNext = null
-  try { localStorage.removeItem(DRAFTS); localStorage.removeItem(LATER); localStorage.removeItem(SENT); localStorage.removeItem(APP_MEMORY) } catch { /* nothing kept */ }
+  try { localStorage.removeItem(DRAFTS); localStorage.removeItem(LATER); localStorage.removeItem(SENT); localStorage.removeItem(TYPED); localStorage.removeItem(APP_MEMORY) } catch { /* nothing kept */ }
   await run('board', 'readwrite', (s) => s.clear())
   await run('chats', 'readwrite', (s) => s.clear())
   await run('apps', 'readwrite', (s) => s.clear())

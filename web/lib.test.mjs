@@ -225,12 +225,21 @@ test('closeOpen: bold, code and links still being written show as they will read
     assert.equal(closeOpen(text), text, text)
 })
 
+test('emoji shortcodes in prose read as emoji; code, times, paths, links and unknown names stay as written', () => {
+  assert.equal(markdown('Shipped :rocket::tada: (:white_check_mark: **:x: no**) [:bug: fix](https://a.io)'),
+    '<p>Shipped 🚀🎉 (✅ <strong>❌ no</strong>) <a href="https://a.io" target="_blank" rel="noopener noreferrer">🐛 fix</a></p>')
+  for (const text of ['at 10:100:30', 'a:key:b', 'src/a.ts:100:3', ':octocat:', ':constructor:', 'https://a.io/:key:/x', 'std::key::new'])
+    assert.ok(markdown(text).includes(text), text)
+  assert.equal(markdown('`:rocket:`'), '<p><code>:rocket:</code></p>')
+})
+
 test('withoutCards: a Codex automation card leaves the reply, one in code and other cards stay', () => {
   const card = (body) => `\uE200genui\uE202${body}\uE201`, auto = card('{"display_automation":{"mode":"create","automation_id":"a-1"}}')
   const shown = (text, more) => applyFrame({}, { page: { items: [it('a', 1, 'message', { role: 'assistant', text, ...more })] } }).items.get('a').text
   assert.equal(shown(`Scheduled.\n\n${auto}\n`), 'Scheduled.')
   assert.equal(shown(`One ${auto} two`), 'One  two')
   assert.equal(shown(`Paused.\n\n${card('{"display_automation":{"mode":"view","id":"a-1"}}')}`), 'Paused.')
+  assert.equal(shown(`Done. ${card('{"widget":"DisplayAutomation"}')}`), 'Done.')
   for (const text of [`\`\`\`\n${auto}\n\`\`\``, card('{"weather":{}}'), 'plain ']) assert.equal(shown(text), text)
   assert.equal(shown(auto, { role: 'user' }), auto)
   assert.deepEqual(chatRows([withoutCards(it('a', 1, 'message', { role: 'assistant', text: auto }))]), [])
@@ -592,6 +601,11 @@ test('filePaths finds what an agent cites, and nothing else', () => {
   ])
   assert.deepEqual(filePaths('/a/b and /a/b again, `/a/b`'), ['/a/b'])
   assert.equal(codePath('/tmp/out.log:42'), '/tmp/out.log')
+  // A range of lines is no part of the path; a date after a name is no range, and a clock in a name is no line.
+  assert.deepEqual(filePaths('See `src/a.ts:12-20`, `/tmp/a b/c.ts:3:1-9:2` and src/d.ts:4-8.'), ['src/a.ts', '/tmp/a b/c.ts', 'src/d.ts'])
+  assert.match(markdown('at src/d.ts:4-8, then a/app.log:2026-12-29', { files: { get: () => ({ token: 't' }) } }), />src\/d\.ts:4-8<\/button>, then .*>a\/app\.log:2026<\/button>-12-29/)
+  assert.equal(codePath('/var/log/2026-12-28T10:30:00-0500'), '/var/log/2026-12-28T10:30:00-0500')
+  assert.equal(codePath('/var/log/2026-12-28T10:30:00-0500:7'), '/var/log/2026-12-28T10:30:00-0500')
   assert.equal(codePath('/usr'), null)
   assert.equal(codePath('-n foo.txt'), null)
   assert.equal(codePath('https://x/y.png'), null)
@@ -833,6 +847,7 @@ test('splitAttachments', () => {
   assert.equal(r.text, 'Look at please\nthanks')
   assert.equal(r.attachments[0].name, 'a.png')
   assert.equal(splitAttachments("@'/tmp/my notes.md' read it").text, 'read it')
+  assert.equal(splitAttachments('@/components/ui/button.tsx is unused').text, '@/components/ui/button.tsx is unused', 'an import path typed is words')
   assert.equal(splitAttachments("@'/tmp/my notes.md' read it").attachments[0].path, '/tmp/my notes.md')
   // Tokens only: no text left, the bubble shows chips alone. A path repeated shows once.
   r = splitAttachments(`@${dir}\\a.txt @${dir}\\a.txt\n@/tmp/b.csv`)
@@ -1084,7 +1099,7 @@ test('/usage: the account label', () => {
   assert.equal(usageAccountLabel({ kind: 'unknown', reason: 'signedOut' }, 'claude', t), 'Not signed in')
   assert.equal(usageAccountLabel({ kind: 'unknown' }, 'claude', t), 'Account unavailable')
   assert.equal(agentName('codex'), 'Codex')
-  assert.equal(agentName('newagent'), 'newagent')
+  assert.equal(agentName('custom-my-cli'), 'My CLI', 'an agent added on the computer')
 })
 
 test('/usage: reset times and meters', () => {
@@ -1339,6 +1354,7 @@ test('compaction: sizes as Orca writes them', () => {
   assert.equal(tokenCount(981), '981')
   assert.equal(tokenCount(18_600), '18.6k')
   assert.equal(tokenCount(40_000), '40k')
+  assert.equal(tokenCount(14_850), '14.9k')
   assert.equal(tokenCount(999_960), '1M')
   assert.equal(tokenCount(1_250_000), '1.3M')
   assert.equal(compactionLabel({ before: 182_400, after: 40_100 }, tw), 'Context compacted · 182.4k → 40.1k tokens')
@@ -1368,6 +1384,9 @@ test('mentions: a pick is a label in the field and its text in the message', asy
   const agent = mentionPick({ kind: 'agent', name: 'MCP (dev) @ work', ref: 'orca_session_id:62e9c311-a614-481f-a7d6-e98cfa8062eb' })
   assert.deepEqual(agent, { label: '@MCP dev work', text: '@MCP dev work (orca_session_id:62e9c311-a614-481f-a7d6-e98cfa8062eb)' })
   assert.equal(mentionPick({ kind: 'agent', name: 'x', ref: 'orca_session_id:a b' }), null)
+  assert.equal(mentionPick({ kind: 'agent', name: 'x'.repeat(79) + '😀', ref: 'orca_session_id:a' }).label, '@' + 'x'.repeat(79), 'a long title is not cut inside an emoji')
+  const tick = mentionPick({ kind: 'bot', id: 'b2', name: 'a`b' }).text
+  assert.equal(markdown(`${tick} and ${tick}, \`x\``), '<p><span class="mention">@a`b</span> and <span class="mention">@a`b</span>, <code>x</code></p>')
   const bot = mentionPick({ kind: 'bot', id: 'b1', name: 'Re[s]' }), chat = mentionPick({ kind: 'bot', id: 'b1', name: 'Scout', chat: { id: 'c-9', title: 'Home' } })
   assert.deepEqual(bot, { label: '@Re[s]', text: '[Bot: Re\\[s\\]](bot:b1)' })
   assert.deepEqual(chat, { label: '@Scout › Home', text: '[Bot: Scout](bot-chat:b1/c-9)' })
@@ -1583,6 +1602,8 @@ test('retry: Orca turn status words for a provider retry', () => {
 test('switch dividers: models, the command line and when', () => {
   assert.equal(modelLabel('claude', 'claude-opus-5-5'), 'Opus 5.5')
   assert.equal(modelLabel('codex', 'gpt-5.5-codex'), 'GPT 5.5 Codex')
+  assert.equal(modelLabel('codex', 'gpt-4o-mini'), 'GPT 4o Mini')
+  assert.equal(modelLabel('codex', 'o3-mini'), 'o3 Mini')
   assert.equal(modelLabel('claude', 'claude-sonnet-4-5-20250929'), 'Sonnet 4.5 20250929')
   assert.equal(modelLabel('gemini', 'gemini-2.5-flash-preview-05-20'), 'Gemini 2.5 Flash Preview 05 20')
   const at = (ms) => `@${ms}`

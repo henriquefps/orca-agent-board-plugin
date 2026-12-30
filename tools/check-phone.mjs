@@ -642,6 +642,7 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   const eff = await page.evaluate(() => [...document.querySelectorAll('.sheet [data-act="chat-set"]')].filter((b) => b.dataset.k === 'effort').map((b) => b.textContent.trim()))
   ok(eff.join(',') === 'Low,Medium,High,Extra high,Max', `${tag}: the sheet lists the model's effort levels (${eff.join(', ')})`)
   // The older release waits under More models, and "Opus", another name for Opus 5.5, is not listed.
+  ok(await page.evaluate(() => { const b = document.querySelector('.sheet [data-k="ultracode"]'); return b?.getAttribute('aria-checked') === 'false' && b.dataset.v === 'true' }), `${tag}: Ultracode is a switch beside the levels`)
   const models = () => page.evaluate(() => [...document.querySelectorAll('.sheet [data-act="chat-set"]')].filter((b) => b.dataset.k === 'model').map((b) => b.textContent.trim()).join(','))
   const newest = await models()
   if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-chat-effort-${dark ? 'dark' : 'light'}.png` })
@@ -2217,6 +2218,9 @@ for (const look of [{ width: 390 }, { width: 390, dark: true }, { width: 320 }])
   await openChat(page)
   const after = await state()
   ok(before.on && before.words === 'not that branch' && left && after.on && after.words === before.words, `${tag}: the choice and the note are kept after leaving the chat (${JSON.stringify(after)})`)
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#chat textarea.decline-words')
+  const again = await state()
+  ok(again.on && again.words === before.words, `${tag}: and after the app closes and opens (${JSON.stringify(again)})`)
   const long = await page.evaluate(() => {
     const b = document.querySelector('#chat .prompt .acts.opts .btn')
     b.textContent = 'Yes, and don’t ask again for commands that start with git push in /home/me/projects/' + 'checkout-'.repeat(12)
