@@ -17,7 +17,7 @@
 // a reload), and pasting an image and sharing into a chat (with a stand-in for the Android app: the list, the draft, an upload
 // that fails, nothing sent), a sent message held at the top while its reply streams, with folded notices, the queue at a usage limit, the usage of each account (its button on every tab, its sheet), and renaming a chat (from its card and from itself). Needs Playwright (`npm i playwright` somewhere, then
 // `NODE_PATH=<its node_modules>`), e.g.:
-// The last part starts an engine of its own (`AGENT_BOARD_ENGINE`, else engine/.build/debug) over a copy of web/, whose files change while the app is open.
+// The last two parts start an engine of their own (`AGENT_BOARD_ENGINE`, else engine/.build/debug) over a copy of web/, whose files change while the app is open.
 //   AGENT_BOARD_OWNER=me@example.com agent-board-engine --serve 8445 --demo
 //   NODE_PATH=/tmp/shots/node_modules node tools/check-phone.mjs http://127.0.0.1:8445 [shots-dir]
 // Run it once with LANG=en_US.UTF-8 and once with LANG=pt_BR.UTF-8 for the engine to check both languages.
@@ -3483,6 +3483,99 @@ for (const [width, dark] of [[390, true], [320, false]]) {
   }
   ok(errors.every((e) => e === 'broken'), `${tag}: the page threw nothing (${errors.filter((e) => e !== 'broken')})`)
   await ctx.close()
+}
+
+// The Tasks tab from a task service (docs/tasks.md), on an engine of its own with an invented one: the three views, a task's page with who did what and
+// the way to its chat, nothing that changes a task by hand, a comment that reaches the chat that last worked on it, an agent's change that arrives by
+// itself, the service away and refusing the token, and Settings › Tasks, which has nothing to switch.
+{
+  const repo = new URL('..', import.meta.url).pathname, was = target.port
+  const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)) }) })
+  const pt = await (await fetch(`${base}/strings.json`)).json().then((j) => j.locale.startsWith('pt'))
+  const engine = spawn(process.env.AGENT_BOARD_ENGINE || `${repo}engine/.build/debug/agent-board-engine`, ['--serve', String(port), '--demo', '--demo-task-service', '--web', `${repo}web`], { stdio: 'ignore', env: { ...process.env, LANG: pt ? 'pt_BR.UTF-8' : 'en_US.UTF-8', AGENT_BOARD_OWNER: owner, AGENT_BOARD_STRINGS: process.env.AGENT_BOARD_STRINGS || `${repo}mac/resources` } })
+  try {
+    target.port = port
+    for (let i = 0; i < 1200 && !(await fetch(base).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 25))
+    const service = (body) => fetch(`${base}/android/demo`, { method: 'POST', headers: { origin: base }, body: JSON.stringify(body) })
+    const go = async (page, n) => { await page.evaluate((n) => { location.hash = `#task=${n}` }, n); await page.waitForFunction((n) => document.querySelector('#task:not([hidden]) .tk-state')?.textContent.includes(`#${n}`), n); await page.waitForTimeout(300) }
+    const home = async (page) => { await page.evaluate(() => { location.hash = '' }); await page.waitForSelector('#task', { state: 'hidden' }).catch(() => {}); await page.waitForTimeout(300) }
+    for (const [width, dark] of [[390, false], [390, true], [320, false]]) {
+      const { ctx, page } = await open(browser, { width, dark, height: width === 320 ? 700 : 800 }), tag = `task service ${width}px ${dark ? 'dark' : 'light'}`
+      const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/phone-service-${name}-${width === 320 ? '320' : dark ? 'dark' : 'light'}.png` }) } }
+      let fits = true
+      const look = async (name) => { fits &&= await fitsAll(page); await shot(name) }
+      await openTasks(page); await page.waitForSelector('#tk-body .card')
+      const ids = await rowIds(page)
+      ok(ids[0] === '121' && ids.includes('112') && !ids.includes('116') && await page.evaluate(() => document.querySelector('[data-task="121"]').textContent.includes('#121') && !document.querySelector('#tk-body .tk-trouble')), `${tag}: the service's tasks, the last change first, with their numbers (${ids.join()})`)
+      await look('tasks')
+      await taskView(page, 'state')
+      const s = await sections(page)
+      ok(['121', '119', '112', '109'].every((n) => s.you.ids.includes(n)) && s.doing.ids.join() === '118,115' && !await page.evaluate(() => document.querySelector('[data-act="tk-old"]')), `${tag}: by state, those nobody touches are stopped, in sight, apart from those in progress, and nothing asks to go through old ones (${JSON.stringify(s)})`)
+      await look('state')
+      await taskView(page, 'project')
+      ok(Object.keys(await sections(page)).join() === 'payments-api,web-shop,back-office', `${tag}: by project, the last change first (${Object.keys(await sections(page))})`)
+      await look('project')
+      await taskView(page, 'recent')
+      await page.tap('#find'); await page.fill('#search', 'coupon')
+      ok((await rowIds(page)).join() === '116', `${tag}: the search finds a finished one`)
+      await page.tap('[data-act="find-clear"]'); await page.tap('[data-act="find-close"]')
+      await go(page, 118)
+      ok(await page.evaluate(() => { const v = document.querySelector('#task'); return v.querySelector('[data-act="tk-menu"]').hidden && !v.querySelector('.set-body :is([data-act="tk-state"], [data-act="tk-set"], [data-act="tk-step"])') && /claude · studio/.test(v.textContent) && v.querySelectorAll('[data-act="tk-chat"]').length === 2 }), `${tag}: a task's page says who did what and where, offers its chats, and nothing to change it by hand`)
+      await look('task')
+      await page.evaluate(() => { const b = document.querySelector('#task .set-scroll'); b.scrollTop = b.scrollHeight }); await look('history')
+      await go(page, 121); await look('asks')
+      await go(page, 104)
+      ok(await page.evaluate(() => !!document.querySelector('#task .tk-acts [data-act="tk-new-chat"]')), `${tag}: with no chat of it on the board, its page offers a new one`)
+      await look('no-chat')
+      await go(page, 109)
+      ok(await page.evaluate(() => !document.querySelector('#task :is([data-act="tk-resume"], [data-act="tk-chat"], [data-act="tk-at"])')), `${tag}: a chat the board does not know offers nothing`)
+      await look('stopped')
+      await page.goto(`${base}/#settings/tasks`); await page.waitForFunction(() => document.querySelector('#settings')?.textContent.includes('tasks.example.com'))
+      ok(await page.evaluate(() => !document.querySelector('#settings :is([role="switch"], [data-act="tasks-model"], [data-act="tasks-history"], [data-screen="ai-costs"])')), `${tag}: Settings says where they come from and has nothing to switch`)
+      await look('settings')
+      await page.goto(base); await page.waitForSelector('#tk-body .card')
+      for (const mode of ['refused', 'down']) {
+        await service({ service: mode }); await page.waitForSelector(`#tk-body [data-trouble="${mode === 'down' ? 'unreachable' : mode}"]`, { timeout: 8000 })
+        ok((await rowIds(page)).join() === ids.join(), `${tag}: ${mode}, it says so over the last copy`)
+        await look(mode)
+      }
+      await go(page, 118); await page.fill('#task .tk-say textarea', 'Lost?'); await page.tap('#task .tk-say button'); await page.waitForSelector('#toast:not([hidden])')
+      ok(await page.inputValue('#task .tk-say textarea') === 'Lost?' && await page.evaluate(() => !!document.querySelector('#task .tk-trouble')), `${tag}: a comment the service did not get stays in the field`)
+      await look('comment-refused')
+      await service({ service: 'up' }); await page.waitForSelector('#task .tk-trouble', { state: 'detached', timeout: 8000 })
+      ok(fits, `${tag}: no screen of it has a sideways scroll`)
+      await ctx.close()
+    }
+    for (const [width, dark, n] of [[390, false, 118], [390, true, 119], [320, false, 115]]) { // each on a task of its own
+      const { ctx, page } = await open(browser, { width, dark, height: width === 320 ? 700 : 800 }), tag = `task service, acting ${width}px ${dark ? 'dark' : 'light'}`, chat = { 118: 'c-cart', 119: 'c-filters', 115: 'c-search' }[n]
+      const shot = async (name) => { if (shots) { await page.waitForTimeout(700); await page.screenshot({ path: `${shots}/phone-service-${name}-${width === 320 ? '320' : dark ? 'dark' : 'light'}.png` }) } }
+      const say = async (text, outcome) => { await page.fill('#task .tk-say textarea', text); await page.tap('#task .tk-say button'); await page.waitForSelector(`#task [data-comment="${outcome}"]`, { timeout: 8000 }) }
+      await openTasks(page); await go(page, n)
+      const words = pt ? 'O total também precisa mostrar o frete.' : 'The total has to show the shipping too.'
+      await say(words, 'asked')
+      await shot('comment')
+      await page.tap(`#task [data-act="tk-chat"][data-chat="${chat}"]`); await page.waitForSelector('#chat .row')
+      await page.waitForFunction((w) => document.querySelector('#chat').textContent.includes(w), words, { timeout: 8000 }).catch(() => {})
+      ok(await page.evaluate(([w, n]) => { const c = document.querySelector('#chat').textContent; return c.includes(w) && c.includes(`#${n}`) }, [words, n]), `${tag}: the comment is in the history and, with the task's number, in the chat that last worked on it`)
+      await page.goBack(); await page.waitForSelector('#task:not([hidden])'); await page.waitForTimeout(400)
+      await page.tap('#task [data-act="tk-resume"]'); await page.waitForSelector('#chat .att.task'); await page.waitForTimeout(400)
+      await page.tap('#chat .att.task .at-open'); await page.waitForSelector('.sheet .tk-record'); await shot('record')
+      const record = await page.evaluate(() => document.querySelector('.sheet .tk-record').textContent)
+      ok(record.includes(`#${n}`) && record.includes(words) && await page.evaluate(() => decodeURIComponent(location.hash)).then((h) => h.endsWith(chat)), `${tag}: Resume puts the task on that chat's message, with its number and last entries`)
+      await page.goBack(); await page.waitForTimeout(400); await page.tap('#chat .att.task [data-c="unattach"]'); await page.goBack(); await page.waitForTimeout(400)
+      if (width === 390 && !dark) {
+        await go(page, 109); await say(words, 'closed')
+        ok(await page.evaluate(() => !document.querySelector('#task [data-act="tk-new-chat"]')), `${tag}: no chat left and no such project on the board: it says no chat got it`)
+        await go(page, 104); await say(words, 'closed')
+        ok(await page.waitForSelector('#task .tk-comment [data-act="tk-new-chat"]', { timeout: 5000 }).then(() => true, () => false) && await page.locator('#task [data-act="tk-new-chat"]').count() === 1, `${tag}: no chat left: a new one of its project is offered`)
+        await shot('comment-closed')
+      }
+      await home(page)
+      await service({ task: n, what: 'finished', text: 'Shipped in v2.4.0' })
+      ok(await page.waitForFunction((n) => !document.querySelector(`#tk-body [data-task="${n}"]`), n, { timeout: 8000 }).then(() => true, () => false), `${tag}: finished by its agent, it leaves the open ones by itself`)
+      await ctx.close()
+    }
+  } finally { engine.kill(); await new Promise((r) => engine.on('exit', r)); target.port = was; fs.rmSync(`${os.tmpdir()}/agent-board-demo-apps-${port}`, { recursive: true, force: true }) }
 }
 
 // New screens on the computer while the app is open (docs/phone.md, "New screens"): an engine of its own over a copy of web/, whose files change. One page

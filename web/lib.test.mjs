@@ -1864,6 +1864,18 @@ test('a suggested duplicate shows on both tasks, and Keep apart goes to the one 
 })
 
 // Caught: the agent gets a task's name and has to ask for the rest, or gets a wall of text; the engine can't tell whose record it is.
+test('taskRecord of a task service: its number, where it stands, the last entries, the links and the request to keep it updated; long ones fit', () => {
+  const say = (k, ...a) => { let i = 0; return k.replace(/%[@d]/g, () => a[i++]) }
+  const e = (what, text, own) => ({ at: 1_797_163_200_000, by: own ? 'app' : 'agent', what, state: 'doing', text, ...(own ? {} : { agent: 'claude', computer: 'studio' }) })
+  const x = { id: '118', number: 118, title: 'Redesign the checkout', state: 'you', stopped: false, expects: 'Pick a provider', status: '', project: 'web-shop', steps: [], chats: [],
+    links: [{ kind: 'pr', ref: '#42', url: 'https://github.com/acme/web-shop/pull/42', state: '' }], history: [e('waits', 'Pick a provider'), e('noted', 'blue, not grey', true), e('created', '')] }
+  const r = taskRecord(x, say)
+  for (const has of ['#118', 'State: Waiting on me', 'Expected of me: Pick a provider', 'claude · studio: Pick a provider', 'Me: blue, not grey', 'https://github.com/acme/web-shop/pull/42', 'keep it updated']) assert.ok(r.includes(has), has)
+  assert.deepEqual(splitRecords(`go on\n\n${r}`).records.map(({ id, title, state }) => [id, title, state]), [['118', 'Redesign the checkout', 'Waiting on me']])
+  const long = { ...x, title: 'word '.repeat(40), expects: 'word '.repeat(40), links: Array(30).fill(x.links[0]), history: Array(40).fill(e('noted', 'long words '.repeat(90))) }
+  for (const max of [RECORD_MAX, 1000]) { const cut = taskRecord(long, say, { max, fresh: true, of: 8 }); assert.ok(cut.length <= max && cut.endsWith('\n[tr-118]') && cut.includes('#118'), `${cut.length}`) }
+})
+
 test('taskRecord: what was asked, the steps with proof, the links and the last events, with the request to check first', () => {
   const say = (k, ...a) => format(k, a), at = (d) => Date.UTC(2026, 11, d, 12)
   const e = (d, by, what, text, more = {}) => ({ at: at(d), by, what, text, ...more })

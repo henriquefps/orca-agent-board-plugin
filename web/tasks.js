@@ -14,6 +14,11 @@ let ui = null
 const tasks = new Map()
 /** The board's profile's tasks: the tab's, its badge's and what can be merged. */
 const listed = () => [...tasks.values()].filter((x) => !x.outside)
+/** Where the tasks come from when the computer has a task service (`{host, updatedAt, trouble, commentMax}`), else null: there the agents keep them, and
+ *  nothing is changed here by hand. */
+let source = null
+/** The tasks are a service's, also the saved ones before the first line. */
+const served = () => !!source || [...tasks.values()].some((x) => x.number)
 /** `on`: the computer's switch (null before the first line). `live`: the engine's own tasks came, not the saved ones. */
 const T = { drafts: new Map(place?.tasks || []), sending: false, said: null, on: null, live: false, savedAt: 0, query: '', page: null, scroll: null, history: false, old: null,
   // What changed a moment ago (id → its state before, and when), and a finger or a moving list, which a change waits for.
@@ -39,6 +44,7 @@ export function ledgerLine(m) {
     if (T.changed.size) setTimeout(() => { for (const [id, c] of T.changed) if (Date.now() - c.at >= CHANGED_MS) T.changed.delete(id); renderTasks() }, CHANGED_MS + 50)
   }
   applyTasks(tasks, m)
+  source = m.source || null
   T.on = !!m.on
   T.live = true
   T.savedAt = Date.now()
@@ -71,8 +77,18 @@ const set = (el, html) => { if (el._html !== html) { el._html = html; el.innerHT
 const progress = (x) => x.steps.length ? ui.t('%d of %d steps', x.steps.filter((s) => s.done).length, x.steps.length) : ''
 const quietFor = (x) => x.quiet ? ui.t('Quiet for %d days', Math.floor((Date.now() - x.touchedAt) / 86_400_000)) : ''
 const PR_ICON = { draft: 'circle-dashed', merged: 'git-merge' }
-const prMark = (l) => `<span class="pr c-${l.state === 'closed' ? 'failed' : l.state} ${l.state}">${ui.icon(PR_ICON[l.state] || 'git-pull-request')}<span class="n">${ui.esc(l.ref)}</span><span class="sr-only"> ${ui.esc(linkState(l))}</span></span>`
+const prMark = (l) => `<span class="pr c-${l.state === 'closed' ? 'failed' : l.state} ${l.state}">${ui.icon(PR_ICON[l.state] || 'git-pull-request')}<span class="n">${ui.esc(l.ref)}</span>${l.state ? `<span class="sr-only"> ${ui.esc(linkState(l))}</span>` : ''}</span>`
 const linkState = (l) => linkWords(l, ui.t)
+
+/** The service did not answer: what shows is its last copy, since when, and which of the two it is. */
+const troubleLine = () => {
+  const { t, esc, icon, S } = ui
+  if (!source?.trouble) return ''
+  const at = source.updatedAt, since = at && shortWhen(at, S.locale), away = source.trouble === 'unreachable'
+  const said = !at ? t(away ? 'The task service can\'t be reached.' : 'The task service refuses this computer\'s token.')
+    : t(away ? 'The task service can\'t be reached. Last copy: %@.' : 'The task service refuses this computer\'s token: nothing updates until it is replaced on the computer. Last copy: %@.', since)
+  return `<div class="banner notice tk-trouble" role="status" data-trouble="${source.trouble}">${icon(away ? 'link-break' : 'prohibit')}<span>${esc(said)}</span></div>`
+}
 
 // MARK: The list
 
@@ -126,7 +142,7 @@ function draw(live = false) {
     v.states.map((s) => `<button class="pill ${s.on ? '' : 'off'}" aria-pressed="${s.on}" data-act="tk-hide" data-kind="${s.kind}">${stateIcon(s.kind)}<span>${esc(t(COUNT[s.kind], s.count))}</span></button>`).join(''))
   set($('#tk-filtered'), v.filtered ? `<span>${esc(t('Filtered: %d of %d tasks', v.shown, v.total))}</span><button class="quiet" data-act="tk-clear">${icon('x')}${esc(t('Clear filters'))}</button>` : '')
   const list = by === 'recent' ? `<div class="tk-cards">${v.rows.map((x) => cardHtml(x, true)).join('')}</div>` : v.groups.map(by === 'state' ? stateSection : projectSection).join('')
-  drawRows($('#tk-body'), ui.banner() + ui.offlineLine(T.live, T.savedAt) + (v.shown ? `<p class="tk-order">${esc(t(ORDER[by], TASKS_OLD_DAYS))}</p>${list}` : emptyHtml(v)), live, by)
+  drawRows($('#tk-body'), ui.banner() + ui.offlineLine(T.live, T.savedAt) + troubleLine() + (v.shown ? `<p class="tk-order">${esc(t(ORDER[by === 'project' && served() ? 'recent' : by], TASKS_OLD_DAYS))}</p>${list}` : emptyHtml(v)), live, by)
 }
 
 /** Puts the rows on screen. A `live` change keeps the rows being read where they are; the ones on screen slide to their new
@@ -177,6 +193,7 @@ function emptyHtml(v) {
   if (listed().length) return say('Nothing open.')
   if (!T.live) return ui.offline() ? '' : `<div class="empty">${icon('circle-notch', 'spin')}<span>${esc(t('loading…'))}</span></div>`
   if (S.profiles?.active) return say('No task in this profile.', `<button class="btn" data-act="profile" data-id="">${esc(t('Show all'))}</button>`)
+  if (source) return source.trouble && !source.updatedAt ? '' : say('Nothing here yet. The tasks your agents keep at the task service show here.')
   return say('Nothing here yet. What you ask your agents from now on shows here once a chat ends a turn.', `<button class="btn" data-act="set-go" data-screen="tasks">${esc(t('Start with old chats…'))}</button>`)
 }
 
@@ -188,7 +205,7 @@ function stateSection(g) {
   const part = (p) => (p.kind === 'stopped' ? `<h3 class="tk-kind">${stateIcon('stopped')}${esc(t('Stopped, your move · %d', p.count))}</h3>` : '') +
     (p.rows.length ? `<div class="tk-cards">${p.rows.map((x) => cardHtml(x)).join('')}</div>` : '') +
     (p.older.length ? `<div class="tk-older"><button class="ifold" data-act="tk-older" data-key="older:${p.kind}" data-open="${p.open}" aria-expanded="${p.open}">${icon(p.open ? 'caret-down' : 'caret-right')}<span>${esc(t('%d older', p.older.length))}</span></button>
-      <button class="btn" data-act="tk-old" data-kind="${p.kind}">${esc(t('Go through them'))}</button></div>${p.open ? `<div class="tk-cards">${p.older.map((x) => cardHtml(x)).join('')}</div>` : ''}` : '')
+      ${served() ? '' : `<button class="btn" data-act="tk-old" data-kind="${p.kind}">${esc(t('Go through them'))}</button>`}</div>${p.open ? `<div class="tk-cards">${p.older.map((x) => cardHtml(x)).join('')}</div>` : ''}` : '')
   return `<section data-state="${g.state}" aria-label="${name}"><h2 class="eyebrow ${STATE[g.state][1]}">${head}</h2>${g.shut ? '' : g.parts.map(part).join('')}</section>`
 }
 
@@ -206,7 +223,7 @@ function cardHtml(x, flat = false) {
   return `<button class="card" data-act="tk-open" data-task="${esc(x.id)}"><span class="row1"><span class="st">${stateIcon(taskShown(x))}</span><span class="title strong">${esc(x.title)}</span><span class="time">${esc(inboxAge(t, taskChanged(x)))}</span></span>
     ${text ? `<span class="msg ind ${x.expects ? 'asks' : ''}">${esc(text)}</span>` : ''}
     ${x.steps.length ? `<span class="tk-steps ind">${x.steps.length > 10 ? '' : `<span class="tk-bar" aria-hidden="true">${x.steps.map((_, i) => `<i class="${i < done ? 'ok' : ''}"></i>`).join('')}</span>`}<span>${esc(progress(x))}</span></span>` : ''}
-    <span class="where ind">${flat || T.changed.get(x.id)?.was ? stateWord(x) : ''}${x.project ? `<span class="proj">${esc(x.project)}</span>` : ''}<span class="tk-n">${icon('chats')} ${esc(t(x.chats.length === 1 ? '%d chat' : '%d chats', x.chats.length))}</span>${x.links.filter((l) => l.kind === 'pr').slice(-3).map(prMark).join('')}${quiet ? `<span class="c-waiting">${esc(quiet)}</span>` : ''}</span></button>`
+    <span class="where ind">${flat || T.changed.get(x.id)?.was ? stateWord(x) : ''}${x.number ? `<span class="tk-n">#${x.number}</span>` : ''}${x.project ? `<span class="proj">${esc(x.project)}</span>` : ''}${x.number && !x.chats.length ? '' : `<span class="tk-n">${icon('chats')} ${esc(t(x.chats.length === 1 ? '%d chat' : '%d chats', x.chats.length))}</span>`}${x.links.filter((l) => l.kind === 'pr').slice(-3).map(prMark).join('')}${quiet ? `<span class="c-waiting">${esc(quiet)}</span>` : ''}</span></button>`
 }
 
 /** A project: its header folds it and counts its tasks by state; a line per task. */
@@ -215,7 +232,7 @@ function projectSection(g) {
   const name = esc(g.project || t('No project'))
   return `<section data-project="${esc(g.project)}" aria-label="${name}"><h2 class="tk-proj"><button data-act="tk-fold" data-key="${esc(`project:${g.project}`)}" data-shut="${g.shut}" aria-expanded="${!g.shut}">${icon(g.shut ? 'caret-right' : 'caret-down')}<span class="tk-cut">${name}</span>
     <span class="tk-counts">${g.counts.map((c) => `<span class="${STATE[c.kind][1]}">${stateIcon(c.kind)}<span class="sr-only">${esc(t(TASK_STATE_NAME[c.kind]))}: </span>${c.count}</span>`).join('')}</span></button></h2>${g.shut ? '' : `<div class="list">${g.rows.map((x) => {
-    const kind = taskShown(x), parts = [progress(x), quietFor(x)].filter(Boolean).join(' · '), sub = parts || x.expects || x.status
+    const kind = taskShown(x), parts = [x.number ? `#${x.number}` : '', progress(x), quietFor(x)].filter(Boolean).join(' · '), sub = x.number ? [parts, x.expects || x.status].filter(Boolean).join(' · ') : parts || x.expects || x.status
     return `<button class="opt has-icon tk-mini" data-act="tk-open" data-task="${esc(x.id)}"><span class="lead">${stateIcon(kind)}</span>
       <span class="grow"><span class="label">${esc(x.title)}</span><span class="sub">${stateWord(x)}${sub ? ` · ${esc(sub)}` : ''}</span></span><span class="when">${esc(inboxAge(t, taskChanged(x)))}</span></button>`
   }).join('')}</div>`}</section>`
@@ -261,6 +278,7 @@ export function hideOld(keep = false) {
 function renderOld() {
   if (!oldOpen()) return
   const { t, esc, icon, S } = ui, o = T.old, v = $('#old')
+  if (served()) o.ids = [] // an old address: the agents keep these
   if (!o.ids && tasks.size) o.ids = viewNow('state').groups.flatMap((g) => g.parts).find((p) => p.kind === o.kind)?.older.map((x) => x.id) ?? []
   const left = (o.ids || []).map((id) => tasks.get(id)).filter((x) => x && taskOld(x)), x = left[0], total = o.ids?.length || 0
   $('h1', v).textContent = x ? t('%d of %d', total - left.length + 1, total) : t('Older tasks')
@@ -346,24 +364,29 @@ export function renderTask() {
   if (!T.page) return
   const { t, esc, icon, group, S } = ui
   const v = $('#task'), x = tasks.get(T.page)
-  $('[data-act="tk-menu"]', v).hidden = $('.tk-say', v).hidden = !x
+  $('.tk-say', v).hidden = !x
+  $('[data-act="tk-menu"]', v).hidden = !x || !!x.number // nothing in it is for a service's
+  $('.tk-say textarea', v).maxLength = source?.commentMax || COMMENT_MAX
   if (!x) {
-    return set($('.set-body', v), ui.offlineLine(T.live, T.savedAt) + `<div class="empty">${T.live || ui.offline() ? `${icon('list-checks')}<span>${esc(t('This task is no longer in the list.'))}</span>` : icon('circle-notch', 'spin')}</div>`)
+    return set($('.set-body', v), ui.offlineLine(T.live, T.savedAt) + troubleLine() + `<div class="empty">${T.live || ui.offline() ? `${icon('list-checks')}<span>${esc(t('This task is no longer in the list.'))}</span>` : icon('circle-notch', 'spin')}</div>`)
   }
   const twin = taskTwin(listed(), x), quiet = quietFor(x)
+  // A service's task with no chat on the board starts a new one here, or under the comment that found none (commentRow).
+  const fresh = x.number && x.state !== 'done' && x.newChat && x.history.find((h) => h.comment)?.comment.outcome !== 'closed'
   const resume = x.state !== 'done' && (T.from || resumeChat(x))
   const chats = new Map(x.chats.map((c) => [c.id, c]))
   const events = T.history ? x.history : x.history.slice(0, 12)
   const section = (title, rows) => rows.length ? `<section aria-label="${esc(title)}">${group(rows, { title })}</section>` : ''
-  set($('.set-body', v), `${ui.offlineLine(T.live, T.savedAt)}<h1 class="tk-title">${esc(x.title)}</h1>
-    <div class="tk-state"><button class="pill" data-act="tk-state" aria-label="${esc(`${t('State')}: ${t(TASK_STATE_NAME[taskShown(x)])}`)}">${stateIcon(taskShown(x))}<span>${esc(t(TASK_STATE_NAME[taskShown(x)]))}</span>${icon('caret-down')}</button>
+  set($('.set-body', v), `${ui.offlineLine(T.live, T.savedAt)}${troubleLine()}<h1 class="tk-title">${esc(x.title)}</h1>
+    <div class="tk-state">${x.number ? `<span class="tk-n">#${x.number}</span><span class="tk-word ${STATE[taskShown(x)][1]}">${stateIcon(taskShown(x))} ${esc(t(TASK_STATE_NAME[taskShown(x)]))}</span>` : `<button class="pill" data-act="tk-state" aria-label="${esc(`${t('State')}: ${t(TASK_STATE_NAME[taskShown(x)])}`)}">${stateIcon(taskShown(x))}<span>${esc(t(TASK_STATE_NAME[taskShown(x)]))}</span>${icon('caret-down')}</button>`}
       ${x.project ? `<span class="chip mono">${esc(x.project)}</span>` : ''}${quiet ? `<span class="c-waiting small">${esc(quiet)}</span>` : ''}</div>
     ${x.expects ? `<p class="tk-text">${esc(x.expects)}</p>` : ''}${x.status ? `<p class="tk-text ${x.expects ? 'dim' : ''}">${esc(x.status)}</p>` : ''}
-    ${resume || x.state !== 'done' ? `<div class="tk-acts">${resume ? `<button class="btn primary" data-act="tk-resume">${esc(t('Resume in the chat'))}</button>` : ''}${x.state !== 'done' ? `<button class="btn" data-act="tk-set" data-state="done">${esc(t('Mark done'))}</button>` : ''}</div>` : ''}
+    ${resume || (x.state !== 'done' && !x.number) ? `<div class="tk-acts">${resume ? `<button class="btn primary" data-act="tk-resume">${esc(t('Resume in the chat'))}</button>` : ''}${x.state !== 'done' && !x.number ? `<button class="btn" data-act="tk-set" data-state="done">${esc(t('Mark done'))}</button>` : ''}</div>` : ''}
+    ${fresh ? `<p class="tk-text dim">${esc(t('None of its chats is on the board.'))}</p><div class="tk-acts"><button class="btn primary" data-act="tk-new-chat">${esc(t('New chat in this project with the task\'s context'))}</button></div>` : ''}
     ${twin ? `<div class="banner notice"><div>${esc(t('“%@” may be the same task.', twin.task.title))}</div><div class="acts"><button class="btn" data-act="tk-apart">${esc(t('Keep apart'))}</button><button class="btn primary" data-act="tk-merge-pick" data-other="${esc(twin.task.id)}">${esc(t('Merge…'))}</button></div></div>` : ''}
     ${section(t('Steps · %d of %d', x.steps.filter((s) => s.done).length, x.steps.length), x.steps.map((s, i) => `<button class="opt has-icon tk-row" role="checkbox" aria-checked="${s.done}" data-act="tk-step" data-step="${i + 1}"><span class="lead">${icon(s.done ? 'check-circle' : 'circle', s.done ? 'c-passing' : 'c-done')}</span><span class="grow"><span class="label">${esc(s.title)}</span>${s.proof ? `<span class="sub">${esc(s.proof)}</span>` : ''}</span></button>`))}
     ${section(t('Chats · %d', x.chats.length), x.chats.map(chatRow))}
-    ${section(t('Links'), x.links.map(linkRow))}
+    ${section(t('Links'), x.links.map((l) => linkRow(l, x.number && l.kind === 'pr' ? `PR ${l.ref}` : l.ref)))}
     ${section(t('History'), [...events.map((e) => e.comment ? commentRow(e, chats, x, S.locale) : eventRow(e, chats, S.locale)), events.length < x.history.length ? `<button class="opt link" data-act="tk-more">${esc(t('Show %d more', x.history.length - events.length))}</button>` : ''])}`)
   // The comment just sent is on the page: it and what becomes of it are what he waits to see.
   if (T.said === null || x.history.find((h) => h.comment)?.text !== T.said) return
@@ -376,20 +399,23 @@ function chatRow(c) {
   const { t, esc, icon } = ui
   const opens = c.chat || !!c.mobile
   const now = !c.cardId ? t('not on the board') : c.asking ? t('waiting on you') : c.working ? t('working') : t('idle')
-  const sub = [t({ asked: 'asked here', works: 'works on it' }[c.role] || 'was asked about it'), c.machine, now, !c.waiting ? '' : Date.now() - c.waiting < 60_000 ? t('asked just now') : t('no answer yet, asked %@ ago', inboxAge(t, c.waiting)), !c.chat && c.mobile ? t('opens in Orca mobile') : ''].filter(Boolean).join(' · ')
+  const sub = [c.role === 'worked' ? '' : t({ asked: 'asked here', works: 'works on it' }[c.role] || 'was asked about it'), c.machine, now, !c.waiting ? '' : Date.now() - c.waiting < 60_000 ? t('asked just now') : t('no answer yet, asked %@ ago', inboxAge(t, c.waiting)), !c.chat && c.mobile ? t('opens in Orca mobile') : ''].filter(Boolean).join(' · ')
   const tag = opens ? 'button' : 'div'
   return `<${tag} class="opt has-icon tk-row"${opens ? ` data-act="tk-chat" data-chat="${esc(c.id)}"` : ''}><span class="lead ${c.asking ? 'c-waiting' : c.working ? 'c-working' : ''}">${icon(c.asking ? 'hand-palm' : c.working ? 'circle-notch' : 'chat-circle', c.working && !c.asking ? 'spin' : '')}</span>
     <span class="grow"><span class="label">${esc(c.title || t('Chat'))}</span><span class="sub">${esc(sub)}</span></span>${opens ? icon('caret-right', 'mark') : ''}</${tag}>`
 }
 
-function linkRow(l) {
-  const { t, esc, icon } = ui, href = safeHref(l.url)
+function linkRow(l, name) {
+  const { t, esc, icon } = ui, href = safeHref(l.url), sub = [linkState(l), l.step ? t('step %d', l.step) : ''].filter(Boolean).join(' · ')
   const tone = { open: 'c-open', merged: 'c-merged', closed: 'c-failed', published: 'c-passing' }[l.state] || 'c-done'
-  return `<${href ? `a href="${esc(href)}" target="_blank" rel="noopener noreferrer" data-act="link"` : 'div'} class="opt has-icon tk-row"><span class="lead ${tone}">${icon(l.kind === 'release' ? 'seal-check' : PR_ICON[l.state] || 'git-pull-request')}</span>
-    <span class="grow"><span class="label">${esc(l.ref)}</span><span class="sub">${esc([linkState(l), l.step ? t('step %d', l.step) : ''].filter(Boolean).join(' · '))}</span></span>${href ? icon('arrow-square-out', 'mark') : ''}</${href ? 'a' : 'div'}>`
+  return `<${href ? `a href="${esc(href)}" target="_blank" rel="noopener noreferrer" data-act="link"` : 'div'} class="opt has-icon tk-row"><span class="lead ${tone}">${icon(l.kind === 'release' ? 'seal-check' : l.kind === 'link' ? 'signpost' : PR_ICON[l.state] || 'git-pull-request')}</span>
+    <span class="grow"><span class="label">${esc(name)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span>${href ? icon('arrow-square-out', 'mark') : ''}</${href ? 'a' : 'div'}>`
 }
 
-const EVENT_ICON = { step: 'check', handoff: 'arrow-up-right', answered: 'arrow-bend-up-left', failed: 'x-circle', stopped: 'stop', merged: 'git-merge', released: 'seal-check', renamed: 'pencil-simple', joined: 'flow-arrow', imported: 'download-simple', note: 'quotes', reply: 'arrow-bend-up-left' }
+const EVENT_ICON = { step: 'check', handoff: 'arrow-up-right', answered: 'arrow-bend-up-left', failed: 'x-circle', stopped: 'stop', merged: 'git-merge', released: 'seal-check', renamed: 'pencil-simple', joined: 'flow-arrow', imported: 'download-simple', note: 'quotes', reply: 'arrow-bend-up-left',
+  created: 'plus', noted: 'quotes', linked: 'arrow-square-out' }
+/** The lines of a task service that moved the task show its new state. */
+const MOVES = ['state', 'took', 'waits', 'finished', 'parked', 'dropped', 'reopened']
 
 const COMMENT_ICON = { reading: 'circle-notch', sending: 'circle-notch', read: 'check', asked: 'paper-plane-right', closed: 'warning-circle', unread: 'warning-circle', unsent: 'warning-circle' }
 /** The person's comment, and right under it what became of it: Retry, or a new chat when the task's are closed. */
@@ -397,7 +423,7 @@ function commentRow(e, chats, x, locale) {
   const { t, esc, icon } = ui, c = e.comment, o = taskCommentWords(e, t, chats.get(c.chat)?.title), bad = COMMENT_ICON[c.outcome] === 'warning-circle'
   const newest = x.history.find((h) => h.comment) === e
   const button = ['unread', 'unsent'].includes(c.outcome) ? `<button class="btn" data-act="tk-retry" data-comment-ref="${esc(c.ref)}">${esc(t('Retry'))}</button>`
-    : newest && x.newChat ? `<button class="btn" data-act="tk-new-chat">${esc(t('New chat in this project with the task\'s context'))}</button>` : ''
+    : newest && x.newChat && c.outcome === 'closed' ? `<button class="btn" data-act="tk-new-chat">${esc(t('New chat in this project with the task\'s context'))}</button>` : ''
   return `<div class="opt has-icon tk-row tk-event tk-comment" data-comment="${esc(c.outcome)}"><span class="lead">${icon('chat-circle')}</span>
     <span class="grow"><span class="label">${esc(e.text)}</span><span class="sub">${esc(t('You'))}</span>
       <span class="tk-became ${bad ? 'c-waiting' : ''}" role="status">${icon(COMMENT_ICON[c.outcome], ['reading', 'sending'].includes(c.outcome) ? 'spin' : '')}<span>${o.map((l) => `<span>${esc(l)}</span>`).join('')}</span></span>${button}</span>
@@ -406,9 +432,9 @@ function commentRow(e, chats, x, locale) {
 /** A line of the history: the quote or the fact, who and what it changed, when; it opens the chat at its message. */
 function eventRow(e, chats, locale) {
   const { t, esc, icon } = ui
-  const w = taskEventWords(e, t), c = e.item && chats.get(e.chat), opens = !!c?.chat
+  const w = taskEventWords(e, t), c = (e.item || e.agent) && chats.get(e.chat), opens = !!c?.chat, moved = MOVES.includes(e.what) && STATE[taskIn(e)]
   const tag = opens ? 'button' : 'div'
-  return `<${tag} class="opt has-icon tk-row tk-event"${opens ? ` data-act="tk-at" data-chat="${esc(e.chat)}" data-item="${esc(e.item)}"` : ''}><span class="lead ${e.what === 'state' ? STATE[taskIn(e)]?.[1] || '' : e.what === 'failed' ? 'c-failed' : ''}">${e.what === 'state' && STATE[taskIn(e)] ? stateIcon(taskIn(e)) : icon(EVENT_ICON[e.what] || 'quotes')}</span>
+  return `<${tag} class="opt has-icon tk-row tk-event"${opens ? ` data-act="tk-at" data-chat="${esc(e.chat)}" data-item="${esc(e.item || '')}"` : ''}><span class="lead ${moved ? moved[1] : e.what === 'failed' ? 'c-failed' : ''}">${moved ? stateIcon(taskIn(e)) : icon(EVENT_ICON[e.what] || 'quotes')}</span>
     <span class="grow"><span class="label ${w.quote ? 'said' : ''}">${esc(w.main)}</span>${w.sub ? `<span class="sub">${esc(w.sub)}</span>` : ''}</span><span class="when">${esc(shortWhen(e.at, locale))}</span></${tag}>`
 }
 

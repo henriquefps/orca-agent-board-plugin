@@ -58,6 +58,8 @@ public struct TaskVM: Encodable, Equatable {
     var newChat: String?
     /// None of its chats is in the browser's profile: a chat shows it, the Tasks tab does not.
     var outside = false
+    /// Its number at the task service it comes from (TaskService.swift); absent on the ledger's.
+    var number: Int?
 }
 
 extension TaskEvent {
@@ -135,11 +137,24 @@ extension Tasks {
 }
 
 extension Server {
+    /// Where the tasks come from: the service when there is one, and then the ledger is not even made; else the ledger.
+    func connectTasks(_ service: TaskService?, else ledger: () -> Tasks) {
+        taskService = service
+        tasks = service == nil ? ledger() : nil
+        service?.onChange = { [unowned engine] in engine.changed() }
+        tasks?.onChange = { [unowned engine] in engine.changed() }
+        engine.taskTitle = { [weak self] in self?.taskService?.title($0) ?? self?.tasks?.title($0) }
+    }
+
     func tasksIntent(_ id: Int, _ rid: String?, _ type: String, _ m: WireValue) {
-        guard let tasks else { return }
+        let service = taskService, tasks = tasks
+        guard service != nil || tasks != nil else { return }
         Task { @MainActor [weak self] in
             var reply: [String: WireValue] = ["type": .string("reply"), "id": .string(rid ?? "")]
-            do { reply["result"] = try await tasks.intent(type, m); reply["ok"] = .bool(true) } catch {
+            do {
+                reply["result"] = if let service { try await service.intent(type, m) } else { try await tasks?.intent(type, m) }
+                reply["ok"] = .bool(true)
+            } catch {
                 let e = error as? IntentError ?? IntentError("failed", "\(error)")
                 reply["ok"] = .bool(false)
                 reply["error"] = .object(["code": .string(e.code), "message": .string(e.message)])
@@ -150,23 +165,24 @@ extension Server {
         }
     }
 
-    /// The browser's ledger (no task while it is off): every task when `full` or first, else those that changed and those
-    /// gone. A task is in the browser's profile when one of its chats is; the others go marked `outside`, since a chat of
-    /// another profile opens too (a notification, a worker's row) and shows its tasks.
+    /// The browser's tasks, the service's or the ledger's (none while it is off): every task when `full` or first, else those that
+    /// changed and those gone. A task is in the browser's profile when one of its chats is; the others go marked `outside`, since a
+    /// chat of another profile opens too (a notification, a worker's row) and shows its tasks.
     func pushTasks(_ c: Client, full: Bool) {
-        guard let tasks else { return }
-        let holds = profileFilter(engine.prefs.profiles, active: engine.prefs.activeProfile)
+        let holds = profileFilter(engine.prefs.profiles, active: engine.prefs.activeProfile), all: [TaskVM], settings: [String: WireValue]
+        if let taskService { all = taskService.vms(holds); settings = taskService.settings } else if let tasks {
+            all = tasks.tasks.values.filter { tasks.on && !$0.discarded }.map { t in
+                var vm = tasks.vm(t)
+                vm.outside = holds.map { h in !t.chats.contains { h($0.member) } } ?? false
+                return vm
+            }
+            settings = tasks.settings
+        } else { return }
         var now: [String: Data] = [:], vms: [String: TaskVM] = [:]
-        for t in tasks.tasks.values where tasks.on && !t.discarded {
-            var vm = tasks.vm(t)
-            vm.outside = holds.map { h in !t.chats.contains { h($0.member) } } ?? false
-            guard let d = try? Wire.encoder.encode(vm) else { continue }
-            now[t.id] = d; vms[t.id] = vm
-        }
+        for vm in all { if let d = try? Wire.encoder.encode(vm) { now[vm.id] = d; vms[vm.id] = vm } }
         let first = full || c.tasks == nil
         let changed = now.keys.filter { first || c.tasks?[$0] != now[$0] }.sorted()
         let removed = first ? [] : (c.tasks ?? [:]).keys.filter { now[$0] == nil }.sorted()
-        let settings = tasks.settings
         guard first || !changed.isEmpty || !removed.isEmpty || c.tasksSettings != settings else { return }
         c.tasks = now
         c.tasksSettings = settings

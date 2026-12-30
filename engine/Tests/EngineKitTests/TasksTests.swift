@@ -72,7 +72,8 @@ final class TaskWorld {
     var browser = 0, now = NOW, asks = 0
     var list: [String: WireValue] = [:], settings: WireValue = .null, replies: [String: WireValue] = [:]
 
-    init(on: Bool = true, reader: TaskReader? = nil) async {
+    /// `service`: the tasks come from there, not from the ledger.
+    init(on: Bool = true, reader: TaskReader? = nil, service: DemoTaskService? = nil) async {
         _ = testSetup
         var o = Engine.Options()
         o.paths = testPaths(tempDir())
@@ -95,15 +96,15 @@ final class TaskWorld {
         tasks.retryDelay = {}
         e.chatPortOverride = host
         e.fanout = { [unowned server] in server.fanout(full: $0) }
-        e.onSnapshot = { [unowned tasks] in tasks.observe($0) }
-        e.taskTitle = { [unowned tasks] in tasks.title($0) }
-        tasks.onChange = { [unowned e] in e.changed() }
+        e.onSnapshot = { [unowned server] in server.tasks?.observe($0) }
         tasks.clock = { [unowned self] in self.now }
         inbox.clock = tasks.clock
-        server.tasks = tasks
+        server.connectTasks(service.map { TaskService(engine: e, address: URL(string: "https://tasks.example.com")!, dir: tempDir(), call: $0.call) }) { [tasks] in tasks }
+        server.taskService?.clock = tasks.clock
+        service?.clock = tasks.clock
         browser = server.open(ch)
         server.receive(browser, #"{"type":"client.hello"}"#)
-        if on { await send("tasks.setOn", ["on": true]) }
+        if service != nil { await poll() } else if on { await send("tasks.setOn", ["on": true]) }
     }
 
     func step(_ sid: String, _ turn: String?, _ body: [String: Any]) {
@@ -128,6 +129,12 @@ final class TaskWorld {
         await settle()
     }
 
+    /// The task service is asked what changed.
+    func poll() async {
+        await server.taskService?.sync()
+        await settle()
+    }
+
     /// What `orca worktree ps` says of the board now.
     func ps() -> String {
         let agents: [[String: Any]] = board.map { sid, c in
@@ -140,7 +147,7 @@ final class TaskWorld {
     static let card = "Local|r1::/src/shop|"
 
     func settle() async {
-        for _ in 0..<1000 where !tasks.idle || engine.inputs.refreshing { try? await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<1000 where !tasks.idle || server.taskService?.sending ?? 0 > 0 || engine.inputs.refreshing { try? await Task.sleep(nanoseconds: 10_000_000) }
         engine.emit()
         drain()
     }
