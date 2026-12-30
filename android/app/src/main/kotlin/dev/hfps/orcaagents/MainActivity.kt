@@ -117,15 +117,14 @@ open class MainActivity : BridgeActivity() {
 
     /** An icon pinned before bots had windows of their own opens this activity: it goes to the bot's, and so does the icon from now on. */
     private fun toBot(i: Intent): Boolean {
-        val bot = BotActivity.botOf(i)?.takeIf { this !is BotActivity } ?: return false
-        val open = BotActivity.intent(this, bot)
-        getSystemService(ShortcutManager::class.java).updateShortcuts(listOf(ShortcutInfo.Builder(this, "app:$bot").setIntent(open).build()))
-        startActivity(open)
+        val bot = BotWindow.botOf(i)?.takeIf { this !is BotWindow } ?: return false
+        getSystemService(ShortcutManager::class.java).updateShortcuts(listOf(ShortcutInfo.Builder(this, "app:$bot").setIntent(BotActivity.intent(this, bot)).build()))
+        BotWindow.open(this, bot, appHash(bot))
         return true
     }
 
     private fun setup(error: Int?) {
-        startActivity(Intent(this, SetupActivity::class.java).setData(intent.data?.takeIf { this is BotActivity }).apply { error?.let { putExtra(SetupActivity.ERROR, it) } })
+        startActivity(Intent(this, SetupActivity::class.java).setData(intent.data?.takeIf { this is BotWindow }).apply { error?.let { putExtra(SetupActivity.ERROR, it) } })
         finish()
     }
 

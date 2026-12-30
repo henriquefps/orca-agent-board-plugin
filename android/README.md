@@ -20,8 +20,28 @@ linux/install.sh                  # (on a Mac mac/install-server.sh) puts androi
 It runs the unit tests and lint first. Without any credential it still builds and runs: a debug build, with
 notifications off and a line in Settings saying why.
 
-The version is the number of commits that touched `android/`, so only a change here asks phones to update. Build
-releases from `main`.
+Phones are asked to update when a commit touched `android/` or a bot's icon changed since the last build: the version is then
+one more than the last one built or offered here (`app.json`), or the number of commits that touched `android/` when that is higher. A rebuild where
+neither changed keeps the version. Build releases from `main`.
+
+## The bots' icons
+
+Samsung's Recents draws only an icon that is in the APK. So the signed build asks the engine that serves the phone on this computer for
+the bots of its board, on every computer, and puts each one's picture or mascot in the app (`scripts/icons.mjs`; it needs Node 22). After
+a new bot or a new picture, on the computer that serves the phone:
+
+```sh
+android/scripts/build.sh && linux/install.sh    # on a Mac: android/scripts/build.sh && mac/install-server.sh
+```
+
+The phones then offer the update. Until it is installed, and for a bot whose picture is an emoji or its letter, everything works
+and only Samsung's Recents shows the app's own icon.
+
+- Run it with your computers on: a bot the board does not show gets no icon. With the engine stopped the build stops too, or the
+  update would take away the icons the phones have.
+- The pictures stay in `android/icons/`, which git ignores, and in the APK. With no engine set up on the computer (CI, a new
+  clone) the app builds without them. The APK has them, so give it only to your own phones.
+- A debug build has them only when `AGENT_BOARD_PORT` and `AGENT_BOARD_OWNER` name an engine; for the one below, `8450` and `me@example.com`.
 
 ## Credentials
 

@@ -2,6 +2,8 @@
 .kotlin/
 build/
 dist/
+# The bots' pictures of the computer that built it (scripts/icons.mjs).
+icons/
 local.properties
 # Never in the repository: they come from skv (README.md).
 google-services.json

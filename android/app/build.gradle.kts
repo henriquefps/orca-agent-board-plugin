@@ -62,6 +62,13 @@ android {
     lint { warningsAsErrors = false; abortOnError = true }
 }
 
+// The bots' icons (scripts/icons.mjs), when this computer has them.
+val icons = rootProject.file("icons")
+if (icons.exists()) {
+    android.sourceSets["main"].res.srcDir(File(icons, "res"))
+    androidComponents.onVariants { it.sources.manifests.addStaticManifestFile(File(icons, "AndroidManifest.xml").path) }
+}
+
 dependencies {
     implementation("com.capacitorjs:core:9.2.0")
     // Capacitor's own, which its module does not pass on.

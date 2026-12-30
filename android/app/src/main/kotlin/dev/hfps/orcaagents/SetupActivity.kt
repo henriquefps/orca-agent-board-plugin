@@ -50,9 +50,9 @@ class SetupActivity : AppCompatActivity() {
                 if (error != null) return@runOnUiThread say(error)
                 val moved = was != null && was != origin
                 // A bot's window that did not find the computer comes back as that; none of another computer's bots.
-                val bot = BotActivity.botOf(intent).takeIf { !moved }
-                startActivity((bot?.let { BotActivity.intent(this, it) } ?: Intent(this, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                if (moved) BotActivity.closeAll(this)
+                val bot = BotWindow.botOf(intent).takeIf { !moved }
+                startActivity((bot?.let { BotWindow.intent(this, it, MainActivity.appHash(it)) } ?: Intent(this, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                if (moved) BotWindow.closeAll(this)
             }
         }
     }
