@@ -873,10 +873,10 @@ public final class ChatHub {
         log("chat: browser \(client) left; \(chats.count) chat(s) closed")
     }
 
-    /// Tells the host a `model` or `effort` pick, as Orca's phone does after the chat took it; an effort goes under the
+    /// Tells the host a `model`, `effort` or `ultracode` pick, as Orca's phone does after the chat took it; the last two go under the
     /// chat's current model. Never in the way: a host that refuses it, or a chat that can't say its model, changes nothing.
     static func rememberPick(_ port: ChatPort, _ sid: String, agent: String, key: String, value: String) async {
-        guard key == "model" || key == "effort" else { return }
+        guard ["model", "effort", "ultracode"].contains(key) else { return }
         let model: String?
         if key == "model" { model = value } else { model = try? await port.chatOptions(sid).model }
         guard let model, !model.isEmpty else { return }

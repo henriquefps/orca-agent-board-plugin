@@ -6,7 +6,7 @@
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
 import { place } from './update.js'
-import { addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, chatItems, cutNeedsOlder, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
+import { DRAFT_MAX, DRAFT_MAX_AGE, addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, chatItems, cutNeedsOlder, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, loadChat, saveChat } from './saved.js'
@@ -49,14 +49,24 @@ export const chatSending = () => !!C?.pending.length || [...aside.values(), C?.a
 
 // MARK: Opening and closing
 
-/** Each chat's half-typed answers and notes to its questions and permissions, by item: leaving the chat keeps them. */
-const typing = new Map((place?.chat.typing || []).map(([key, answers, declines]) => [key, { declines: new Map(declines),
-  answers: new Map(answers.map(([item, st]) => [item, new Map(st.map(([q, ids, other]) => [q, { ids: new Set(ids), other }]))])) }]))
-/** What only this page knows, for when it loads new screens (update.js): the answers half given, and the message at the top. */
+// Each chat's half-typed answers and notes to its questions and permissions, by item: kept on the phone, so leaving the
+// chat or closing the app loses none.
+const TYPED = 'ab.chat-typed'
+function loadTyped() { try { return JSON.parse(localStorage.getItem(TYPED)) || {} } catch { return {} } }
+const typing = new Map(Object.entries(loadTyped()).map(([key, x]) => [key, { declines: new Map(x.declines),
+  answers: new Map(x.answers.map(([item, st]) => [item, new Map(st.map(([q, ids, other]) => [q, { ids: new Set(ids), other }]))])) }]))
+/** Saves the open chat's; what was answered goes, here or elsewhere, and so do chats 30 days old or past the newest 50, as drafts. */
+function keepTyped() {
+  const open = ([item, x]) => (typeof x === 'string' ? x.trim() : x.size) && (C.items.get(item)?.resolution ?? 'pending') === 'pending'
+  const answers = [...C.answers].filter(open).map(([item, st]) => [item, [...st].map(([q, a]) => [q, [...a.ids], a.other])]), declines = [...C.declines].filter(open)
+  const { [C.key]: _, ...rest } = loadTyped(), all = answers.length || declines.length ? { ...rest, [C.key]: { at: Date.now(), answers, declines } } : rest
+  const kept = Object.entries(all).filter(([, x]) => Date.now() - x.at <= DRAFT_MAX_AGE).sort((a, b) => b[1].at - a[1].at).slice(0, DRAFT_MAX)
+  try { localStorage.setItem(TYPED, JSON.stringify(Object.fromEntries(kept))) } catch { /* kept while the app is open */ }
+}
+/** What only this page knows, for when it loads new screens (update.js): the message at the top. */
 export function chatPlace() {
   if (C?.loaded) keepReading()
-  return { at: C?.loaded ? { key: reading.key, at: reading.at, atGap: reading.atGap } : null,
-    typing: [...typing].map(([key, x]) => [key, [...x.answers].map(([item, st]) => [item, [...st].map(([q, a]) => [q, [...a.ids], a.other])]), [...x.declines]]) }
+  return { at: C?.loaded ? { key: reading.key, at: reading.at, atGap: reading.atGap } : null }
 }
 
 /** Shows `key`'s chat (building the view once) and asks the engine for it. From the Inbox or a task: `at` the message (an item
@@ -443,7 +453,7 @@ function render(scrollTo) {
   const blank = $('.blank', v), empty = C.loaded && !C.error && !C.reconnecting && !C.hasOlder && !rows.length
   blank.hidden = !empty
   if (empty) {
-    const kind = h?.agent, name = kind ? AGENT_KIND[kind] || kind[0].toUpperCase() + kind.slice(1) : ''
+    const kind = h?.agent, name = kind ? AGENT_KIND[kind] || agentName(kind) : ''
     const bh = `${kind ? `<span class="amark kind k-${esc(kind)}" aria-hidden="true">${esc(kind[0].toUpperCase())}</span>` : `<span class="amark" aria-hidden="true">${icon('robot')}</span>`}
       <div class="bt">${esc(name ? t('Start a chat with %@', name) : t('Start a chat'))}</div>`
     if (blank._html !== bh) { blank.innerHTML = bh; blank._html = bh }
@@ -543,7 +553,7 @@ function rowHtml(r) {
     case 'question': return questionHtml(r.item)
     case 'files': return filesHtml(r)
     case 'silent': return `<div class="md dim">${esc(t('Nothing to report'))}</div>`
-    case 'note': return `<div class="note dim">${esc(r.item.text)}</div>`
+    case 'note': return `<div class="note dim">${esc(r.item.safetyStop && !groupMember(C.header) ? t('%@ stopped this response after a safety check. Rephrase your message. If it keeps happening, start a new chat.', agentLabel()) : r.item.text)}</div>`
     case 'notice': return noticeHtml(r)
     case 'plan': return planHtml(r.item.plan)
     case 'sent': return sentFilesHtml(r.item)
@@ -594,7 +604,7 @@ function noticeHtml(r) {
   return `<button class="divider" data-c="steps" data-row="${esc(r.id)}" aria-expanded="${open}"><span class="rule"></span><span class="dl">${esc(noticeLabel(r.item.notice, agentLabel(), t))}</span>${icon(open ? 'caret-down' : 'caret-right', 'dim')}<span class="rule"></span></button>${open ? `<div class="note dim">${esc(r.item.text)}</div>` : ''}`
 }
 
-const agentLabel = () => { const k = C.header?.agent; return k ? AGENT_KIND[k] || k[0].toUpperCase() + k.slice(1) : t('the agent') }
+const agentLabel = () => { const k = C.header?.agent; return k ? AGENT_KIND[k] || agentName(k) : t('the agent') }
 
 /** A usage limit's card, as Orca mobile draws it: the limit and when it resets; on the limit the chat stopped at, the
  *  host's Auto-continue as a switch while it waits (only where the host takes the change from a phone) and Continue once
@@ -672,7 +682,7 @@ function senderMark(a) {
     const emoji = s.avatar && !/^(mascot|upload):/.test(s.avatar) ? s.avatar : null
     return `<span class="amark bot">${esc(emoji || [...(s.name || '?').trim()][0]?.toUpperCase() || '?')}</span>`
   }
-  if (s?.agent) return `<span class="amark kind k-${esc(s.agent)}" title="${esc(AGENT_KIND[s.agent] || s.agent)}">${esc(s.agent[0].toUpperCase())}</span>`
+  if (s?.agent) return `<span class="amark kind k-${esc(s.agent)}" title="${esc(AGENT_KIND[s.agent] || agentName(s.agent))}">${esc(s.agent[0].toUpperCase())}</span>`
   return `<span class="amark">${icon('robot')}</span>`
 }
 
@@ -870,7 +880,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const o = C.options
   const mode = o?.permissionMode
   // One chip in the toolbar: model · effort, the permission mode's shield and Plan first's bulb; the sheet holds them all.
-  const model = o?.models?.length ? [o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'), effortLabel(o)].filter(Boolean).join(' · ') : mode ? modeLabel(mode) : ''
+  const model = o?.models?.length ? modelWords(o) : mode ? modeLabel(mode) : ''
   const chips = model ? `<button class="chip-btn" data-c="model" aria-label="${esc([model, mode && modeLabel(mode), o.plan === true && t('Plan first')].filter(Boolean).join(', '))}">${mode ? icon('shield-check') : ''}<span class="lbl">${esc(model)}</span>${o.plan === true ? icon('lightbulb') : ''}${icon('caret-down')}</button>` : ''
   const ch = $('.chips', v)
   if (ch._html !== chips) { ch.innerHTML = chips; ch._html = chips }
@@ -900,6 +910,8 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
 
 /** The current effort's label, or '' when the host or the model offers no levels. */
 const effortLabel = (o) => (o.efforts?.length && o.effort && (o.efforts.find((e) => e.value === o.effort)?.label || o.effort)) || ''
+/** The model chip's words: the model, its effort, and Ultracode while it is on. */
+const modelWords = (o) => [o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'), effortLabel(o), o.ultracode && t('Ultracode')].filter(Boolean).join(' · ')
 
 const modeLabel = (m) => ({ ask: t('Ask before edits'), 'accept-edits': t('Accept edits'), auto: t('Auto'), 'full-access': t('Full access') }[m] || m)
 
@@ -1273,7 +1285,7 @@ function drawEditorMeta() {
   const ed = $('#chat .editor')
   if (!ed || ed.hidden || !C) return
   const o = C.options
-  const model = o?.models?.length ? esc([o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'), effortLabel(o)].filter(Boolean).join(' · ')) : ''
+  const model = o?.models?.length ? esc(modelWords(o)) : ''
   const n = onMessage().length, att = n ? `${icon('paperclip')}${n}` : ''
   const meta = $('.meta', ed)
   meta.innerHTML = `${att ? `<span class="chip" aria-label="${esc(t('Attachments: %d', n))}">${att}</span>` : ''}${model ? `<span class="chip">${model}</span>` : ''}`
@@ -1913,6 +1925,7 @@ function modelSheet() {
     box.insertAdjacentHTML('beforeend', (o.models?.length ? ui.group([...modelRows(o.models.filter((m) => !m.older)),
       ...(fold ? [ui.row(t('More models'), { act: 'chat-more-models', value: older.length })] : modelRows(older))], { title: t('Model') }) : '') +
       (o.efforts?.length ? ui.group(o.efforts.map((e) => ui.row(e.label, { act: 'chat-set', data: { k: 'effort', v: e.value }, checked: e.value === o.effort })), { title: t('Reasoning effort') }) : '') +
+      (o.ultracode != null ? ui.group(ui.row(t('Ultracode'), { act: 'chat-set', data: { k: 'ultracode', v: String(!o.ultracode) }, on: o.ultracode })) : '') +
       (o.permissionModes?.length ? ui.group(o.permissionModes.map((m) => ui.row(modeLabel(m), { act: 'chat-set', data: { k: 'permissionMode', v: m }, checked: m === o.permissionMode })), { title: t('Permissions') }) : '') +
       (o.plan != null ? ui.group(ui.row(t('Plan first'), { act: 'chat-plan', on: o.plan, sub: t('The agent proposes a plan and waits for you before it changes anything.') })) : ''))
   }, null, C.header?.title)
@@ -2083,6 +2096,7 @@ async function onClick(e) {
       const r = await ui.send('chat.approve', { key: C.key, itemId: d.item, rev: +d.rev, optionId: d.opt, ...(it?.declineFeedback ? { feedback: words } : {}) })
       if (!r.ok) { b.disabled = false; return ui.toast(r.error?.message || t('Not connected'), 'danger') }
       C.declines.delete(d.item)
+      keepTyped()
       const asked = [...C.items.values()].some((x) => x.id !== d.item && (x.kind === 'approval' || x.kind === 'question') && x.resolution === 'pending')
       if (!it?.declineFeedback) sendMessage(words, { steer: C.working && C.options?.steering === 'inject' && !asked })
       return render('keep')
@@ -2133,6 +2147,7 @@ async function onClick(e) {
       const a = st.get(d.q) || { ids: new Set(), other: '' }
       if (d.multi === 'true') { if (a.ids.has(d.opt)) a.ids.delete(d.opt); else a.ids.add(d.opt) } else a.ids = new Set(a.ids.has(d.opt) ? [] : [d.opt])
       st.set(d.q, a); C.answers.set(d.item, st)
+      keepTyped()
       return render('keep')
     }
     case 'answer': {
@@ -2247,6 +2262,7 @@ function onAnswerInput(e) {
   if (dw && C) {
     // Typed words turn the card's choices into the decline with them (CSS on `.typed`); the row keeps the field while it is focused.
     C.declines.set(dw.dataset.item, dw.value)
+    keepTyped()
     dw.closest('.prompt')?.classList.toggle('typed', !!dw.value.trim())
     dw.style.height = 'auto'; dw.style.height = `${Math.min(dw.scrollHeight, 128)}px`
     return
@@ -2257,6 +2273,7 @@ function onAnswerInput(e) {
   const a = st.get(ta.dataset.q) || { ids: new Set(), other: '' }
   a.other = ta.value
   st.set(ta.dataset.q, a); C.answers.set(ta.dataset.item, st)
+  keepTyped()
   const btn = ta.closest('.prompt')?.querySelector('[data-c="answer"]')
   if (btn) {
     const it = C.items.get(ta.dataset.item)

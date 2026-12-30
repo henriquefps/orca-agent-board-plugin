@@ -275,6 +275,22 @@ import Testing
         #expect(ChatOptions(LinkJSON(["current": ["model": "a"], "models": [["id": "a", "efforts": levels, "defaultEffort": "low"]]]), permissionModes: false).effort == "low")
     }
 
+    /// Orca lists Ultracode as a level for older clients too: shown as one, picking a level would not turn it off.
+    @Test func ultracodeIsASwitchBesideTheLevelWhereTheHostSaysSo() {
+        func options(_ current: [String: Any], beside: Bool) -> ChatOptions {
+            var row: [String: Any] = ["id": "a", "efforts": [["value": "high"], ["value": "xhigh"]], "chatEfforts": [["value": "ultracode"]]]
+            if beside { row["ultracodeAtAnyLevel"] = true }
+            return ChatOptions(LinkJSON(["current": current.merging(["model": "a"]) { $1 }, "models": [row]]), permissionModes: false)
+        }
+        let on = options(["effort": "high", "ultracode": true], beside: true)
+        #expect(on.efforts.map(\.value) == ["high", "xhigh"] && on.effort == "high" && on.ultracode == true)
+        #expect(options(["effort": "high"], beside: true).ultracode == false)
+        let saved = options(["effort": "ultracode"], beside: true)
+        #expect(saved.effort == "xhigh" && saved.ultracode == true, "a chat saved with it as its level")
+        let older = options(["effort": "ultracode"], beside: false)
+        #expect(older.efforts.count == 3 && older.effort == "ultracode" && older.ultracode == nil)
+    }
+
     /// Without this the model sheet is a long flat list with every model twice ("Opus" and "Opus 5.6").
     @Test func olderClaudeModelsFold() {
         func listed(_ current: String, _ rows: [(id: String, runs: String?, isDefault: Bool)]) -> [String] {
@@ -439,6 +455,7 @@ import Testing
         #expect(notice(["providerFrame": ["provider": "codex", "kind": "notification:deprecationNotice"]]) == "deprecation")
         #expect(notice(["providerFrame": ["provider": "codex", "kind": "notification:warning"]]) == nil)
         #expect(notice(["failure": ["kind": "sessionNotRestored"]]) == "sessionNotRestored")
+        #expect(Self.item(["kind": "status", "text": "x", "failure": ["kind": "providerSafetyStopped"]]).safetyStop == true)
         #expect(notice(["failure": ["kind": "sessionBackendChanged"]]) == "sessionContinued")
         // A failure that carries Codex's frame is still a failure, in full.
         #expect(notice(["providerFrame": codex, "failure": ["kind": "providerUnavailable"]]) == nil && notice([:]) == nil)

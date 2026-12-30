@@ -500,7 +500,8 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
         // Strongest first, as some agents list them; Haiku has no levels (no effort control).
         let levels: [[String: Any]] = ["max", "xhigh", "high", "medium", "low"].map { ["value": $0, "label": $0 == "xhigh" ? "Extra high" : $0.capitalized] }
         return ChatOptions(LinkJSON(["current": ["model": "claude-opus-5-5", "effort": "high", "permissionMode": "ask", "interactionMode": "default"],
-                                     "models": [["id": "claude-opus-5-5", "label": "Opus 5.5", "efforts": levels],
+                                     "models": [["id": "claude-opus-5-5", "label": "Opus 5.5", "efforts": levels,
+                                                 "chatEfforts": [["value": "ultracode", "label": "Ultracode"]], "ultracodeAtAnyLevel": true],
                                                 ["id": "claude-sonnet-5-5", "label": "Sonnet 5.5", "efforts": levels],
                                                 ["id": "claude-haiku-5-5", "label": "Haiku 5.5", "efforts": []],
                                                 ["id": "claude-opus-5", "label": "Opus 5", "efforts": levels], ["id": "opus", "label": "Opus", "resolvedModel": "claude-opus-5-5"]].map {

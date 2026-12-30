@@ -375,11 +375,11 @@ extension OrcaLinkConnection {
         _ = try await call(ChatMethod.acknowledgeAttention, params: ["sessionId": sessionId, "observedCursor": cursor.json])
     }
 
-    /// Tells the host the chat's `model` or `effort` pick (under `modelId`, the chat's model), after the chat took it.
+    /// Tells the host the chat's `model`, `effort` or `ultracode` pick (under `modelId`, the chat's model), after the chat took it.
     public func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws {
         _ = try await call(ChatMethod.rememberPicks, params: [
             "type": "apply-picks", "agent": agent, "sessionId": sessionId,
-            "picks": [["modelId": modelId, "optionId": key, "value": value]],
+            "picks": [["modelId": modelId, "optionId": key, "value": key == "ultracode" ? value == "true" : value] as [String: Any]],
         ], timeout: 10)
     }
 
@@ -728,6 +728,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// A row shown by its name with its text folded: Codex's own `configuration` or `deprecation` notice, or the chat going
     /// on in a new agent session (`sessionContinued`; `sessionNotRestored` when the earlier messages did not come along).
     public var notice: String?
+    /// The provider's safety check stopped the reply: the phone says what helps in its chat.
+    public var safetyStop: Bool?
     /// Files a bot sent to its chat app (Slack, Telegram…) mid-turn; `text` is then the words that went with them.
     public var sentFiles: [ChatSentFile]?
     /// A `/clear`, or the end of the history a fork copied: no rewind goes past it.
@@ -829,6 +831,7 @@ public struct ChatItem: Codable, Equatable, Sendable {
                 // `{text, audience}`: only the provider's words for a person are shown (a `log` is not); a bare string on older hosts.
                 let d = failure["detail"]
                 compaction = ChatCompaction(failed: true, detail: d["audience"].string == "log" ? nil : d["text"].optString ?? d.optString)
+            case "providerSafetyStopped": safetyStop = true
             case "sessionNotRestored": notice = "sessionNotRestored"
             case "sessionRestoredWithHistory", "sessionBackendChanged", "sessionReplacedForMcpServers": notice = "sessionContinued"
             default:
@@ -1317,7 +1320,7 @@ public struct ChatChoice: Codable, Equatable, Sendable {
     public var older: Bool?
 }
 
-/// What the composer's chips switch (`agentSession.setOption` keys `model`, `effort`, `permissionMode`, `interactionMode`).
+/// What the composer's chips switch (`agentSession.setOption` keys `model`, `effort`, `ultracode`, `permissionMode`, `interactionMode`).
 public struct ChatOptions: Codable, Equatable, Sendable {
     public var model: String?
     public var models: [ChatChoice]
@@ -1325,6 +1328,8 @@ public struct ChatOptions: Codable, Equatable, Sendable {
     public var effort: String?
     /// The current model's effort levels, weakest first; empty when the host or the model offers none.
     public var efforts: [ChatChoice]
+    /// Claude's Ultracode, a switch beside the level (the model row's `ultracodeAtAnyLevel`); nil where the host has it as a level or not at all.
+    public var ultracode: Bool?
     /// nil when the host offers no permission modes.
     public var permissionMode: String?
     public var permissionModes: [String]
@@ -1349,8 +1354,12 @@ public struct ChatOptions: Codable, Equatable, Sendable {
         let levels = ((current?["efforts"].array ?? []) + (current?["chatEfforts"].array ?? [])).compactMap { e in
             e["value"].optString.map { ChatChoice(value: $0, label: e["label"].optString ?? $0) }
         }
-        efforts = Self.ordered(levels)
-        effort = efforts.isEmpty ? nil : cur["effort"].optString ?? cur["reportedEffort"].optString ?? current?["defaultEffort"].optString
+        // The host still lists the switch as a level, for older clients, and an older chat holds it as one: Extra high with it on.
+        let beside = current?["ultracodeAtAnyLevel"].isTrue == true
+        efforts = Self.ordered(levels.filter { !beside || $0.value != "ultracode" })
+        let level = cur["effort"].optString ?? cur["reportedEffort"].optString ?? current?["defaultEffort"].optString
+        effort = efforts.isEmpty ? nil : beside && level == "ultracode" ? "xhigh" : level
+        ultracode = !beside ? nil : cur["ultracode"].isNull ? level == "ultracode" : cur["ultracode"].isTrue
         permissionMode = offered ? cur["permissionMode"].optString : nil
         permissionModes = permissionMode == nil ? [] : ["ask", "accept-edits", "auto", "full-access"]
         plan = cur["interactionMode"].optString.map { $0 == "plan" }

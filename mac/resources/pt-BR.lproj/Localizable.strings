@@ -558,6 +558,8 @@
 "More models" = "Mais modelos";
 "Model and mode" = "Modelo e modo";
 "Reasoning effort" = "Esforço de raciocínio";
+"Ultracode" = "Ultracode";
+"%@ stopped this response after a safety check. Rephrase your message. If it keeps happening, start a new chat." = "%@ interrompeu esta resposta após uma verificação de segurança. Reformule sua mensagem. Se continuar acontecendo, comece um novo chat.";
 "New chat" = "Novo chat";
 "No longer asked" = "Não é mais perguntado";
 "No output." = "Sem saída.";
