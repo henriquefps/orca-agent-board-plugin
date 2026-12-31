@@ -10,7 +10,7 @@ import { DRAFT_MAX, DRAFT_MAX_AGE, addOlder, plainText, tokenCount, modelLabel, 
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, keptOf, loadChat, mediaId, saveChat } from './saved.js'
-import { stepBack } from './shell.js'
+import { shell, stepBack } from './shell.js'
 import { closeViewer, initViewer, openViewer } from './viewer.js'
 import { sharedFile, sharedLanded, sharedRemoved, suggestTarget } from './share.js'
 
@@ -639,7 +639,7 @@ function limitTimer() {
 }
 
 function userHtml(it) {
-  const imgs = (it.images || []).map((p) => /^https?:/i.test(p) ? '' : `<img alt="" loading="lazy" src="${esc(imageUrl(p, null, it.pending ? null : it.id))}">`).join('')
+  const imgs = (it.images || []).map((p) => /^https?:/i.test(p) ? '' : thumbHtml(p, null, it.pending ? null : it.id)).join('')
   const { text, attachments, records } = userParts(it)
   const mark = it.pending === 'failed' ? `<div class="unsent c-failed">${icon('warning-circle')}<span>${esc(t('Not sent'))}</span><button class="btn" data-c="restore" data-id="${esc(it.id)}">${esc(t('Restore'))}</button><button class="icon-btn" data-c="dismiss" data-id="${esc(it.id)}" aria-label="${esc(t('Remove'))}">${icon('x')}</button></div>`
     : it.pending ? `<span class="clock" aria-label="${esc(t('Sending'))}">${icon('clock')}</span>` : ''
@@ -773,8 +773,10 @@ function stepsHtml(r) {
 
 /** The images a turn's steps showed the agent (a screenshot it read), under the steps as Orca shows them: a fixed-size
  *  thumbnail that loads when scrolled near and opens full screen. One that can't load becomes the image placeholder (recover). */
-const imagesHtml = (r) => `<div class="viewed">${r.images.map((p) => `<button class="thumb" data-c="img" data-path="${esc(p)}" data-copy="${esc(r.copies[p] || '')}" data-of="${esc(r.id)}" aria-label="${esc(t('Image'))}">
-  <img alt="" loading="lazy" decoding="async" src="${esc(imageUrl(p, r.copies[p], r.id))}"></button>`).join('')}</div>`
+const imagesHtml = (r) => `<div class="viewed">${r.images.map((p) => thumbHtml(p, r.copies[p], r.id)).join('')}</div>`
+/** An image of the transcript, a button that opens it full screen (imageUrl's arguments). */
+const thumbHtml = (path, copy, item) => `<button class="thumb" data-c="img" data-path="${esc(path)}" data-copy="${esc(copy || '')}" data-of="${esc(item || '')}" aria-label="${esc(t('Image'))}">
+  <img alt="" loading="lazy" decoding="async" src="${esc(imageUrl(path, copy, item))}"></button>`
 
 /** `copy`: the picture as the agent got it, which the engine sends when the file can't be read. `item`: the message or row that
  *  shows it; the phone keeps a copy of those (media-sw.js). */
@@ -2085,6 +2087,8 @@ export async function chatAct(act, d) {
     case 'chat-later-drop': dropLater(C.key, d.id); return true
     case 'chat-untask': ui.closeSheet(); removeTaskCard(C.key, d.task); return true
     case 'chat-file-dl': ui.closeSheet(); await downloadFile(d.path); return true
+    case 'chat-img-dl': ui.closeSheet(); await downloadImage(d.url, d.name); return true
+    case 'chat-img-copy': ui.closeSheet(); await copyImage(d.url); return true
   }
   return false
 }
@@ -2210,7 +2214,10 @@ async function onClick(e) {
       if (off) return off.matches('.again') ? again(off) : null
       // The chat's images in reading order, so a swipe steps to the next one or the one before.
       const all = [...document.querySelectorAll('#chat .rows [data-c="img"]')], at = all.indexOf(b)
-      const set = all.map((x) => ({ kind: 'image', name: x.dataset.path.split(/[\\/]/).pop(), path: x.dataset.path, url: imageUrl(x.dataset.path, x.dataset.copy, x.dataset.of) }))
+      const set = all.map((x) => {
+        const f = { kind: 'image', name: x.dataset.path.split(/[\\/]/).pop(), path: x.dataset.path, url: imageUrl(x.dataset.path, x.dataset.copy, x.dataset.of) }
+        return { ...f, more: () => imageSheet(f) }
+      })
       return openViewer({ ...set[at], set, index: at })
     }
     case 'signin-again': return openSignIn(C.items.get(d.item))
@@ -2438,9 +2445,13 @@ async function openFile(path) {
 async function downloadFile(path) {
   const f = await fileOf(path)
   if (!f) return ui.toast(t('The file is no longer there.'), 'danger')
+  saveAs(fileUrl(f, true), f.name || '')
+}
+
+function saveAs(href, name) {
   const a = document.createElement('a')
-  a.href = fileUrl(f, true)
-  a.download = f.name || ''
+  a.href = href
+  a.download = name
   document.body.append(a)
   a.click()
   a.remove()
@@ -2451,9 +2462,76 @@ function fileSheet(path) {
   ui.openSheet(f?.name || path, (box) => {
     box.insertAdjacentHTML('beforeend', ui.group([
       ui.row(t('Download'), { icon: 'download-simple', act: 'chat-file-dl', data: { path } }),
+      ...(f?.kind === 'image' ? copyImageRow(fileUrl(f)) : []),
       ui.row(t('Copy path'), { icon: 'copy', act: 'copy', data: { text: path } }),
     ]))
   }, null, f?.size != null ? fileSize(f.size) : '')
+}
+
+// MARK: The actions of an image of the transcript
+
+/** The Android app does both itself: its WebView saves no `blob:` and puts no image on the clipboard. One from before it could
+ *  has no such calls, and gets no such rows. */
+const canSaveImage = () => !shell() || !!shell().saveImage
+const canCopyImage = () => shell() ? !!shell().copyImage : !!(window.ClipboardItem && navigator.clipboard?.write)
+const copyImageRow = (url) => canCopyImage() ? [ui.row(t('Copy image'), { icon: 'image', act: 'chat-img-copy', data: { url } })] : []
+
+function imageSheet({ name, path, url }) {
+  ui.openSheet(name, (box) => box.insertAdjacentHTML('beforeend', ui.group([
+    ...(canSaveImage() ? [ui.row(t('Download'), { icon: 'download-simple', act: 'chat-img-dl', data: { url, name } })] : []),
+    ...copyImageRow(url),
+    ui.row(t('Copy path'), { icon: 'copy', act: 'copy', data: { text: path } }),
+  ])))
+}
+
+/** The image as the screen shows it: the phone's own copy when there is one, else the computer's. `kind`: what its bytes say. */
+async function imageOf(url) {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  const blob = await r.blob()
+  return { blob, kind: imageKind(new Uint8Array(await blob.slice(0, 12).arrayBuffer())) }
+}
+
+/** The same picture as a PNG, the one image type every clipboard takes. */
+async function asPng({ blob, kind }) {
+  if (kind === 'png') return blob
+  const img = new Image(), src = img.src = URL.createObjectURL(blob)
+  try {
+    await img.decode()
+    const c = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight })
+    c.getContext('2d').drawImage(img, 0, 0)
+    return await new Promise((done, fail) => c.toBlob((b) => b ? done(b) : fail(new Error('no picture')), 'image/png'))
+  } finally { URL.revokeObjectURL(src) }
+}
+
+const base64 = (blob) => new Promise((done, fail) => {
+  const r = new FileReader()
+  r.onload = () => done(r.result.slice(r.result.indexOf(',') + 1))
+  r.onerror = () => fail(r.error)
+  r.readAsDataURL(blob)
+})
+
+async function downloadImage(url, name) {
+  try {
+    const { blob, kind } = await imageOf(url), file = imageName(name, kind)
+    if (shell()) {
+      await shell().saveImage({ name: file, type: blob.type, data: await base64(blob) })
+      return ui.toast(t('Saved to Downloads'), 'success', 2)
+    }
+    const href = URL.createObjectURL(blob)
+    saveAs(href, file)
+    setTimeout(() => URL.revokeObjectURL(href), 60_000)
+  } catch { ui.toast(t("Couldn't download"), 'danger', 2) }
+}
+
+async function copyImage(url) {
+  try {
+    const png = imageOf(url).then(asPng)
+    if (shell()) await shell().copyImage({ data: await base64(await png) })
+    // The promise goes in as it is: Safari takes only a write that starts inside the tap.
+    else await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    ui.toast(t('Copied'), 'success', 2)
+  } catch { ui.toast(t("Couldn't copy"), 'danger', 2) }
 }
 
 /** "512 B", "1.4 MB". */

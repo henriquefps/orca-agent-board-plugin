@@ -446,7 +446,7 @@ PT.update({
 "Waiting for you": "Esperando por você", "Worked for %@": "Trabalhou por %@", "Working": "Trabalhando", "Working for %@": "Trabalhando há %@",
 "%d file changed": "%d arquivo alterado", "Open file": "Abrir arquivo", "Send messages in the group chat.": "Envie mensagens no chat do grupo.", "%d files changed": "%d arquivos alterados", "%d step": "%d passo", "%d steps": "%d passos",
 # Files the chat cites (web/chat.js, viewer.js, the engine's ChatFiles.swift).
-"Close": "Fechar", "Copy path": "Copiar caminho", "Download": "Baixar", "The file is no longer there.": "O arquivo não está mais lá.",
+"Close": "Fechar", "Copy path": "Copiar caminho", "Download": "Baixar", "Copy image": "Copiar imagem", "Saved to Downloads": "Salva em Downloads", "Couldn't download": "Não foi possível baixar", "The file is no longer there.": "O arquivo não está mais lá.",
 "This file is too large to show here.": "Este arquivo é grande demais para mostrar aqui.",
 "This link has expired: open the chat again.": "Este link expirou: abra o chat de novo.",
 # The chat's /usage sheet (web/chat.js usageSheet, the engine's chat.usage).

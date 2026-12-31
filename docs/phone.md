@@ -690,7 +690,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   name. A tap opens an image full screen (pinch or double tap to zoom, drag to pan, a swipe down or
   Back closes), a video or a sound in the player (it seeks), a text, code or Markdown file in a
   scrollable view; a PDF and anything else download with their name (the phone offers to open them). A long press on the link, or **⋯** in the viewer, offers
-  **Download** and **Copy path**. Orca on that computer decides what may be read (see Files in the chat below); the
+  **Download** and **Copy path**, and **Copy image** when it is one. Orca on that computer decides what may be read (see Files in the chat below); the
   phone keeps nothing of these files.
 - **Attachment chips:** the files you attach in Orca are `@path` tokens in your message. The phone leaves them out of
   the text and shows one chip per file (icon and name) under it, in the same bubble. A chip opens like a file link
@@ -706,12 +706,16 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   |---|---|---|---|
   | ![](screenshots/phone-chat-files-light.png) | ![](screenshots/phone-chat-files-dark.png) | ![](screenshots/phone-file-image-light.png) | ![](screenshots/phone-file-text-dark.png) |
 - **Visuals and images:** a reply's `::orca-visual` page (or an image it names in a page's place) shows inline in a sandboxed frame (its own scripts run, it
-  never reaches the board), sized to its content; photos you attached show in your message. An image a turn's steps
+  never reaches the board), sized to its content; photos you attached show in your message, and a tap opens them full screen too. An image a turn's steps
   showed the agent (a screenshot it read, an image a tool returned) shows under the steps, as in Orca mobile: a
   thumbnail that loads when scrolled near (a fixed-size frame until then), the copy the agent's read returned if the file
   is gone (agents that give one: `readImagePaths`), the image placeholder if there is none to show (an older Orca, a file gone with no copy), and a tap opens it full screen. There, as in Orca mobile, a swipe left or right (or the round
   buttons at the sides) steps to the chat's next image or the one before, in reading order and without wrapping; the
   header names the one showing. A swipe steps only while the image is at fit: zoomed in, a drag pans it.
+  **⋯** has the actions of the image on screen: **Download** (its file name, with the ending its bytes call for when the name has another),
+  **Copy image** (the picture itself, to paste in another app or in the message field; always as a PNG, so a moving one keeps its first
+  frame) and **Copy path**. Both take the image the screen shows, the phone's own copy when it has one, so they work offline too. A row the browser or
+  an older version of the Android app can't do is not there.
   An image that did not come (a slow link, the computer not answering) is tried again after 2, 6 and 15 seconds, then shows
   **Try again** for a tap; it also tries when the chat is connected again. A visual on its way says **Loading…** over its frame until
   all of it is there; what has arrived shows meanwhile.
@@ -719,6 +723,10 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   | A visual on its way (320 px, dark) | (light) | An image that did not come, over one that is gone (320 px, dark) | (light) |
   |---|---|---|---|
   | ![](screenshots/phone-chat-visual-loading-dark-320.png) | ![](screenshots/phone-chat-visual-loading-light.png) | ![](screenshots/phone-chat-image-failed-dark-320.png) | ![](screenshots/phone-chat-image-failed-light.png) |
+
+  | An image's actions (light) | (dark) | (320 px, light) | (320 px, dark) |
+  |---|---|---|---|
+  | ![](screenshots/phone-image-actions-light.png) | ![](screenshots/phone-image-actions-dark.png) | ![](screenshots/phone-image-actions-light-320.png) | ![](screenshots/phone-image-actions-dark-320.png) |
 
   | Stepping through the chat's images (light) | (dark) |
   |---|---|
@@ -1236,7 +1244,7 @@ encrypts each message itself.
 A Capacitor 9 shell (`android/`, Kotlin) whose WebView loads the pages from the computer (`server.url`, the address the
 first run asked for and checked at `/strings.json`). The pages find it through its plugin (`web/shell.js`,
 `window.Capacitor.Plugins.OrcaShell`); in a browser nothing changes. Links to other sites and to Orca mobile open
-outside, downloads go through Android's download manager, Back walks the page's history and then leaves the app.
+outside, a cited file's download goes through Android's download manager, Back walks the page's history and then leaves the app.
 
 **From the engine to the phone** (`engine/Sources/EngineKit/Android.swift`, `FCM.swift`)
 
@@ -1325,6 +1333,10 @@ outside, downloads go through Android's download manager, Back walks the page's 
   whose `about` has `takes` gets it. The page publishes one for each chat it opens (`suggest`).
 - **The keyboard's images:** a WebView gives the page a `paste` event for the clipboard, and tells keyboards that its fields
   take no images. `ShellWebView` says they do, and hands what comes to the page as a share for the chat on screen.
+- **An image out of a chat** (`ShellPlugin.kt`): the page hands the bytes it shows to the app, `saveImage {name, type, data}` to Downloads and
+  `copyImage {data}` to the clipboard (a PNG in the app's cache behind its `FileProvider`; only the last one is kept). Android's WebView can do neither: it
+  hands a `blob:` download to the app as an address nothing outside the page can read, and its `navigator.clipboard.write` of an image
+  says it worked and leaves the clipboard empty (seen in WebView 133).
 - The app and a bubble may show the same chat: each follows the draft the other writes (the `storage` event). A bubble's
   page takes no shares.
 
@@ -1779,7 +1791,7 @@ node --test web/*.test.mjs                                                      
   fast 15% flick closes), and the chat (no sideways scroll at 360 and 390 px, light and dark; Back closes a sheet,
   then the chat; other agents' messages are closed one-line rows that open and close on a tap, nothing under 12 px; the
   reply's cited files are links and the missing one text, the image opens full screen and zooms on a double tap, the
-  text file in the text view, the video seeks, a long press and the viewer's ⋯ offer Download and Copy path, Back
+  text file in the text view, the video seeks, a long press and the viewer's ⋯ offer Download and Copy path (a chat's image: Download and Copy image do it, for the one on screen), Back
   closes a sheet over the viewer, then the viewer; `@` lists Agents, Bots and Files, a pick is a chip Backspace removes
   whole, a bot's chats one level down, Copy all and the draft keep the tokens, the sent message shows the chips), and
   what the phone keeps (its proxy can answer 502 as `tailscale

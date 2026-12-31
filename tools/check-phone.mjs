@@ -6,7 +6,7 @@
 // cited files as links that open in the viewer, the subagents pill and its sheet (a workflow into its phases and agents, finished work), quoting a selection, quote lines in
 // the field, Copy all and Clear, the composer's two states and an empty chat's blank slate, the Queued list's Delete and
 // Send now, @ mentions (Agents, Bots and their chats, Files; chips in the field and in the sent message), swiping between
-// the chat's images, the ↑ under a reply, lists and code blocks on Return, hidden characters leaving pasted text, /plan,
+// the chat's images, their actions (Download, Copy image), the ↑ under a reply, lists and code blocks on Return, hidden characters leaving pasted text, /plan,
 // the sign-in request card and a swipe right taking the suggested reply; with a shots dir, its
 // screenshots), and what the phone keeps (the saved board while the engine answers and when it is stopped, a saved chat
 // read offline, its images and visuals from their copies (a changed one swapped, a failed one tried again, a dropped chat's gone), Settings › Clear saved data), and the floating tabs (hidden while reading down, over no last row) with the Inbox (its rows, chips, badge, a row's tap
@@ -766,6 +766,9 @@ for (const dark of [false, true]) for (const width of [360, 390]) {
   ok(/scale\(2\.5\)/.test(vw?.zoom || ''), `${tag}: a double tap zooms the image (${vw?.zoom})`)
   await page.touchscreen.tap(stage.x, stage.y); await page.waitForTimeout(80); await page.touchscreen.tap(stage.x, stage.y); await page.waitForTimeout(400)
   if (shots && width === 390) await page.screenshot({ path: `${shots}/phone-file-image-${dark ? 'dark' : 'light'}.png` })
+  await page.tap('.viewer [data-v="more"]'); await page.waitForTimeout(300)
+  ok(await page.evaluate(() => !!document.querySelector('.sheet [data-act="chat-file-dl"]') && !!document.querySelector('.sheet [data-act="chat-img-copy"]')), `${tag}: a cited image's ⋯ offers Download and Copy image`)
+  await page.goBack(); await page.waitForTimeout(300)
   await page.goBack(); await page.waitForTimeout(300)
   ok(await page.evaluate(() => !document.querySelector('.viewer') && !document.querySelector('#chat').hidden && location.hash.startsWith('#chat=')), `${tag}: Back closes the image and stays in the chat`)
   await page.tap('#chat .flink[data-path$=".md"]')
@@ -2584,6 +2587,67 @@ for (const dark of [false, true]) {
   n = await notes()
   ok(n[0].open?.includes('modle') && n[1].open === null, `${tag}: a tap opens the notice's own words`)
   if (shots) await page.screenshot({ path: `${shots}/phone-chat-notices-${m}.png` })
+  await ctx.close()
+}
+
+// The actions of a chat's image, from the viewer's ⋯: Download and Copy image, of the image on screen (after a swipe the second
+// one's), of a photo the person sent too, from the phone's own copy (light: the computer gives no file by then) and from the
+// computer (dark: the phone has no copy). A photo with another ending than its bytes is saved under the right one.
+for (const dark of [false, true]) {
+  const { ctx, page } = await open(browser, { width: dark ? 390 : 320, dark })
+  const m = dark ? 'dark' : 'light', tag = `image actions ${m}`
+  const photo = '/home/me/.config/orca/agent-session-attachments/0b1c2d3e-0000-4000-a000-000000000001/Crash screenshot.png'
+  const jpeg = await page.evaluate(async () => { const c = new OffscreenCanvas(64, 48); c.getContext('2d').fillRect(0, 0, 64, 48); return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg' })).arrayBuffer())] })
+  onMedia = (req, res) => req.url.includes('agent-session-attachments') && !!res.writeHead(200, { 'Content-Type': 'image/jpeg', 'X-Copy': 'aa' }).end(Buffer.from(jpeg))
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    ws.onMessage((x) => server.send(x))
+    server.onMessage((x) => { let j; try { j = JSON.parse(x) } catch { return ws.send(x) }
+      const items = j.type === 'chat.frame' && (j.page?.items || j.items), it = items && items.find((i) => i.kind === 'message' && i.role === 'user')
+      if (it) it.images = [photo]
+      ws.send(it ? JSON.stringify(j) : x) })
+  })
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForSelector('#items > *', { timeout: 15000 })
+  const id = await openChat(page), pt = await page.evaluate(() => document.documentElement.lang.startsWith('pt'))
+  const shows = (w) => page.waitForFunction((w) => { const i = document.querySelector('.viewer img'); return i?.complete && i.naturalWidth === w }, w, { timeout: 5000 }).then(() => true, () => false)
+  const more = async () => { await page.click('.viewer [data-v="more"]'); await page.waitForSelector('.sheet [data-act="chat-img-dl"]', { timeout: 3000 }); await page.waitForTimeout(300) }
+  const closed = () => page.waitForFunction(() => document.querySelector('#sheet-layer').hidden && history.state?.viewer, null, { timeout: 3000 })
+  const download = async () => { await more(); const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('.sheet [data-act="chat-img-dl"]')]); await closed()
+    return dl && { name: dl.suggestedFilename(), size: fs.statSync(await dl.path()).size } }
+  // The clipboard holds text first, so an image there is this copy's.
+  const copy = async () => { await page.evaluate(() => navigator.clipboard.writeText('before')); await more(); await page.click('.sheet [data-act="chat-img-copy"]'); await closed()
+    for (let n = 0; n < 30; n++) { const w = await page.evaluate(async () => { const [i] = await navigator.clipboard.read(); return i?.types.includes('image/png') ? (await createImageBitmap(await i.getType('image/png'))).width : 0 }); if (w) return w; await page.waitForTimeout(100) }
+    return 0 }
+  for (const b of await page.$$('#chat .rows [data-c="img"]')) { await b.scrollIntoViewIfNeeded(); await b.evaluate((b) => b.querySelector('img')?.decode()) }
+  const kept = await page.waitForFunction(async (id) => (await keptMedia.ids(id)).size === 3, id, { timeout: 5000 }).then(() => true, () => false)
+  ok(kept, `${tag}: the phone has a copy of the chat's three images`)
+  if (dark) await page.evaluate(() => keptMedia.clear()); else filesDown = true
+  await page.click('#chat .bubble [data-c="img"]')
+  ok(await shows(64), `${tag}: a photo the person sent opens in the viewer`)
+  let dl = await download()
+  ok(dl?.name === 'Crash screenshot.png.jpg' && dl.size === jpeg.length, `${tag}: Download saves it whole, its name ending as its bytes call for (${JSON.stringify(dl)})`)
+  if (dark) await page.evaluate(() => keptMedia.clear())
+  let w = await copy()
+  ok(w === 64, `${tag}: Copy image leaves a JPEG in the clipboard as a picture (${w} px wide)`)
+  await page.click('.viewer [data-v="next"]'); await shows(480)
+  const mid = await page.evaluate(() => { const r = document.querySelector('.viewer .stage').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+  await touchSwipe(page, { x: mid.x + 80, y: mid.y }, { x: mid.x - 80, y: mid.y }); await shows(300) // at 320 px, a swipe from 100 starts by the side button
+  await more()
+  const s = await page.evaluate(() => ({ title: document.querySelector('.sheet h2').textContent, rows: [...document.querySelectorAll('.sheet [data-act^="chat-img"], .sheet [data-act="copy"]')].map((b) => b.textContent.trim()), fits: document.documentElement.scrollWidth <= innerWidth }))
+  ok(s.title === 'profiles-fixed.png' && s.rows.join() === (pt ? 'Baixar,Copiar imagem,Copiar caminho' : 'Download,Copy image,Copy path') && s.fits, `${tag}: after a swipe the sheet is the image's on screen (${JSON.stringify(s)})`)
+  if (shots) await page.waitForFunction(() => document.querySelector('#toast').hidden, null, { timeout: 5000 })
+  if (shots) for (const width of [320, 390]) { await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(200); await page.screenshot({ path: `${shots}/phone-image-actions-${m}${width === 320 ? '-320' : ''}.png` }) }
+  await page.goBack(); await closed()
+  dl = await download()
+  ok(dl?.name === 'profiles-fixed.png', `${tag}: and so is what Download saves (${dl?.name})`)
+  w = await copy()
+  ok(w === 300, `${tag}: and what Copy image copies (${w} px wide)`)
+  // Pasted into this app's own field it is an attachment (the upload needs the computer).
+  filesDown = false; onMedia = null
+  await page.goBack(); await page.waitForFunction(() => !document.querySelector('.viewer'))
+  await page.focus('#chat-text'); await page.keyboard.press('ControlOrMeta+V')
+  ok(await page.waitForSelector('#chat .att.ready img', { timeout: 8000 }).then(() => true, () => false), `${tag}: pasted into the field, it is attached`)
+  await page.click('#chat .att [data-c="unattach"]')
   await ctx.close()
 }
 

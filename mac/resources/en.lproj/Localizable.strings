@@ -651,6 +651,9 @@
 "Close" = "Close";
 "Copy path" = "Copy path";
 "Download" = "Download";
+"Copy image" = "Copy image";
+"Saved to Downloads" = "Saved to Downloads";
+"Couldn't download" = "Couldn't download";
 "The file is no longer there." = "The file is no longer there.";
 "This file is too large to show here." = "This file is too large to show here.";
 "This link has expired: open the chat again." = "This link has expired: open the chat again.";
