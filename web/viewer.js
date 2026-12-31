@@ -24,8 +24,8 @@ export function initViewer(u) {
   })
 }
 
-/** Opens `f` ({kind, name, path, url, more}) over the chat. An image may come with `set` ([{name, path, url}], the
- *  chat's images in reading order) and `index`, its place in it. */
+/** Opens `f` ({kind, name, path, url, more}) over the chat; `more` opens its actions (without it there is no ⋯). An image may
+ *  come with `set` ([{name, path, url, more}], the chat's images in reading order) and `index`, its place in it. */
 export function openViewer(f) {
   closeViewer()
   const el = document.createElement('div')
@@ -36,7 +36,7 @@ export function openViewer(f) {
   el.innerHTML = `<header class="vhead">
       <button class="icon-btn" data-v="close" aria-label="${esc(t('Close'))}">${icon('x')}</button>
       <div class="vt"><div class="title">${esc(f.name || f.path)}</div><div class="sub">${esc(f.path)}</div></div>
-      <button class="icon-btn" data-v="more" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button>
+      ${f.more ? `<button class="icon-btn" data-v="more" aria-label="${esc(t('Actions'))}">${icon('dots-three')}</button>` : ''}
     </header><div class="vbody"></div>`
   const body = el.querySelector('.vbody')
   if (f.kind === 'image') {
@@ -52,7 +52,7 @@ export function openViewer(f) {
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-v]')
     if (b?.dataset.v === 'close') closeViewer()
-    else if (b?.dataset.v === 'more') f.more?.()
+    else if (b?.dataset.v === 'more') V?.f.more?.()
     else if (b?.dataset.v === 'prev' || b?.dataset.v === 'next') V?.step?.(b.dataset.v === 'prev' ? -1 : 1)
   })
   document.querySelector('#chat').append(el)
@@ -69,7 +69,7 @@ export function openViewer(f) {
     V.step = set && ((step) => {
       if (!has(step)) return
       i += step
-      const g = set[i]
+      const g = V.f = set[i]
       el.querySelector('.stage img').src = g.url
       el.querySelector('.stage img').alt = g.name || ''
       el.querySelector('.vhead .title').textContent = g.name || g.path

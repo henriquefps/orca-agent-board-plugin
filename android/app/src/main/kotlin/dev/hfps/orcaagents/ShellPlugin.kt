@@ -1,10 +1,15 @@
 package dev.hfps.orcaagents
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Base64
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -164,6 +169,32 @@ class ShellPlugin : Plugin() {
         activity.startActivity(Intent(context, SetupActivity::class.java))
         call.resolve()
     }
+
+    // MARK: An image of a chat (web/chat.js); its bytes come as base64, since nothing outside the page has the copy it shows
+
+    /** To Downloads (`{name, type, data}`). */
+    @PluginMethod
+    fun saveImage(call: PluginCall) = run(call) {
+        val files = context.contentResolver
+        val uri = files.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, call.getString("name"))
+            put(MediaStore.Downloads.MIME_TYPE, call.getString("type"))
+        })!!
+        try { files.openOutputStream(uri)!!.use { it.write(bytes(call)) } } catch (e: Exception) { files.delete(uri, null, null); throw e }
+        call.resolve()
+    }
+
+    /** To the clipboard (`{data}`, a PNG). Only the last one copied is kept; its name is new each time, as apps keep what an address gave. */
+    @PluginMethod
+    fun copyImage(call: PluginCall) = run(call) {
+        val dir = File(context.cacheDir, "copied").apply { deleteRecursively(); mkdirs() }
+        val file = File(dir, "image-${System.currentTimeMillis()}.png").apply { writeBytes(bytes(call)) }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(context.contentResolver, "image", uri))
+        call.resolve()
+    }
+
+    private fun bytes(call: PluginCall) = Base64.decode(call.getString("data")!!, Base64.DEFAULT)
 
     /** Downloads the version the computer offers and hands it to Android, which asks before it installs. Android takes only
      *  an update signed with this app's own key; this checks that it is a newer version of this app at all. */
