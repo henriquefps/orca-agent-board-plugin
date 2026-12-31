@@ -80,6 +80,9 @@ public protocol ChatPort: AnyObject, Sendable {
     func chatRead(_ sessionId: String, upTo cursor: ChatCursor) async throws
     /// A `model` or `effort` pick the chat took, told to the host so a bot keeps it and new Codex chats start with it.
     func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws
+    /// The person's own Claude Code or Codex on the host: what it is too old for; and its update (nil: done, else what went wrong).
+    func chatCli(worktree: String, agent: String) async throws -> ChatCli
+    func chatCliUpdate(agent: String) async throws -> String?
     func chatItem(_ sessionId: String, itemId: String) async throws -> ChatItem
     func chatCommands(_ sessionId: String) async throws -> [ChatCommand]
     func chatOptions(_ sessionId: String) async throws -> ChatOptions
@@ -131,6 +134,8 @@ extension ChatPort {
         throw RPCError(code: "method_not_found", message: "No automatic continue here.")
     }
     public func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws {}
+    public func chatCli(worktree: String, agent: String) async throws -> ChatCli { ChatCli() }
+    public func chatCliUpdate(agent: String) async throws -> String? { throw RPCError(code: "method_not_found", message: "No updates here.") }
     public func chatRewind(_ sessionId: String, fence: Int64?, itemId: String, epoch: String, restoreFiles: Bool?) async throws -> ChatRewind {
         throw RPCError(code: "method_not_found", message: "No rewind here.")
     }
@@ -252,7 +257,7 @@ extension Engine {
         guard port.supports(ChatCapability.structured) else { throw IntentError("unsupported", L("This computer's Orca has no chats for paired devices.")) }
         let caps = [ChatCapability.queued, ChatCapability.queueBatch, ChatCapability.queueBatchLive, ChatCapability.attachments, ChatCapability.item, ChatCapability.commands,
                     ChatCapability.modelCatalog, ChatCapability.permissionModes, ChatCapability.accountUsage,
-                    ChatCapability.limitCancel, ChatCapability.limitResume, ChatCapability.rewind, ChatCapability.rewindFiles, ChatCapability.attentionAck].filter(port.supports)
+                    ChatCapability.limitCancel, ChatCapability.limitResume, ChatCapability.rewind, ChatCapability.rewindFiles, ChatCapability.attentionAck, ChatCapability.cliUpdate].filter(port.supports)
         let others = w.agents.filter { $0.kind == .chat }.sorted { $0.updatedAt > $1.updatedAt }.map {
             ChatSibling(key: $0.id, title: $0.title ?? L("Chat"), status: cardModel($0, w, snap, inputs.family, hidden: [], grouped: false,
                                                                                       title: $0.title, now: inputs.now).status.rawValue,
@@ -486,7 +491,12 @@ public final class ChatHub {
             let optionKey = try Engine.str(m, "optionKey"), value = try Engine.str(m, "value")
             let w = try await port.chatSetOption(sid, fence: fence, key: optionKey, value: value)
             if case .accepted = w, let agent = o.target.header.agent ?? createdAgents[sid] {
-                Task { await Self.rememberPick(port, sid, agent: agent, key: optionKey, value: value) }
+                Task { @MainActor [weak self] in
+                    if await Self.rememberPick(port, sid, agent: agent, key: optionKey, value: value) { return }
+                    var out = FrameOut(key: key)
+                    out.pickLost = true
+                    if self?.open[client]?[key] != nil { self?.deliver(client, Wire.line(out)) }
+                }
             }
             return try write(w)
         case "chat.item": return wire(withMascots([try await port.chatItem(sid, itemId: try Engine.str(m, "itemId"))])[0])
@@ -500,6 +510,12 @@ public final class ChatHub {
         case "chat.mentionPeers": return await mentionPeers(o.target)
         case "chat.mentionChats": return try await mentionChats(o.target, botId: try Engine.str(m, "botId"))
         case "chat.mentionFiles": return try await mentionFiles(o.target, query: m["query"]?.string ?? "")
+        case "chat.cli", "chat.cliUpdate":
+            guard port.supports(ChatCapability.cliUpdate), let agent = o.target.header.agent ?? createdAgents[sid], ["claude", "codex"].contains(agent) else {
+                throw IntentError("unsupported", L("This computer's Orca doesn't take this from paired devices."))
+            }
+            if type == "chat.cli" { return wire(try await port.chatCli(worktree: o.target.worktree, agent: agent)) }
+            return .object(try await port.chatCliUpdate(agent: agent).map { ["output": .string($0)] } ?? [:])
         case "chat.usage":
             // Older hosts report `accountUsage` in options but refuse the call from a paired device.
             guard port.supports(ChatCapability.accountUsage) else { throw IntentError("unsupported", L("This computer's Orca doesn't show this chat's usage to paired devices.")) }
@@ -874,13 +890,17 @@ public final class ChatHub {
     }
 
     /// Tells the host a `model`, `effort` or `ultracode` pick, as Orca's phone does after the chat took it; the last two go under the
-    /// chat's current model. Never in the way: a host that refuses it, or a chat that can't say its model, changes nothing.
-    static func rememberPick(_ port: ChatPort, _ sid: String, agent: String, key: String, value: String) async {
-        guard ["model", "effort", "ultracode"].contains(key) else { return }
+    /// chat's current model. Never in the way: a host that can't keep it, or a chat that can't say its model, changes nothing.
+    /// False when the host tried and could not save it.
+    static func rememberPick(_ port: ChatPort, _ sid: String, agent: String, key: String, value: String) async -> Bool {
+        guard ["model", "effort", "ultracode"].contains(key) else { return true }
         let model: String?
         if key == "model" { model = value } else { model = try? await port.chatOptions(sid).model }
-        guard let model, !model.isEmpty else { return }
-        try? await port.chatRememberPick(sid, agent: agent, modelId: model, key: key, value: value)
+        guard let model, !model.isEmpty else { return true }
+        do { try await port.chatRememberPick(sid, agent: agent, modelId: model, key: key, value: value) } catch let e as RPCError {
+            return ["invalid_argument", "method_not_found", "forbidden"].contains(e.code)
+        } catch { return false }
+        return true
     }
 
     /// A new chat in a workspace (`agent` defaults to the host's first, usually Claude). Returns its key.
@@ -939,8 +959,10 @@ struct FrameOut: Encodable {
     var limit: LimitOut?
     /// The newest turn's record, which the browser may have no item for (it is on an older page); absent when unchanged.
     var turn: ChatItem?
+    /// A model or effort the chat took could not be saved for new chats.
+    var pickLost: Bool?
 
-    enum CodingKeys: String, CodingKey { case type, key, page, items, removed, whole, epoch, queued, working, reconnecting, ended, tasks, finished, workers, suggestion, compacting, retry, limit, turn }
+    enum CodingKeys: String, CodingKey { case pickLost, type, key, page, items, removed, whole, epoch, queued, working, reconnecting, ended, tasks, finished, workers, suggestion, compacting, retry, limit, turn }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(type, forKey: .type)
@@ -961,6 +983,7 @@ struct FrameOut: Encodable {
         try c.encodeIfPresent(compacting, forKey: .compacting)
         if let r = retry { if let v = r.value { try c.encode(v, forKey: .retry) } else { try c.encodeNil(forKey: .retry) } }
         try c.encodeIfPresent(turn, forKey: .turn)
+        try c.encodeIfPresent(pickLost, forKey: .pickLost)
         if let l = limit { if let v = l.value { try c.encode(v, forKey: .limit) } else { try c.encodeNil(forKey: .limit) } }
     }
 }

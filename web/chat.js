@@ -6,7 +6,7 @@
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
 import { place } from './update.js'
-import { DRAFT_MAX, DRAFT_MAX_AGE, addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, chatItems, cutNeedsOlder, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
+import { DRAFT_MAX, DRAFT_MAX_AGE, chatPeople, cliNeeds, cliRuns, leadsWith, safeHref, addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, chatItems, cutNeedsOlder, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, keptOf, loadChat, mediaId, saveChat } from './saved.js'
@@ -47,7 +47,7 @@ export function initChat(u) {
 
 export const chatKey = () => C?.key ?? null
 /** A message or a file is on its way, or did not go. */
-export const chatSending = () => !!C?.pending.length || [...aside.values(), C?.attach || []].some((list) => list.some((a) => a.state !== 'ready'))
+export const chatSending = () => !!C?.pending.length || unsent.size > 0 || [...aside.values(), C?.attach || []].some((list) => list.some((a) => a.state !== 'ready'))
 
 // MARK: Opening and closing
 
@@ -82,10 +82,11 @@ export function showChat(key, { at = null, back = false } = {}) {
   disarm()
   if (!typing.has(key)) typing.set(key, { answers: new Map(), declines: new Map() })
   C = { key, header: null, items: new Map(), epoch: null, queued: [], working: false, hasOlder: false, oldest: null, error: null, reconnecting: false, ended: false,
-        open: new Set(), tools: new Set(), full: new Map(), ...typing.get(key), attach: [], options: null, loaded: false, pending: [], pendingN: 0, filled: 0, lookedBack: 0,
+        open: new Set(), tools: new Set(), full: new Map(), ...typing.get(key), attach: [], options: null, loaded: false, pending: unsent.get(key) || [], filled: 0, lookedBack: 0,
         openedAt: Date.now(), savedAt: 0, live: false, restoring: null, files: new Map(), missing: new Set(), asked: new Set(), tasks: [], finished: [], workers: [], at,
-        worker: !!navigator.serviceWorker?.controller, kept: new Set(), askedAt: 0, room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null,
+        worker: !!navigator.serviceWorker?.controller, kept: new Set(), askedAt: 0, room: null, pin: null, compacting: false, retry: null, limit: null, autoPending: null, cut: null, askers: [], skill: null, cli: null, cliAt: 0, cliRun: null,
         picks: [], mentions: null, peerBots: [], mentionsAt: 0, menu: null, menuRows: [], fileHits: new Map() }
+  unsent.delete(key)
   if (reading?.key === key) {
     if (back) Object.assign(C, reading)
     reading = null
@@ -111,6 +112,7 @@ export function showChat(key, { at = null, back = false } = {}) {
   const draft = collapseMentions(draftOf(drafts, key))
   ta0.value = draft.text
   C.picks = draft.picks
+  C.skill = drafts[key]?.skill || null
   // Attachments kept with the draft are already on the chat's computer: ready again, the thumbnail read from there.
   C.attach = [...draftAttachOf(drafts, key).map(restored), ...(aside.get(key) || [])]
   aside.delete(key)
@@ -146,6 +148,7 @@ async function open() {
   }
   C.header = r.result
   C.error = null
+  C.cliAt = 0
   C.readTo = null // an alert may have come since
   suggestTarget(C.header)
   if (C.header.canMarkRead) ui.send('agent.markRead', { workspaceId: C.header.workspaceId, quiet: true }, { quietly: true }) // the board shows it read
@@ -186,6 +189,7 @@ export function chatRedraw() { if (C) render() }
 /** A `chat.frame` line. */
 export function chatLine(m) {
   if (m.type !== 'chat.frame' || !C || m.key !== C.key) return
+  if (m.pickLost) return ui.toast(t('Your choice could not be saved for new chats.'), 'danger', 5)
   applyFrame(C, m)
   if ('limit' in m) C.autoPending = null // the host said where the automatic continue stands now
   if (C.pending.length) C.pending = settlePending(C.pending, C)
@@ -448,6 +452,8 @@ function render(scrollTo) {
   // shows it over the rest), else the agent compacting its context.
   C.cut = usageLimitCut(all, C.working)
   C.targets = rewindTargets(C)
+  C.people = chatPeople(C)
+  if (C.live && !C.cliAt && rows.some((r) => r.item?.cliTooOld)) loadCli()
   C.targetsWait = rewindBlock(C)
   if (C.retry && C.working) rows.push({ kind: 'retry', id: 'retry' })
   else if (C.compacting && C.working) rows.push({ kind: 'compacting', id: 'compacting' })
@@ -558,7 +564,7 @@ function rowHtml(r) {
     case 'question': return questionHtml(r.item)
     case 'files': return filesHtml(r)
     case 'silent': return `<div class="md dim">${esc(t('Nothing to report'))}</div>`
-    case 'note': return `<div class="note dim">${esc(r.item.safetyStop && !groupMember(C.header) ? t('%@ stopped this response after a safety check. Rephrase your message. If it keeps happening, start a new chat.', agentLabel()) : r.item.text)}</div>`
+    case 'note': return r.item.cliTooOld ? cliHtml(r.item) : `<div class="note dim">${esc(r.item.safetyStop && !groupMember(C.header) ? t('%@ stopped this response after a safety check. Rephrase your message. If it keeps happening, start a new chat.', agentLabel()) : r.item.text)}</div>`
     case 'notice': return noticeHtml(r)
     case 'plan': return planHtml(r.item.plan)
     case 'sent': return sentFilesHtml(r.item)
@@ -571,6 +577,8 @@ function rowHtml(r) {
   return ''
 }
 
+const diffLines = (patch) => patch.split('\n').map((l) => `<span class="${l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${esc(l) || ' '}</span>`).join('')
+
 const FILES_SHOWN = 5
 /** What a turn changed, as Orca's card: its files with their counts, open until folded; a tap on a file opens its diff in place. */
 function filesHtml(r) {
@@ -582,7 +590,7 @@ function filesHtml(r) {
   for (const f of files) {
     const id = `${r.id}:file:${f.path}`, on = C.open.has(id), name = f.path.split(/[\\/]/).pop()
     h += `<button class="file" data-c="files" data-row="${esc(id)}" aria-expanded="${on}" aria-label="${esc(`${f.path} +${f.added} −${f.removed}`)}"><span class="fname">${esc(name)}</span><span class="grow dim"><bdi dir="ltr">${esc(f.path.slice(0, -name.length))}</bdi></span>${counts(f)}${icon(on ? 'caret-down' : 'caret-right', 'dim')}</button>`
-    if (on) h += `<pre class="diff">${f.patches.join('\n').split('\n').map((l) => `<span class="${l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : ''}">${esc(l) || ' '}</span>`).join('')}</pre>
+    if (on) h += `<pre class="diff">${diffLines(f.patches.join('\n'))}</pre>
       ${f.truncated ? `<p class="note">${esc(t('The change is cut here; Orca on the computer has it whole.'))}</p>` : ''}<button class="file" data-c="file" data-path="${esc(f.path)}">${icon('file-text', 'dim')}${esc(t('Open file'))}</button>`
   }
   if (files.length < r.files.length) h += `<button class="file dim" data-c="files" data-row="${esc(all)}">${esc(t('Show %d more', r.files.length - files.length))}</button>`
@@ -605,11 +613,76 @@ const dividerHtml = (label, state) => `<div class="divider${state ? ` ${state}` 
 
 /** A notice folded to its name on a divider; a tap opens the host's full text under it. */
 function noticeHtml(r) {
-  const open = C.open.has(r.id)
-  return `<button class="divider" data-c="steps" data-row="${esc(r.id)}" aria-expanded="${open}"><span class="rule"></span><span class="dl">${esc(noticeLabel(r.item.notice, agentLabel(), t))}</span>${icon(open ? 'caret-down' : 'caret-right', 'dim')}<span class="rule"></span></button>${open ? `<div class="note dim">${esc(r.item.text)}</div>` : ''}`
+  const open = C.open.has(r.id), hook = r.item.notice === 'hook' && r.item.text.split('\n', 1)[0]
+  const label = hook ? t('Hook: %@', hook.length > 80 ? `${hook.slice(0, 80)}…` : hook) : noticeLabel(r.item.notice, agentLabel(), t)
+  if (hook === r.item.text && hook.length <= 80) return dividerHtml(label)
+  return `<button class="divider" data-c="steps" data-row="${esc(r.id)}" aria-expanded="${open}"><span class="rule"></span><span class="dl">${esc(label)}</span>${icon(open ? 'caret-down' : 'caret-right', 'dim')}<span class="rule"></span></button>${open ? `<div class="note dim">${esc(r.item.text)}</div>` : ''}`
 }
 
 const agentLabel = () => { const k = C.header?.agent; return k ? AGENT_KIND[k] || agentName(k) : t('the agent') }
+
+// The person's own Claude Code or Codex on the chat's computer, too old for a model (Orca mobile's Update): `C.cli` is what the
+// computer says of it, `C.cliRun` an update from here ('running', or `{output}` when it failed).
+const CLI_CAP = 'agent-cli-update.mobile.v1', CLI_NAME = { claude: 'Claude Code', codex: 'Codex' }
+
+async function loadCli() {
+  const c = C
+  if (!c.header?.caps?.includes(CLI_CAP) || !CLI_NAME[c.header.agent] || Date.now() - c.cliAt < 10_000) return
+  c.cliAt = Date.now()
+  const r = await ui.send('chat.cli', { key: c.key }, { quietly: true })
+  if (r.ok) c.cli = r.result
+  cliChanged(c)
+}
+
+function cliChanged(c) {
+  if (C !== c) return
+  fillCli()
+  render('keep')
+}
+
+async function updateCli() {
+  const c = C
+  if (c.cliRun === 'running') return
+  c.cliRun = 'running'
+  cliChanged(c)
+  const r = await ui.send('chat.cliUpdate', { key: c.key })
+  c.cliRun = r.ok ? r.result.output == null ? null : r.result : r.error?.code === 'offline' ? null : { output: r.error?.message || '' }
+  // The new models are in the chat's list once the computer has read the updated one's.
+  c.cliAt = 0
+  if (C !== c) return
+  await Promise.all([loadCli(), loadOptions()])
+  if (C === c && ui.currentSheet()?.box.querySelector('.cli') && !c.cliRun) { ui.closeSheet(); modelSheet() }
+}
+
+const openCliPage = () => { const url = safeHref(C.cli?.url); if (url) window.open(url, '_blank', 'noopener,noreferrer') }
+
+/** What there is to do about it: Update, the command to run there, the page to open, or nothing but why. */
+function cliAction() {
+  const { cli, cliRun: run } = C
+  return run === 'running' ? { label: t('Updating…'), busy: true } : run ? { label: t('Try again'), act: 'chat-cli-update', failed: true }
+    : cli?.runnable ? { label: t('Update'), act: 'chat-cli-update' } : cli?.command ? { label: t('Copy command'), act: 'copy', data: { text: cli.command } }
+    : cli?.url ? { label: t('Open page'), act: 'chat-cli-open' } : null
+}
+
+/** Under the model list: the models a newer CLI brings, in one row. */
+function fillCli(box = ui.currentSheet()?.box.querySelector('.cli')) {
+  const need = box && cliNeeds(C.cli, C.options?.models)
+  if (!box) return
+  const a = need && cliAction()
+  box.innerHTML = !need ? '' : ui.group(ui.row(need.names, { sub: [t('Requires %@ %@ or later', CLI_NAME[C.header.agent], need.version), a?.failed && t('Update failed'), C.cli.why].filter(Boolean).join(' · '),
+    ...(a?.act ? { act: a.act, data: a.data } : {}), end: a?.busy ? icon('circle-notch', 'spin') : '', value: a?.label }), { note: C.cliRun?.output })
+}
+
+/** A model refused because the CLI is too old for it: what it needs, with Update, then what to do once it is updated. */
+function cliHtml(it) {
+  const old = it.cliTooOld, name = CLI_NAME[old.agent], cli = old.agent === C.header?.agent ? C.cli : null, { updated, offered } = cliRuns(old, cli)
+  if (!name) return `<div class="note dim">${esc(it.text)}</div>`
+  const a = offered || C.cliRun ? cliAction() : null
+  const words = updated ? old.agent === 'codex' && !C.tasks.length ? t('%@ updated. Send again.', name) : t('%@ updated. Start a new chat to use the new version.', name)
+    : old.needs ? t('%@ requires %@ %@ or later.', old.model, name, old.needs) : t('%@ requires a newer %@.', old.model, name)
+  const button = a && `<div class="lacts"><button class="btn primary" data-c="cli"${a.busy ? ' disabled' : ''}>${a.busy ? icon('circle-notch', 'spin') : ''}${esc(a.label)}</button></div>`
+  return `<div class="limit cli-old"><div class="lh">${icon(updated ? 'check-circle' : 'warning-circle', updated ? 'dim' : 'c-working')}<span>${esc(words)}</span></div>${a?.failed ? `<p class="note">${esc([t('Update failed'), C.cliRun.output].filter(Boolean).join(' · '))}</p>` : ''}${!updated && cli?.why ? `<p class="note">${esc(cli.why)}</p>` : ''}${button || ''}</div>`
+}
 
 /** A usage limit's card, as Orca mobile draws it: the limit and when it resets; on the limit the chat stopped at, the
  *  host's Auto-continue as a switch while it waits (only where the host takes the change from a phone) and Continue once
@@ -648,7 +721,7 @@ function userHtml(it) {
   const edit = !it.pending && C.targets?.has(it.id) ? `<button class="icon-btn" data-c="rewind" data-item="${esc(it.id)}"${C.targetsWait ? ' aria-disabled="true"' : ''} aria-label="${esc(t('Edit'))}">${icon('pencil-simple')}</button>` : ''
   const words = !it.pending && ownText(it.text).trim() ? `<button class="icon-btn" data-c="copy-msg" data-item="${esc(it.id)}" aria-label="${esc(t('Copy message'))}">${icon('copy')}</button>` : ''
   const copy = edit || words ? `<div class="user-acts">${edit}${words}</div>` : ''
-  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text, { chatTitle })}</div>` : ''}${records.length ? `<div class="sent-tasks">${records.map(sentCard).join('')}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
+  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text, { chatTitle, people: C.people })}</div>` : ''}${records.length ? `<div class="sent-tasks">${records.map(sentCard).join('')}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
 }
 
 /** A bot's chat a mention names, by its title in the `@` list when it was read. */
@@ -659,7 +732,7 @@ const userParts = (it) => { const { text, records } = messageParts(it.text); ret
 function sentFilesHtml(it) {
   const image = (f) => f.path && IMAGE_NAME.test(f.name) && !/\.(svg|heic)$/i.test(f.name)
   const images = it.sentFiles.filter(image), files = it.sentFiles.filter((f) => !image(f))
-  return `${it.text ? `<div class="md">${markdown(it.text, { files: C.files, copy: copyOpt() })}</div>` : ''}${images.length ? imagesHtml({ id: it.id, images: images.map((f) => f.path), copies: {} }) : ''}${files.length ? `<div class="sent-files">${files.map(chipHtml).join('')}</div>` : ''}`
+  return `${it.text ? `<div class="md">${markdown(it.text, { files: C.files, copy: copyOpt(), people: C.people })}</div>` : ''}${images.length ? imagesHtml({ id: it.id, images: images.map((f) => f.path), copies: {} }) : ''}${files.length ? `<div class="sent-files">${files.map(chipHtml).join('')}</div>` : ''}`
 }
 
 /** One attached file: its icon and name. A button (tap opens, long press offers Download and Copy path) once the chat's
@@ -728,7 +801,7 @@ function replyHtml(it, live) {
     ? `<figure class="visual off">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="dim small">${icon('image')}${esc(t('Shows once the chat is connected.'))}</div></figure>`
     : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="arriving">${icon('circle-notch', 'spin')}${esc(t('Loading…'))}</div><iframe sandbox="${visualSandbox()}" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
         src="${esc(visualUrl(p.visual, it.id, dark))}"></iframe></figure>`
-    : `<div class="md">${markdown(p.text, { files: C.files, copy: copyOpt(), live })}</div>`).join('')
+    : `<div class="md">${markdown(p.text, { files: C.files, copy: copyOpt(), live, people: C.people })}</div>`).join('')
   return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}
     ${!live && (it.text || '').trim() ? `<div class="reply-acts"><button class="icon-btn" data-c="copy-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Copy'))}">${icon('copy')}</button>${groupMember(C.header) ? '' : `<button class="icon-btn" data-c="quote-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Quote'))}">${icon('quotes')}</button>`}<button class="icon-btn" data-c="reply-top" aria-label="${esc(t('Scroll this message to top'))}">${icon('arrow-up')}</button><span class="time">${esc(clock(it.at))}</span></div>` : ''}`
 }
@@ -750,7 +823,7 @@ function stepsHtml(r) {
   for (const s of r.items) {
     if (s.kind === 'message') {
       const thought = s.role === 'reasoning' && !s.narration
-      h += `<div class="step msg ${thought ? 'dim' : ''}">${thought ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}<div class="md">${markdown(s.text || '', { files: C.files })}</div></div>`
+      h += `<div class="step msg ${thought ? 'dim' : ''}">${thought ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}<div class="md">${markdown(s.text || '', { files: C.files, people: C.people })}</div></div>`
       continue
     }
     const shown = C.tools.has(s.id)
@@ -759,7 +832,7 @@ function stepsHtml(r) {
     const failed = stepFailed(s), w = stepWords(s), err = failed && !shown ? failureLine(s.output) : null
     const st = failed ? icon('x-circle', 'c-failed') : s.state === 'running' ? icon('circle-notch', 'spin c-working') : s.state === 'failed' ? icon('stop', 'dim') : icon('check', 'dim')
     h += `<div class="step${failed ? ' failed' : ''}"><button class="tool" data-c="tool" data-item="${esc(s.id)}" aria-expanded="${shown}">${st}${s.description ? `<span class="what"><span class="for">${esc(w.title)}</span>${w.sub ? `<span class="sum mono">${esc(w.sub)}</span>` : ''}</span>`
-      : `<span class="name">${esc(s.name || s.kind)}</span><span class="sum mono">${esc(w.title)}</span>`}</button>`
+      : `<span class="name">${esc(s.name || s.kind)}</span><span class="sum mono">${esc(w.title)}</span>`}${failed && s.exitCode ? `<span class="c-failed">${esc(t('exit %d', s.exitCode))}</span>` : ''}${s.took >= 1000 ? `<span class="took">${esc(duration(s.took))}</span>` : ''}</button>`
     if (err) h += `<div class="err mono">${esc(err)}</div>`
     if (shown) {
       const out = toolOutputText(full?.output ?? s.output)
@@ -889,7 +962,7 @@ function approvalHtml(it) {
   if (it.detail) h += `<div class="pd">${esc(it.detail)}</div>`
   // A plan reads as the agent wrote it, in Markdown.
   if (it.plan != null) h += `<div class="md plan">${markdown(it.plan, { files: C.files })}</div>${it.planFile ? `<div class="pd small">${esc(t('Plan file: %@', it.planFile))}</div>` : ''}`
-  else if (it.code) h += `<pre class="code"><code>${esc(it.code)}</code></pre>`
+  else if (it.code) h += /^@@ -\d/m.test(it.code) ? `<pre class="diff">${diffLines(it.code)}</pre>` : `<pre class="code"><code>${esc(it.code)}</code></pre>`
   if (pending) {
     h += `<div class="acts opts">${(it.options || []).map((o) => `<button class="btn ${o.intent === 'allow_once' ? 'primary' : ''}" data-c="approve" data-item="${esc(it.id)}" data-rev="${it.rev}" data-opt="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`
     // Words typed here go with the decline: the choices give way to a note and one button, as in Orca mobile.
@@ -1027,7 +1100,7 @@ async function sendMessage(text = null, { continuing = null, saved = null, steer
   const key = C.key
   // `/plan` (Codex: `/default` too) switches the chat's mode, as in Orca; with words after it, they go once the mode
   // has switched, and stay in the field when it didn't.
-  const mode = typed || saved ? interactionCommand(body, C.header?.agent, C.options?.plan != null) : null
+  const mode = typed || saved ? interactionCommand(body, C.header?.agent, C.options?.plan != null, typed ? C.skill : saved.skill) : null
   if (mode && (mode.prompt.trim() || !ready.length)) {
     if (C.switching) return
     C.switching = true
@@ -1036,17 +1109,19 @@ async function sendMessage(text = null, { continuing = null, saved = null, steer
     C.switching = false
     loadOptions()
     if (!r.ok) return r.error?.code === 'offline' ? null : ui.toast(r.error?.message || t('Not connected'), 'danger')
-    if (!mode.prompt.trim()) { ta.value = ''; C.picks = []; $('#editor-text').value = ''; closeEditor(); grow(ta); keepDraft(key, '', true); drawComposer(); return }
+    if (!mode.prompt.trim()) { ta.value = ''; C.picks = []; C.skill = null; $('#editor-text').value = ''; closeEditor(); grow(ta); keepDraft(key, '', true); drawComposer(); return }
     body = mode.prompt
   }
-  const p = newPending(`pending:${++C.pendingN}`, C, { text: cards.length ? [body.trimEnd(), ...recordsFor(body, cards)].filter(Boolean).join('\n\n') : body, files: ready.filter((a) => !a.image && !a.task).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
+  const p = newPending(`pending:${++pendingN}`, C, { text: cards.length ? [body.trimEnd(), ...recordsFor(body, cards)].filter(Boolean).join('\n\n') : body, files: ready.filter((a) => !a.image && !a.task).map((a) => a.path), images: ready.filter((a) => a.image).map((a) => a.path), attach: ready })
   p.words = body
+  p.skill = typed ? C.skill : null
   p.queued = !steer && chatStatus([...C.items.values()], C.working) !== 'done'
   C.pending.push(p)
   C.suggestion = null // it answers the turn before; the stream's next frame says so too
   if (typed) {
     ta.value = ''
     C.picks = []
+    C.skill = null
     closeMention()
     C.attach = C.attach.filter((a) => !ready.includes(a))
     keepDraft(key, '', true)
@@ -1058,7 +1133,14 @@ async function sendMessage(text = null, { continuing = null, saved = null, steer
   if (p.queued || steer) render('bottom'); else pinSent(p.id)
   let r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}), ...(steer ? { steer } : {}) })
   if (saved) r = laterReply(key, saved, r)
-  if (!C || C.key !== key) { if (typed && !r.ok && !draftOf(loadDrafts(), key)) storeDraft(saveDraft(loadDrafts(), key, p.words, Date.now(), draftAttachments(p.attach))); else if (saved && r.error) ui.toast(r.error.message, 'danger', 5); return r.ok }
+  if (!C || C.key !== key) {
+    // Left before the answer: a refused message is the chat's draft, or waits there as "Not sent" when it has another.
+    const back = typed && !r.ok && !draftOf(loadDrafts(), key), rest = (unsent.get(key) || []).filter((x) => x !== p || !(r.ok || saved || back))
+    if (back) storeDraft(saveDraft(loadDrafts(), key, p.words, Date.now(), draftAttachments(p.attach), p.skill)); else if (saved && r.error) ui.toast(r.error.message, 'danger', 5)
+    if (!r.ok) p.state = 'failed'
+    if (rest.length) unsent.set(key, rest); else unsent.delete(key)
+    return r.ok
+  }
   if (r.ok) {
     p.ok = true
     for (const a of p.attach) if (a.url) URL.revokeObjectURL(a.url)
@@ -1083,6 +1165,7 @@ function restorePending(id) {
   const back = collapseMentions(p.words, chatTitle)
   ta.value = restoredText(back.text, ta.value)
   C.picks = [...back.picks, ...C.picks]
+  C.skill = p.skill
   C.attach.unshift(...p.attach.filter((a) => !C.attach.some((h) => sameAttach(h, a))))
   keepDraft(C.key, ta.value, true)
   grow(ta)
@@ -1162,15 +1245,18 @@ function rewindSettled() {
 /** Puts a discarded message back: into the field, or into the chat's draft when the person has left it. */
 function takeBack(chat, it) {
   const { text, attach } = returnedMessage(it, t('Pasted text'), tasksShow())
+  // A mode's command never reaches the chat: a message there that starts like one was a skill's.
+  const led = /^\/(\S+)/.exec(text)?.[1]
   if (C !== chat) {
     if (C?.key === chat.key) return takeBack(C, it)
     const d = loadDrafts(), held = draftAttachOf(d, chat.key)
     const all = [...held, ...attach.filter((a) => !held.some((h) => sameAttach(h, a)))]
-    storeDraft(saveDraft(d, chat.key, returnedText(draftOf(d, chat.key), text), Date.now(), all))
+    storeDraft(saveDraft(d, chat.key, returnedText(draftOf(d, chat.key), text), Date.now(), all, d[chat.key]?.skill || led))
     return
   }
   const ta = $('#chat-text'), back = collapseMentions(text, chatTitle), next = returnedText(ta.value, back.text)
   if (next !== ta.value) C.picks = [...livePicks(ta.value, C.picks), ...back.picks]
+  if (!leadsWith(ta.value, C.skill)) C.skill = led
   ta.value = next
   if (!$('#chat .editor').hidden) { $('#editor-text').value = next; marks($('#editor-text')) }
   for (const a of attach) if (!C.attach.some((h) => sameAttach(h, a))) C.attach.push(restored(a))
@@ -1445,6 +1531,7 @@ function pickEdit(x) {
     if (r) set(r)
   }
   C.picks = livePicks(x.value, C.picks)
+  if (!leadsWith(x.value, C.skill)) C.skill = null
 }
 
 const hiddenToast = (n) => ui.toast(n === 1 ? t("1 hidden character removed. Hidden characters can carry instructions you can't see.")
@@ -1611,6 +1698,7 @@ function clearTap() {
   const ta = $('#chat-text'), et = $('#editor-text')
   ta.value = ''
   C.picks = []
+  C.skill = null
   closeMention()
   if (!$('#chat .editor').hidden) { et.value = ''; marks(et) }
   grow(ta)
@@ -1628,7 +1716,7 @@ function storeDraft(d) { try { Object.keys(d).length ? localStorage.setItem(DRAF
 function keepDraft(key, text, now = false) {
   clearTimeout(draftTimer)
   const attach = C?.key === key ? draftAttachments(C.attach) : []
-  const write = () => storeDraft(saveDraft(loadDrafts(), key, C?.key === key ? expandMentions(text, C.picks) : text, Date.now(), attach))
+  const write = () => storeDraft(saveDraft(loadDrafts(), key, C?.key === key ? expandMentions(text, C.picks) : text, Date.now(), attach, ...(C?.key === key ? [C.skill] : [])))
   if (now) write(); else draftTimer = setTimeout(write, 400)
 }
 addEventListener('pagehide', () => { if (C) { clearTimeout(draftTimer); keepDraft(C.key, $('#chat-text')?.value || '', true); keepChat(true) } })
@@ -1638,12 +1726,13 @@ addEventListener('pagehide', () => { if (C) { clearTimeout(draftTimer); keepDraf
 addEventListener('storage', (e) => {
   if (e.key === LATER) return laterChanged()
   if (e.key !== DRAFTS || !C) return
-  const of = (json) => { let d; try { d = JSON.parse(json) } catch { /* none */ } return { text: draftOf(d, C.key), attach: draftAttachOf(d, C.key) } }
+  const of = (json) => { let d; try { d = JSON.parse(json) } catch { /* none */ } return { text: draftOf(d, C.key), attach: draftAttachOf(d, C.key), skill: d?.[C.key]?.skill || null } }
   const now = of(e.newValue)
   if (JSON.stringify(now) === JSON.stringify(of(e.oldValue))) return
   clearTimeout(draftTimer)
   const kept = C.attach.filter((a) => a.state === 'ready')
   C.attach = [...now.attach.map((a) => kept.find((k) => sameAttach(k, a)) || restored(a)), ...C.attach.filter((a) => a.state !== 'ready')]
+  C.skill = now.skill
   setText(now.text)
 })
 
@@ -1672,13 +1761,14 @@ function storeLater(key, list) {
   laterChanged()
   return true
 }
-const laterEntry = (text, attach) => (text.trim() || attach.length ? { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, text, at: Date.now(), attach } : null)
-const inField = () => laterEntry(expandMentions($('#chat-text').value, C.picks), draftAttachments(C.attach))
+const laterEntry = (text, attach, skill) => (text.trim() || attach.length ? { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, text, at: Date.now(), attach, ...(skill ? { skill } : {}) } : null)
+const inField = () => laterEntry(expandMentions($('#chat-text').value, C.picks), draftAttachments(C.attach), C.skill)
 
 /** The field holds `entry` (null: nothing); an attachment that is not on the computer yet stays. */
 function fillField(entry) {
   for (const a of C.attach) if (a.state === 'ready' && a.url) URL.revokeObjectURL(a.url)
   C.attach = [...(entry?.attach || []).map(restored), ...C.attach.filter((a) => a.state !== 'ready')]
+  C.skill = entry?.skill || null
   setText(entry?.text || '')
   keepDraft(C.key, $('#chat-text').value, true)
 }
@@ -1695,9 +1785,9 @@ function saveLater() {
 function putBack(key, id) {
   const list = laterOf(key), entry = list.find((x) => x.id === id), open = C?.key === key, d = loadDrafts()
   if (!entry) return
-  const now = open ? inField() : laterEntry(draftOf(d, key), draftAttachOf(d, key))
+  const now = open ? inField() : laterEntry(draftOf(d, key), draftAttachOf(d, key), d[key]?.skill)
   if (!storeLater(key, [...(now ? [now] : []), ...list.filter((x) => x !== entry)])) return
-  if (open) fillField(entry); else storeDraft(saveDraft(d, key, entry.text, Date.now(), entry.attach))
+  if (open) fillField(entry); else storeDraft(saveDraft(d, key, entry.text, Date.now(), entry.attach, entry.skill || null))
 }
 
 function dropLater(key, id) {
@@ -1710,7 +1800,7 @@ function sendLater() {
   const list = laterOf(C.key).reverse(), all = joinMessages(list)
   if (list.length < 2 || sentOf(C.key)) return
   const unseen = tasksShow() ? [] : all.attach.filter((a) => a.task) // Tasks is off: they are not sent, and not lost
-  sendMessage(all.text, { saved: { ids: list.map((x) => x.id), unseen, attach: all.attach.filter((a) => !unseen.includes(a)).map(restored) } })
+  sendMessage(all.text, { saved: { ids: list.map((x) => x.id), skill: list[0].skill, unseen, attach: all.attach.filter((a) => !unseen.includes(a)).map(restored) } })
 }
 
 // A Send all on its way, per chat, kept on the phone: the reply can be late or never come (the connection drops, the app
@@ -1775,6 +1865,9 @@ function laterChanged() {
 // the chat: what is not on the chat's computer yet waits in `aside` for the chat to open again.
 
 const aside = new Map()
+/** Messages sent and not answered when the person left their chat, or refused since: there again when it opens. */
+const unsent = new Map()
+let pendingN = 0
 let uploads = Promise.resolve()
 
 /** One kept with the draft: already on the chat's computer, its thumbnail read from there; or a task. */
@@ -1784,6 +1877,8 @@ const restored = (a) => a.task ? { ...a, state: 'ready' } : ({ name: a.name, ima
 function setAside() {
   const rest = C.attach.filter((a) => a.state !== 'ready')
   if (rest.length) aside.set(C.key, rest)
+  const out = C.pending.filter((p) => !p.ok)
+  if (out.length) unsent.set(C.key, out)
   for (const a of C.attach) if (a.state === 'ready' && a.url) URL.revokeObjectURL(a.url)
 }
 
@@ -1974,7 +2069,7 @@ async function commandsSheet() {
   if (C?.key !== key || ui.currentSheet() !== s) return
   const list = withUsageCommand(r.ok ? r.result : [], usageOffered(C), t('Show account and usage for this chat'))
   s.box.querySelector('.empty')?.remove()
-  s.box.insertAdjacentHTML('beforeend', list.length ? ui.group(list.map((c) => ui.row(c.displayName || commandLine(c), { act: 'chat-command', data: { name: c.name }, sub: [c.kind === 'skill' ? t('Skill') : '', c.displayName && commandLine(c), c.description].filter(Boolean).join(' · ') })))
+  s.box.insertAdjacentHTML('beforeend', list.length ? ui.group(list.map((c) => ui.row(c.displayName || commandLine(c), { act: 'chat-command', data: { name: c.name, kind: c.kind || '' }, sub: [c.kind === 'skill' ? t('Skill') : '', c.displayName && commandLine(c), c.description].filter(Boolean).join(' · ') })))
     : ui.note(r.ok ? t('This chat has no commands.') : r.error?.message || ''))
 }
 
@@ -2008,12 +2103,14 @@ function modelSheet() {
   ui.openSheet(t('Model and mode'), (box) => {
     const older = (o.models || []).filter((m) => m.older), fold = older.length > 0 && !older.some((m) => m.value === o.model)
     box.insertAdjacentHTML('beforeend', (o.models?.length ? ui.group([...modelRows(o.models.filter((m) => !m.older)),
-      ...(fold ? [ui.row(t('More models'), { act: 'chat-more-models', value: older.length })] : modelRows(older))], { title: t('Model') }) : '') +
+      ...(fold ? [ui.row(t('More models'), { act: 'chat-more-models', value: older.length })] : modelRows(older))], { title: t('Model') }) + '<div class="cli"></div>' : '') +
       (o.efforts?.length ? ui.group(o.efforts.map((e) => ui.row(e.label, { act: 'chat-set', data: { k: 'effort', v: e.value }, checked: e.value === o.effort })), { title: t('Reasoning effort') }) : '') +
       (o.ultracode != null ? ui.group(ui.row(t('Ultracode'), { act: 'chat-set', data: { k: 'ultracode', v: String(!o.ultracode) }, on: o.ultracode })) : '') +
       (o.permissionModes?.length ? ui.group(o.permissionModes.map((m) => ui.row(modeLabel(m), { act: 'chat-set', data: { k: 'permissionMode', v: m }, checked: m === o.permissionMode })), { title: t('Permissions') }) : '') +
       (o.plan != null ? ui.group(ui.row(t('Plan first'), { act: 'chat-plan', on: o.plan, sub: t('The agent proposes a plan and waits for you before it changes anything.') })) : ''))
+    fillCli($('.cli', box))
   }, null, C.header?.title)
+  loadCli()
 }
 
 export function othersSheet() {
@@ -2061,9 +2158,12 @@ export async function chatAct(act, d) {
       ui.closeSheet()
       const ta = $('#chat-text')
       ta.value = `/${d.name} ${ta.value.replace(/^\/\S*\s*/, '')}`
+      C.skill = d.kind === 'skill' ? d.name : null
       grow(ta); ta.focus(); drawComposer()
       return true
     }
+    case 'chat-cli-update': updateCli(); return true
+    case 'chat-cli-open': openCliPage(); return true
     case 'chat-plan': ui.closeSheet(); await setOption('interactionMode', C.options?.plan ? 'default' : 'plan'); return true
     case 'chat-more-models': {
       const more = ui.currentSheet()?.box.querySelector('[data-act="chat-more-models"]'), last = more?.previousElementSibling
@@ -2141,10 +2241,18 @@ async function wholeMessage(id) {
   return whole
 }
 
+/** The last tap on a prompt: which one, and when. */
+let promptTap = { item: null, at: 0 }
+
 async function onClick(e) {
   const b = e.target.closest('[data-c]')
   if (!b || !C) return
   const d = b.dataset
+  // An answered prompt shrinks and the next one slides under the finger: the second half of a double tap answers nothing.
+  if (b.closest('.prompt')) {
+    if (promptTap.item !== d.item && Date.now() - promptTap.at < 500) return
+    promptTap = { item: d.item, at: Date.now() }
+  }
   switch (d.c) {
     case 'back': return stepBack()
     case 'others': return othersSheet()
@@ -2198,6 +2306,11 @@ async function onClick(e) {
       if (!r.ok) C.autoPending = null
       else setTimeout(() => { if (C?.autoPending?.turn === d.turn) { C.autoPending = null; render('keep') } }, 5000)
       return render('keep')
+    }
+    case 'cli': {
+      const a = cliAction()
+      if (a?.act === 'copy') return copyText(b, a.data.text)
+      return a?.act === 'chat-cli-open' ? openCliPage() : updateCli()
     }
     case 'continue': return sendMessage(LIMIT_CONTINUE_TEXT, { continuing: d.turn })
     case 'full': {

@@ -5,8 +5,8 @@
 // tasks and the chats as text). From IndexedDB this worker gives a chat's images and visuals (media-sw.js) and the page of a bot's app saved.js kept. Nor what the Android app holds for the page (`/_share/`, which only the page's own request reaches).
 importScripts('/push-sw.js', '/media-sw.js') // notifications; the chats' images and visuals
 
-const CACHE = 'agent-board-shell-23'
-const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/media-sw.js', '/sheet.js', '/toast.js', '/push.js', '/shell.js', '/share.js', '/settings.js', '/viewer.js', '/inbox.js', '/tasks.js', '/bots.js', '/botapp.js', '/botpage.js', '/silence.js', '/update.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
+const CACHE = 'agent-board-shell-24'
+const SHELL = ['/', '/app.js', '/style.css', '/phosphor.js', '/lib.js', '/chat.js', '/saved.js', '/media-sw.js', '/sheet.js', '/toast.js', '/glide.js', '/push.js', '/shell.js', '/share.js', '/settings.js', '/viewer.js', '/inbox.js', '/tasks.js', '/bots.js', '/botapp.js', '/botpage.js', '/silence.js', '/update.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
   '/fonts/Inter-Regular.ttf', '/fonts/Inter-Medium.ttf', '/fonts/Inter-SemiBold.ttf']
 const TYPES = { '.js': 'javascript', '.css': 'css', '.ttf': 'font', '.png': 'image', '.svg': 'image', '.webmanifest': 'manifest' }
 

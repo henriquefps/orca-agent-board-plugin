@@ -276,6 +276,7 @@ button.opt:active, label.opt:active { background: var(--muted); }
 .opt .mark { color: var(--muted-fg); font-size: 1rem; }
 .opt .check { width: 1.15rem; height: 1.15rem; color: var(--fg); flex: none; }
 .opt.link { color: var(--unread); }
+.cli button.opt .val { color: var(--unread); }
 .later-row { align-items: center; padding-right: 4px; }
 .later-row .grow { text-align: left; min-height: 2.75rem; }
 .later-row .label { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -497,6 +498,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .step { display: grid; gap: 6px; min-width: 0; }
 .step .tool { display: flex; align-items: center; gap: 8px; min-height: 2.25rem; text-align: left; min-width: 0; width: 100%; }
 .step .tool .name { font-weight: 500; flex: none; }
+.step .tool > span.c-failed, .step .took { flex: none; font-size: 0.8125rem; } .step .took { margin-left: auto; color: var(--muted-fg); }
 .step .tool .sum { color: var(--muted-fg); font-size: 0.8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .step .tool .what { display: grid; min-width: 0; gap: 1px; }
 .step .tool .for { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -576,6 +578,7 @@ pre.code code { background: none; padding: 0; font: inherit; }
 .limit .lrow:disabled { opacity: .6; }
 .limit .lacts { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
 .limit .lacts .btn { min-height: 2.75rem; }
+.cli-old .lh span { overflow-wrap: anywhere; } .cli-old .note { margin: 0 14px 10px; }
 /* A quiet line across the transcript (a compaction): a rule, the label, a rule; red when it failed. */
 /* Orca's Plan card: an eyebrow, then the plan's checklist (or its Markdown). */
 .plancard { border: 1px solid var(--border); background: var(--card); border-radius: 14px; padding: 10px 14px; display: grid; gap: 6px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
@@ -708,6 +711,7 @@ button.divider { width: 100%; min-height: 2.75rem; }
 
 /* A changed file's diff (the files card) */
 pre.diff { margin: 0; padding: 8px 0; overflow-x: auto; font: 0.75rem/1.5 var(--mono); background: var(--bg); border-top: 1px solid var(--border); }
+.prompt pre.diff { border: 1px solid var(--border); border-radius: 10px; }
 pre.diff span { display: block; padding: 0 12px; min-width: max-content; }
 pre.diff span.add { background: color-mix(in srgb, var(--passing) 14%, transparent); color: inherit; font-size: inherit; }
 pre.diff span.del { background: color-mix(in srgb, var(--failed) 14%, transparent); color: inherit; font-size: inherit; }

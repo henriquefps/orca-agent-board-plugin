@@ -244,6 +244,9 @@ import Testing
         #expect(plain.body.hasPrefix(#"<html data-orca-theme="dark">"#))
         let inlined = ChatRoutes.visualDocument(html, images: ["plot.png": "data:image/png;base64,QQ=="], dark: false)
         #expect(inlined.body.contains(#"<img src="data:image/png;base64,QQ==">"#))
+        // A name escaped for HTML is asked for as the file is called, and filled in where the page wrote it.
+        #expect(ChatRoutes.attributeValue("Ana&#x27;s &amp; Bob&#39;s &quot;plot&quot;.png") == #"Ana's & Bob's "plot".png"#)
+        #expect(ChatRoutes.attributeValue("a&b&amp;amp;&#x110000;.png") == "a&b&amp;&#x110000;.png", "decoded once; what is no character stays")
         #expect(!inlined.csp.contains("https://") && inlined.csp.contains("script-src 'nonce-") && inlined.csp.contains("connect-src 'none'"))
     }
 }

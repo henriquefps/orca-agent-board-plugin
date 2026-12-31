@@ -1131,6 +1131,17 @@
 "now %@ tokens" = "now %@ tokens";
 "Codex configuration warning" = "Codex configuration warning";
 "Codex deprecation notice" = "Codex deprecation notice";
+"Hook: %@" = "Hook: %@";
+"exit %d" = "exit %d";
+"Your choice could not be saved for new chats." = "Your choice could not be saved for new chats.";
+"Requires %@ %@ or later" = "Requires %@ %@ or later";
+"%@ requires %@ %@ or later." = "%@ requires %@ %@ or later.";
+"%@ requires a newer %@." = "%@ requires a newer %@.";
+"%@ updated. Send again." = "%@ updated. Send again.";
+"%@ updated. Start a new chat to use the new version." = "%@ updated. Start a new chat to use the new version.";
+"Update failed" = "Update failed";
+"Copy command" = "Copy command";
+"Open page" = "Open page";
 "New %@ session" = "New %@ session";
 "earlier messages weren't carried over" = "earlier messages weren't carried over";
 "Compacting context…" = "Compacting context…";

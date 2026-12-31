@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.88 (2026-12-30). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.89 (2026-12-31). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -315,12 +315,14 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   then how long it took ("· 31m 1s"); a turn that called no tools says "Worked for 31m 1s · 2 steps", a running one
   "Working for 2m 3s" with a spinner and, on one line under it, what it is at: the command or tool that runs and for how long
   ("Run the new tests 14s"), else "Thinking". A turn you open far into it reads the same, also when it began on an older page. What Claude says to you between its steps shows as a reply while it works, and folds with
-  the steps once the turn has its answer. A reply the agent ended before a subagent's answer woke it stays in sight. A tap lists each call: what it was for in the agent's own words when it gave
+  the steps once the turn has its answer, but for the words that lead into a question and the first after a message you steered in. A reply the agent ended before a subagent's answer woke it stays in sight. A tap lists each call: what it was for in the agent's own words when it gave
   them (Claude's commands carry a description: "Run the new tests"), with the command under it, else the tool and
   its command, file or pattern. A command reads by what it runs, as in Orca: without the `cd … &&`, `set` and comment
   lines before it, "…" standing for the lines after. A call that failed shows in red with its error line under it (the last line of its
-  output that names an error, else its last line); one a stop cut short is not a failure. A call's tap shows its
-  output (without the terminal's colour codes, as Orca shows it), and **Show full output** fetches it whole. A message steered into a running turn
+  output that names an error, else its last line), with the exit code beside it when the agent gave one; one a stop cut short is not a
+  failure. A call that took a second or more says how long. A call's tap shows its
+  output (without the terminal's colour codes, as Orca shows it; a command that still runs shows its newest lines where its computer
+  sends them), and **Show full output** fetches it whole. A message steered into a running turn
   (Send now on a queued one) shows where the turn took it in, as in Orca: the computer scopes it to that turn, and the
   turn's work before it folds into its own "Worked for …" row (its last reply shown), the work after it into the next.
 - **Plan:** the plan an agent keeps while it works (Codex's plan, an ACP agent's steps) is a card titled "Plan" in
@@ -346,6 +348,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   as you wrote it, attachment references included (`@path`, as Orca copies it); an image-only message and one still
   sending have none. Your own sent messages show their time, small and muted, at the bottom of the bubble (none while one is
   still sending). Today's messages show the time only; older ones add the date. The time is not part of Copy or Quote.
+- **People of a chat app:** in a chat somebody wrote in through Slack, Teams, Discord, Lark or a plugin's app, the tags the agent writes for
+  that app (`<@U0123>`, `<#C0123|general>`, `<!here>`) show as names ("@Ana", "#general", "@here"; "@user" when the name isn't known).
 - **Emoji codes:** `:rocket:` or `:white_check_mark:` in a message's words shows as its emoji, as in Orca mobile, for the codes agents and
   chat apps write most (lib.js `EMOJI`); in code, a path, a time or a link's address it stays as written, and so does a code not in that list.
 - **Safety checks:** when the agent's provider stops a reply after a safety check (Codex and Muse say so), the line says what helps: rephrase the
@@ -384,7 +388,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   send nobody echoes within 2 minutes just loses its dimmed copy). If the computer refuses the send, the dimmed bubble
   goes, the text and attachments come back into the field and the error toast shows; if you typed something new
   meanwhile, that stays and the bubble stays too, as "Not sent" with **Restore** (puts the failed text before what you
-  typed, with its attachments) and a remove button. What you type is kept as a draft per chat in the phone's
+  typed, with its attachments) and a remove button. A message still on its way
+  is there again when you leave the chat and come back. What you type is kept as a draft per chat in the phone's
   `localStorage`: it comes back (caret at the end) when you reopen the chat, switch chats, reload or close the app,
   and is cleared once you tap Send. Attachments already uploaded are kept with the draft as their reference on the
   computer (path, name, whether it is an image; never the file), and come back ready with the thumbnail read again
@@ -407,7 +412,13 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   under **More models** (open when the chat uses one), as in Orca; "Opus" is not listed beside the Opus it stands for. The effort lists only the levels the current model offers, and is hidden when the host or the
   model offers none. **Ultracode** is a switch of its own under the levels where the chat's computer has it so (Claude Code from 2.1.284): it keeps
   the level, and the chip says it while it is on; an older one lists it as the last level. A model, an effort or Ultracode the chat took is told to the computer, as Orca's phone does: a bot's chat keeps
-  it on the bot (from its Home Chat only, on newer hosts), and a Codex chat's pick is what the next new Codex chat starts with.
+  it on the bot (from its Home Chat only, on newer hosts), and a Codex chat's pick is what the next new Codex chat starts with; when the
+  computer could not save it, a toast says so.
+- **A model that needs a newer Claude Code or Codex:** where that program is your own (not Orca's copy) and too old for a model, a row under
+  the model list names the model and the version it needs, with **Update**: the computer updates the program, and the model joins the list.
+  A model refused in the chat for the same reason has the same button on its line, which then says whether to send again or to start a new
+  chat. A failed update says what went wrong, with **Try again**. Where Orca can't run the update there is the command to copy, the page to
+  open, or only the reason. Nothing shows for a workspace over SSH, or on a computer whose Orca doesn't let phones ask.
 
   | Collapsed (light) | Open (dark) | Grown, scrolling (dark) | An empty chat (light) |
   |---|---|---|---|
@@ -608,7 +619,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   the sheet's Plan first), `/plan` at the start of the message is Orca's own command, as in Orca mobile: alone it
   turns plan mode on and sends nothing; with words after it (`/plan fix the crash`, on the same line or the next) it
   turns plan mode on and, once the computer took that, sends the words without the command. If the mode can't change,
-  nothing is sent and the text stays in the field. In a Codex chat `/default` turns plan mode off the same way. Where
+  nothing is sent and the text stays in the field. A skill of that name picked in **Commands and skills** is sent as the skill, also from a
+  draft or a message saved for later. In a Codex chat `/default` turns plan mode off the same way. Where
   the agent has no plan mode, `/plan` goes to the agent as written.
 
   | `/usage` (light) | (dark) |
@@ -623,7 +635,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   tell Claude what to change…"): with words in it, the options give way to "Your note goes with Deny" and one button,
   **Deny and send** (for a plan **Send and keep planning**). An agent that takes words with a decline (Claude) gets
   them as its reason; any other gets the decline, then the words as a message: into the running turn when the agent takes
-  messages mid-turn and nothing else waits for your answer, else queued as the next one. The answered card shows the
+  messages mid-turn and nothing else waits for your answer, else queued as the next one. An edit the agent asks to make
+  reads as a diff, in colour, where the chat's computer sends it as one. A double tap answers one card only: the next one, which moves under the finger, takes no tap for half a second. The answered card shows the
   words under the answer. An answer half given and a note not sent yet stay on the phone, also when the app closes, until the request is
   answered. A question card shows each question with its options, and a free-text field when the
   question takes one; **Send answer** sends them. Nothing is sent without a tap.
@@ -670,6 +683,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   line has a spinner and says "Compacting context…"; one that failed says why, in red ("it could not free enough space").
 - **Files a bot sent to its chat app** (Slack, Telegram…) while it worked show in its chat, as in Orca mobile: the words that
   went with them, the images, and a chip for each other file, which opens when the chat's computer kept a copy.
+- **Your hooks:** what a Stop hook told the agent when it sent it back to work is one line, "Hook: Run the tests before you finish.", after the
+  reply it answered, which stays in sight; a longer message opens with a tap.
 - **Folded notices:** Codex's own configuration and deprecation notices, and the chat going on in a new agent session
   ("New Claude session", with "earlier messages weren't carried over" when they were not), are one line across the
   transcript; a tap opens the full text. The automation cards Codex writes into a reply for its own app are left out.
@@ -1510,6 +1525,16 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   boolean pick for the host. A status item's `safetyStop` is a `providerSafetyStopped` failure, worded by chat.js. lib.js `inline()` reads a code
   span or a picked bot, whichever opens first, so a backtick in a bot's name opens no code. A typed import path (`@/components/…`, Orca's list of folder names) is words, not an attachment. An agent
   added on the computer (`custom-my-agent`) goes by its id's words (`agentName()`).
+- **Hooks, a CLI too old, people's names** (Orca mobile 0.0.89, #95108, #89131, #89282, #97791, #97284, #97248, #97580, #96708, #97924, #95591, #93832, #96929,
+  #97229, #95431, #97469, #95150, #95039, #97669): a status item with `presentation: hook-sent-back` is `notice: hook`, its text the hook's words, and ends the reply
+  before it (`replyEnd`), as Codex's own `reply-boundary` marker does. `chat.cli {key}` and `chat.cliUpdate {key}` are the host's `agentCliUpdate.check` and `run`
+  for the chat's agent, gated on `agent-cli-update.mobile.v1` (`ChatCli`; `cliTooOld` on the refused model's item; lib.js `cliNeeds()`, `cliRuns()`); the engine answers
+  an update once it ended. A page's `askers` and a message's `asker` name the people a tag stands for (lib.js `chatPeople()`). A visual's image is asked for by its
+  name with the HTML escapes read (`ChatRoutes.attributeValue`). `options.rewind.inheritedThrough` is the last row that came along from another computer: none up to
+  it offers Edit. `chat.frame {key, pickLost}`: the host took a model or effort for the chat and could not save it for new ones. A draft, a message saved for later and one in flight
+  carry `skill`, the skill picked to lead them, so `interactionCommand()` leaves it alone. chat.js `unsent` holds the messages on their way of the chats that are not open. A mail's payload
+  that only Orca reads is left out (`ChatMail.orcasOwn`), and Codex's tagged answers read as quotes. `web/glide.js` gives a tap beside a list that still glides
+  the click Chromium spends on stopping the glide.
 - **HTTP routes,** behind the same login check, refusing requests another site starts (`Sec-Fetch-Site`):
   `POST /chat/upload?key=&name=` (at most 20 MB, only from the board's own page; stored on the chat's host, an image
   goes in the message as an image, any other file as `@<path>`), `GET /chat/visual?key=&file=&dark=` (the visual's
@@ -1779,7 +1804,7 @@ node --test web/*.test.mjs                                                      
   `chat.js` (the chat view), `inbox.js` (the Inbox tab, and the state pill and Go ahead the chat's AI card uses), `tasks.js` (the Tasks tab and a task's page; `lib.js` `tasksView` decides the list), `bots.js` (the Bots tab), `silence.js` (silencing the notifications), `viewer.js` (the chat's full-screen file viewer), `lib.js` (strings, Orca mobile's link, the sheet drag's decisions, the chat's Markdown
   and rows), `sheet.js` (`initSheetDrag(sheet, { backdrop, onDismiss })`, the drag
   to close, reusable for any bottom sheet), `saved.js` (the last board, the tasks and the recent chats in IndexedDB
-  `agent-board`, and Clear saved data), `media-sw.js` (the copies of the chats' images and visuals), `toast.js` (the toast's swipe to dismiss), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `update.js` (loading new screens), `share.js` (what other apps share into the Android app), `style.css`, `sw.js`
+  `agent-board`, and Clear saved data), `media-sw.js` (the copies of the chats' images and visuals), `toast.js` (the toast's swipe to dismiss), `glide.js` (a tap beside a list that still glides), `push.js` and `push-sw.js` (notifications), `shell.js` (the Android app's side), `update.js` (loading new screens), `share.js` (what other apps share into the Android app), `style.css`, `sw.js`
   (network first, the shell and the strings offline, also when `tailscale serve` answers 502), `manifest.webmanifest`, `icons/` (exported by
   `designer icons mac/resources/icon.designer.json`, with the app's icon), `phosphor.js` (generated by `linux/app/tools/gen-phosphor.py`) and `fonts` (a link to the Mac
   app's Inter).

@@ -39,6 +39,7 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
     /// The chat whose workflow runs, and the idle one whose workflow and subagents finished; when the person last wrote there.
     static let workflow = "c-checkout-copy", finished = "c-promo"
     private var wroteAt: Int64?
+    private var cliUpdated = false
     /// When the limited chat's session limit resets: two hours after the engine started, on the minute.
     static let limitReset = Double((now() + 2 * 3_600_000) / 60_000 * 60_000)
     /// A chat brought to life for the Android app's check (`Demo.live`): what it waits on now, and what was picked.
@@ -507,6 +508,19 @@ public final class DemoChat: ChatPort, @unchecked Sendable {
                                                 ["id": "claude-opus-5", "label": "Opus 5", "efforts": levels], ["id": "opus", "label": "Opus", "resolvedModel": "claude-opus-5-5"]].map {
                                          ["resolvedModel": $0["id"]!].merging($0) { $1 } },
                                      "accountUsage": true, "steering": "inject", "rewind": ["supported": true]]), permissionModes: true)
+    }
+
+    /// In the price check's workspace, the demo's Claude Code is behind the release its newest model needs, until it is updated.
+    public func chatCli(worktree: String, agent: String) async throws -> ChatCli {
+        let old = worktree.hasSuffix("/price-check") && !lock.withLock { cliUpdated }
+        return ChatCli(LinkJSON(old ? ["updates": [["agent": agent, "installedVersion": "2.1.280", "latestVersion": "2.1.290", "command": "claude update", "runnable": true,
+                                                  "models": [["id": "claude-fable-5-2", "name": "Fable 5.2", "minVersion": "2.1.290"]]]]]
+                                    : ["updates": [Any](), "installed": [agent: "2.1.290"]]), agent: agent)
+    }
+    public func chatCliUpdate(agent: String) async throws -> String? {
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        lock.withLock { cliUpdated = true }
+        return nil
     }
 
     public func chatAccountUsage(_ sessionId: String) async -> ChatUsage {

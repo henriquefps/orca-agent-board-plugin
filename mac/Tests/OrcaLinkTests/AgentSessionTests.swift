@@ -461,6 +461,54 @@ import Testing
         #expect(notice(["providerFrame": codex, "failure": ["kind": "providerUnavailable"]]) == nil && notice([:]) == nil)
     }
 
+    /// Orca mobile 0.0.89: a hook's words, a CLI too old for the model, and people of a chat app.
+    @Test func whatAHookSaidAndWhoWroteFromAChatApp() {
+        let hook = Self.item(["kind": "status", "tone": "warning", "presentation": "hook-sent-back", "text": "Stop hook feedback: Run the tests before you finish."])
+        #expect(hook.notice == "hook" && hook.text == "Run the tests before you finish." && hook.replyEnd == true)
+        #expect(Self.item(["kind": "status", "presentation": "hook-sent-back", "text": "Stop hook feedback\nOne\nTwo"]).text == "One\nTwo")
+        #expect(Self.item(["kind": "status", "presentation": "hook-sent-back", "text": "Stop hook feedback."]).notice == nil, "no reason: the row's own text")
+
+        let old = Self.item(["kind": "status", "text": "x", "failure": ["kind": "modelUnavailable", "cliTooOld": ["model": "Opus 5.5", "agent": "claude", "minVersion": "2.1.280"]]]).cliTooOld
+        #expect(old?.model == "Opus 5.5" && old?.agent == "claude" && old?.needs == "2.1.280")
+        #expect(Self.item(["kind": "status", "text": "x", "failure": ["cliTooOld": ["model": "Opus 5.5"]]]).cliTooOld == nil, "Orca's own copy: nothing to update")
+
+        func asker(_ source: String, _ id: String) -> ChatPerson? {
+            Self.item(["kind": "message", "role": "user", "blocks": [["type": "text", "text": "hi"]], "asker": ["source": source, "userId": id, "name": "Ana"]]).asker
+        }
+        #expect(asker("slack", "U1")?.id == "U1" && asker("slack", "U1")?.name == "Ana")
+        #expect(asker("plugin", "ana@x_y")?.id == "person:ana%40x%5Fy" && asker("github", "ana") == nil)
+        #expect(ChatPage(LinkJSON(["items": [Any](), "askers": [["id": "U1", "name": "Ana"], ["id": "U2"]]])).askers?.map(\.id) == ["U1", "U2"])
+    }
+
+    @Test func whatOnlyOrcaOrCodexReadsIsNotShown() {
+        let answers = #"<send_user_message_question_reply>[{"question":"Which one?\nA or B","answer":"B"}]</send_user_message_question_reply>"#
+        func said(_ s: String) -> String? { Self.item(["kind": "message", "role": "user", "blocks": [["type": "text", "text": s]]]).text }
+        #expect(said(answers) == "> Which one?\n> A or B\n\nB")
+        #expect(said("<send_user_message_question_reply>[oops") == "<send_user_message_question_reply>[oops")
+        #expect(ChatMail.orcasOwn(#"{"workerSettings":{"model":"x"}}"#) && ChatMail.orcasOwn(#"{"botAnswer":true,"requestId":"r"}"#))
+        #expect(!ChatMail.orcasOwn(#"{"workerSettings":{},"filesModified":["a"]}"#) && !ChatMail.orcasOwn("not json"), "a sender's own field shows it whole")
+        let steer = Self.item(["kind": "status", "text": "codex · reply-boundary", "providerFrame": ["provider": "codex", "kind": "reply-boundary"]])
+        #expect(steer.replyEnd == true && steer.text == nil)
+        let run = Self.item(["kind": "tool-call", "name": "Bash", "state": "failed", "input": ["command": "x"], "exitCode": 2, "durationMs": 61_000.4])
+        #expect(run.exitCode == 2 && run.took == 61_000)
+    }
+
+    @Test func theCliUpdateOnOffer() {
+        let model: [String: Any] = ["id": "m", "name": "M", "minVersion": "2.0.0"]
+        func cli(_ u: [String: Any]) -> ChatCli {
+            ChatCli(LinkJSON(["updates": [["agent": "claude", "installedVersion": "1.0.0", "latestVersion": "2.0.0", "models": [model]].merging(u) { $1 }]]), agent: "claude")
+        }
+        let run = cli(["runnable": true, "command": "claude update"])
+        #expect(run.runnable && run.command == nil && run.models.map(\.name) == ["M"] && run.installed == "1.0.0")
+        #expect(cli(["runnable": false, "command": "brew upgrade claude"]).command == "brew upgrade claude")
+        #expect(cli(["runnable": false, "command": "https://example.com/get"]).url == "https://example.com/get")
+        let refused = cli(["runnable": false, "command": "Managed by your company.", "message": "Managed by your company."])
+        #expect(refused.why == "Managed by your company." && refused.command == nil)
+        let lag = ChatCli(LinkJSON(["updates": [Any](), "channelLags": [["agent": "claude", "installedVersion": "1.0.0", "models": [model], "switchCommand": "npm i -g c@latest"]]]), agent: "claude")
+        #expect(lag.command == "npm i -g c@latest" && lag.models.count == 1 && !lag.runnable)
+        #expect(ChatCli(LinkJSON(["updates": [Any](), "installed": ["claude": "2.0.0"]]), agent: "claude").installed == "2.0.0")
+    }
+
     /// A provider's event with no words is saved under its own name: nothing to read. Orca's `reply-boundary` ends a reply.
     @Test func anEventWithNoWordsIsNoNote() {
         func row(_ provider: String, _ kind: String, _ text: String, _ more: [String: Any] = [:]) -> ChatItem {
