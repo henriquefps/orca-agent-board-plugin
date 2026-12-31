@@ -114,11 +114,14 @@ final class FakeChatHost: ChatPort, @unchecked Sendable {
     func chatSetOption(_ sessionId: String, fence: Int64?, key: String, value: String) async throws -> ChatWrite {
         refuseOption.map { .refused(code: $0, message: "refused") } ?? .accepted(LinkJSON([:]))
     }
+    /// The host can't save a pick, with this code.
+    var refusePick: String?
     /// The picks told to the host, as "agent model key=value".
     private var _picks: [String] = []
     var picks: [String] { lock.withLock { _picks } }
     func chatRememberPick(_ sessionId: String, agent: String, modelId: String, key: String, value: String) async throws {
         lock.withLock { _picks.append("\(agent) \(modelId) \(key)=\(value)") }
+        if let refusePick { throw RPCError(code: refusePick, message: "refused") }
     }
     /// The rewinds asked, as "item epoch files", and what the host answers.
     private var _rewinds: [String] = []
@@ -499,13 +502,23 @@ extension ChatTests {
         #expect(!agent.isEmpty)
         #expect(host.picks == ["\(agent) m-2 model=m-2", "\(agent) m-2 effort=high"], "an effort goes under the chat's model; other options are not picks")
 
+        // One the host could not save is said on the phone; one an older host can't keep is not.
+        for (rid, code) in [("e", "method_not_found"), ("f", "internal_error")] {
+            host.refusePick = code
+            s.receive(id, #"{"id":"\#(rid)","type":"chat.setOption","key":"\#(key)","optionKey":"model","value":"m-2"}"#)
+            for _ in 0..<100 where host.picks.count < (rid == "e" ? 3 : 4) { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        let said = try await lines(ch) { ls in ls.contains { $0["pickLost"] == .bool(true) } }
+        #expect(said.count { $0["pickLost"] == .bool(true) } == 1)
+        host.refusePick = nil
+
         // A pick the chat refused is not told.
         host.refuseOption = "invalid"
         s.receive(id, #"{"id":"d","type":"chat.setOption","key":"\#(key)","optionKey":"model","value":"m-3"}"#)
         let refused = try await lines(ch) { ls in self.reply(ls, "d") != nil }
         #expect(reply(refused, "d")?["ok"] == .bool(false))
         try await Task.sleep(for: .milliseconds(100))
-        #expect(host.picks.count == 2)
+        #expect(host.picks.count == 4)
         s.closed(id)
     }
 

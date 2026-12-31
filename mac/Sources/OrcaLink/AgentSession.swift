@@ -55,6 +55,11 @@ public enum ChatMethod {
     /// A model or effort the phone picked in a chat, told to the host as Orca's phone does: a bot's Home Chat keeps it on the bot,
     /// and a Codex pick becomes the next new Codex chat's choice. No capability: an older host refuses it, and nothing changes.
     public static let rememberPicks = "settings.mutateNativeChatSessionOptions"
+    /// The person's own Claude Code or Codex on the computer: whether a newer release brings models it is too old for, and
+    /// installing it (`{agent}`; answers when the update ended).
+    public static let cliCheck = "agentCliUpdate.check"
+    public static let cliUpdate = "agentCliUpdate.run"
+    public static let worktreeShow = "worktree.show"
     /// The computer's Orca settings a paired device may read.
     public static let settings = "settings.get"
 }
@@ -97,6 +102,8 @@ public enum ChatCapability {
     public static let rewindFiles = "agent-session.rewind-files.v1"
     /// `agentSession.acknowledgeAttention` from a phone (older hosts advertise `attention-ack.v1` but refuse a paired device).
     public static let attentionAck = "agent-session.attention-ack.phone.v1"
+    /// `agentCliUpdate.check` and `run` from a phone.
+    public static let cliUpdate = "agent-cli-update.mobile.v1"
     /// The host serves its bots to phones (`bots.list`, `bots.roster`) and reads `[Bot: <name>](bot:<id>)` in a message.
     public static let bots = "bots.mobile.v1"
     /// The host reads `[Bot: <name>](bot-chat:<bot>/<chat>)` (one of a bot's chats) and serves `bots.chats`.
@@ -438,6 +445,20 @@ extension OrcaLinkConnection {
         return on
     }
 
+    /// What the chat's `agent` (Claude Code, Codex) on this computer is too old for, and the release that fixes it. Nothing for a
+    /// workspace over SSH: its chats run the CLI of that other computer.
+    public func chatCli(worktree: String, agent: String) async throws -> ChatCli {
+        let row = try? await call(ChatMethod.worktreeShow, params: ["worktree": worktree], timeout: 15)
+        if row?["worktree"]["hostId"].string.hasPrefix("ssh:") == true { return ChatCli() }
+        return ChatCli(try await call(ChatMethod.cliCheck, params: ["agents": [agent], "refreshModelList": true], timeout: 120), agent: agent)
+    }
+
+    /// Updates that CLI, joining an update already under way. nil once it is done, else the end of what the updater said.
+    public func chatCliUpdate(agent: String) async throws -> String? {
+        let r = try await call(ChatMethod.cliUpdate, params: ["agent": agent], timeout: 32 * 60)
+        return r["ok"].isTrue ? nil : String(r["output"].string.trimmingCharacters(in: .whitespacesAndNewlines).suffix(2000))
+    }
+
     /// A `::orca-visual` page's HTML (at most 512 KiB on the host). nil when the host has none by that name.
     public func chatVisual(_ sessionId: String, file: String) async throws -> String? {
         let r = try await call(ChatMethod.readVisual, params: ["sessionId": sessionId, "file": file], timeout: 30)
@@ -634,6 +655,82 @@ public struct ChatEdit: Codable, Equatable, Sendable {
     }
 }
 
+/// The person's own Claude Code or Codex on the chat's computer (`agentCliUpdate.check`; Orca's own copy never shows here).
+public struct ChatCli: Codable, Equatable, Sendable {
+    public struct Model: Codable, Equatable, Sendable {
+        public var id: String
+        public var name: String
+        public var minVersion: String
+    }
+    public var installed: String?
+    /// The newest release, when the installed one is behind it, and the models only it brings.
+    public var latest: String?
+    public var models: [Model] = []
+    /// Orca can install it; else what the person can do: a command to run, a page to open, or only the reason.
+    public var runnable = false
+    public var command: String?
+    public var url: String?
+    public var why: String?
+
+    public init() {}
+    public init(_ j: LinkJSON, agent: String) {
+        func models(_ j: LinkJSON) -> [Model] {
+            j["models"].array.compactMap { m in m["id"].optString.map { Model(id: $0, name: m["name"].optString ?? $0, minVersion: m["minVersion"].string) } }
+        }
+        installed = j["installed"][agent].optString
+        if let u = j["updates"].array.first(where: { $0["agent"].string == agent }) {
+            installed = u["installedVersion"].optString
+            latest = u["latestVersion"].optString
+            self.models = models(u)
+            runnable = u["runnable"].isTrue
+            if !runnable {
+                let c = u["command"].optString
+                why = u["message"].optString
+                if why == nil { if c?.range(of: #"^https?://\S+$"#, options: [.regularExpression, .caseInsensitive]) != nil { url = c } else { command = c } }
+            }
+        }
+        // The channel it was installed from does not have them yet: the command that switches to one that does, when there is.
+        if self.models.isEmpty, let lag = j["channelLags"].array.first(where: { $0["agent"].string == agent }) {
+            installed = lag["installedVersion"].optString
+            self.models = models(lag)
+            (runnable, command, url, why) = (false, lag["switchCommand"].optString, nil, nil)
+        }
+    }
+}
+
+/// A model refused because the person's own CLI is too old for it (`failure.cliTooOld`). `needs`: the version that runs it;
+/// `has`: the one that was refused.
+public struct ChatCliTooOld: Codable, Equatable, Sendable {
+    public var model: String
+    public var agent: String
+    public var needs: String?
+    public var has: String?
+    init?(_ j: LinkJSON) {
+        guard let m = j["model"].optString, let a = j["agent"].optString else { return nil }
+        model = m; agent = a; needs = j["minVersion"].optString; has = j["cliVersion"].optString
+    }
+}
+
+/// A person who wrote through a chat app (Slack, Teams…), by the id the agent tags them with (`<@U…>`).
+public struct ChatPerson: Codable, Equatable, Sendable {
+    public var id: String
+    public var name: String?
+
+    /// A message's `asker`. A plugin's people are tagged `person:` and their id as in a web address.
+    init?(asker a: LinkJSON) {
+        guard let id = a["userId"].optString, ["slack", "lark", "discord", "teams", "plugin"].contains(a["source"].string) else { return nil }
+        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-.")
+        self.id = a["source"].string == "plugin" ? "person:" + (id.addingPercentEncoding(withAllowedCharacters: plain) ?? id) : id
+        name = a["name"].optString
+    }
+
+    /// The page's `askers`: the latest people of the whole chat.
+    init?(_ j: LinkJSON) {
+        guard let id = j["id"].optString else { return nil }
+        self.id = id; name = j["name"].optString
+    }
+}
+
 /// A file a bot sent to its chat app. `path`: the chat's own copy on the host, nil when it kept none.
 public struct ChatSentFile: Codable, Equatable, Sendable {
     public var name: String
@@ -677,6 +774,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// A message another agent sent through Orca (mail, a Dispatch's task) or an automation's run: who sent it and
     /// what. nil for what the person typed, and on hosts that don't say.
     public var from: ChatFrom?
+    /// Who wrote it, for a message that came through a chat app.
+    public var asker: ChatPerson?
     /// The person's own message, whole enough to be taken back by a rewind (Orca's `nativeChatRowOffersRewind`); whether it
     /// opened its turn is read with the turn's `opener`.
     public var rewindable: Bool?
@@ -689,6 +788,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var description: String?
     /// How a failed call ended, when not by its own fault (`interrupted`: a stop cut it short).
     public var endedAs: String?
+    /// A failed command's exit code, and how long the call took (ms), when the agent said them.
+    public var exitCode: Int64?
+    public var took: Int64?
     public var output: String?
     /// The output or patch was cut for this copy (`agentSession.item` has it whole).
     public var truncated: Bool?
@@ -726,8 +828,11 @@ public struct ChatItem: Codable, Equatable, Sendable {
     /// A switch of agent or model inside the chat (Orca's switch divider).
     public var switched: ChatSwitch?
     /// A row shown by its name with its text folded: Codex's own `configuration` or `deprecation` notice, or the chat going
-    /// on in a new agent session (`sessionContinued`; `sessionNotRestored` when the earlier messages did not come along).
+    /// on in a new agent session (`sessionContinued`; `sessionNotRestored` when the earlier messages did not come along), or
+    /// what the person's own hook told the agent (`hook`, the text its words alone).
     public var notice: String?
+    /// The person's own CLI is too old for the model.
+    public var cliTooOld: ChatCliTooOld?
     /// The provider's safety check stopped the reply: the phone says what helps in its chat.
     public var safetyStop: Bool?
     /// Files a bot sent to its chat app (Slack, Telegram…) mid-turn; `text` is then the words that went with them.
@@ -765,7 +870,9 @@ public struct ChatItem: Codable, Equatable, Sendable {
             truncated = cut ? true : nil
             if role == "reasoning", !blocks.isEmpty, blocks.allSatisfy({ $0["type"].string == "text" && $0["presentation"].string == "narration" }) { narration = true }
             if role == "user" {
+                text = Self.codexAnswers(text ?? "") ?? text
                 from = ChatFrom(b, text: text ?? "", shortened: cut)
+                asker = ChatPerson(asker: b["asker"])
                 let own = from == nil && !sub && b["origin"].string != "automation-run" && ["command", "sentAs", "asker"].allSatisfy { b[$0].isNull }
                 if own, j["turnScope"]["kind"].string != "unknown", blocks.allSatisfy({ $0["type"].string != "image-ref" || $0["path"].optString != nil }) { rewindable = true }
             }
@@ -775,6 +882,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
             description = Self.description(b["input"])
             state = b["state"].optString
             endedAs = b["endedAs"].optString
+            exitCode = b["exitCode"].isNull ? nil : b["exitCode"].int
+            took = b["durationMs"].isNull ? nil : b["durationMs"].int
             output = b["output"]["head"].optString
             truncated = b["output"]["truncated"].isTrue || cut ? true : nil
             edits = ChatEdit.of(call: b).map { [$0] }
@@ -816,13 +925,24 @@ public struct ChatItem: Codable, Equatable, Sendable {
         case "status":
             text = b["text"].optString
             let frame = b["providerFrame"]
-            if frame["provider"].string == "orca", frame["kind"].string == "reply-boundary" { replyEnd = true }
+            // `orca`: a subagent's answer woke the agent; `codex`: a message steered into the turn came after a whole reply.
+            if ["orca", "codex"].contains(frame["provider"].string), frame["kind"].string == "reply-boundary" { replyEnd = true }
             // A provider's event with no words of its own is saved under its name (`orca · reply-boundary`): nothing to read,
             // as in Orca, unless it asks something or Claude's answer to a local command rides in it.
             if !frame.isNull, b["presentation"].isNull, b["tone"].isNull, b["failure"].isNull, !frame["kind"].string.hasPrefix("request:"),
                frame["kind"].string != "message:system:local_command_output", text == "\(frame["provider"].string) · \(frame["kind"].string)" { text = nil }
             if !b["contextClear"].isNull || b["presentation"].string == "forked-from" { rewindFloor = true }
             let failure = b["failure"]
+            cliTooOld = ChatCliTooOld(failure["cliTooOld"])
+            // A Stop hook sent the agent back to work: the reply before it was an answer.
+            if b["presentation"].string == "hook-sent-back" {
+                replyEnd = true
+                let head = "Stop hook feedback"
+                if let t = text, t.hasPrefix(head) {
+                    let said = t.dropFirst(head.count).drop { $0 == ":" || $0 == "." }.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !said.isEmpty { notice = "hook"; text = said }
+                }
+            }
             switch failure["kind"].string {
             case "usageLimitReached":
                 let l = failure["usageLimit"]
@@ -861,6 +981,18 @@ public struct ChatItem: Codable, Equatable, Sendable {
             endedAt = b["completedAt"].isNull ? nil : b["completedAt"].int
         default: break
         }
+    }
+
+    /// Codex's tagged answers to its questions as each question quoted over its answer; nil for any other text.
+    static func codexAnswers(_ s: String) -> String? {
+        let tag = "send_user_message_question_reply>", body = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard body.hasPrefix("<" + tag), body.hasSuffix("</" + tag), body.utf8.count >= 2 * tag.utf8.count + 3,
+              let rows = try? JSONDecoder().decode([[String: String]].self, from: Data(body.dropFirst(tag.count + 1).dropLast(tag.count + 2).utf8)), !rows.isEmpty else { return nil }
+        let said = rows.compactMap { r -> String? in
+            guard let q = r["question"], let a = r["answer"], !(q + a).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return q.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { "> " + $0 }.joined(separator: "\n") + "\n\n" + a
+        }
+        return said.count == rows.count ? said.joined(separator: "\n\n") : nil
     }
 
     /// A page's or batch's items. A message the agent never took (its submission `rejected`) can't be rewound to.
@@ -1194,11 +1326,28 @@ public struct ChatMail: Codable, Equatable, Sendable {
         type = s.flatMap { Self.type(u, before: $0.start) }
         var parts: [String] = []
         if let b = cut(c["body"])?.text, !b.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(b) }
-        if let p = cut(c["payload"])?.text, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !p.hasPrefix("{\"botRequest\":") {
+        if let p = cut(c["payload"])?.text, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !p.hasPrefix("{\"botRequest\":"), !Self.orcasOwn(p) {
             let fence = String(repeating: "`", count: max(3, Self.longestRun(p) + 1))
             parts.append("\(fence)\n\(p)\n\(fence)")
         }
         body = parts.joined(separator: "\n\n")
+    }
+
+    /// What Orca writes in a payload for itself: the fields that tell it, then those that may stand beside them.
+    private static let orcaPayloads: [(own: Set<String>, beside: Set<String>)] = [
+        (["aboutRequest"], []), (["botAnswer", "requestId"], ["aboutRequest"]), (["botRequestNotice"], ["aboutRequest"]), (["workerSettings"], []),
+        (["botItems"], ["itemOwner", "ownerSourced", "images", "askedInConversation", "isFor"]),
+        (["sideChatHandover", "botId", "reason"], ["runIds", "dispatchIds", "itemNumbers", "automationIds", "questionMessageIds", "incomingRequestIds"]),
+        (["automationId", "runId", "notice", "promptId"], ["chatSessionId", "what"]),
+        (["automationId", "runId", "notice", "turnItemId", "waitedMs"], ["chatSessionId"]),
+        (["automationId", "runId", "notice", "blockedReason"], ["terminalPaneKey", "what"]),
+    ]
+
+    /// Whether a payload holds nothing a person would read; one with any other field is shown whole.
+    static func orcasOwn(_ payload: String) -> Bool {
+        guard let o = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any] else { return false }
+        let keys = Set(o.keys)
+        return orcaPayloads.contains { $0.own.isSubset(of: keys) && keys.isSubset(of: $0.own.union($0.beside)) }
     }
 
     /// The `(type) ────` the header line ends with, the line just above `Subject: `.
@@ -1342,6 +1491,8 @@ public struct ChatOptions: Codable, Equatable, Sendable {
     /// The chat can go back to an earlier message (`ChatCapability.rewind` says whether a phone may ask). An earlier
     /// rewind still in doubt counts: the host settles it and says so when asked.
     public var rewind: Bool
+    /// Rows up to this sequence came along from another computer: none can be gone back to.
+    public var inheritedThrough: Int64?
     /// false: the computer's Orca is set not to show each turn's changed files (`chatTurnDiffs`).
     public var turnDiffs: Bool?
 
@@ -1366,6 +1517,7 @@ public struct ChatOptions: Codable, Equatable, Sendable {
         steering = j["steering"].optString
         accountUsage = j["accountUsage"].isTrue
         rewind = j["rewind"]["supported"].isTrue || j["rewind"]["reason"].string == "outcome-unknown"
+        inheritedThrough = j["rewind"]["inheritedThrough"].isNull ? nil : j["rewind"]["inheritedThrough"].int
     }
 
     /// The models as Orca's pickers list Claude's: a release older than its family's newest is `older`, and so is another
@@ -1560,8 +1712,11 @@ public struct ChatPage: Codable, Equatable, Sendable {
     public var working: Bool
     /// The background roster (in-session subagents, the worker dock's revision); nil when the page did not say.
     public var tasks: ChatTasks?
+    /// The latest people who wrote through a chat app, on the chat's first page; nil from an older host.
+    public var askers: [ChatPerson]?
     public init(_ j: LinkJSON) {
         items = ChatItem.list(j)
+        askers = j["askers"].array.compactMap { ChatPerson($0) }.nilIfEmpty
         tasks = ChatTasks(frame: j)
         working = j["working"].isTrue
         fence = j["fence"].isNull ? nil : j["fence"].int

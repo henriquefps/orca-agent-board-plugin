@@ -9,6 +9,7 @@ import { initSheetDrag } from './sheet.js'
 import { initToastSwipe } from './toast.js'
 import { answerLost, chatOfHash, listenForOpen, refreshPush, syncPushProfile } from './push.js'
 import { costsDay, costsPeriod, hideSettings, initSettings, isScreen, redrawSettings, refreshSettings, settingsOpen, showSettings, tasksHistory, tasksLine } from './settings.js'
+import { tapBesideGlides } from './glide.js'
 import { chatAct, chatInboxCard, chatPlace, chatTasksPill, chatKey, chatLine, chatReconnected, chatRedraw, chatSending, hideChat, initChat, showChat } from './chat.js'
 import { clearSaved, flushBoard, keepBoard, loadBoard, pruneChats } from './saved.js'
 import { botWindow, checkShell, shell, shellApp, shellTheme, shellUpdate } from './shell.js'
@@ -1325,6 +1326,7 @@ async function start() {
     S.locale = j.locale || 'en'
     document.documentElement.lang = S.locale
   } catch { /* English keys */ }
+  tapBesideGlides()
   initChat({ send, t, icon, toast, openSheet, closeSheet, row, group, note, renameRow, renameSheet, openOrca, cardOf: findCard, currentSheet: () => sheet, connected: () => ws?.readyState === 1,
     offline: () => down || live === 'offline' })
   initSettings({ S, send, act, t, esc, icon, toast, store, row, group, note, hostIds, canInstall: () => !!installEvent })

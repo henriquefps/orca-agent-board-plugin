@@ -93,6 +93,23 @@ enum ChatRoutes {
         return seen
     }
 
+    /// An attribute's value as the browser reads it: the entities escaping writes and numeric ones.
+    /// shortcut: other named ones (`&eacute;`) stay as written; a table of them when agents write any in a file's name.
+    static func attributeValue(_ s: String) -> String {
+        guard s.contains("&"), let re = try? NSRegularExpression(pattern: "&(?:#[xX]([0-9a-fA-F]{1,6})|#([0-9]{1,7})|(amp|lt|gt|quot|apos|nbsp));") else { return s }
+        var out = "", last = s.startIndex
+        for m in re.matches(in: s, range: NSRange(s.startIndex..., in: s)) {
+            guard let whole = Range(m.range, in: s) else { continue }
+            func part(_ i: Int) -> String? { Range(m.range(at: i), in: s).map { String(s[$0]) } }
+            let code = part(1).flatMap { UInt32($0, radix: 16) } ?? part(2).flatMap { UInt32($0) }
+            let named = part(3).flatMap { ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{A0}"][$0] }
+            guard let c = named ?? code.flatMap(Unicode.Scalar.init).map({ String(Character($0)) }) else { continue }
+            out += s[last..<whole.lowerBound] + c
+            last = whole.upperBound
+        }
+        return out + s[last...]
+    }
+
     /// The page the iframe loads: the board's theme colours and a size reporter first, then the visual. Both themes are in it
     /// and its first tag says which, for the phone to change in the copy it keeps. A page whose
     /// local images were inlined gets no outside origins and only the reporter's script (as Orca's own visuals:
@@ -174,7 +191,7 @@ extension Server {
                 for src in ChatRoutes.localImageSources(html).prefix(32) {
                     guard budget > 0 else { break }
                     do {
-                        guard let img = try await port.chatVisualImage(sid, src: src, maxBytes: budget) else { continue }
+                        guard let img = try await port.chatVisualImage(sid, src: ChatRoutes.attributeValue(src), maxBytes: budget) else { continue }
                         budget -= img.data.count
                         images[src] = "data:\(img.mime);base64,\(img.data.base64EncodedString())"
                     } catch { whole = false }

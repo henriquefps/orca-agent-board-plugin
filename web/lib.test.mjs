@@ -1478,6 +1478,9 @@ test('viewerSwipe and viewerStep: a sideways swipe at fit steps through the set,
 test('interactionCommand: /plan and Codex /default, alone or with a prompt, only where the chat has a plan mode', () => {
   assert.deepEqual(interactionCommand('/plan', 'claude', true), { mode: 'plan', prompt: '' })
   assert.deepEqual(interactionCommand('  /plan', 'claude', true), null, 'line-leading only')
+  assert.equal(interactionCommand('/plan the launch', 'claude', true, 'plan'), null, 'a skill of that name, picked')
+  assert.equal(saveDraft(saveDraft({}, 'k', '/plan a', 1, [], 'plan'), 'k', '/plan a b', 2).k.skill, 'plan', 'the draft remembers the pick')
+  assert.equal(saveDraft({ k: { text: '/plan a', at: 1, skill: 'plan' } }, 'k', 'plan a', 2).k.skill, undefined, 'until it no longer leads')
   assert.deepEqual(interactionCommand('/Plan   fix the crash\nthen test ', 'claude', true), { mode: 'plan', prompt: 'fix the crash\nthen test' })
   assert.deepEqual(interactionCommand('/plan\n\nfix it', 'claude', true), { mode: 'plan', prompt: 'fix it' })
   assert.deepEqual(interactionCommand('/default go', 'codex', true), { mode: 'default', prompt: 'go' })
@@ -1680,6 +1683,7 @@ test('rewindTargets: the person\'s own turn openers, past the last /clear, where
   const items = [rwUser('u0', 1), rwItem('clear', 2, 'status', { rewindFloor: true }), rwUser('u1', 3), rwItem('T', 4, 'turn', { opener: 'x' }), rwUser('steer', 5, { turn: 'T' }),
     rwItem('T2', 6, 'turn', { opener: 'u2' }), rwUser('u2', 7, { turn: 'T2' }), rwUser('mail', 8, { rewindable: undefined })]
   assert.deepEqual([...rewindTargets(rwChat(items))], ['u1', 'u2'])
+  assert.deepEqual([...rewindTargets(rwChat(items, { options: { rewind: true, inheritedThrough: items.find((it) => it.id === 'u1').seq } }))], ['u2'], 'not what came along from another computer')
   assert.equal(rewindTargets(rwChat(items, { header: { caps: [] } })).size, 0, 'an older host')
   assert.equal(rewindTargets(rwChat(items, { options: { rewind: false } })).size, 0, 'an agent that can\'t')
   assert.equal(rewindTargets(rwChat(items, { options: null })).size, 0)
@@ -1995,4 +1999,43 @@ test('taskOfHash', () => {
   assert.equal(taskOfHash('#task='), null)
   assert.equal(taskOfHash('#task=%E0%A4%A'), null)
   assert.equal(taskOfHash('#chat=x'), null)
+})
+
+// MARK: Orca mobile 0.0.89
+
+import { chatPeople, cliNeeds, cliRuns } from './lib.js'
+
+test('a chat app\'s tags read as names, only in a chat somebody wrote in through one', () => {
+  const people = chatPeople({ askers: [{ id: 'U1', name: 'Ana <b>' }, { id: 'U2' }], items: new Map([['a', { asker: { id: 'U2', name: 'Bruno' } }], ['b', { asker: { id: 'U1' } }]]) })
+  const words = (s, o = { people }) => markdown(s, o).replace(/<\/?(?:span|p|code)[^>]*>/g, '')
+  assert.equal(words('<@U1> and <@U2>: see <#C9|general>, <!here>, <@U7>, <@U8|c@d.com>'), '@Ana &lt;b&gt; and @Bruno: see #general, @here, @user, @c@d.com')
+  assert.equal(words('`<@U1>` and <@Injectable>'), '&lt;@U1&gt; and &lt;@Injectable&gt;', 'code and other text stay as written')
+  assert.equal(words('<@U1>', { people: new Map() }), '&lt;@U1&gt;')
+})
+
+test('a hook that sent the agent back shows between the reply before it and the last one', () => {
+  const it = (id, seq, o) => ({ id, seq, idx: 0, at: seq, rev: 1, turn: 't', ...o })
+  const rows = chatRows([{ id: 't', kind: 'turn', seq: 0, idx: 0, state: 'completed' }, it('a', 1, { kind: 'message', role: 'assistant', text: 'Done.' }),
+    it('h', 2, { kind: 'status', notice: 'hook', text: 'Run the tests.', replyEnd: true }), it('c', 3, { kind: 'tool-call', name: 'Bash', state: 'completed' }), it('b', 4, { kind: 'message', role: 'assistant', text: 'They pass.' })])
+  assert.deepEqual(rows.map((r) => r.id), ['t:steps', 'a', 'h', 'b'])
+})
+
+test('a CLI too old: what the list lacks, and when an update helps', () => {
+  const cli = { installed: '2.1.9', latest: '2.1.290', models: [{ id: 'x', name: 'X', minVersion: '2.1.90' }, { id: 'y', name: 'Y', minVersion: '2.1.290' }, { id: 'z', name: 'Z', minVersion: '3.0.0' }] }
+  assert.deepEqual(cliNeeds(cli, [{ value: 'z' }]), { names: 'X, Y', version: '2.1.290' })
+  assert.equal(cliNeeds(cli, [{ value: 'x' }, { value: 'y' }, { value: 'z' }]), null)
+  assert.deepEqual(cliRuns({ needs: '2.1.280' }, cli), { updated: false, offered: true })
+  assert.deepEqual(cliRuns({ needs: '2.1.300' }, cli), { updated: false, offered: false }, 'the latest is too old as well')
+  assert.deepEqual(cliRuns({ has: '0.170.0' }, { installed: '0.172.0' }), { updated: true, offered: false })
+})
+
+test('what Claude says before a question, or first after a steered message, stays in sight once the turn has its answer', () => {
+  let n = 0
+  const it = (id, kind, o) => ({ id, kind, seq: ++n, idx: 0, at: n, rev: 1, turn: 't', ...o }), said = (id) => it(id, 'message', { role: 'reasoning', narration: true, text: id })
+  const items = [it('t', 'turn', { state: 'completed', turn: undefined }), said('early'), it('c1', 'tool-call', { name: 'Bash', state: 'completed' }), said('lead'), it('ask', 'tool-call', { name: 'AskUserQuestion', state: 'completed' }),
+    it('q', 'question', { resolution: 'resolved' }), it('steer', 'message', { role: 'user', text: 'And this?' }), said('answer'), it('c2', 'tool-call', { name: 'Bash', state: 'completed' }), said('more'), it('end', 'message', { role: 'assistant', text: 'Done.' })]
+  const ids = chatRows(items).map((r) => r.id)
+  assert.ok(ids.indexOf('lead') >= 0 && ids.indexOf('lead') < ids.indexOf('q'), ids.join())
+  assert.ok(ids.indexOf('steer') < ids.indexOf('answer') && ids.indexOf('answer') < ids.indexOf('end'), ids.join())
+  assert.ok(!ids.includes('more'), 'the rest folds into the steps')
 })

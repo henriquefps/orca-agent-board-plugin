@@ -223,13 +223,15 @@ const LINE = String.raw`(?::\d+(?::\d+)?(?:-\d+(?::\d+)?(?![\p{L}\p{N}_\\/-]|:\d
 const TEXT_PATH = new RegExp(String.raw`(?<![\p{L}\p{N}_./\\:~@-])((?:(?:~|[A-Za-z]:)[\\/]${SEG}(?:[\\/]${SEG})*|/${SEG}(?:/${SEG})+|(?:\.{1,2}/)?${SEG}(?:/${SEG})*/${SEG}${EXT}))(${LINE})`, 'gu')
 /** A whole code span that is a path: as above, spaces allowed in absolute ones, or a bare file name with an extension. */
 const CODE_PATH = new RegExp(String.raw`^(?:(?:~|[A-Za-z]:)[\\/][^\n\0]*|/[^\n\0]*[^/\s]|(?:\.{1,2}/)?(?:${SEG}/)*${SEG}${EXT})${LINE}$`, 'u')
+const PAREN_PLACE = new RegExp(`^(.*${EXT})\\(\\d+(?:, ?\\d+)?\\)$`)
 /** The clock in a name like `2026-12-28T10:30:00-0500` is no line. */
 const LINE_SUFFIX = /(?<!\d{4}-\d\d-\d\d[Tt_ ]\d\d(?::\d\d)?):\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/
 const HAS_EXT = new RegExp(`${EXT}$`)
 
 /** The path a code span names (without a `:line:column` suffix), or null. */
 export function codePath(code) {
-  const c = String(code ?? '').trim()
+  // `src/app.ts(12,5)`, as tsc and MSBuild write a place; a bare `log(1)` is a call.
+  const c = String(code ?? '').trim().replace(PAREN_PLACE, '$1')
   if (!c || c.length > 1024 || c.includes('://') || /^[-$>#|]/.test(c) || !CODE_PATH.test(c)) return null
   const p = c.replace(LINE_SUFFIX, '')
   return p.startsWith('/') && !p.slice(1).includes('/') && !HAS_EXT.test(p) ? null : p
@@ -260,8 +262,29 @@ function citation(attrs) {
   return label ? { path, label } : null
 }
 
+// How an agent tags a person, a channel or a group in a chat app (Slack, Teams, Discord, Lark, a plugin's): `<@U123>`, `<@U123|Ana>`.
+const APP_TAG = /<(?:@([^<>|`\\\s]+)|#[CG][A-Z0-9]+|!(here|channel|everyone)|!subteam\^[A-Z0-9]+)(?:\|([^<>|`\\]*))?>/g
+const APP_PERSON = /^(?:[UW][A-Z0-9]+|ou_\w+|\d{17,19})$/
+
+/** The people who wrote in a chat through a chat app, name by the id they are tagged with ('' when it has none): the host's list, then
+ *  the messages here. Empty for any other chat, where such a tag is ordinary text. */
+export function chatPeople(chat) {
+  const people = new Map((chat.askers || []).map((p) => [p.id, p.name || '']))
+  for (const { asker: p } of chat.items.values()) if (p && (p.name || !people.has(p.id))) people.set(p.id, p.name || '')
+  return people
+}
+
+/** A chat app's tags in `text` as names, each through `hold`: `@Ana`, `#general`, `@user` when nobody said the name. */
+const appTags = (text, hold, people) => text.replace(APP_TAG, (raw, id, all, label) => {
+  const name = label?.trim() || (id && people.get(id))
+  if (id && !name && !people.has(id) && !APP_PERSON.test(id)) return raw
+  const mark = raw[1] === '#' ? '#' : '@'
+  return hold(mentionChip(mark + (all || name?.replace(/^[@#]/, '') || (id ? 'user' : mark === '#' ? 'channel' : 'group'))))
+})
+
 /** The text with its links, mentions and known file paths held (`hold`) as HTML. */
 function spans(text, hold, o) {
+  if (o?.people?.size) text = appTags(text, hold, o.people)
   // Links before escaping (their URL is checked), everything else escaped. `www.` hosts and emails link without a scheme;
   // `icon@2x.png`, `git@host:path` and part of a longer name don't. A bot's or an agent's mention is a chip.
   const re = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]|(?<![\w.@/\\:-])www\.[\w-]+\.[^\s<>()]*[^\s<>().,;:!?'"]|(?<![\p{L}\p{N}.+/\\&=$@_-])[\w.+-]+@(?![\d.]+x\.(?:png|jpe?g|webp|gif)\b)(?:[\w-]+\.)+[a-z]{2,63}(?![\p{L}\p{N}@/\\_-]|\.[\p{L}\p{N}]|:\S))|:codex-file-citation\{((?:[^"}\r\n]|"(?:\\"|\\(?!")|[^"\\\r\n])*")*)\}/giu
@@ -556,6 +579,7 @@ export function applyFrame(chat, f) {
   if (f.page) {
     chat.items = new Map(f.page.items.map((it) => [it.id, withoutCards(it)]))
     chat.epoch = f.page.epoch || null
+    chat.askers = f.page.askers || []
     chat.hasOlder = !!f.page.hasOlder
     chat.oldest = f.page.oldest || null
     // The newest page's bounds: what the phone saves of the chat (chatToSave) is this page and what came after it.
@@ -915,6 +939,9 @@ export function chatRows(itemsIn, now = Date.now(), bot = false) {
   return rows.flatMap((r, i) => r.kind === 'turn' ? turnRows({ ...r.t, turn: recs.get(r.t.tid) ?? null, asked: rows[i - 1]?.kind === 'user', bot }, now) : [r])
 }
 
+/** The tool call a question came from: nothing the agent said or did before it. */
+const ASKS = /^(?:AskUserQuestion|request_user_input)$/
+
 function turnRows(t, now) {
   const running = t.turn?.state === 'running' && t.end == null, newest = t.items.at(-1)
   const spoken = t.items.filter((it) => !(it.kind === 'message' && it.role === 'assistant' && !it.sub && silentReply(it.text, running && it === newest, t.bot)))
@@ -924,11 +951,16 @@ function turnRows(t, now) {
   // Claude's words between its steps show as a reply while it works; they fold with the steps once the turn has its answer.
   const said = running || !replies.length ? t.items.filter((it) => replies.includes(it) || (it.narration && !it.sub)) : replies
   const last = said[said.length - 1]
-  const first = t.answers && replies[0] !== last ? replies[0] ?? null : null
-  // A reply the agent ended before a subagent's answer woke it stays in sight, as in Orca, unless the next one repeats it.
-  const ended = [...new Set(t.items.filter((it) => it.replyEnd).map((b) => replies.findLast((it) => order(it, b) < 0)))]
-    .filter((it) => it && it !== last && it !== first && it.text !== replies[replies.indexOf(it) + 1]?.text)
   const prompts = t.items.filter((it) => it.kind === 'approval' || it.kind === 'question')
+  const narrated = (it) => it.narration && !it.sub
+  // After a steered message, the first thing said to the person answers it, also as Claude's words between its steps.
+  const opener = t.answers ? t.items.find((it) => replies.includes(it) || narrated(it)) : null
+  const first = opener && opener !== last ? opener : null
+  // And its last words before a question lead into it.
+  const leads = prompts.filter((p) => p.kind === 'question').map((q) => t.items.findLast((it) => order(it, q) < 0 && !(it.kind === 'message' && it.role === 'reasoning' && !it.narration) && !ASKS.test(it.name || ''))).filter((it) => it && narrated(it))
+  // A reply the agent ended before a subagent's answer woke it stays in sight, as in Orca, unless the next one repeats it.
+  const ended = [...new Set([...(t.answers ? replies.slice(0, 1) : []), ...leads, ...t.items.filter((it) => it.replyEnd).map((b) => replies.findLast((it) => order(it, b) < 0)).filter((it) => it && it.text !== replies[replies.indexOf(it) + 1]?.text)])]
+    .filter((it) => it !== last && it !== first).sort(order)
   const steps = t.items.filter((it) => it !== last && it !== first && !ended.includes(it) && !prompts.includes(it) && it.kind !== 'status')
   const start = t.start ?? t.turn?.startedAt ?? t.items[0]?.at
   const end = running ? now : (t.end ?? t.turn?.endedAt ?? t.items[t.items.length - 1]?.at)
@@ -1328,11 +1360,11 @@ export function pruneDrafts(drafts, now = Date.now()) {
 }
 
 /** A copy of `drafts` with `key`'s text and attachments saved (`attach`: host references, see draftAttachments); with
- *  neither, the entry is removed. Always pruned. */
-export function saveDraft(drafts, key, text, now = Date.now(), attach = []) {
+ *  neither, the entry is removed. `skill`: the one picked to lead the text (left out: the draft's own). Always pruned. */
+export function saveDraft(drafts, key, text, now = Date.now(), attach = [], skill = drafts?.[key]?.skill) {
   const next = { ...drafts }
   const att = (attach || []).map(draftAttachment).filter(Boolean)
-  if (text || att.length) next[key] = { text: text || '', at: now, ...(att.length ? { attach: att } : {}) }; else delete next[key]
+  if (text || att.length) next[key] = { text: text || '', at: now, ...(att.length ? { attach: att } : {}), ...(leadsWith(text, skill) ? { skill } : {}) }; else delete next[key]
   return pruneDrafts(next, now)
 }
 
@@ -1441,12 +1473,13 @@ export function chatToSave(chat) {
     if (rest.edits) rest.edits = rest.edits.map((e) => ({ ...e, patch: '' }))
     return rest
   })
-  return { items, epoch: chat.epoch ?? null, oldest: chat.top?.oldest ?? chat.oldest ?? null, hasOlder: !!(chat.top?.hasOlder ?? chat.hasOlder), minSeq: Number.isFinite(min) ? min : null }
+  return { items, askers: chat.askers, epoch: chat.epoch ?? null, oldest: chat.top?.oldest ?? chat.oldest ?? null, hasOlder: !!(chat.top?.hasOlder ?? chat.hasOlder), minSeq: Number.isFinite(min) ? min : null }
 }
 
 /** A saved chat as the open chat's items, on screen until the stream's first frame joins them (merged by id). */
 export function restoreChat(chat, saved) {
   chat.items = new Map(saved.items.map((it) => [it.id, it]))
+  chat.askers = saved.askers || []
   chat.epoch = saved.epoch ?? saved.oldest?.epoch ?? null
   chat.oldest = saved.oldest
   chat.hasOlder = saved.hasOlder
@@ -1744,7 +1777,8 @@ export function rewindTargets(chat) {
   if (!chat.header?.caps?.includes(REWIND_CAP) || !chat.options?.rewind || groupMember(chat.header)) return ids
   const items = [...chat.items.values()]
   const floor = items.filter((it) => it.rewindFloor).sort(order).at(-1)
-  for (const it of items) if (it.rewindable && (!it.turn || chat.items.get(it.turn)?.opener === it.id) && (!floor || order(it, floor) > 0)) ids.add(it.id)
+  // Messages that came along from another computer (`inheritedThrough`) were never in this agent's session.
+  for (const it of items) if (it.rewindable && !(it.seq <= chat.options.inheritedThrough) && (!it.turn || chat.items.get(it.turn)?.opener === it.id) && (!floor || order(it, floor) > 0)) ids.add(it.id)
   return ids
 }
 
@@ -2326,14 +2360,34 @@ export const usageNote = (u, t) => u.error ? u.error : u.state === 'unavailable'
 
 // MARK: /plan <prompt> (Orca's interaction-mode commands)
 
+/** Whether `text` starts with the skill `name` (`/name`), as it was picked. */
+export const leadsWith = (text, name) => !!name && String(text ?? '').split(/\s/, 1)[0].toLowerCase() === `/${name}`.toLowerCase()
+
 /** `/plan` at the start of a draft (and Codex's `/default`), in a chat whose agent has a plan mode (`offered`): the mode
- *  it switches to and the prompt after it, '' for the command alone; else null (the draft goes as written). */
-export function interactionCommand(text, agent, offered) {
-  if (!offered) return null
+ *  it switches to and the prompt after it, '' for the command alone; else null (the draft goes as written). `skill`: the one
+ *  picked to lead the draft, which may have a mode's name. */
+export function interactionCommand(text, agent, offered, skill = null) {
+  if (!offered || leadsWith(text, skill)) return null
   const m = /^\/(\S+)(?:[^\S\n]*\n([\s\S]*)|[^\S\n]+([\s\S]*))?$/.exec(String(text ?? '').replace(/\r\n?/g, '\n').trimEnd())
   const c = m?.[1].toLowerCase(), mode = c === 'plan' ? 'plan' : c === 'default' && agent === 'codex' ? 'default' : null
   if (!mode) return null
   return { mode, prompt: m[2] != null ? m[2].replace(/^(?:[^\S\n]*\n)+/, '') : (m[3] || '').trimStart() }
+}
+
+// MARK: A Claude Code or Codex too old for a model (docs/phone.md): what `chat.cli` says, and what the phone offers
+
+const newer = (a, b) => { const [x, y] = [a, b].map((v) => String(v).split(/[.-]/).slice(0, 3).map((n) => parseInt(n, 10) || 0)); const i = x.findIndex((n, k) => n !== y[k]); return i >= 0 && x[i] > y[i] }
+
+/** The models the chat's list lacks because the CLI is too old for them, and the version that has them all; or null. */
+export function cliNeeds(cli, models = []) {
+  const out = (cli?.models || []).filter((m) => !models.some((x) => x.value === m.id))
+  return out.length ? { names: out.map((m) => m.name).join(', '), version: out.map((m) => m.minVersion).reduce((a, b) => (newer(b, a) ? b : a)) } : null
+}
+
+/** For a model the CLI was refused for: whether the one installed now runs it, else whether the latest release would. */
+export function cliRuns(old, cli) {
+  const runs = (v) => !!v && (old.needs ? !newer(old.needs, v) : !!old.has && newer(v, old.has))
+  return { updated: runs(cli?.installed), offered: !runs(cli?.installed) && runs(cli?.latest) }
 }
 
 // MARK: Lists and code blocks in the composer (Orca's Markdown line edits, as a phone's Return sees them)

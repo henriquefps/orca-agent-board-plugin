@@ -1054,6 +1054,82 @@ for (const dark of [false, true]) {
   ok((await seen()).files === 7, 'settled turn: Show 2 more lists the rest')
   await ctx.close()
 }
+// Orca mobile 0.0.89: a hook's line, a chat app's tags, a double tap on a prompt, a CLI too old for a model, a message left on its
+// way and a skill named like a mode.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+  const page = await ctx.newPage(), approved = [], options = [], sends = []
+  let push, answer = null // `answer`: what a send gets, once the check says so
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer(), reply = (id, o) => ws.send(JSON.stringify({ type: 'reply', id, ...o }))
+    push = (o) => ws.send(JSON.stringify(o)); server.onMessage((m) => ws.send(m))
+    ws.onMessage((m) => {
+      const j = JSON.parse(m)
+      if (j.type === 'chat.approve') {
+        approved.push(j.itemId); reply(j.id, { ok: true, result: {} })
+        return push({ type: 'chat.frame', key: j.key, items: [approval(j.itemId, j.itemId === 'ap1' ? 1 : 2, { resolution: 'resolved', picked: ['allow'], rev: 2 })] })
+      }
+      if (j.type === 'chat.setOption') { options.push(j); return reply(j.id, { ok: true, result: {} }) }
+      if (j.type === 'chat.commands') return reply(j.id, { ok: true, result: [{ name: 'plan', kind: 'skill', description: 'Plans a launch' }] })
+      if (j.type === 'chat.send') { sends.push(j); answer = (o) => reply(j.id, o); return }
+      server.send(m)
+    })
+  })
+  const at = Date.now(), item = (id, idx, o) => ({ id, rev: 1, seq: 9000, idx, at, sub: false, ...o })
+  const approval = (id, idx, o) => item(id, idx, { kind: 'approval', title: 'Allow Bash?', code: `run ${id}\nline\nline`, options: [{ id: 'allow', label: 'Allow', intent: 'allow_once' }], resolution: 'pending', ...o })
+  await page.goto(base, { waitUntil: 'networkidle' }); await page.waitForSelector('#items > *', { timeout: 15000 })
+  const card = (end) => page.evaluate((end) => document.querySelector(`.card[data-id$="${end}"]`).dataset.id, end), key = await card('c-price'), other = await card('c-promo')
+  const go = async (id) => { await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id); await page.waitForSelector('#chat .row'); await page.waitForTimeout(400) }
+  const text = (id) => page.evaluate((id) => document.querySelector(`#chat [data-row="${id}"]`)?.textContent.trim().replace(/\s+/g, ' ') ?? null, id)
+  await go(key)
+
+  push({ type: 'chat.frame', key, items: [item('hk', 1, { kind: 'status', notice: 'hook', text: 'Run the tests.', replyEnd: true }), item('hl', 2, { kind: 'status', notice: 'hook', text: 'Two checks fail.\nFix the lint error first.' }),
+    item('tg', 3, { kind: 'message', role: 'user', text: 'Tell <@U1>', asker: { id: 'U1', name: 'Ana' } })] }); await page.waitForTimeout(300)
+  const folded = await text('hl'); await page.click('#chat [data-row="hl"] button'); await page.waitForTimeout(200)
+  ok(await text('hk') === 'Hook: Run the tests.' && folded === 'Hook: Two checks fail.' && (await text('hl')).includes('Fix the lint error first.') && (await text('tg')).startsWith('Tell @Ana'), `a hook's words are one line that opens, a chat app's tag is a name (${folded}, ${await text('tg')})`)
+
+  push({ type: 'chat.frame', key, items: [approval('ap1', 5), approval('ap2', 6)] }); await page.waitForTimeout(300)
+  await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); s.scrollTop = s.scrollHeight }); await page.waitForTimeout(200)
+  // The second tap lands where the next prompt's button has come: tapped straight away, then once the person has seen it.
+  await page.tap('#chat [data-row="ap1"] [data-c="approve"]'); await page.waitForSelector('#chat [data-row="ap1"] [data-c="approve"]', { state: 'detached' })
+  await page.tap('#chat [data-row="ap2"] [data-c="approve"]'); await page.waitForTimeout(600); const quick = approved.join()
+  if (approved.length < 2) await page.tap('#chat [data-row="ap2"] [data-c="approve"]')
+  await page.waitForTimeout(200)
+  ok(quick === 'ap1' && approved.join() === 'ap1,ap2', `a double tap answers one prompt, a later tap the next (${quick} / ${approved.join()})`)
+
+  push({ type: 'chat.frame', key, items: [item('old', 7, { kind: 'status', text: 'host words', cliTooOld: { model: 'Fable 5.2', agent: 'claude', needs: '2.1.290' } })] })
+  await page.waitForSelector('#chat [data-row="old"] [data-c="cli"]', { timeout: 5000 }); const needs = await text('old')
+  await page.focus('#chat-text'); await page.click('#chat .chips [data-c="model"]'); await page.waitForSelector('.cli [data-act="chat-cli-update"]')
+  const offer = await page.evaluate(() => document.querySelector('.cli').textContent), wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-cli-update-light.png` })
+  await page.click('.cli [data-act="chat-cli-update"]'); await page.waitForSelector('.cli [data-act="chat-cli-update"], .cli .opt', { state: 'detached', timeout: 10000 })
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(needs.includes('2.1.290') && offer.includes('Fable 5.2') && offer.includes('Claude Code 2.1.290') && !wide && await text('old') !== needs && !await page.$('#chat [data-row="old"] [data-c="cli"]'),
+    `a CLI too old for a model: Update in the chat and under the model list, then what to do next (${needs} / ${offer} / ${await text('old')})`)
+
+  await go(other); await page.fill('#chat-text', 'On its way'); await page.click('#chat .cfield [data-c="send"]'); await page.waitForTimeout(200)
+  await go(key); await go(other); const again = await page.evaluate(() => document.querySelector('#chat .bubble.pending')?.textContent.trim() ?? null)
+  answer({ ok: false, error: { code: 'refused', message: 'No' } }); await page.waitForTimeout(300)
+  const back = await page.inputValue('#chat-text')
+  ok(again?.startsWith('On its way') && back === 'On its way', `a message on its way shows when its chat is opened again, and comes back when refused (${again} / ${back})`)
+
+  await page.fill('#chat-text', ''); await page.click('#chat [data-c="plus"]'); await page.click('[data-act="chat-commands"]'); await page.click('[data-act="chat-command"][data-name="plan"]')
+  await page.waitForTimeout(400); await page.locator('#chat-text').pressSequentially('the launch'); await go(key); await go(other) // the pick is the draft's too
+  sends.length = 0; options.length = 0; await page.click('#chat .cfield [data-c="send"]'); await page.waitForTimeout(300)
+  const skill = [sends.map((j) => j.text).join(), options.length]; answer({ ok: true, result: {} }); await page.waitForTimeout(200)
+  await page.fill('#chat-text', '/plan typed'); await page.click('#chat .cfield [data-c="send"]'); await page.waitForTimeout(300)
+  ok(skill[0] === '/plan the launch' && skill[1] === 0 && options.length === 1, `a picked skill named plan is sent, a typed /plan switches the mode (${JSON.stringify(skill)}, ${options.length})`)
+
+  // A flick that leaves the transcript gliding, then a tap on the header's button: Chromium alone sends no click for it.
+  await page.evaluate(() => { const s = document.querySelector('#chat .chat-scroll'); s.scrollTop = s.scrollHeight; window._taps = 0; document.querySelector('#chat [data-c="menu"]').addEventListener('click', () => window._taps++) })
+  const cdp = await ctx.newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  const where = () => page.evaluate(() => document.querySelector('#chat .chat-scroll').scrollTop), menu = await page.evaluate(() => { const r = document.querySelector('#chat [data-c="menu"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
+  await touch('touchStart', 150, 200); for (let y = 240; y < 620; y += 60) { await touch('touchMove', 150, y); await page.waitForTimeout(8) } await touch('touchEnd')
+  const from = await where(); await page.waitForTimeout(50); const glides = await where() !== from
+  await touch('touchStart', ...menu); await page.waitForTimeout(40); await touch('touchEnd'); await page.waitForTimeout(700)
+  ok(glides && await page.evaluate(() => window._taps) === 1, `a tap beside the gliding transcript presses its button, once (${glides}, ${await page.evaluate(() => window._taps)})`)
+  await ctx.close()
+}
 // The suggested reply fills the field and keeps it selected: the chat's chip, a card's Reply button (prefill) and the
 // ghost `↳` in an empty reply field. The demo's chats all work and wait on a prompt (no chip then), so the page sees
 // them answered and idle, with a suggestion on the chat's own stream (the host's `promptSuggestion`). The chip comes
