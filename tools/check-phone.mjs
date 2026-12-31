@@ -1320,7 +1320,13 @@ for (const width of [320, 390]) {
   const settle = (what, arg) => page.waitForFunction(what, arg, { timeout: 15000 }).then(() => true, () => false)
   const loaded = () => settle(() => { const i = [...document.querySelectorAll('#chat .r-images img')]; return i.length === 2 && i.every((x) => x.complete && x.naturalWidth) && !!document.querySelector('#chat .visual.ready') })
   const see = (what = '.r-images') => page.evaluate((what) => document.querySelector(`#chat ${what}`).scrollIntoView({ block: 'center' }), what)
-  const inFrame = (fn) => page.frames().find((f) => f.url().includes('/chat/visual')).evaluate(fn)
+  // The answer about the files a reply cites may come after its visual: the row is drawn again, and the visual gets a new frame.
+  const inFrame = async (fn, tries = 200) => {
+    const f = page.frames().find((f) => f.url().includes('/chat/visual')), r = f && await f.evaluate(fn).then((v) => ({ v }), (e) => { if (!f.isDetached()) throw e })
+    if (r) return r.v
+    if (!tries) throw new Error('the visual has no frame')
+    await page.waitForTimeout(50); return inFrame(fn, tries - 1)
+  }
   const look = () => inFrame(async () => { const b = document.body, i = b.querySelector('img'); await i?.decode(); return { width: i?.naturalWidth, origin, bg: getComputedStyle(document.documentElement).backgroundColor, text: b.innerText.trim(),
     csp: await new Promise((done) => { addEventListener('securitypolicyviolation', (e) => done(e.originalPolicy)); new Image().src = 'https://example.com/x.png'; setTimeout(() => done('none'), 2000) }) } })
   const night = 'rgb(10, 10, 10)', day = 'rgb(255, 255, 255)'
@@ -1330,7 +1336,7 @@ for (const width of [320, 390]) {
   // The first time a visual takes a while: it says so, over nothing.
   const waiting = []
   onMedia = (req, res) => req.url.startsWith('/chat/visual') && !!waiting.push(() => http.get({ host: target.hostname, port: target.port, path: req.url, headers: { ...req.headers, 'tailscale-user-login': owner } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) }))
-  await hash(); await page.waitForSelector('#chat .visual iframe'); await see('.visual'); await page.waitForTimeout(900)
+  await hash(); await page.waitForSelector('#chat .visual iframe'); await see('.visual'); await settle(() => document.querySelector('#chat .visual .arriving').offsetHeight > 16)
   const wait = await page.evaluate(() => { const a = document.querySelector('#chat .visual .arriving'), f = document.querySelector('#chat .visual iframe'); return { text: a.textContent.trim(), h: a.offsetHeight, over: a.getBoundingClientRect().bottom > f.getBoundingClientRect().top + 1, fits: document.documentElement.scrollWidth <= innerWidth } })
   await shot(page, 'visual-loading')
   ok(/^(Loading|Carregando)…$/.test(wait.text) && wait.h > 16 && !wait.over && wait.fits, `${tag}: a visual on its way says it is loading, above what has come (${JSON.stringify(wait)})`)
@@ -1386,7 +1392,7 @@ for (const width of [320, 390]) {
   await page.evaluate(() => keptMedia.clear())
   onMedia = (req, res) => req.url.startsWith('/chat/visual') && !!res.writeHead(200, { 'Content-Type': 'text/html' }).end('<p>Sign in</p><script>document.body.append(" ran as " + origin)</script>')
   await hash(); await settle(() => document.querySelector('#chat .visual.ready')); await page.waitForTimeout(300)
-  const stranger = await page.frames().find((f) => f.url().includes('/chat/visual')).content()
+  const stranger = await inFrame(() => document.documentElement.outerHTML)
   ok(stranger.includes('Sign in') && !/ ran as (null|http)/.test(stranger) && ![...await page.evaluate(async (id) => [...await keptMedia.ids(id)], id)].some((x) => x.includes('/chat/visual')), `${tag}: a login page in a visual's place runs no script and is not kept`)
   await leave(); await page.evaluate(() => keptMedia.clear())
 
