@@ -1134,6 +1134,8 @@
 "Hook: %@" = "Hook: %@";
 "exit %d" = "exit %d";
 "Your choice could not be saved for new chats." = "Your choice could not be saved for new chats.";
+"Orca couldn't confirm that your choice was saved for new chats." = "Orca couldn't confirm that your choice was saved for new chats.";
+"Answering model: %@" = "Answering model: %@";
 "Requires %@ %@ or later" = "Requires %@ %@ or later";
 "%@ requires %@ %@ or later." = "%@ requires %@ %@ or later.";
 "%@ requires a newer %@." = "%@ requires a newer %@.";

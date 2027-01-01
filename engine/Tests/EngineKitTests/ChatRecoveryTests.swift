@@ -509,7 +509,12 @@ extension ChatTests {
             for _ in 0..<100 where host.picks.count < (rid == "e" ? 3 : 4) { try await Task.sleep(for: .milliseconds(20)) }
         }
         let said = try await lines(ch) { ls in ls.contains { $0["pickLost"] == .bool(true) } }
-        #expect(said.count { $0["pickLost"] == .bool(true) } == 1)
+        #expect(said.count { $0["pickLost"] == .bool(true) } == 1 && said.allSatisfy { $0["pickUnsure"] == nil })
+        // No answer: it may have been saved, and the phone says just that.
+        host.refusePick = "runtime_timeout"
+        s.receive(id, #"{"id":"g","type":"chat.setOption","key":"\#(key)","optionKey":"model","value":"m-2"}"#)
+        let unsure = try await lines(ch) { ls in ls.contains { $0["pickLost"] == .bool(true) } }
+        #expect(unsure.contains { $0["pickUnsure"] == .bool(true) })
         host.refusePick = nil
 
         // A pick the chat refused is not told.
@@ -518,7 +523,7 @@ extension ChatTests {
         let refused = try await lines(ch) { ls in self.reply(ls, "d") != nil }
         #expect(reply(refused, "d")?["ok"] == .bool(false))
         try await Task.sleep(for: .milliseconds(100))
-        #expect(host.picks.count == 4)
+        #expect(host.picks.count == 5)
         s.closed(id)
     }
 

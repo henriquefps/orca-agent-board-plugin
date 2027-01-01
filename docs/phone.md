@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.89 (2026-12-31). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.89 (2027-01-01). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -320,7 +320,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   its command, file or pattern. A command reads by what it runs, as in Orca: without the `cd … &&`, `set` and comment
   lines before it, "…" standing for the lines after. A call that failed shows in red with its error line under it (the last line of its
   output that names an error, else its last line), with the exit code beside it when the agent gave one; one a stop cut short is not a
-  failure. A call that took a second or more says how long. A call's tap shows its
+  failure. A turn that ends on a failed call, with nothing said after it, shows that call under its words too, as in Orca, so it doesn't pass for done. A call that took a second or more says how long. A call's tap shows its
   output (without the terminal's colour codes, as Orca shows it; a command that still runs shows its newest lines where its computer
   sends them), and **Show full output** fetches it whole. A message steered into a running turn
   (Send now on a queued one) shows where the turn took it in, as in Orca: the computer scopes it to that turn, and the
@@ -352,6 +352,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   that app (`<@U0123>`, `<#C0123|general>`, `<!here>`) show as names ("@Ana", "#general", "@here"; "@user" when the name isn't known).
 - **Emoji codes:** `:rocket:` or `:white_check_mark:` in a message's words shows as its emoji, as in Orca mobile, for the codes agents and
   chat apps write most (lib.js `EMOJI`); in code, a path, a time or a link's address it stays as written, and so does a code not in that list.
+- **A start that failed:** why the agent could not start shows as a line until the agent runs again, another start fails or the chat is
+  cleared; then it leaves the chat, as in Orca. One that a setup step fixes (a sign-in, an install, a model to pick) stays.
 - **Safety checks:** when the agent's provider stops a reply after a safety check (Codex and Muse say so), the line says what helps: rephrase the
   message and, if it keeps happening, start a new chat.
 - **Insights:** the "★ Insight" block Claude Code's output styles write between two rules shows as a quote titled Insight, also
@@ -406,14 +408,15 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   a tap fills the field, selected, and so does a swipe right on the line or on the empty field under it (as Orca's
   swipe to accept; not from the screen's left edge, which is the system's Back), and the line is back each time the
   field is empty again, until Orca clears or replaces the suggestion. It comes on the open chat's own stream (`chat.frame {suggestion}`); a host that doesn't send
-  it there falls back to the card's ↳ line. The model chip shows the model and its reasoning effort ("Opus 5.5 · High"), the permission mode's
+  it there falls back to the card's ↳ line. The model chip shows the model and its reasoning effort ("Opus 5.5 · High"; "Opus 5.5 → Sonnet 5.5 · High" once another
+  model answers in the picked one's place, which the sheet says too), the permission mode's
   shield and, while it is on, Plan first's bulb; a tap opens the sheet with the model, the effort, the permission mode
   and Plan first. A chat whose computer says which model each row runs (Claude's) lists each family's newest release, with the older ones
   under **More models** (open when the chat uses one), as in Orca; "Opus" is not listed beside the Opus it stands for. The effort lists only the levels the current model offers, and is hidden when the host or the
   model offers none. **Ultracode** is a switch of its own under the levels where the chat's computer has it so (Claude Code from 2.1.284): it keeps
   the level, and the chip says it while it is on; an older one lists it as the last level. A model, an effort or Ultracode the chat took is told to the computer, as Orca's phone does: a bot's chat keeps
   it on the bot (from its Home Chat only, on newer hosts), and a Codex chat's pick is what the next new Codex chat starts with; when the
-  computer could not save it, a toast says so.
+  computer could not save it, a toast says so, and another one when its answer never came and it may have.
 - **A model that needs a newer Claude Code or Codex:** where that program is your own (not Orca's copy) and too old for a model, a row under
   the model list names the model and the version it needs, with **Update**: the computer updates the program, and the model joins the list.
   A model refused in the chat for the same reason has the same button on its line, which then says whether to send again or to start a new
@@ -636,7 +639,9 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   **Deny and send** (for a plan **Send and keep planning**). An agent that takes words with a decline (Claude) gets
   them as its reason; any other gets the decline, then the words as a message: into the running turn when the agent takes
   messages mid-turn and nothing else waits for your answer, else queued as the next one. An edit the agent asks to make
-  reads as a diff, in colour, where the chat's computer sends it as one. A double tap answers one card only: the next one, which moves under the finger, takes no tap for half a second. The answered card shows the
+  reads as a diff, in colour, where the chat's computer sends it as one. A double tap answers one card only: the next one, which moves under the finger, takes no tap for half a second. A finger's tap counts on a card's buttons, Send, Stop, Send now, Send all and a limit's
+  buttons only when the button had been there for 0.4 s as the finger came down: a request that just arrived, the queued message that moved up, or Stop
+  where Send was takes none, as in Orca. A double tap on Back is one step. The answered card shows the
   words under the answer. An answer half given and a note not sent yet stay on the phone, also when the app closes, until the request is
   answered. A question card shows each question with its options, and a free-text field when the
   question takes one; **Send answer** sends them. Nothing is sent without a tap.
@@ -1525,6 +1530,15 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   boolean pick for the host. A status item's `safetyStop` is a `providerSafetyStopped` failure, worded by chat.js. lib.js `inline()` reads a code
   span or a picked bot, whichever opens first, so a backtick in a bot's name opens no code. A typed import path (`@/components/…`, Orca's list of folder names) is words, not an attachment. An agent
   added on the computer (`custom-my-agent`) goes by its id's words (`agentName()`).
+- **Taps on what just came, the answering model, large images** (Orca mobile after 0.0.89, #98758, #99178, #99549, #98427, #98235, #98464, #94355, #97831,
+  #100535, #99679, #98508, #98752): chat.js `settle()` wraps each drawing and notes which of the `AIMED` buttons are new or moved by more than 32 px; `cameUnder()`
+  drops a finger's click on one (a mouse or a key always counts), and shell.js `stepBack()` takes one step in 0.4 s. `chat.options` has `answering`, from the
+  host's `current.answeringModel` or `fallbackModel`, read again when a turn ends or the chat switches model. lib.js `chatRows()` gives a `failed` row (`of`: the
+  steps it is among; hidden while they are open) and drops a `startFailed` item (`orca:start-failure:…`) with a turn, a clear or another one after it.
+  `chat.frame {pickLost, pickUnsure}`: the host never answered whether it saved the pick. An image a host refuses with `file_too_large` is read in parts of
+  256 KiB of one version of the file, 20 MB at most (`ChatImages.parts`): a stored one with `agentSessionAttachment.readTextChunk`, where
+  `native-chat.text-attachment-read.v1` is advertised, any other with `files.readChatImage {range}`, which an older host refuses as before. A GitHub alert's
+  first line (`> [!NOTE]`) is no title and no row's words.
 - **Hooks, a CLI too old, people's names** (Orca mobile 0.0.89, #95108, #89131, #89282, #97791, #97284, #97248, #97580, #96708, #97924, #95591, #93832, #96929,
   #97229, #95431, #97469, #95150, #95039, #97669): a status item with `presentation: hook-sent-back` is `notice: hook`, its text the hook's words, and ends the reply
   before it (`replyEnd`), as Codex's own `reply-boundary` marker does. `chat.cli {key}` and `chat.cliUpdate {key}` are the host's `agentCliUpdate.check` and `run`

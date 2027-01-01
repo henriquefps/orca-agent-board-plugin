@@ -187,6 +187,41 @@ import Testing
         #expect(ChatImages.isStored(stored) && !ChatImages.isStored("/tmp/ab-chat-throwaway/shot.png"))
     }
 
+    /// An image too large for one reply comes in parts, every one of the version the first was read from.
+    @Test func aLargeImageIsReadInParts() async throws {
+        let file = Data((0..<600_000).map { UInt8($0 % 251) })
+        var asked: [[String: Any]] = []
+        func host(_ ask: [String: Any], size: Int? = nil, snapshot: String = "v1") -> LinkJSON {
+            asked.append(ask)
+            let at = ask["offset"] as? Int ?? -1, end = min(file.count, at + (ask["length"] as? Int ?? 0))
+            return LinkJSON(["snapshot": snapshot, "size": size ?? file.count, "contentBase64": file[at..<end].base64EncodedString(), "bytesRead": end - at, "eof": end == file.count, "mimeType": "image/png"])
+        }
+        let whole = try #require(try await ChatImages.parts { host($0) })
+        #expect(whole.data == file && whole.mime == "image/png")
+        #expect(asked.map { $0["expectedSnapshot"] as? String } == [nil, "v1", "v1"])
+        #expect(try await ChatImages.parts { host($0, size: 21 * 1024 * 1024) } == nil, "over the most an image may have")
+        await #expect(throws: RPCError.self) { _ = try await ChatImages.parts { host($0, snapshot: "v\($0["offset"] ?? "")") } }
+    }
+
+    /// The model that answers in place of the chat's: an OMP chat's retry or Claude's fallback; not the same one by its full name.
+    @Test func optionsNameTheModelThatAnswersInstead() {
+        func answering(_ current: [String: Any]) -> String? {
+            ChatOptions(LinkJSON(["current": current, "models": [["id": "opus", "label": "Opus", "resolvedModel": "claude-opus-5-6"]]]), permissionModes: false).answering
+        }
+        #expect(answering(["model": "opus", "fallbackModel": "claude-sonnet-5-6"]) == "claude-sonnet-5-6")
+        #expect(answering(["model": "opus", "answeringModel": "x/y"]) == "x/y")
+        #expect(answering(["model": "opus"]) == nil && answering(["model": "opus", "fallbackModel": "claude-opus-5-6"]) == nil)
+    }
+
+    /// A start that failed is marked, so it can go once the agent runs; one a setup step fixes is not.
+    @Test func aFailedStartIsMarked() {
+        func item(_ id: String, _ failure: [String: Any]) -> ChatItem {
+            ChatItem(LinkJSON(["itemId": id, "revision": 1, "sequence": 1, "observedAt": 1, "body": ["kind": "status", "text": "Claude didn't start.", "failure": failure]]))
+        }
+        #expect(item("orca:start-failure%3Ak1", ["kind": "startFailed"]).startFailed == true)
+        #expect(item("orca:start-failure%3Ak1", ["kind": "notSignedIn"]).startFailed == nil && item("orca:other", ["kind": "startFailed"]).startFailed == nil)
+    }
+
     @Test func queuedMessagesAreListed() {
         guard case .batch(_, _, _, let queued, _, _) = ChatFrame(Self.fixture("chat-batch-queued")) else { Issue.record("not a batch"); return }
         #expect(queued == [ChatQueued(LinkJSON(["messageId": "1797266642482-f04fc5c3073341299cb636c1a5fafed6",

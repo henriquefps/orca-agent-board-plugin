@@ -517,6 +517,7 @@ test('agentRow titles, types and senders', () => {
   assert.equal(agentRow({ text: 'x' }, { kind: 'agent', senders: [{ address: 'qa-gate' }] }).type, null)
   assert.equal(senderName({ address: 'peer:peerconv_1' }), 'peer:peerconv_1')
   assert.equal(firstLine('```\n\n- **bold** item\nmore'), 'bold item')
+  assert.equal(firstLine('> [!WARNING]\r\n> The disk is full.'), 'The disk is full.')
 })
 
 // MARK: Kept on the phone
@@ -952,6 +953,7 @@ test('sendNowInterrupts: only while working, when the agent queues or the messag
 import { applyInbox, effortLabel, inboxAge, inboxCardShown, inboxShownState, inboxView, offersGoAhead, plainText, rowBrief, waitsOnYou } from './lib.js'
 
 test('plainText: markdown as a row\'s plain lines', () => {
+  assert.equal(plainText('> [!NOTE]\n> Read this'), 'Read this')
   assert.equal(plainText('## Done\n\nI **fixed** the `cart_total` and *the* [docs](https://x.y).\n\n- one\n- two\n\n> quoted'),
     'Done\nI fixed the cart_total and the docs.\none\ntwo\nquoted')
   assert.equal(plainText('| File | Lines |\n|---|---|\n| `a.swift` | +4 |'), 'File · Lines\na.swift · +4')
@@ -2018,6 +2020,25 @@ test('a hook that sent the agent back shows between the reply before it and the 
   const rows = chatRows([{ id: 't', kind: 'turn', seq: 0, idx: 0, state: 'completed' }, it('a', 1, { kind: 'message', role: 'assistant', text: 'Done.' }),
     it('h', 2, { kind: 'status', notice: 'hook', text: 'Run the tests.', replyEnd: true }), it('c', 3, { kind: 'tool-call', name: 'Bash', state: 'completed' }), it('b', 4, { kind: 'message', role: 'assistant', text: 'They pass.' })])
   assert.deepEqual(rows.map((r) => r.id), ['t:steps', 'a', 'h', 'b'])
+})
+
+test('a turn that ends on a failed call shows it under the words; one it got over, or a stop, stays in the steps', () => {
+  const call = (id, seq, o) => ({ id, seq, idx: 0, at: seq, rev: 1, turn: 't', kind: 'tool-call', name: 'Bash', state: 'completed', ...o }), failed = { state: 'failed' }
+  const said = { id: 'a', seq: 1, idx: 0, at: 1, rev: 1, turn: 't', kind: 'message', role: 'assistant', text: 'Waiting for the checks.' }
+  const ids = (turn, ...items) => chatRows([{ id: 't', kind: 'turn', seq: 0, idx: 0, state: 'completed', ...turn }, ...items]).map((r) => r.id).join()
+  assert.equal(ids({}, said, call('x', 2), call('y', 3, failed)), 't:steps,a,t:failed')
+  assert.equal(ids({}, said, call('x', 2, failed), call('y', 3)), 't:steps,a', 'a later call worked')
+  assert.equal(ids({}, call('x', 1, failed), { ...said, seq: 2 }), 't:steps,a', 'the agent spoke after it')
+  assert.equal(ids({ outcome: 'cancellation' }, said, call('y', 3, failed)), 't:steps,a', 'the person stopped it')
+  assert.equal(ids({ state: 'running' }, said, call('y', 3, failed)), 't:steps,a', 'it may still get over it')
+})
+
+test('why the agent could not start leaves the chat once it has run again', () => {
+  const fail = (id, seq) => ({ id, seq, idx: 0, at: seq, rev: 1, kind: 'status', text: 'Claude did not start.', startFailed: true }), turn = { id: 't', kind: 'turn', seq: 5, idx: 0, state: 'running' }
+  const notes = (...items) => chatRows(items).filter((r) => r.kind === 'note').map((r) => r.id).join()
+  assert.equal(notes(fail('f1', 1), fail('f2', 2)), 'f2')
+  assert.equal(notes(fail('f1', 1), turn), '')
+  assert.equal(notes(turn, fail('f3', 9)), 'f3')
 })
 
 test('a CLI too old: what the list lacks, and when an update helps', () => {

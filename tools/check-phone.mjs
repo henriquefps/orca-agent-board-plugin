@@ -1130,6 +1130,77 @@ for (const dark of [false, true]) {
   ok(glides && await page.evaluate(() => window._taps) === 1, `a tap beside the gliding transcript presses its button, once (${glides}, ${await page.evaluate(() => window._taps)})`)
   await ctx.close()
 }
+// Orca mobile after 0.0.89: a tap on a button that only just came or changed under the finger, a double tap on Back, the model that
+// answers in place of the picked one, and a turn that ends on a failed call.
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+  const page = await ctx.newPage(), asked = []
+  let push, answering = null
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer(), reply = (id, result) => ws.send(JSON.stringify({ type: 'reply', id, ok: true, result }))
+    push = (o) => ws.send(JSON.stringify(o))
+    server.onMessage((m) => { const j = JSON.parse(m); if (j.type === 'reply' && j.result?.models && answering) { j.result.answering = answering; return push(j) } ws.send(m) })
+    ws.onMessage((m) => {
+      const j = JSON.parse(m)
+      if (!['chat.approve', 'chat.cancel', 'chat.send', 'chat.queue.send'].includes(j.type)) return server.send(m)
+      asked.push(`${j.type}${j.itemId || j.messageId ? ` ${j.itemId || j.messageId}` : ''}`); reply(j.id, {})
+      if (j.type === 'chat.send') push({ type: 'chat.frame', key: j.key, items: [], working: true })
+    })
+  })
+  const at = Date.now(), item = (id, idx, o) => ({ id, rev: 1, seq: 9000, idx, at, sub: false, ...o })
+  const approval = (id, idx, o) => item(id, idx, { kind: 'approval', title: 'Allow Bash?', code: `run ${id}`, options: [{ id: 'allow', label: 'Allow', intent: 'allow_once' }], resolution: 'pending', ...o })
+  await page.goto(base, { waitUntil: 'networkidle' }); await page.waitForSelector('#items > *', { timeout: 15000 })
+  const card = (end) => page.evaluate((end) => document.querySelector(`.card[data-id$="${end}"]`).dataset.id, end), key = await card('c-price'), other = await card('c-promo')
+  const go = async (id) => { await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, id); await page.waitForSelector('#chat .row'); await page.waitForTimeout(600) }
+  const frame = (o) => push({ type: 'chat.frame', key, ...o })
+  await go(other); await go(key)
+  // Nothing of the demo's own waits or runs.
+  const own = await page.evaluate(() => [...document.querySelectorAll('#chat .rows > [data-row]')].map((e) => e.dataset.row))
+  frame({ items: own.filter((id) => !id.includes(':')).map((id) => approval(id, 0, { rev: 99, resolution: 'cancelled' })), queued: [], working: false }); await page.waitForTimeout(600)
+
+  const allow = (id) => `#chat [data-row="${id}"] [data-c="approve"]`
+  frame({ items: [approval('new', 1)] }); await page.waitForSelector(allow('new')); await page.tap(allow('new')); await page.waitForTimeout(600)
+  const early = asked.join(); if (!early) await page.tap(allow('new')); await page.waitForTimeout(200)
+  ok(early === '' && asked.join() === 'chat.approve new', `a permission that only just came takes no tap, a moment later it does (${early} / ${asked.join()})`)
+  frame({ items: [approval('new', 1, { rev: 2, resolution: 'resolved', picked: ['allow'] })] }); await page.waitForTimeout(600)
+
+  asked.length = 0
+  await page.fill('#chat-text', 'Go on'); await page.waitForTimeout(600)
+  await page.tap('#chat .cfield .send'); await page.waitForSelector('#chat .cfield [data-c="stop"]'); await page.tap('#chat .cfield .send'); await page.waitForTimeout(600)
+  const twice = asked.join(); if (twice === 'chat.send') await page.tap('#chat .cfield .send'); await page.waitForTimeout(200)
+  ok(twice === 'chat.send' && asked.join() === 'chat.send,chat.cancel', `a double tap on Send doesn't stop the turn it starts, a later tap on Stop does (${twice} / ${asked.join()})`)
+
+  asked.length = 0
+  const q = (id) => ({ id, text: `Queued ${id}` })
+  frame({ queued: [q('q1'), q('q2')] }); await page.waitForTimeout(600)
+  const spot = await page.evaluate(() => { const r = document.querySelector('#chat [data-c="sendqueued"][data-id="q2"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
+  await page.touchscreen.tap(...spot); frame({ queued: [q('q1')] }); await page.waitForFunction(() => document.querySelectorAll('#chat .queued .q').length === 1)
+  await page.touchscreen.tap(...spot); await page.waitForTimeout(600)
+  ok(asked.join() === 'chat.queue.send q2', `a double tap on Send now sends one queued message (${asked.join()})`)
+
+  const said = item('said', 11, { kind: 'message', role: 'assistant', text: 'Running the checks.', turn: 'T9' }), turn = { kind: 'turn', state: 'completed', outcome: 'success', startedAt: at - 9000, endedAt: at }
+  answering = 'claude-sonnet-5-6'
+  frame({ queued: [], working: false, items: [item('T9', 10, turn), said, item('bad', 12, { kind: 'tool-call', name: 'Bash', summary: 'npm test', state: 'failed', exitCode: 1, output: 'Error: two checks fail', turn: 'T9' })] })
+  await page.waitForTimeout(800)
+  const fell = await page.evaluate(() => { const e = document.querySelector('#chat [data-row="T9:failed"]'); return e && [e.previousElementSibling.dataset.row, e.textContent.replace(/\s+/g, ' ').trim()].join(' / ') })
+  await page.evaluate(() => document.querySelector('#chat [data-row="T9:steps"] .steps-head')?.click()); await page.waitForTimeout(200)
+  ok(fell?.startsWith('said / ') && fell.includes('npm test') && fell.includes('two checks fail') && await page.evaluate(() => document.querySelectorAll('#chat [data-c="tool"][data-item="bad"]').length) === 1,
+    `a turn that ends on a failed call shows it under its words, and once when its steps are open (${fell})`)
+
+  const chip = await page.evaluate(() => { const b = document.querySelector('#chat .chips [data-c="model"]'); return { text: b.textContent, label: b.getAttribute('aria-label') } })
+  await page.focus('#chat-text'); await page.click('#chat .chips [data-c="model"]'); await page.waitForSelector('[data-act="chat-set"]')
+  const sheet = await page.evaluate(() => [...document.querySelectorAll('.sheet .note')].some((n) => n.textContent.includes('Sonnet 5.6'))), wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
+  if (shots) await page.screenshot({ path: `${shots}/phone-chat-answering-light.png` })
+  await page.goBack(); await page.waitForTimeout(400)
+  ok(/ → Sonnet 5\.6/.test(chip.text) && chip.label.includes(': Sonnet 5.6') && sheet && !wide, `once a turn ends, the model that answered in the picked one's place is beside it (${JSON.stringify(chip)}, ${sheet})`)
+
+  // The page under this one has its Back in the same place: a double tap leaves one of them.
+  const back = await page.evaluate(() => { const r = document.querySelector('#chat [data-c="back"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
+  await page.touchscreen.tap(...back); await page.waitForFunction((k) => location.hash.includes(encodeURIComponent(k)), other, { timeout: 3000 }).catch(() => {}); await page.touchscreen.tap(...back); await page.waitForTimeout(600)
+  const left = await page.evaluate(() => decodeURIComponent(location.hash)); await page.touchscreen.tap(...back); await page.waitForTimeout(600)
+  ok(left.includes(other) && await page.evaluate(() => document.querySelector('#chat').hidden), `a double tap on Back leaves one page, a later tap the next (${left === `#chat=${other}`})`)
+  await ctx.close()
+}
 // The suggested reply fills the field and keeps it selected: the chat's chip, a card's Reply button (prefill) and the
 // ghost `↳` in an empty reply field. The demo's chats all work and wait on a prompt (no chip then), so the page sees
 // them answered and idle, with a suggestion on the chat's own stream (the host's `promptSuggestion`). The chip comes
