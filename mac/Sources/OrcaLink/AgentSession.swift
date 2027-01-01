@@ -41,6 +41,8 @@ public enum ChatMethod {
     public static let uploadCommit = "agentSessionAttachment.uploadCommit"
     public static let uploadAbort = "agentSessionAttachment.uploadAbort"
     public static let attachmentRead = "agentSessionAttachment.read"
+    /// A part of a stored file, for one too large for a single reply (any file, despite the name).
+    public static let attachmentPart = "agentSessionAttachment.readTextChunk"
     /// An image a chat names on its host (a screenshot an agent read), under Orca's chat-image rule. No capability:
     /// an older host answers `method_not_found` and the image isn't shown.
     public static let readChatImage = "files.readChatImage"
@@ -74,6 +76,8 @@ public enum ChatCapability {
     /// Send all may join the running turn (`liveTurnId`); older hosts refuse it until the agent finishes.
     public static let queueBatchLive = "agent-session.queue-batch-live.v1"
     public static let attachments = "agent-session.attachments.phone.v1"
+    /// `agentSessionAttachment.readTextChunk`: a stored file in parts.
+    public static let attachmentParts = "native-chat.text-attachment-read.v1"
     /// `agentSession.item`: one item whole ("Show full output").
     public static let item = "agent-session.item-detail.v1"
     public static let commands = "agent-session.commands-on-request.v1"
@@ -483,15 +487,24 @@ extension OrcaLinkConnection {
 
     /// A file stored with a message (an attached image), for its preview. nil when it is not an image.
     public func chatAttachment(path: String) async throws -> (data: Data, mime: String)? {
-        let r = try await call(ChatMethod.attachmentRead, params: ["path": path], timeout: 30)
+        let r: LinkJSON
+        do { r = try await call(ChatMethod.attachmentRead, params: ["path": path], timeout: 30) } catch let e as RPCError where e.message == ChatImages.tooLarge && supports(ChatCapability.attachmentParts) {
+            return try await ChatImages.parts { try await self.call(ChatMethod.attachmentPart, params: $0.merging(["path": path]) { $1 }, timeout: 30) }
+                .map { ($0.data, ChatImages.mime(path)) }
+        }
         guard r["isImage"].isTrue || r["mimeType"].string.hasPrefix("image/"), let d = Data(base64Encoded: r["content"].string) else { return nil }
         return (d, r["mimeType"].optString ?? "image/png")
     }
 
     /// An image on the chat's host that isn't in the attachment store (`worktree`: `id:<worktree id>`), whole in one
-    /// reply as Orca mobile reads it. nil when it is not an image; a refusal (not allowed, too large) throws.
+    /// reply, or in parts when it is too large for one. nil when it is not an image; a refusal (not allowed, too large on a
+    /// host that reads no parts, which answers as if none were asked) throws.
     public func chatHostImage(worktree: String, path: String) async throws -> (data: Data, mime: String)? {
-        let r = try await call(ChatMethod.readChatImage, params: ["worktree": worktree, "path": path], timeout: 30)
+        let at = ["worktree": worktree, "path": path], r: LinkJSON
+        do { r = try await call(ChatMethod.readChatImage, params: at, timeout: 30) } catch let e as RPCError where e.message == ChatImages.tooLarge {
+            return try await ChatImages.parts { try await self.call(ChatMethod.readChatImage, params: ["worktree": worktree, "path": path, "range": $0], timeout: 30) }
+                .map { ($0.data, $0.mime ?? ChatImages.mime(path)) }
+        }
         guard r["isImage"].isTrue, let mime = r["mimeType"].optString, let d = Data(base64Encoded: r["content"].string) else { return nil }
         return (d, mime)
     }
@@ -835,6 +848,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
     public var cliTooOld: ChatCliTooOld?
     /// The provider's safety check stopped the reply: the phone says what helps in its chat.
     public var safetyStop: Bool?
+    /// The agent could not start, for a reason no setup step fixes: old news once it has run again.
+    public var startFailed: Bool?
     /// Files a bot sent to its chat app (Slack, Telegram…) mid-turn; `text` is then the words that went with them.
     public var sentFiles: [ChatSentFile]?
     /// A `/clear`, or the end of the history a fork copied: no rewind goes past it.
@@ -934,6 +949,8 @@ public struct ChatItem: Codable, Equatable, Sendable {
             if !b["contextClear"].isNull || b["presentation"].string == "forked-from" { rewindFloor = true }
             let failure = b["failure"]
             cliTooOld = ChatCliTooOld(failure["cliTooOld"])
+            if id.removingPercentEncoding?.hasPrefix("orca:start-failure:") == true, cliTooOld == nil,
+               !["notSignedIn", "claudeAccountFolderMissing", "cliMissing", "modelNotSelected"].contains(failure["kind"].string) { startFailed = true }
             // A Stop hook sent the agent back to work: the reply before it was an answer.
             if b["presentation"].string == "hook-sent-back" {
                 replyEnd = true
@@ -1197,6 +1214,32 @@ public enum ChatImages {
     static let raster: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"]
     /// The attachment store's folder name (`AGENT_SESSION_ATTACHMENTS_DIR_NAME`).
     static let storeDir = "agent-session-attachments"
+
+    /// What a host says of an image that doesn't fit in one reply.
+    static let tooLarge = "file_too_large"
+    /// A part's bytes, the most a host gives at once; and the most an image may have in all.
+    static let part = 256 * 1024, most = 20 * 1024 * 1024
+
+    /// An image read in parts, all of the same version of the file (the host refuses one that changed). `read` gets `offset`,
+    /// `length` and, after the first, `expectedSnapshot`. nil when it is over `most`.
+    static func parts(_ read: ([String: Any]) async throws -> LinkJSON) async throws -> (data: Data, mime: String?)? {
+        var data = Data(), snapshot: String?, mime: String?
+        while true {
+            var ask: [String: Any] = ["offset": data.count, "length": part]
+            if let snapshot { ask["expectedSnapshot"] = snapshot }
+            let r = try await read(ask)
+            guard r["size"].int <= most else { return nil }
+            guard let bytes = Data(base64Encoded: r["contentBase64"].string), !bytes.isEmpty, snapshot == nil || r["snapshot"].optString == snapshot else {
+                throw RPCError(code: "invalid_runtime_response", message: "The image came in parts that don't fit.")
+            }
+            data.append(bytes)
+            snapshot = r["snapshot"].optString
+            mime = mime ?? r["mimeType"].optString
+            if r["eof"].isTrue { return (data, mime) }
+        }
+    }
+
+    static func mime(_ path: String) -> String { let e = ext(path); return "image/" + (e == "jpg" ? "jpeg" : e) }
 
     public static func viewed(tool: String, input: LinkJSON, state: String?, stored: [String]) -> [String] {
         let o = input.object
@@ -1472,6 +1515,8 @@ public struct ChatChoice: Codable, Equatable, Sendable {
 /// What the composer's chips switch (`agentSession.setOption` keys `model`, `effort`, `ultracode`, `permissionMode`, `interactionMode`).
 public struct ChatOptions: Codable, Equatable, Sendable {
     public var model: String?
+    /// The model that answers in place of `model` while that one can't (Claude's own fallback, an OMP chat's retry).
+    public var answering: String?
     public var models: [ChatChoice]
     /// The reasoning effort the next turn uses: the chat's pick, else what the agent reports, else the model's default.
     public var effort: String?
@@ -1502,6 +1547,8 @@ public struct ChatOptions: Codable, Equatable, Sendable {
         model = id
         models = Self.listed(j["models"].array, current: id)
         let current = j["models"].array.first { $0["id"].optString == id }
+        let other = cur["answeringModel"].optString ?? cur["fallbackModel"].optString
+        answering = id == nil || other == id || other == current?["resolvedModel"].optString ? nil : other
         let levels = ((current?["efforts"].array ?? []) + (current?["chatEfforts"].array ?? [])).compactMap { e in
             e["value"].optString.map { ChatChoice(value: $0, label: e["label"].optString ?? $0) }
         }

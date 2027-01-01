@@ -912,6 +912,8 @@ export function silentReply(text, growing = false, bot = false) {
 export function chatRows(itemsIn, now = Date.now(), bot = false) {
   const items = [...itemsIn].filter((it) => !blankText(it)).sort(order)
   const rows = [], cur = new Map(), recs = new Map(), steers = new Map()
+  // Why the agent couldn't start, until it has run again (or the chat was cleared, or another start failed): then it is old news, as in Orca.
+  const since = items.findLast((it) => it.kind === 'turn' || it.rewindFloor || it.startFailed)
   const turnOf = (id) => {
     let t = cur.get(id)
     if (!t) { const s = steers.get(id); t = { id: s ? `${id}:${s.id}` : id, tid: id, items: [], start: s?.at, answers: !!s && !agentMessage(s) }; cur.set(id, t); rows.push({ kind: 'turn', t }) }
@@ -933,6 +935,7 @@ export function chatRows(itemsIn, now = Date.now(), bot = false) {
     }
     else if (it.kind === 'message' && it.role === 'assistant') rows.push({ kind: 'reply', id: it.id, item: it })
     else if (it.kind === 'approval' || it.kind === 'question') rows.push({ kind: it.kind, id: it.id, item: it })
+    else if (it.startFailed && it !== since) continue
     else if (it.kind === 'status') { const n = statusRow(it); if (n) rows.push(n) }
   }
   // A person asked when their message comes right before the turn: a Claude turn names its opener by the provider's id, not the message's.
@@ -992,6 +995,10 @@ function turnRows(t, now) {
   for (const s of t.items) if (s.kind === 'status') { const n = statusRow(s); if (n) out.push(n) }
   if (last) out.push({ kind: 'reply', id: last.id, item: last, live: running && last === t.items[t.items.length - 1] })
   if (under) out.push(head)
+  // The turn ended on a call that failed, with nothing said after it: the call shows under the words, as in Orca, not only in the folded steps.
+  const fell = steps.findLast((it) => it.kind === 'tool-call' && !it.sub)
+  if (!running && t.end == null && last && fell && stepFailed(fell) && !['cancellation', 'superseded'].includes(t.turn?.outcome) &&
+    !t.items.some((it) => order(it, fell) > 0 && (it === last || (it.kind === 'status' && statusRow(it))))) out.push({ kind: 'failed', id: `${t.id}:failed`, item: fell, of: head.id })
   for (const p of late) out.push({ kind: p.kind, id: p.id, item: p })
   // A running turn's changed files wait for its end, as in Orca: a card under the words being read would grow and move.
   const files = running ? [] : changedFiles(t.items)
@@ -1064,9 +1071,13 @@ const mailSender = (a, m) => {
 /** The first `n` characters, never half an emoji. */
 const cutAt = (s, n) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, '')
 
+/** The line that only names a GitHub alert's kind (`> [!NOTE]`). */
+const ALERT = /^[ \t]{0,3}>[ \t]*\[!(?:note|tip|important|warning|caution)\][ \t]*\r?$/i
+
 /** A message's first line with words, Markdown marks dropped, for a one-line title. */
 export function firstLine(text) {
   for (const raw of String(text ?? '').split('\n')) {
+    if (ALERT.test(raw)) continue
     const line = raw.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '').replace(/[*_`~]/g, '').trim()
     if (/[\p{L}\p{N}]/u.test(line) && !/^─+$/.test(line)) return line.length > 200 ? `${cutAt(line, 200)}…` : line
   }
@@ -1856,6 +1867,7 @@ export function returnedMessage(it, pasted, cards = false) {
  *  link targets go; a table row reads its cells joined with " · "; blank lines fold. */
 export function plainText(src) {
   return String(src ?? '').replace(/\r\n?/g, '\n')
+    .replace(new RegExp(ALERT, 'gim'), '')
     .replace(/^[ \t]{0,3}(`{3,}|~{3,}).*$/gm, '')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')

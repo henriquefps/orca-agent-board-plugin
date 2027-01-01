@@ -189,8 +189,11 @@ export function chatRedraw() { if (C) render() }
 /** A `chat.frame` line. */
 export function chatLine(m) {
   if (m.type !== 'chat.frame' || !C || m.key !== C.key) return
-  if (m.pickLost) return ui.toast(t('Your choice could not be saved for new chats.'), 'danger', 5)
+  if (m.pickLost) return ui.toast(t(m.pickUnsure ? "Orca couldn't confirm that your choice was saved for new chats." : 'Your choice could not be saved for new chats.'), 'danger', 5)
+  const worked = C.working
   applyFrame(C, m)
+  // Another model may have answered this turn, or been switched to.
+  if ((worked && !C.working) || m.items?.some((it) => it.switched)) loadOptions()
   if ('limit' in m) C.autoPending = null // the host said where the automatic continue stands now
   if (C.pending.length) C.pending = settlePending(C.pending, C)
   laterArrived(m)
@@ -424,7 +427,30 @@ function followPin(rows, status, scroll) {
   }
 }
 
-function render(scrollTo) {
+// MARK: A tap counts on a button only when the finger came down on what was there: a prompt that just arrived, the queued
+// message that moved up, or Stop where Send was is not what the person aimed at (Orca mobile's rule).
+
+const AIMED = ['approve', 'signin', 'decline', 'choose', 'answer', 'send', 'stop', 'sendqueued', 'sendall', 'continue', 'auto', 'go-ahead', 'cli']
+const AIMED_AT = AIMED.map((c) => `#chat [data-c="${c}"]:not(.ed-foot *)`).join()
+const buttonKey = ({ dataset: d }) => [d.c, d.item || d.id || d.turn, d.q, d.opt].join('|')
+const whereAimed = () => new Map([...document.querySelectorAll(AIMED_AT)].map((b) => [buttonKey(b), b.getBoundingClientRect().top]))
+/** When each came to lie where it is. */
+const cameAt = new Map()
+let touchedAt = -Infinity
+document.addEventListener('touchstart', () => { touchedAt = performance.now() }, { capture: true, passive: true })
+
+/** Draws, and notes the buttons that are new or moved by most of their height; the person's own scroll is no move.
+ *  shortcut: what moves them outside a drawing (an image that loads above) isn't noted. */
+function settle(draw) {
+  const was = whereAimed()
+  draw()
+  for (const [k, y] of whereAimed()) if (!was.has(k) || Math.abs(y - was.get(k)) > 32) cameAt.set(k, performance.now())
+}
+/** The click is a finger's that came down before the button had been there for a moment; a mouse or a key always counts. */
+const cameUnder = (b) => performance.now() - touchedAt < 1000 && touchedAt - (cameAt.get(buttonKey(b)) ?? -Infinity) < 400
+
+const render = (scrollTo) => settle(() => draw(scrollTo))
+function draw(scrollTo) {
   const v = $('#chat')
   if (!v || !C) return
   const scroll = $('.chat-scroll', v)
@@ -447,7 +473,8 @@ function render(scrollTo) {
     : !C.live && ui.offline() ? `<div class="empty reconnecting" data-saved="offline">${icon('wifi-slash')}<span>${esc(offlineLabel(t, C.savedAt))}</span></div>`
     : !C.live ? `<div class="empty reconnecting" data-saved="updating">${icon('circle-notch', 'spin')}<span>${esc(t('Updating…'))}</span></div>` : ''
   // The computer's own setting may turn the changed-files card off.
-  const all = [...chatItems(C), ...shown], rows = chatRows(all, Date.now(), !!h?.mobile?.botId || groupMember(h)).filter((r) => r.kind !== 'files' || C.options?.turnDiffs !== false)
+  const all = [...chatItems(C), ...shown], rows = chatRows(all, Date.now(), !!h?.mobile?.botId || groupMember(h))
+    .filter((r) => (r.kind !== 'files' || C.options?.turnDiffs !== false) && (r.kind !== 'failed' || !C.open.has(r.of)))
   // The usage limit the person can act on, and a running row at the end: the provider retry the agent waits on (Orca
   // shows it over the rest), else the agent compacting its context.
   C.cut = usageLimitCut(all, C.working)
@@ -471,7 +498,7 @@ function render(scrollTo) {
   }
   askFiles(rows)
   drawCard(v, status)
-  drawComposer(status)
+  composer(status)
   followPin(rows, status, scroll)
   const top = fitRoom(scroll)
   if (C.pin?.held) scroll.scrollTop = top
@@ -559,6 +586,7 @@ function rowHtml(r) {
     case 'agent': return agentHtml(r)
     case 'reply': return replyHtml(r.item, r.live)
     case 'steps': return stepsHtml(r)
+    case 'failed': return stepHtml(r.item)
     case 'images': return imagesHtml(r)
     case 'approval': return approvalHtml(r.item)
     case 'question': return questionHtml(r.item)
@@ -826,20 +854,24 @@ function stepsHtml(r) {
       h += `<div class="step msg ${thought ? 'dim' : ''}">${thought ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}<div class="md">${markdown(s.text || '', { files: C.files, people: C.people })}</div></div>`
       continue
     }
-    const shown = C.tools.has(s.id)
-    const full = C.full.get(s.id)
-    // What the step was for first (the agent's words), its command under it; a failed one in red with its error line.
-    const failed = stepFailed(s), w = stepWords(s), err = failed && !shown ? failureLine(s.output) : null
-    const st = failed ? icon('x-circle', 'c-failed') : s.state === 'running' ? icon('circle-notch', 'spin c-working') : s.state === 'failed' ? icon('stop', 'dim') : icon('check', 'dim')
-    h += `<div class="step${failed ? ' failed' : ''}"><button class="tool" data-c="tool" data-item="${esc(s.id)}" aria-expanded="${shown}">${st}${s.description ? `<span class="what"><span class="for">${esc(w.title)}</span>${w.sub ? `<span class="sum mono">${esc(w.sub)}</span>` : ''}</span>`
-      : `<span class="name">${esc(s.name || s.kind)}</span><span class="sum mono">${esc(w.title)}</span>`}${failed && s.exitCode ? `<span class="c-failed">${esc(t('exit %d', s.exitCode))}</span>` : ''}${s.took >= 1000 ? `<span class="took">${esc(duration(s.took))}</span>` : ''}</button>`
-    if (err) h += `<div class="err mono">${esc(err)}</div>`
-    if (shown) {
-      const out = toolOutputText(full?.output ?? s.output)
-      h += out ? `<pre class="code out"><code>${esc(out)}</code></pre>` : `<div class="dim small">${esc(t('No output.'))}</div>`
-      if ((full ?? s).truncated && !full) h += `<button class="quiet" data-c="full" data-item="${esc(s.id)}">${esc(t('Show full output'))}</button>`
-    }
-    h += '</div>'
+    h += stepHtml(s)
+  }
+  return h + '</div>'
+}
+
+/** A call: what it was for first (the agent's words), its command under it; a failed one in red with its error line. */
+function stepHtml(s) {
+  const shown = C.tools.has(s.id)
+  const full = C.full.get(s.id)
+  const failed = stepFailed(s), w = stepWords(s), err = failed && !shown ? failureLine(s.output) : null
+  const st = failed ? icon('x-circle', 'c-failed') : s.state === 'running' ? icon('circle-notch', 'spin c-working') : s.state === 'failed' ? icon('stop', 'dim') : icon('check', 'dim')
+  let h = `<div class="step${failed ? ' failed' : ''}"><button class="tool" data-c="tool" data-item="${esc(s.id)}" aria-expanded="${shown}">${st}${s.description ? `<span class="what"><span class="for">${esc(w.title)}</span>${w.sub ? `<span class="sum mono">${esc(w.sub)}</span>` : ''}</span>`
+    : `<span class="name">${esc(s.name || s.kind)}</span><span class="sum mono">${esc(w.title)}</span>`}${failed && s.exitCode ? `<span class="c-failed">${esc(t('exit %d', s.exitCode))}</span>` : ''}${s.took >= 1000 ? `<span class="took">${esc(duration(s.took))}</span>` : ''}</button>`
+  if (err) h += `<div class="err mono">${esc(err)}</div>`
+  if (shown) {
+    const out = toolOutputText(full?.output ?? s.output)
+    h += out ? `<pre class="code out"><code>${esc(out)}</code></pre>` : `<div class="dim small">${esc(t('No output.'))}</div>`
+    if ((full ?? s).truncated && !full) h += `<button class="quiet" data-c="full" data-item="${esc(s.id)}">${esc(t('Show full output'))}</button>`
   }
   return h + '</div>'
 }
@@ -1003,7 +1035,8 @@ function questionHtml(it) {
 
 // MARK: The composer
 
-function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
+const drawComposer = () => settle(() => composer())
+function composer(status = C && chatStatus([...C.items.values()], C.working)) {
   const v = $('#chat')
   if (!v || !C) return
   const ta = $('#chat-text', v)
@@ -1039,7 +1072,7 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
   const mode = o?.permissionMode
   // One chip in the toolbar: model · effort, the permission mode's shield and Plan first's bulb; the sheet holds them all.
   const model = o?.models?.length ? modelWords(o) : mode ? modeLabel(mode) : ''
-  const chips = model ? `<button class="chip-btn" data-c="model" aria-label="${esc([model, mode && modeLabel(mode), o.plan === true && t('Plan first')].filter(Boolean).join(', '))}">${mode ? icon('shield-check') : ''}<span class="lbl">${esc(model)}</span>${o.plan === true ? icon('lightbulb') : ''}${icon('caret-down')}</button>` : ''
+  const chips = model ? `<button class="chip-btn" data-c="model" aria-label="${esc([model, o.answering && t('Answering model: %@', answeringLabel(o)), mode && modeLabel(mode), o.plan === true && t('Plan first')].filter(Boolean).join(', '))}">${mode ? icon('shield-check') : ''}<span class="lbl">${esc(model)}</span>${o.plan === true ? icon('lightbulb') : ''}${icon('caret-down')}</button>` : ''
   const ch = $('.chips', v)
   if (ch._html !== chips) { ch.innerHTML = chips; ch._html = chips }
   v.style.setProperty('--composer-h', `${$('.composer', v).offsetHeight}px`)
@@ -1068,8 +1101,10 @@ function drawComposer(status = chatStatus([...C.items.values()], C.working)) {
 
 /** The current effort's label, or '' when the host or the model offers no levels. */
 const effortLabel = (o) => (o.efforts?.length && o.effort && (o.efforts.find((e) => e.value === o.effort)?.label || o.effort)) || ''
-/** The model chip's words: the model, its effort, and Ultracode while it is on. */
-const modelWords = (o) => [o.models.find((m) => m.value === o.model)?.label || o.model || t('Model'), effortLabel(o), o.ultracode && t('Ultracode')].filter(Boolean).join(' · ')
+/** The model that answers in place of the picked one. */
+const answeringLabel = (o) => o.models.find((m) => m.value === o.answering)?.label || modelLabel(C.header?.agent, o.answering)
+/** The model chip's words: the model (and the one answering in its place), its effort, and Ultracode while it is on. */
+const modelWords = (o) => [(o.models.find((m) => m.value === o.model)?.label || o.model || t('Model')) + (o.answering ? ` → ${answeringLabel(o)}` : ''), effortLabel(o), o.ultracode && t('Ultracode')].filter(Boolean).join(' · ')
 
 const modeLabel = (m) => ({ ask: t('Ask before edits'), 'accept-edits': t('Accept edits'), auto: t('Auto'), 'full-access': t('Full access') }[m] || m)
 
@@ -2103,7 +2138,7 @@ function modelSheet() {
   ui.openSheet(t('Model and mode'), (box) => {
     const older = (o.models || []).filter((m) => m.older), fold = older.length > 0 && !older.some((m) => m.value === o.model)
     box.insertAdjacentHTML('beforeend', (o.models?.length ? ui.group([...modelRows(o.models.filter((m) => !m.older)),
-      ...(fold ? [ui.row(t('More models'), { act: 'chat-more-models', value: older.length })] : modelRows(older))], { title: t('Model') }) + '<div class="cli"></div>' : '') +
+      ...(fold ? [ui.row(t('More models'), { act: 'chat-more-models', value: older.length })] : modelRows(older))], { title: t('Model'), note: o.answering && t('Answering model: %@', answeringLabel(o)) }) + '<div class="cli"></div>' : '') +
       (o.efforts?.length ? ui.group(o.efforts.map((e) => ui.row(e.label, { act: 'chat-set', data: { k: 'effort', v: e.value }, checked: e.value === o.effort })), { title: t('Reasoning effort') }) : '') +
       (o.ultracode != null ? ui.group(ui.row(t('Ultracode'), { act: 'chat-set', data: { k: 'ultracode', v: String(!o.ultracode) }, on: o.ultracode })) : '') +
       (o.permissionModes?.length ? ui.group(o.permissionModes.map((m) => ui.row(modeLabel(m), { act: 'chat-set', data: { k: 'permissionMode', v: m }, checked: m === o.permissionMode })), { title: t('Permissions') }) : '') +
@@ -2246,7 +2281,7 @@ let promptTap = { item: null, at: 0 }
 
 async function onClick(e) {
   const b = e.target.closest('[data-c]')
-  if (!b || !C) return
+  if (!b || !C || (AIMED.includes(b.dataset.c) && cameUnder(b))) return
   const d = b.dataset
   // An answered prompt shrinks and the next one slides under the finger: the second half of a double tap answers nothing.
   if (b.closest('.prompt')) {

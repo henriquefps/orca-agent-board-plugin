@@ -729,6 +729,7 @@ PT.update({
 "%@ → %@ tokens": "%@ → %@ tokens", "from %@ tokens": "de %@ tokens", "now %@ tokens": "agora %@ tokens",
 "Codex configuration warning": "Aviso de configuração do Codex", "Codex deprecation notice": "Aviso de descontinuação do Codex",
 "Hook: %@": "Hook: %@", "exit %d": "saída %d", "Your choice could not be saved for new chats.": "Sua escolha não pôde ser salva para os novos chats.",
+"Orca couldn't confirm that your choice was saved for new chats.": "O Orca não conseguiu confirmar se sua escolha foi salva para os novos chats.", "Answering model: %@": "Modelo que responde: %@",
 "Requires %@ %@ or later": "Requer %@ %@ ou mais novo", "%@ requires %@ %@ or later.": "%@ requer %@ %@ ou mais novo.", "%@ requires a newer %@.": "%@ requer um %@ mais novo.",
 "%@ updated. Send again.": "%@ atualizado. Envie de novo.", "%@ updated. Start a new chat to use the new version.": "%@ atualizado. Comece um novo chat para usar a nova versão.",
 "Update failed": "A atualização falhou", "Copy command": "Copiar comando", "Open page": "Abrir página",

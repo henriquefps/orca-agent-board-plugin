@@ -492,9 +492,10 @@ public final class ChatHub {
             let w = try await port.chatSetOption(sid, fence: fence, key: optionKey, value: value)
             if case .accepted = w, let agent = o.target.header.agent ?? createdAgents[sid] {
                 Task { @MainActor [weak self] in
-                    if await Self.rememberPick(port, sid, agent: agent, key: optionKey, value: value) { return }
+                    guard let lost = await Self.rememberPick(port, sid, agent: agent, key: optionKey, value: value) else { return }
                     var out = FrameOut(key: key)
                     out.pickLost = true
+                    out.pickUnsure = lost == .unsure ? true : nil
                     if self?.open[client]?[key] != nil { self?.deliver(client, Wire.line(out)) }
                 }
             }
@@ -891,16 +892,18 @@ public final class ChatHub {
 
     /// Tells the host a `model`, `effort` or `ultracode` pick, as Orca's phone does after the chat took it; the last two go under the
     /// chat's current model. Never in the way: a host that can't keep it, or a chat that can't say its model, changes nothing.
-    /// False when the host tried and could not save it.
-    static func rememberPick(_ port: ChatPort, _ sid: String, agent: String, key: String, value: String) async -> Bool {
-        guard ["model", "effort", "ultracode"].contains(key) else { return true }
+    /// What to say when it isn't known to be saved: the host could not (`failed`), or its answer never came (`unsure`).
+    enum PickLost { case failed, unsure }
+    static func rememberPick(_ port: ChatPort, _ sid: String, agent: String, key: String, value: String) async -> PickLost? {
+        guard ["model", "effort", "ultracode"].contains(key) else { return nil }
         let model: String?
         if key == "model" { model = value } else { model = try? await port.chatOptions(sid).model }
-        guard let model, !model.isEmpty else { return true }
+        guard let model, !model.isEmpty else { return nil }
         do { try await port.chatRememberPick(sid, agent: agent, modelId: model, key: key, value: value) } catch let e as RPCError {
-            return ["invalid_argument", "method_not_found", "forbidden"].contains(e.code)
-        } catch { return false }
-        return true
+            if ["invalid_argument", "method_not_found", "forbidden"].contains(e.code) { return nil }
+            return ["runtime_timeout", "remote_runtime_unavailable", "invalid_runtime_response"].contains(e.code) ? .unsure : .failed
+        } catch { return .failed }
+        return nil
     }
 
     /// A new chat in a workspace (`agent` defaults to the host's first, usually Claude). Returns its key.
@@ -961,8 +964,10 @@ struct FrameOut: Encodable {
     var turn: ChatItem?
     /// A model or effort the chat took could not be saved for new chats.
     var pickLost: Bool?
+    /// With `pickLost`: the host never answered, so it may have saved it.
+    var pickUnsure: Bool?
 
-    enum CodingKeys: String, CodingKey { case pickLost, type, key, page, items, removed, whole, epoch, queued, working, reconnecting, ended, tasks, finished, workers, suggestion, compacting, retry, limit, turn }
+    enum CodingKeys: String, CodingKey { case pickLost, pickUnsure, type, key, page, items, removed, whole, epoch, queued, working, reconnecting, ended, tasks, finished, workers, suggestion, compacting, retry, limit, turn }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(type, forKey: .type)
@@ -984,6 +989,7 @@ struct FrameOut: Encodable {
         if let r = retry { if let v = r.value { try c.encode(v, forKey: .retry) } else { try c.encodeNil(forKey: .retry) } }
         try c.encodeIfPresent(turn, forKey: .turn)
         try c.encodeIfPresent(pickLost, forKey: .pickLost)
+        try c.encodeIfPresent(pickUnsure, forKey: .pickUnsure)
         if let l = limit { if let v = l.value { try c.encode(v, forKey: .limit) } else { try c.encodeNil(forKey: .limit) } }
     }
 }
