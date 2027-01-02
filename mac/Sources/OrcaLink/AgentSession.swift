@@ -71,6 +71,8 @@ public enum ChatCapability {
     public static let structured = "agent-session.structured.v1"
     /// `delivery: queue-if-active` on send, and the queued-message methods.
     public static let queued = "agent-session.queued-messages.v2"
+    /// `writtenBehindTurn` on send: written while a turn ran, so a turn that fails first leaves it behind the messages already waiting.
+    public static let behindTurn = "agent-session.send-behind-turn.v1"
     /// `agentSession.queuedMessagesSendAll`, and the queue's `batchRevision` and `batchBlock` on its first card.
     public static let queueBatch = "agent-session.queue-batch.v1"
     /// Send all may join the running turn (`liveTurnId`); older hosts refuse it until the agent finishes.
@@ -108,6 +110,8 @@ public enum ChatCapability {
     public static let attentionAck = "agent-session.attention-ack.phone.v1"
     /// `agentCliUpdate.check` and `run` from a phone.
     public static let cliUpdate = "agent-cli-update.mobile.v1"
+    /// An open Claude chat uses the updated Claude Code from its next message (older hosts need a new chat).
+    public static let cliUpdateChat = "agent-cli-update.chat.v1"
     /// The host serves its bots to phones (`bots.list`, `bots.roster`) and reads `[Bot: <name>](bot:<id>)` in a message.
     public static let bots = "bots.mobile.v1"
     /// The host reads `[Bot: <name>](bot-chat:<bot>/<chat>)` (one of a bot's chats) and serves `bots.chats`.
@@ -292,12 +296,20 @@ extension OrcaLinkConnection {
     /// takes it. `operationId`: the host takes a message sent again under the same id only once.
     public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String] = [], queue: Bool,
                          continuing: String? = nil, operationId: String? = nil) async throws -> ChatWrite {
+        try await chatSend(sessionId, fence: fence, text: text, imagePaths: imagePaths, queue: queue, continuing: continuing, operationId: operationId,
+                           behindTurn: false)
+    }
+
+    /// `behindTurn`: a queued message the person wrote while a turn ran, said where the host takes it.
+    public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?,
+                         operationId: String?, behindTurn: Bool) async throws -> ChatWrite {
         var blocks: [[String: Any]] = []
         let stored = text.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression)
         if !stored.isEmpty { blocks.append(["type": "text", "text": stored]) }
         for p in imagePaths { blocks.append(["type": "image-ref", "path": p]) }
         var fields: [String: Any] = ["body": ["kind": "message", "role": "user", "blocks": blocks]]
         if queue { fields["delivery"] = "queue-if-active" }
+        if queue, behindTurn, supports(ChatCapability.behindTurn) { fields["writtenBehindTurn"] = true }
         if let continuing, supports(ChatCapability.limitContinuation) { fields["usageLimitContinuationOfTurnItemId"] = continuing }
         // Orca answers an idle chat's send only once its agent took the message, and holds it for up to 120 s
         // (a cold start): a shorter wait here reports a failure for a message that was delivered.

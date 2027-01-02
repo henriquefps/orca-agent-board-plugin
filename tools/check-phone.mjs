@@ -1201,6 +1201,45 @@ for (const dark of [false, true]) {
   ok(left.includes(other) && await page.evaluate(() => document.querySelector('#chat').hidden), `a double tap on Back leaves one page, a later tap the next (${left === `#chat=${other}`})`)
   await ctx.close()
 }
+// Orca mobile 0.0.90: a message written behind a running turn says so, the command a sent message opens with is marked, and a visual in
+// Claude's words between its steps is drawn in the opened steps.
+for (const dark of [false, true]) {
+  const width = dark ? 320 : 390, tag = `0.0.90 ${width}px ${dark ? 'dark' : 'light'}`
+  const ctx = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light' })
+  const page = await ctx.newPage(), sends = []
+  let push
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer()
+    push = (o) => ws.send(JSON.stringify(o))
+    ws.onMessage((m) => { const j = JSON.parse(m); if (j.type !== 'chat.send') return server.send(m); sends.push(j); push({ type: 'reply', id: j.id, ok: true, result: {} }) })
+  })
+  const at = Date.now(), item = (id, idx, o) => ({ id, rev: 1, seq: 9000, idx, at, sub: false, ...o })
+  await page.goto(base, { waitUntil: 'networkidle' }); await page.waitForSelector('#items > *', { timeout: 15000 })
+  const key = await page.evaluate(() => document.querySelector('.card[data-id$="c-promo"]').dataset.id)
+  await page.evaluate((id) => { location.hash = `#chat=${encodeURIComponent(id)}` }, key); await page.waitForSelector('#chat .row'); await page.waitForTimeout(600)
+  const frame = (o) => push({ type: 'chat.frame', key, ...o })
+  const send = async (text) => { await page.fill('#chat-text', text); await page.waitForTimeout(500); await page.click('#chat .cfield [data-c="send"]'); await page.waitForTimeout(300) }
+
+  frame({ queued: [], working: false, items: [] }); await page.waitForTimeout(300); await send('First')
+  frame({ queued: [], working: true, items: [item('s1', 1, { kind: 'message', role: 'user', text: 'First' })] }); await page.waitForTimeout(300); await send('Second')
+  ok(sends.length === 2 && !('behind' in sends[0]) && sends[1].behind === true, `${tag}: only a message written while the agent works says it waits behind the turn (${sends.map((s) => s.behind)})`)
+
+  const words = '::orca-visual{file="shot.png" title="The plan"}'
+  const turn = (o) => item('V', 11, { kind: 'turn', startedAt: at - 9000, ...o })
+  const steps = [item('ask', 10, { kind: 'message', role: 'user', text: '/review the checkout page' }), item('say', 12, { kind: 'message', role: 'reasoning', narration: true, turn: 'V', text: `Here is the plan.\n\n${words}` }),
+    item('run', 13, { kind: 'tool-call', name: 'Bash', summary: 'npm test', state: 'completed', turn: 'V' })]
+  const open = () => page.evaluate(() => { const r = document.querySelector('#chat [data-row="V:steps"]'), h = r.querySelector('.steps-head'); if (h.getAttribute('aria-expanded') === 'false') h.click()
+    return { raw: r.textContent.includes('::orca'), named: r.textContent.includes('The plan'), frames: r.querySelectorAll('.visual iframe').length } })
+  frame({ queued: [], working: true, items: [...steps, item('say2', 14, { kind: 'message', role: 'reasoning', narration: true, turn: 'V', text: 'Now the tests.' }), turn({ state: 'running' })] }); await page.waitForTimeout(400)
+  await open(); const live = await open()
+  frame({ working: false, items: [item('end', 15, { kind: 'message', role: 'assistant', turn: 'V', text: 'All good.' }), turn({ state: 'completed', outcome: 'success', endedAt: at })] }); await page.waitForTimeout(600)
+  const done = await open(), drawn = await page.waitForSelector('#chat [data-row="V:steps"] .visual.ready', { timeout: 10000 }).then(() => true, () => false)
+  ok(!live.raw && live.named && live.frames === 0 && !done.raw && done.frames === 1 && drawn, `${tag}: a visual in the steps is named while the turn runs and drawn once it ended (${JSON.stringify(live)}, ${JSON.stringify(done)}, ${drawn})`)
+  const chip = await page.evaluate(() => [...document.querySelectorAll('#chat [data-row="ask"] .mention')].map((e) => e.textContent).join()), wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
+  ok(chip === '/review' && !wide, `${tag}: the command a sent message opens with is marked, nothing overflows (${chip}, ${wide})`)
+  if (shots) { await page.evaluate(() => document.querySelector('#chat [data-row="ask"]').scrollIntoView()); await page.waitForTimeout(300); await page.screenshot({ path: `${shots}/phone-chat-steps-visual-${dark ? 'dark-320' : 'light'}.png` }) }
+  await ctx.close()
+}
 // The suggested reply fills the field and keeps it selected: the chat's chip, a card's Reply button (prefill) and the
 // ghost `↳` in an empty reply field. The demo's chats all work and wait on a prompt (no chip then), so the page sees
 // them answered and idle, with a suggestion on the chat's own stream (the host's `promptSuggestion`). The chip comes

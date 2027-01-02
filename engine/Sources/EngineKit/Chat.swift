@@ -64,6 +64,9 @@ public protocol ChatPort: AnyObject, Sendable {
     /// `continuing`: the usage-limited turn the message continues (the limit card's Continue). `operationId`: the host takes
     /// a message sent again under the same id only once (nil: a new one).
     func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?, operationId: String?) async throws -> ChatWrite
+    /// `behindTurn`: a queued message written while a turn ran, which keeps its place in the queue if that turn fails first.
+    func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?, operationId: String?,
+                  behindTurn: Bool) async throws -> ChatWrite
     func chatCancel(_ sessionId: String, fence: Int64?) async throws -> ChatWrite
     func chatDeleteQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
     func chatSendQueued(_ sessionId: String, fence: Int64?, messageId: String) async throws -> ChatWrite
@@ -121,6 +124,10 @@ public protocol ChatPort: AnyObject, Sendable {
 }
 
 extension ChatPort {
+    public func chatSend(_ sessionId: String, fence: Int64?, text: String, imagePaths: [String], queue: Bool, continuing: String?, operationId: String?,
+                         behindTurn: Bool) async throws -> ChatWrite {
+        try await chatSend(sessionId, fence: fence, text: text, imagePaths: imagePaths, queue: queue, continuing: continuing, operationId: operationId)
+    }
     /// A port without files is a computer that is away.
     public func hostFiles(_ method: String, _ params: LinkJSON) async throws -> LinkJSON { throw RPCError(code: "remote_runtime_unavailable", message: "No files here.") }
     /// A port without dispatches: the chat lists its workspace's child workspaces instead.
@@ -257,7 +264,7 @@ extension Engine {
         guard port.supports(ChatCapability.structured) else { throw IntentError("unsupported", L("This computer's Orca has no chats for paired devices.")) }
         let caps = [ChatCapability.queued, ChatCapability.queueBatch, ChatCapability.queueBatchLive, ChatCapability.attachments, ChatCapability.item, ChatCapability.commands,
                     ChatCapability.modelCatalog, ChatCapability.permissionModes, ChatCapability.accountUsage,
-                    ChatCapability.limitCancel, ChatCapability.limitResume, ChatCapability.rewind, ChatCapability.rewindFiles, ChatCapability.attentionAck, ChatCapability.cliUpdate].filter(port.supports)
+                    ChatCapability.limitCancel, ChatCapability.limitResume, ChatCapability.rewind, ChatCapability.rewindFiles, ChatCapability.attentionAck, ChatCapability.cliUpdate, ChatCapability.cliUpdateChat].filter(port.supports)
         let others = w.agents.filter { $0.kind == .chat }.sorted { $0.updatedAt > $1.updatedAt }.map {
             ChatSibling(key: $0.id, title: $0.title ?? L("Chat"), status: cardModel($0, w, snap, inputs.family, hidden: [], grouped: false,
                                                                                       title: $0.title, now: inputs.now).status.rawValue,
@@ -273,9 +280,11 @@ extension Engine {
     }
 
     /// Sends a message to a chat, queued while it is busy where its host can. `steer`: into the running turn instead.
-    func deliver(_ target: ChatTarget, _ key: String, _ text: String, images: [String] = [], fence: Int64?, continuing: String? = nil, steer: Bool = false) async throws {
+    /// `behindTurn`: the person wrote it while a turn ran.
+    func deliver(_ target: ChatTarget, _ key: String, _ text: String, images: [String] = [], fence: Int64?, continuing: String? = nil, steer: Bool = false,
+                 behindTurn: Bool = false) async throws {
         switch try await target.port.chatSend(target.sessionId, fence: fence, text: text, imagePaths: images, queue: !steer && target.port.supports(ChatCapability.queued),
-                                              continuing: continuing, operationId: nil) {
+                                              continuing: continuing, operationId: nil, behindTurn: behindTurn) {
         case .accepted: break
         case .refused(let code, let message): throw IntentError(code, message)
         }
@@ -540,7 +549,7 @@ public final class ChatHub {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty else { throw IntentError.bad(L("Nothing to send.")) }
         let continuing = m["continuing"]?.string
         try await engine.deliver(target, key, text, images: images, fence: fence, continuing: continuing?.isEmpty == false ? continuing : nil,
-                                 steer: m["steer"]?.bool == true)
+                                 steer: m["steer"]?.bool == true, behindTurn: m["behind"]?.bool == true)
         return .object([:])
     }
 

@@ -6,7 +6,7 @@
 // what came since (`chat.open {known}`). When the chat has an Inbox row waiting (inbox.js), its AI card shows after the
 // last message: the state, the summary and Go ahead; it is no message (never copied, quoted or queued).
 import { place } from './update.js'
-import { DRAFT_MAX, DRAFT_MAX_AGE, chatPeople, cliNeeds, cliRuns, leadsWith, safeHref, addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, chatItems, cutNeedsOlder, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
+import { DRAFT_MAX, DRAFT_MAX_AGE, chatPeople, cliNeeds, cliRuns, leadingCommand, leadsWith, safeHref, addOlder, plainText, tokenCount, modelLabel, runReason, draftAttachOf, draftAttachments, failedSend, newPending, pendingItem, restoredText, settlePending, agentRow, appendQuote, applyFrame, composerOpen, chatRows, chatStatus, chatToSave, draftOf, duration, editorBox, escapeHtml as esc, filePaths, markdown, offlineLabel, pruneDrafts, quoteMarks, restoreChat, sentText, REWIND_FILES_CAP, returnedMessage, returnedText, rewindBlock, rewindFilesWords, rewindTargets, rewindWords, saveDraft, sendNowInterrupts, steerItem, steering, chatItems, cutNeedsOlder, splitAttachments, splitVisuals, backgroundWork, backgroundSummary, taskKindLabel, taskStateWord, suggestionChip, wantsExpand, agentName, isUsageCommand, usageAccountLabel, usageNote, usageRows, queuedLabel, usageOffered, withUsageCommand, inboxCardShown, offersGoAhead, rowBrief, stepWords, stepFailed, failureLine, turnSummaryWords, usageLimitCut, limitCard, limitHolds, limitNext, limitTitle, noticeLabel, withoutCards, withoutForming, closeOpen, compactionLabel, retryLabel, switchLabel, LIMIT_CONTINUE_TEXT, mentionPick, mentionHits, expandMentions, collapseMentions, livePicks, mentionEdit, mentionAt, mentionGroups, rememberMention, fileRef, inboxAge, interactionCommand, markdownReturn, hiddenEdit, stripHidden, signInTarget, signInState, rowScrollTop, shortCount, suggestionSwipe, sendAllOffer, sendAllWhy, queueRefusal, planChecklist, inline, toolOutputText, groupMember, fitRecords, joinMessages, sameAttach, splitRecords, TASKS_MESSAGE_MAX, imageKind, imageName, pastedFiles, sharedText, mascotHtml } from './lib.js'
 import { effortChip, goAheadButton, inboxPill, inboxRowOfCard, inboxSparkle, inboxWhen, sparkle } from './inbox.js'
 import { cardRecord, chatTasksSheet, taskCard, tasksOfChat, tasksShow } from './tasks.js'
 import { dropChat, keptOf, loadChat, mediaId, saveChat } from './saved.js'
@@ -651,7 +651,7 @@ const agentLabel = () => { const k = C.header?.agent; return k ? AGENT_KIND[k] |
 
 // The person's own Claude Code or Codex on the chat's computer, too old for a model (Orca mobile's Update): `C.cli` is what the
 // computer says of it, `C.cliRun` an update from here ('running', or `{output}` when it failed).
-const CLI_CAP = 'agent-cli-update.mobile.v1', CLI_NAME = { claude: 'Claude Code', codex: 'Codex' }
+const CLI_CAP = 'agent-cli-update.mobile.v1', CLI_CHAT_CAP = 'agent-cli-update.chat.v1', CLI_NAME = { claude: 'Claude Code', codex: 'Codex' }
 
 async function loadCli() {
   const c = C
@@ -706,7 +706,7 @@ function cliHtml(it) {
   const old = it.cliTooOld, name = CLI_NAME[old.agent], cli = old.agent === C.header?.agent ? C.cli : null, { updated, offered } = cliRuns(old, cli)
   if (!name) return `<div class="note dim">${esc(it.text)}</div>`
   const a = offered || C.cliRun ? cliAction() : null
-  const words = updated ? old.agent === 'codex' && !C.tasks.length ? t('%@ updated. Send again.', name) : t('%@ updated. Start a new chat to use the new version.', name)
+  const words = updated ? (old.agent === 'codex' || C.header?.caps?.includes(CLI_CHAT_CAP)) && !C.tasks.length ? t('%@ updated. Send again.', name) : t('%@ updated. Start a new chat to use the new version.', name)
     : old.needs ? t('%@ requires %@ %@ or later.', old.model, name, old.needs) : t('%@ requires a newer %@.', old.model, name)
   const button = a && `<div class="lacts"><button class="btn primary" data-c="cli"${a.busy ? ' disabled' : ''}>${a.busy ? icon('circle-notch', 'spin') : ''}${esc(a.label)}</button></div>`
   return `<div class="limit cli-old"><div class="lh">${icon(updated ? 'check-circle' : 'warning-circle', updated ? 'dim' : 'c-working')}<span>${esc(words)}</span></div>${a?.failed ? `<p class="note">${esc([t('Update failed'), C.cliRun.output].filter(Boolean).join(' · '))}</p>` : ''}${!updated && cli?.why ? `<p class="note">${esc(cli.why)}</p>` : ''}${button || ''}</div>`
@@ -749,7 +749,7 @@ function userHtml(it) {
   const edit = !it.pending && C.targets?.has(it.id) ? `<button class="icon-btn" data-c="rewind" data-item="${esc(it.id)}"${C.targetsWait ? ' aria-disabled="true"' : ''} aria-label="${esc(t('Edit'))}">${icon('pencil-simple')}</button>` : ''
   const words = !it.pending && ownText(it.text).trim() ? `<button class="icon-btn" data-c="copy-msg" data-item="${esc(it.id)}" aria-label="${esc(t('Copy message'))}">${icon('copy')}</button>` : ''
   const copy = edit || words ? `<div class="user-acts">${edit}${words}</div>` : ''
-  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text, { chatTitle, people: C.people })}</div>` : ''}${records.length ? `<div class="sent-tasks">${records.map(sentCard).join('')}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
+  return `<div class="bubble${it.pending ? ` pending ${it.pending}` : ''}">${imgs ? `<div class="imgs">${imgs}</div>` : ''}${text ? `<div class="md">${markdown(text, { chatTitle, people: C.people, command: leadingCommand(text, C.header?.agent) })}</div>` : ''}${records.length ? `<div class="sent-tasks">${records.map(sentCard).join('')}</div>` : ''}${attachments.length ? `<div class="sent-files">${attachments.map(chipHtml).join('')}</div>` : ''}${mark}${it.pending || !it.at ? '' : `<span class="time">${esc(clock(it.at))}</span>`}</div>${copy}`
 }
 
 /** A bot's chat a mention names, by its title in the `@` list when it was read. */
@@ -822,15 +822,19 @@ const copyOpt = () => ({ label: t('Copy'), icon: icon('copy'), wrapLabel: t('Wra
  *  allows one, and the policy every visual comes under (`sandbox allow-scripts`, sw.js gives none without it) takes it away. */
 const visualSandbox = () => `allow-scripts${C.worker ? ' allow-same-origin' : ''}`
 
-function replyHtml(it, live) {
+/** The agent's words with their visuals drawn; `still`: in a row drawn again every second, where a frame would never load: its name stands for it. */
+function proseHtml(it, { live, copy, still } = {}) {
   const dark = document.documentElement.classList.contains('dark') ? 1 : 0
-  const parts = splitVisuals(live ? closeOpen(withoutForming(it.text || '')) : it.text || '').map((p) => p.visual && !C.live && !C.kept.has(mediaId(visualUrl(p.visual, it.id)))
+  return splitVisuals(live ? closeOpen(withoutForming(it.text || '')) : it.text || '').map((p) => p.visual && still ? `<div class="dim small">${icon('image')} ${esc(p.title || p.visual)}</div>` : p.visual && !C.live && !C.kept.has(mediaId(visualUrl(p.visual, it.id)))
     // A visual this phone has no copy of: a placeholder until the chat is live.
     ? `<figure class="visual off">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="dim small">${icon('image')}${esc(t('Shows once the chat is connected.'))}</div></figure>`
     : p.visual ? `<figure class="visual">${p.title ? `<figcaption>${esc(p.title)}</figcaption>` : ''}<div class="arriving">${icon('circle-notch', 'spin')}${esc(t('Loading…'))}</div><iframe sandbox="${visualSandbox()}" loading="lazy" referrerpolicy="no-referrer" title="${esc(p.title || p.visual)}"
         src="${esc(visualUrl(p.visual, it.id, dark))}"></iframe></figure>`
-    : `<div class="md">${markdown(p.text, { files: C.files, copy: copyOpt(), live, people: C.people })}</div>`).join('')
-  return `${parts}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}
+    : `<div class="md">${markdown(p.text, { files: C.files, copy, live, people: C.people })}</div>`).join('')
+}
+
+function replyHtml(it, live) {
+  return `${proseHtml(it, { live, copy: copyOpt() })}${live ? '<span class="caret" aria-hidden="true"></span>' : ''}${it.truncated ? `<button class="quiet" data-c="full" data-item="${esc(it.id)}">${esc(t('Show full message'))}</button>` : ''}
     ${!live && (it.text || '').trim() ? `<div class="reply-acts"><button class="icon-btn" data-c="copy-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Copy'))}">${icon('copy')}</button>${groupMember(C.header) ? '' : `<button class="icon-btn" data-c="quote-reply" data-item="${esc(it.id)}" aria-label="${esc(t('Quote'))}">${icon('quotes')}</button>`}<button class="icon-btn" data-c="reply-top" aria-label="${esc(t('Scroll this message to top'))}">${icon('arrow-up')}</button><span class="time">${esc(clock(it.at))}</span></div>` : ''}`
 }
 
@@ -851,7 +855,7 @@ function stepsHtml(r) {
   for (const s of r.items) {
     if (s.kind === 'message') {
       const thought = s.role === 'reasoning' && !s.narration
-      h += `<div class="step msg ${thought ? 'dim' : ''}">${thought ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}<div class="md">${markdown(s.text || '', { files: C.files, people: C.people })}</div></div>`
+      h += `<div class="step msg ${thought ? 'dim' : ''}">${thought ? `<span class="eyebrow">${esc(t('Thinking'))}</span>` : ''}${thought ? `<div class="md">${markdown(s.text || '', { files: C.files, people: C.people })}</div>` : proseHtml(s, { still: r.running })}</div>`
       continue
     }
     h += stepHtml(s)
@@ -1166,7 +1170,7 @@ async function sendMessage(text = null, { continuing = null, saved = null, steer
   }
   if (saved) setSent(key, { ids: saved.ids, unseen: saved.unseen, text: sentText(p.text, p.files), known: [...p.known] })
   if (p.queued || steer) render('bottom'); else pinSent(p.id)
-  let r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}), ...(steer ? { steer } : {}) })
+  let r = await ui.send('chat.send', { key, text: p.text, images: p.images, files: p.files, ...(continuing ? { continuing } : {}), ...(steer ? { steer } : {}), ...(p.queued ? { behind: true } : {}) })
   if (saved) r = laterReply(key, saved, r)
   if (!C || C.key !== key) {
     // Left before the answer: a refused message is the chat's draft, or waits there as "Not sent" when it has another.

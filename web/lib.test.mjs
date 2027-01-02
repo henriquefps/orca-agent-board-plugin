@@ -1477,6 +1477,19 @@ test('viewerSwipe and viewerStep: a sideways swipe at fit steps through the set,
   assert.equal(viewerStep(1, 3, -1), 0)
 })
 
+test('leadingCommand: the command or skill a sent message opens with is marked, once; a path, code or a shell variable is not', async () => {
+  const { leadingCommand, markdown } = await import('./lib.js')
+  const html = (text, agent = 'claude') => markdown(text, { command: leadingCommand(text, agent) })
+  const marked = (text, agent) => [...html(text, agent).matchAll(/<span class="mention">([^<]*)</g)].map((m) => m[1])
+  assert.deepEqual(marked('/review the diff, then /review again'), ['/review'])
+  assert.deepEqual(marked('/plugin:deploy.'), ['/plugin:deploy'])
+  assert.match(html('/review **now**\nplease'), /<\/span> <strong>now<\/strong><br>please/)
+  for (const s of ['/etc/hosts is wrong', 'run /review', '`/review` it', '/ alone', '/123', '$PATH']) assert.deepEqual(marked(s), [], s)
+  assert.deepEqual(marked('$deploy it', 'codex'), ['$deploy'])
+  assert.deepEqual(marked('$PATH is empty', 'codex'), [])
+  assert.deepEqual(marked('$deploy it'), [])
+})
+
 test('interactionCommand: /plan and Codex /default, alone or with a prompt, only where the chat has a plan mode', () => {
   assert.deepEqual(interactionCommand('/plan', 'claude', true), { mode: 'plan', prompt: '' })
   assert.deepEqual(interactionCommand('  /plan', 'claude', true), null, 'line-leading only')
@@ -1486,6 +1499,7 @@ test('interactionCommand: /plan and Codex /default, alone or with a prompt, only
   assert.deepEqual(interactionCommand('/Plan   fix the crash\nthen test ', 'claude', true), { mode: 'plan', prompt: 'fix the crash\nthen test' })
   assert.deepEqual(interactionCommand('/plan\n\nfix it', 'claude', true), { mode: 'plan', prompt: 'fix it' })
   assert.deepEqual(interactionCommand('/default go', 'codex', true), { mode: 'default', prompt: 'go' })
+  assert.deepEqual(interactionCommand('/default', 'copilot', true), { mode: 'default', prompt: '' })
   assert.equal(interactionCommand('/default go', 'claude', true), null)
   assert.equal(interactionCommand('/plan go', 'claude', false), null, 'no plan mode: the words go as written')
   assert.equal(interactionCommand('/planning', 'claude', true), null)
