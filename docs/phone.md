@@ -12,7 +12,7 @@ the board; **Tasks**, what you asked your agents to do; **Bots**, your Orca bots
 
 Demo data (`agent-board-engine --serve <port> --demo`).
 
-Follows Orca mobile up to 0.0.89 (2027-01-01). A daily automation keeps the chat in step with Orca's
+Follows Orca mobile up to 0.0.90 (2027-01-02). A daily automation keeps the chat in step with Orca's
 releases: [`orca-watch.md`](orca-watch.md).
 
 ## Using it
@@ -356,6 +356,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   cleared; then it leaves the chat, as in Orca. One that a setup step fixes (a sign-in, an install, a model to pick) stays.
 - **Safety checks:** when the agent's provider stops a reply after a safety check (Codex and Muse say so), the line says what helps: rephrase the
   message and, if it keeps happening, start a new chat.
+- **A command or skill a message opens with** (`/review the diff`; `$deploy` in a Codex chat) is marked in the sent message as a mention is, as in Orca.
 - **Insights:** the "★ Insight" block Claude Code's output styles write between two rules shows as a quote titled Insight, also
   while it is being written, as in Orca.
 - **Copy a block:** under each quote and code block of a finished agent reply (or an opened agent message) sits the same quiet Copy button: a code block copies its code as written, a quote its markdown without the `>` markers. A nested quote has no button of its own; a code block inside a quote does. A code block also has a Wrap button (`aria-label` "Wrap lines", `aria-pressed` shows the state) beside Copy: one setting for the whole app, kept on the device and off by default, that wraps long lines in every code block instead of scrolling sideways.
@@ -385,7 +386,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   not there until then, and with two or more the header has **Delete all**, which asks first and says how many go. A send of Orca's own waiting there (an automation's run, say while a usage limit holds the queue) says
   what it is ("Automation · Morning triage"; lib.js `queuedLabel`). **Send empties the field at once** (and its draft, and
   closes the open box): the message shows in the transcript right away as a dimmed bubble with a small clock, or in
-  Queued with the clock while the agent is busy, without waiting for the computer to take it. When the computer's copy
+  Queued with the clock while the agent is busy, without waiting for the computer to take it. A message written while the agent works keeps
+  its place behind the ones already waiting, also when a usage limit ends the turn first (on newer hosts). When the computer's copy
   arrives it replaces the dimmed one (lib.js `settlePending`: the first newer message with the same text; an accepted
   send nobody echoes within 2 minutes just loses its dimmed copy). If the computer refuses the send, the dimmed bubble
   goes, the text and attachments come back into the field and the error toast shows; if you typed something new
@@ -420,7 +422,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
 - **A model that needs a newer Claude Code or Codex:** where that program is your own (not Orca's copy) and too old for a model, a row under
   the model list names the model and the version it needs, with **Update**: the computer updates the program, and the model joins the list.
   A model refused in the chat for the same reason has the same button on its line, which then says whether to send again or to start a new
-  chat. A failed update says what went wrong, with **Try again**. Where Orca can't run the update there is the command to copy, the page to
+  chat (a Claude chat needs a new one only on an older host, or while work of it runs in the background). A failed update says what went wrong, with **Try again**. Where Orca can't run the update there is the command to copy, the page to
   open, or only the reason. Nothing shows for a workspace over SSH, or on a computer whose Orca doesn't let phones ask.
 
   | Collapsed (light) | Open (dark) | Grown, scrolling (dark) | An empty chat (light) |
@@ -623,7 +625,8 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   turns plan mode on and sends nothing; with words after it (`/plan fix the crash`, on the same line or the next) it
   turns plan mode on and, once the computer took that, sends the words without the command. If the mode can't change,
   nothing is sent and the text stays in the field. A skill of that name picked in **Commands and skills** is sent as the skill, also from a
-  draft or a message saved for later. In a Codex chat `/default` turns plan mode off the same way. Where
+  draft or a message saved for later. `/default` turns plan mode off the same way in the chats whose agent
+  has it in Orca: Codex, Copilot, Kilo, MiMo Code, MiniMax Code, OpenCode and ZCode. Where
   the agent has no plan mode, `/plan` goes to the agent as written.
 
   | `/usage` (light) | (dark) |
@@ -726,7 +729,7 @@ Android's back gesture) returns to the board where it was; with a sheet open, Ba
   |---|---|---|---|
   | ![](screenshots/phone-chat-files-light.png) | ![](screenshots/phone-chat-files-dark.png) | ![](screenshots/phone-file-image-light.png) | ![](screenshots/phone-file-text-dark.png) |
 - **Visuals and images:** a reply's `::orca-visual` page (or an image it names in a page's place) shows inline in a sandboxed frame (its own scripts run, it
-  never reaches the board), sized to its content; photos you attached show in your message, and a tap opens them full screen too. An image a turn's steps
+  never reaches the board), sized to its content; one in the agent's words between its steps is drawn in the opened steps, by its name alone while the turn runs; photos you attached show in your message, and a tap opens them full screen too. An image a turn's steps
   showed the agent (a screenshot it read, an image a tool returned) shows under the steps, as in Orca mobile: a
   thumbnail that loads when scrolled near (a fixed-size frame until then), the copy the agent's read returned if the file
   is gone (agents that give one: `readImagePaths`), the image placeholder if there is none to show (an older Orca, a file gone with no copy), and a tap opens it full screen. There, as in Orca mobile, a swipe left or right (or the round
@@ -1530,6 +1533,11 @@ paired-device channel Orca's own phone app uses), and forwards it to the browser
   boolean pick for the host. A status item's `safetyStop` is a `providerSafetyStopped` failure, worded by chat.js. lib.js `inline()` reads a code
   span or a picked bot, whichever opens first, so a backtick in a bot's name opens no code. A typed import path (`@/components/…`, Orca's list of folder names) is words, not an attachment. An agent
   added on the computer (`custom-my-agent`) goes by its id's words (`agentName()`).
+- **The queue behind a turn that fails, visuals in the steps, commands in sent messages** (Orca mobile 0.0.90, #101939, #101556, #102487, #101877, #94338, #94350):
+  `chat.send {behind: true}` is a message drawn as waiting; it goes to the host as `writtenBehindTurn`, in the fingerprint too, only where
+  `agent-session.send-behind-turn.v1` is advertised, as older hosts refuse the field. chat.js `proseHtml()` draws the agent's words with their visuals, in a reply and in the
+  steps (`still`: a running turn's row is drawn every second, where a frame would never load). lib.js `leadingCommand()` finds what a sent message opens with. With
+  `agent-cli-update.chat.v1` an open Claude chat uses an updated Claude Code from its next message.
 - **Taps on what just came, the answering model, large images** (Orca mobile after 0.0.89, #98758, #99178, #99549, #98427, #98235, #98464, #94355, #97831,
   #100535, #99679, #98508, #98752): chat.js `settle()` wraps each drawing and notes which of the `AIMED` buttons are new or moved by more than 32 px; `cameUnder()`
   drops a finger's click on one (a mouse or a key always counts), and shell.js `stepBack()` takes one step in 0.4 s. `chat.options` has `answering`, from the

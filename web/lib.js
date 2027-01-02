@@ -312,6 +312,11 @@ function spans(text, hold, o) {
 /** The text with its mentions and the known paths in it held as chips and links, so an underscore in a path never turns
  *  into italics. */
 function paths(text, hold, o) {
+  if (o?.command && text.startsWith(o.command)) {
+    const c = o.command
+    o.command = null // the message's first words only
+    return hold(mentionChip(c)) + paths(text.slice(c.length), hold, o)
+  }
   return text.replace(BOT_TOKEN, (m, name, bot, chatBot, chat) => hold(mentionChip(botLabel(name.replace(/\\(.)/g, '$1'), chat, chat && o?.chatTitle?.(chat)))))
     .replace(SESSION_TOKEN, (m, name, ref) => hold(mentionChip(`@${name}`, ref))).replace(TEXT_PATH, (m, p, line) => {
     const path = p.replace(/\.+$/, '') // a sentence's full stop is not the path's
@@ -380,7 +385,7 @@ const copyBlock = (o, src, code) => o?.copy
 /** Markdown to HTML for the chat, from untrusted text: everything is escaped, nothing the text holds becomes a tag or
  *  an attribute (raw HTML shows as text), links are http(s)/mailto only. Fenced code, headings, lists (nested by
  *  indentation), quotes, tables (in a box that scrolls sideways), rules and paragraphs. `o.files` (a Map of path to
- *  `{token}`) turns those paths into file links; `o.found` (a Set) collects every path the text cites. `o.chatTitle(id)` names a bot's chat a mention picked. `o.copy` (`{ label, icon }`) puts a Copy button
+ *  `{token}`) turns those paths into file links; `o.found` (a Set) collects every path the text cites. `o.chatTitle(id)` names a bot's chat a mention picked. `o.command`: what a sent message opens with (`leadingCommand`), marked as a mention is. `o.copy` (`{ label, icon }`) puts a Copy button
  *  (`data-c="copy-block"`, the source in `data-src`) under each code block and each outermost quote, and a Wrap toggle (`data-c="wrap-code"`, `aria-pressed` from `o.copy.wrapOn`,
  *  label and icon from `wrapLabel` / `wrapIcon`) beside the code block's. Claude Code's "★ Insight" block shows as a quote
  *  titled Insight; `o.live`: the text is still being written. */
@@ -1721,6 +1726,11 @@ export function mentionGroups(m, query, recent = [], files = [], max = 8) {
 export const rememberMention = (recent, key) => [key, ...(recent || []).filter((k) => k !== key)].slice(0, 30)
 
 /** The chip a sent message shows for a mention's text (`spans()`, below). */
+/** The command or skill a person's message opens with (`/review the diff`; Codex's `$skill` too), or null: a path isn't one.
+ *  shortcut: Orca also marks the chat's skills named further on; that needs the chat's list, read only when its sheet opens. */
+export const leadingCommand = (text, agent) => /^(?:\/\p{L}|\$\p{Ll})[\p{L}\p{N}_:.-]{0,199}(?![^\s,;!?)])/u.exec(String(text ?? ''))?.[0]
+  .replace(/[.:]+$/, '').replace(/^\$.*/, (s) => (agent === 'codex' ? s : '')) || null
+
 const mentionChip = (label, title) => `<span class="mention"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(label)}</span>`
 
 /** `#settings` → `{ screen: null }`, `#settings/<screen>` → `{ screen }`, anything else null. */
@@ -2375,13 +2385,16 @@ export const usageNote = (u, t) => u.error ? u.error : u.state === 'unavailable'
 /** Whether `text` starts with the skill `name` (`/name`), as it was picked. */
 export const leadsWith = (text, name) => !!name && String(text ?? '').split(/\s/, 1)[0].toLowerCase() === `/${name}`.toLowerCase()
 
-/** `/plan` at the start of a draft (and Codex's `/default`), in a chat whose agent has a plan mode (`offered`): the mode
+/** Agents whose chat takes a typed `/default` as the way out of plan mode, as in Orca. */
+const DEFAULT_AGENTS = new Set(['codex', 'copilot', 'kilo', 'mimo-code', 'minimax-code', 'opencode', 'opencode2', 'zcode'])
+
+/** `/plan` at the start of a draft (and `/default`, where the agent has it), in a chat whose agent has a plan mode (`offered`): the mode
  *  it switches to and the prompt after it, '' for the command alone; else null (the draft goes as written). `skill`: the one
  *  picked to lead the draft, which may have a mode's name. */
 export function interactionCommand(text, agent, offered, skill = null) {
   if (!offered || leadsWith(text, skill)) return null
   const m = /^\/(\S+)(?:[^\S\n]*\n([\s\S]*)|[^\S\n]+([\s\S]*))?$/.exec(String(text ?? '').replace(/\r\n?/g, '\n').trimEnd())
-  const c = m?.[1].toLowerCase(), mode = c === 'plan' ? 'plan' : c === 'default' && agent === 'codex' ? 'default' : null
+  const c = m?.[1].toLowerCase(), mode = c === 'plan' ? 'plan' : c === 'default' && DEFAULT_AGENTS.has(agent) ? 'default' : null
   if (!mode) return null
   return { mode, prompt: m[2] != null ? m[2].replace(/^(?:[^\S\n]*\n)+/, '') : (m[3] || '').trimStart() }
 }
